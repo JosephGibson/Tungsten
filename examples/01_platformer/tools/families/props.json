@@ -8,5 +8,8 @@
     "sprites.ex10_plank_2": {"size": [32, 16]},
     "sprites.ex10_plank_3": {"size": [32, 16]},
     "sprites.ex10_plank_4": {"size": [32, 16]}
+  },
+  "checks": {
+    "lit": {"ambient": [0.62, 0.62, 0.57], "light": {"color": [1, 0.43, 0.14], "intensity": 1.2, "radius": 175, "at": [0, 0]}, "clip": 0.65, "dark": 0.5}
   }
 }

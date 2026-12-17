@@ -12,6 +12,7 @@ use crate::generate::BuildArgs;
 use crate::level::{ApplyEdit, DEFAULT_SIZE, LevelArgs, NewArgs};
 use crate::render::{self, RenderArgs};
 use crate::review::ReviewArgs;
+use crate::scaffold::Part;
 
 /// The `level` verbs with their options, as `tungsten --help` and
 /// `tungsten level --help` both print them.
@@ -99,6 +100,15 @@ Commands:
   new <path>  Make a game in the new folder <path> from the engine's
               template, named after the folder, with the engine pinned to
               this command line's release tag
+    new feature <name>
+              Add a feature to the game in the current folder: its plugin,
+              component and system in src/features/<name>/, and its test
+    new enemy <name>
+              Add an enemy: its prefab, a brief for its sprite, which it
+              builds as a placeholder, and its test; then check the game
+    new status <name>
+              Add a status: an effect that grants status.<name> for three
+              seconds, that tag declared, and its test; then check the game
   check       Load the game's tungsten.json, input.json and every file its
               manifests name with the engine's loaders, in the game's own
               build, and report every error with its file
@@ -118,6 +128,9 @@ Commands:
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
               level batch), script (a run script) or family (an asset
               family file)
+  engine      Print the root of the engine repository the game builds,
+              Cargo's checkout for a Git pin: its guide is in docs/ and
+              its API listings in api/
   asset add <file>...
               Copy drawn PNG and Aseprite files into the game, each named
               by its ID: list each in the manifest, a PNG as a sprite or
@@ -238,10 +251,11 @@ Options of asset review:
     "
 `tungsten level --help` adds the batch commands and a worked example.
 
-Run every command but new and schema in the game's folder. They need
-the game's engine to be the version of this command line. A command
-that runs the game prints its warnings and errors and leaves out its
-INFO log lines; RUST_LOG=info shows them."
+Run every command but new <path> and schema in the game's folder. They
+need the game's engine to be the version of this command line, all but
+engine, which prints where that engine is. A command that runs the game
+prints its warnings and errors and leaves out its INFO log lines;
+RUST_LOG=info shows them."
 );
 
 /// `tungsten level --help`, which `api/tungsten-cli.txt` records too: a
@@ -515,6 +529,8 @@ pub(crate) enum Command {
     Version,
     /// Make a game in the new folder.
     New(PathBuf),
+    /// Add a part, by its name, to the game in the current folder (8.5).
+    Scaffold(Part, String),
     /// Check the game in the current folder, the room generators over the
     /// seeds given (redo 7.12).
     Check(Option<Seeds>),
@@ -528,6 +544,9 @@ pub(crate) enum Command {
     Render(RenderArgs),
     /// Print or write a file format's JSON Schema.
     Schema(SchemaArgs),
+    /// Print the root of the engine the game in the current folder builds
+    /// (8.5).
+    Engine,
     /// Edit, read, check or render the game's rooms (redo 7.12).
     Level(LevelArgs),
     /// Copy drawn images into the game and list them (redo 8.3).
@@ -744,7 +763,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         return asset(rest);
     }
     let (positional, options) = match name.as_str() {
-        "new" | "check" | "package" | "run" | "describe" | "render" | "schema" => {
+        "new" | "check" | "package" | "run" | "describe" | "render" | "schema" | "engine" => {
             split(&name, rest)?
         }
         _ => return Err(UsageError(format!("unknown command `{name}`"))),
@@ -765,18 +784,13 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
             .map(|v| v.to_string_lossy().into_owned())
     };
     match name.as_str() {
-        "new" => match <[OsString; 1]>::try_from(positional) {
-            Ok([path]) => Ok(Command::New(PathBuf::from(path))),
-            Err(rest) if rest.is_empty() => {
-                Err(UsageError("`new` needs the new game's <path>".to_owned()))
-            }
-            Err(rest) => Err(extra("new", &rest[1..])),
-        },
-        "check" | "package" | "run" | "render" if !positional.is_empty() => {
+        "new" => new(&positional),
+        "check" | "package" | "run" | "render" | "engine" if !positional.is_empty() => {
             Err(extra(&name, &positional))
         }
         "check" => Ok(Command::Check(seeds(&given)?)),
         "package" => Ok(Command::Package),
+        "engine" => Ok(Command::Engine),
         "render" => {
             let text = |option: &str| {
                 options
@@ -835,6 +849,32 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
             })),
             Err(rest) => Err(extra("describe", &rest[1..])),
         },
+    }
+}
+
+/// `new`'s arguments: a new game's <path>, or a part's word and its name
+/// (`new enemy grunt`). A lone part word is neither: `new ./enemy` makes a
+/// game by that name.
+fn new(positional: &[OsString]) -> Result<Command, UsageError> {
+    let part = positional
+        .first()
+        .and_then(|word| word.to_str())
+        .and_then(Part::named);
+    match (part, positional.len()) {
+        (_, 0) => Err(UsageError("`new` needs the new game's <path>".to_owned())),
+        (None, 1) => Ok(Command::New(PathBuf::from(&positional[0]))),
+        (None, _) => Err(extra("new", &positional[1..])),
+        (Some(part), 1) => {
+            let word = part.word();
+            Err(UsageError(format!(
+                "`new {word}` needs a name: `tungsten new {word} <name>` adds a {word} to the game here, and `tungsten new ./{word}` makes a game in the folder {word}"
+            )))
+        }
+        (Some(part), 2) => Ok(Command::Scaffold(
+            part,
+            positional[1].to_string_lossy().into_owned(),
+        )),
+        (Some(part), _) => Err(extra(&format!("new {}", part.word()), &positional[2..])),
     }
 }
 

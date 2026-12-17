@@ -3,10 +3,10 @@
 //! items: input, the controller with one air jump, the aim, health,
 //! hurtbox, knockback, hit flash, the hit's cues, facing, the character
 //! animator and the camera target. 01 adds the staff light, which the code
-//! names the lantern and which burns mana, the zoom, the kill row, the
-//! bursts its moves raise, the land, air-jump and hurt one-shots, a cast's
-//! gesture and the staff's flare, and the jump's shove that throws off
-//! what buries it.
+//! names the lantern and which burns mana, the satchel, the zoom, the kill
+//! row, the bursts its moves raise, the land, air-jump and hurt one-shots,
+//! a cast's gesture and the staff's flare, and the jump's shove that throws
+//! off what buries it.
 
 pub mod components;
 pub mod systems;
@@ -66,6 +66,10 @@ pub const STAFF_LIGHT: &str = "staff_light";
 pub const STAFF_LIT: &str = "staff.lit";
 pub const RELIGHT_MANA: f32 = 10.0;
 pub const GUTTER_PUFF: &str = "ex10_staff_gutter";
+/// The action that opens the satchel, the kit's inventory screen over the
+/// player's `inventory`: I or the pad's Select, labelled "Satchel".
+pub const SATCHEL: &str = "inventory";
+
 /// The zoom's range over the window's base, and one press's step.
 pub const ZOOM_MIN: f32 = 0.35;
 pub const ZOOM_MAX: f32 = 3.0;

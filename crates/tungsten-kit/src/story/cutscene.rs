@@ -850,8 +850,10 @@ struct Running {
     ticked: bool,
     wait: Option<Wait>,
     changes: Vec<Change>,
-    /// The latest end of any change a step began.
-    latest: f64,
+    /// The latest end of any change that ran to it.
+    ended: f64,
+    /// Whether a step began a fade.
+    faded: bool,
     /// The talk a step started: its speaker and listener.
     talk: Option<(Entity, Entity)>,
     /// The music a step started.
@@ -869,10 +871,19 @@ struct Running {
 }
 
 impl Running {
-    /// Begins `change`, noting its end for a `wait: "all"`.
+    /// Begins `change`.
     fn begin(&mut self, change: Change) {
-        self.latest = self.latest.max(change.end());
         self.changes.push(change);
+    }
+
+    /// Where a `wait: "all"` ends: the latest end of the changes running
+    /// and of those that ran to theirs. One a later step replaced counts
+    /// for nothing.
+    fn all_end(&self) -> f64 {
+        self.changes
+            .iter()
+            .map(Change::end)
+            .fold(self.ended.max(self.cursor), f64::max)
     }
 }
 
@@ -957,7 +968,8 @@ pub fn play(world: &mut World, id: &str, subject: Option<Entity>, other: Option<
         ticked: false,
         wait: None,
         changes: Vec::new(),
-        latest: 0.0,
+        ended: 0.0,
+        faded: false,
         talk: None,
         music: None,
         scripted: None,
@@ -1199,7 +1211,10 @@ fn skip_clock(world: &mut World, running: &Running, clock: ClockStep) {
                     let base = now - now % day + at;
                     Some(if base <= now { base + day } else { base })
                 }
-                (_, Some(hours)) => Some(now + (f64::from(hours) * MS_PER_HOUR).round() as u64),
+                // Past the clock's range: no time to skip to.
+                (_, Some(hours)) => {
+                    now.checked_add((f64::from(hours) * MS_PER_HOUR).round() as u64)
+                }
                 _ => None,
             };
             until.filter(|&until| until > now)
@@ -1378,6 +1393,7 @@ fn apply(world: &mut World, running: &mut Running, step: &Step) {
                 .get_resource::<ScreenFade>()
                 .map_or(0.0, |screen| screen.0.progress);
             set_fade(world, from, Some(fade.color));
+            running.faded = true;
             running
                 .changes
                 .retain(|change| !matches!(change.what, Changing::Fade { .. }));
@@ -1457,7 +1473,7 @@ fn wait_end(world: &World, running: &Running, wait: Wait) -> Option<f64> {
     let reached = |end: f64| (running.elapsed + SLACK >= end).then_some(end);
     match wait {
         Wait::Until(end) => reached(end),
-        Wait::All => reached(running.latest.max(running.cursor)),
+        Wait::All => reached(running.all_end()),
         Wait::Talk => {
             let holds = running.talk.is_some_and(|(speaker, listener)| {
                 world
@@ -1526,6 +1542,7 @@ fn apply_changes(world: &mut World, running: &mut Running, at: f64) {
             }
         }
         if share >= 1.0 {
+            running.ended = running.ended.max(change.end());
             running.changes.remove(i);
         } else {
             i += 1;
@@ -1674,14 +1691,14 @@ fn winner_view(world: &World, running: &Running) -> Option<Vec2> {
 /// despawned, the camera cut to the winner's view after a skip, the lock
 /// lifted, [`CutsceneEnded`] sent.
 fn end(world: &mut World, running: Box<Running>, skipped: bool) {
+    for &rig in &running.raised {
+        rigs::lower(world, rig);
+    }
     let cut = if skipped {
         winner_view(world, &running)
     } else {
         None
     };
-    for &rig in &running.raised {
-        rigs::lower(world, rig);
-    }
     for rig in [running.scripted, running.follow].into_iter().flatten() {
         if world.is_alive(rig) {
             world.despawn(rig);
@@ -1705,12 +1722,16 @@ fn end(world: &mut World, running: Box<Running>, skipped: bool) {
     }
 }
 
-/// The restore hook: a restore ends a running cutscene without its steps.
+/// The restore hook: a restore ends a running cutscene without its steps,
+/// and lifts the fade it began, which no step is left to lift.
 fn end_on_restore(world: &mut World) {
     let running = world
         .get_resource_mut::<Cutscenes>()
         .and_then(|cutscenes| cutscenes.state.take());
     if let Some(running) = running {
+        if running.faded {
+            set_fade(world, 0.0, None);
+        }
         end(world, running, false);
     }
 }

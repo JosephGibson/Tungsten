@@ -1,0 +1,79 @@
+{
+  "root": {
+    "children": [
+      {
+        "centred": true,
+        "kind": "heading",
+        "text": "Satchel"
+      },
+      {
+        "key": "cells",
+        "kind": "repeat",
+        "layout": {
+          "columns": [
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto"
+          ],
+          "gap": "spacing.sm"
+        },
+        "row": {
+          "children": [
+            {
+              "field": "icon",
+              "kind": "image",
+              "layout": {
+                "anchor": {
+                  "corner": "center"
+                }
+              }
+            }
+          ],
+          "drag": true,
+          "drop": true,
+          "field": "count",
+          "kind": "button",
+          "layout": {
+            "align_items": "end",
+            "height": 52,
+            "justify_content": "end",
+            "padding": {
+              "x": 4,
+              "y": 2
+            },
+            "width": 52
+          },
+          "on": {
+            "popup": "cell_menu"
+          },
+          "tooltip": {
+            "screen": "item_tooltip"
+          }
+        },
+        "rows": "inventory.cells"
+      },
+      {
+        "bind": {
+          "visible": "inventory.holding"
+        },
+        "key": "holding",
+        "kind": "small",
+        "text": "Accept on a cell to put it there"
+      },
+      {
+        "key": "close",
+        "kind": "button",
+        "on": "pop",
+        "text": "Close"
+      }
+    ],
+    "kind": "screen",
+    "width": "wide_width"
+  },
+  "version": 1
+}

@@ -36,8 +36,8 @@ use tungsten_core::RigidBody;
 use tungsten_core::{CameraController, CameraState, Entity, Sprite};
 
 use super::{
-    DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
-    traced_steps,
+    DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
+    teleport, traced_steps,
 };
 use crate::kit::sim::{Body, SimClock, SimState, skip, space_of};
 use crate::kit::{
@@ -390,7 +390,7 @@ fn the_adventurers_inline_effect_expires_and_its_level_grants_an_ability() {
 // 7.10c, Step 3: Lantern Ward's warden (LW14, LW28) and its ability events.
 
 /// The lantern warden, a step in.
-fn warden(dt: f32) -> (Harness, Entity) {
+fn warden(dt: f32) -> (Recipe, Entity) {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     let warden = spawn(&mut harness, "lantern_warden", [100.0, 100.0]);
     harness.step(1);
@@ -932,7 +932,7 @@ fn a_foglings_bar_waits_for_a_hurt() {
 /// `(D · π/2 / 0.4 + v · (1 + π/2)) · dt + 0.01`, D the distance from the
 /// blend's start to the incoming view at the switch and v the wayfarer's
 /// 120 px/s.
-fn walk_through_the_house(dt: f32, cut: bool, seconds: f32) -> (usize, f32, Harness) {
+fn walk_through_the_house(dt: f32, cut: bool, seconds: f32) -> (usize, f32, Recipe) {
     use std::f32::consts::FRAC_PI_2;
     use tungsten_core::{CameraRig, RigBlend};
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
@@ -2002,7 +2002,7 @@ fn a_hooded_lanterns_beam_lights_what_it_faces() {
 struct InRoom;
 
 /// The rpg harness with the areas driver: no fade, four objects a frame.
-fn with_areas(dt: f32) -> Harness {
+fn with_areas(dt: f32) -> Recipe {
     use crate::areas::AreasPlugin;
     recipe(
         GENRE,

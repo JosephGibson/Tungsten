@@ -1,0 +1,5 @@
+{
+  "components": {
+    "interactable": { "verb": "Leave", "radius": 64, "offset": [0, -48] }
+  }
+}

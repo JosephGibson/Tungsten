@@ -28,6 +28,7 @@ pub(crate) mod area;
 pub(crate) mod id;
 pub(crate) mod patch;
 pub(crate) mod registry;
+pub(crate) mod state;
 pub(crate) mod table;
 pub(crate) mod world;
 
@@ -36,6 +37,7 @@ pub use id::{AUTHORED, NameError, SaveId, SaveState, Saved, name, order_key, sav
 pub use registry::{
     MigrationStep, RefCodec, RefReader, RefWriter, Refs, SaveOptions, SaveRegistry,
 };
+pub use state::{StateLine, state_digest, state_lines};
 pub use table::expand_tables;
 pub use world::{
     CaptureError, FORMAT, RestoreError, RestoreReport, TakeError, TakenEntity, WorldSave,

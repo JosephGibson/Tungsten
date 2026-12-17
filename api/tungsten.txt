@@ -178,6 +178,28 @@ pub type tungsten::app::ExtractSpritesFn = alloc::boxed::Box<dyn core::ops::func
 pub type tungsten::app::ExtractTextFn = alloc::boxed::Box<dyn core::ops::function::Fn(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<tungsten_render::text::TextSection>>
 pub type tungsten::app::StartupFn = alloc::boxed::Box<dyn core::ops::function::FnOnce(&mut tungsten_core::ecs::world::World, &mut tungsten_render::renderer::Renderer)>
 pub mod tungsten::areas
+#[non_exhaustive] pub enum tungsten::areas::LeaveError
+pub tungsten::areas::LeaveError::NoRoom
+pub tungsten::areas::LeaveError::Travel(tungsten_kit::story::travel::TravelError)
+impl core::clone::Clone for tungsten::areas::LeaveError
+pub fn tungsten::areas::LeaveError::clone(&self) -> tungsten::areas::LeaveError
+impl core::cmp::Eq for tungsten::areas::LeaveError
+impl core::cmp::PartialEq for tungsten::areas::LeaveError
+pub fn tungsten::areas::LeaveError::eq(&self, &tungsten::areas::LeaveError) -> bool
+impl core::error::Error for tungsten::areas::LeaveError
+pub fn tungsten::areas::LeaveError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for tungsten::areas::LeaveError
+pub fn tungsten::areas::LeaveError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten::areas::LeaveError
+pub fn tungsten::areas::LeaveError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten::areas::LeaveError
+impl core::marker::Freeze for tungsten::areas::LeaveError
+impl core::marker::Send for tungsten::areas::LeaveError
+impl core::marker::Sync for tungsten::areas::LeaveError
+impl core::marker::Unpin for tungsten::areas::LeaveError
+impl core::marker::UnsafeUnpin for tungsten::areas::LeaveError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten::areas::LeaveError
+impl core::panic::unwind_safe::UnwindSafe for tungsten::areas::LeaveError
 #[non_exhaustive] pub enum tungsten::areas::StartError
 pub tungsten::areas::StartError::Area(tungsten_core::save::area::AreaError)
 pub tungsten::areas::StartError::Entry(tungsten_core::save::world::RestoreError)
@@ -196,7 +218,7 @@ impl !core::panic::unwind_safe::RefUnwindSafe for tungsten::areas::StartError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten::areas::StartError
 pub struct tungsten::areas::AreaChanged
 pub tungsten::areas::AreaChanged::from: core::option::Option<alloc::string::String>
-pub tungsten::areas::AreaChanged::to: alloc::string::String
+pub tungsten::areas::AreaChanged::to: core::option::Option<alloc::string::String>
 impl core::clone::Clone for tungsten::areas::AreaChanged
 pub fn tungsten::areas::AreaChanged::clone(&self) -> tungsten::areas::AreaChanged
 impl core::cmp::Eq for tungsten::areas::AreaChanged
@@ -230,6 +252,7 @@ pub struct tungsten::areas::AreasPlugin<B>
 impl<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone + 'static> tungsten::areas::AreasPlugin<B>
 pub fn tungsten::areas::AreasPlugin<B>::fade(self, f32, f32, [f32; 4]) -> Self
 pub fn tungsten::areas::AreasPlugin<B>::new(B) -> Self
+pub fn tungsten::areas::AreasPlugin<B>::origin(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten::areas::AreasPlugin<B>::slice_ms(self, f32) -> Self
 pub fn tungsten::areas::AreasPlugin<B>::slice_objects(self, usize) -> Self
 impl<B: core::clone::Clone> core::clone::Clone for tungsten::areas::AreasPlugin<B>
@@ -247,6 +270,7 @@ impl<B> core::panic::unwind_safe::RefUnwindSafe for tungsten::areas::AreasPlugin
 impl<B> core::panic::unwind_safe::UnwindSafe for tungsten::areas::AreasPlugin<B> where B: core::panic::unwind_safe::UnwindSafe
 pub const tungsten::areas::AREAS_TRAVEL: &str
 pub fn tungsten::areas::changing(&tungsten_core::ecs::world::World) -> bool
+pub fn tungsten::areas::leave(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::result::Result<(), tungsten::areas::LeaveError>
 pub fn tungsten::areas::start(&mut tungsten_core::ecs::world::World, &str) -> core::result::Result<tungsten_core::assets::room::spawn::SpawnedRoom, tungsten::areas::StartError>
 pub fn tungsten::areas::travel(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::story::travel::TravelError>
 pub mod tungsten::asset_loader

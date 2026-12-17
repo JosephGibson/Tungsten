@@ -13,6 +13,7 @@ use crate::kit::{
     ContactDamage, ContactTouch, Damaged, Effect, EffectRequest, Effects, Health, HitShape, Hitbox,
     Hurtbox, KitDescriptions, KitPlugins, UNSAVED_COMPONENTS,
 };
+use crate::kit_recipes::Recipe;
 use crate::testing::Harness;
 
 /// What a restored spawn takes, as a state's marker.
@@ -486,7 +487,7 @@ fn a_moving_body_saves_its_position_as_its_transforms_and_a_held_load_saves_the_
 /// a bag and a ring slot, and a fen brute far from the magus's volley, its
 /// whole form replaced by a bare rare that rolls at its first step; both
 /// named.
-fn arpg_run() -> (Harness, Entity, Entity) {
+fn arpg_run() -> (Recipe, Entity, Entity) {
     use crate::kit::Inventory;
     use crate::kit::build::MonsterRarity;
     use crate::kit_recipes::{recipe, spawn};
@@ -505,7 +506,7 @@ fn arpg_run() -> (Harness, Entity, Entity) {
 /// The kept run: the brute's roll at its first step; then a rolled
 /// Cinderwake Band worn, a rolled rare wand in the bag and another lying
 /// on a saved drop; two steps more.
-fn rolled_run() -> (Harness, Entity, Entity) {
+fn rolled_run() -> (Recipe, Entity, Entity) {
     use crate::kit::build::{ItemRoll, roll_item};
     use crate::kit::{GroundItem, ItemPlace, give_item, move_item};
 

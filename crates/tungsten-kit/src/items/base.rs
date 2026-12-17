@@ -517,8 +517,9 @@ impl ItemLine {
         self.local
     }
 
-    /// The scope rules: no scoped override, an `added` line that does not
-    /// wait for the hit, and a local line on the block's stats or an
+    /// The scope rules: no scoped override, no line spent at a use (a stat
+    /// spent there, an `added`, a `convert` or an `extra`) that waits for
+    /// the hit, and a local line on the block's stats or an
     /// `added`, taking `with` alone and only for `damage`.
     fn check_scope(&self) -> Result<(), String> {
         let scoped = !self.scope().is_everything();
@@ -539,6 +540,11 @@ impl ItemLine {
                 return Err("a `convert` or `extra` line, spent at a use, may not wait for the hit (`against`, or a state tag in `with`)".into());
             }
             _ => {}
+        }
+        // The rule an effect's line is built under, read at the load: a
+        // worn item's line would panic on it at the wear.
+        if let LineForm::Stat { stat, .. } = &self.form {
+            crate::foundation::stats::check_at_use(stat, &self.scope())?;
         }
         if !self.local {
             return Ok(());
@@ -1041,7 +1047,8 @@ impl From<WeaponBlock> for WeaponBlockFields {
 }
 
 impl WeaponBlock {
-    /// Its damage parts, each its type and range, by type.
+    /// Its damage parts, each its type and range: the base's by type, then
+    /// each a local `added` line added, in the lines' order.
     pub fn damage(&self) -> impl Iterator<Item = (&str, [f32; 2])> {
         self.damage
             .iter()
@@ -1109,7 +1116,7 @@ impl WeaponBlock {
                             stat,
                             modifier,
                             with,
-                        } if stat == Stats::DAMAGE && with.matches_by(|tag| covers(tag, &kind)) => {
+                        } if stat == Stats::DAMAGE && with.matches_by(|tag| covers(&kind, tag)) => {
                             min.fold(*modifier);
                             max.fold(*modifier);
                         }

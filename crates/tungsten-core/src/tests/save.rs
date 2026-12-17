@@ -1,6 +1,9 @@
 use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[path = "save/state_lines.rs"]
+mod state_lines;
+
 fn tempdir() -> PathBuf {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let nonce = COUNTER.fetch_add(1, Ordering::Relaxed);

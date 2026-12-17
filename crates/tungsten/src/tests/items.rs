@@ -482,3 +482,103 @@ fn without_its_file_a_screen_warns_once_and_opens_nothing() {
     let warned = &ui.world().resource::<ItemsView>().warned;
     assert_eq!(warned, &[INVENTORY_SCREEN, SHOP_SCREEN], "each once");
 }
+
+#[test]
+fn a_talks_end_closes_its_box_before_the_shop_it_opened_shows() {
+    use crate::story::{DIALOGUE_SCREEN, DialogueBoxView, StoryUiPlugin};
+    use tungsten_core::ui::ScreenFile;
+    // The items fixture has no dialogue box file: the story fixture's, cut
+    // to what the greeting needs.
+    const BOX: &str = r#"{ "version": 1, "root": { "kind": "screen", "width": 420, "children": [
+        { "kind": "label", "key": "text", "bind": { "text": "dialogue.text" } },
+        { "kind": "button", "key": "continue", "text": "Continue",
+          "bind": { "visible": "dialogue.reading" }, "on": { "action": "dialogue.continue" } },
+        { "kind": "column", "key": "choosing", "bind": { "visible": "dialogue.choosing" },
+          "children": [{ "kind": "repeat", "key": "choices", "rows": "dialogue.choices",
+            "row": { "kind": "button", "field": "text", "on": { "action": "dialogue.choose" } } }] }
+    ] } }"#;
+    // `rig`, with the dialogue box beside the item screens.
+    let mut app = App::new(Config::default()).expect("App::new failed");
+    app.add_plugins(KitPlugins::set());
+    app.add_plugin(ScreensPlugin);
+    app.add_plugin(ItemsUiPlugin);
+    app.add_plugin(StoryUiPlugin);
+    sprites(app.world_mut());
+    let mut ui = UiHarness::new(app);
+    ui.harness_mut()
+        .load_manifest(fixture().join("manifest.json"))
+        .expect("the items fixture loads");
+    let world = ui.world_mut();
+    let file = ScreenFile::from_json(BOX).expect("the box file parses");
+    world
+        .resource_mut::<UiScreenRegistry>()
+        .insert(DIALOGUE_SCREEN, file);
+    world.insert_resource(Counters::new().with("coins", 50));
+    let warden = world.spawn_with((
+        Transform::from_position(Vec2::new(64.0, 64.0)),
+        Inventory::new(8),
+    ));
+    let keeper = world.spawn_with((Transform::from_position(Vec2::new(96.0, 64.0)),));
+    // Accept on the box: the rest of a revealing line, then past it.
+    let read_on = |ui: &mut UiHarness| {
+        if ui
+            .world()
+            .resource::<DialogueBoxView>()
+            .revealing()
+            .is_some()
+        {
+            tap(ui, KeyCode::Enter);
+        }
+        tap(ui, KeyCode::Enter);
+    };
+
+    assert!(talk(ui.world_mut(), "chandler.greeting", keeper, warden));
+    ui.step(12);
+    assert_eq!(top(&ui), Some(DIALOGUE_SCREEN), "the box over the talk");
+    read_on(&mut ui);
+    accept(&mut ui, "choices/0");
+    assert!(visit(ui.world()).is_some(), "the choice opens a visit");
+    assert_ne!(top(&ui), Some(SHOP_SCREEN), "not while the talk runs");
+    read_on(&mut ui);
+    assert!(
+        ui.world().resource::<Dialogue>().current().is_none(),
+        "Accept ended the talk"
+    );
+    ui.step(30);
+    assert_eq!(top(&ui), Some(SHOP_SCREEN), "the visit's shop opened");
+    assert!(
+        !ui.world().resource::<DialogueBoxView>().up(),
+        "the talk's end closed the box before the shop showed over it"
+    );
+}
+
+// The kit debug pass, slice B: a worn item's refused drop.
+
+#[test]
+fn a_refused_drop_of_a_worn_item_leaves_it_worn() {
+    let (mut ui, warden, _) = rig();
+    // The hood has a slot and no `ground`.
+    give(ui.world_mut(), warden, "oilskin_hood", 1);
+    opened(&mut ui, warden);
+    click(&mut ui, "cells/0");
+    click(&mut ui, "wear");
+    let worn = |ui: &UiHarness| {
+        let worn = bag(ui, warden).worn("hood");
+        worn.map(|item| item.base().to_owned())
+    };
+    assert_eq!(worn(&ui).as_deref(), Some("oilskin_hood"));
+    assert!(toasts(&ui).is_empty(), "{:?}", toasts(&ui));
+
+    click(&mut ui, "worn/hood");
+    click(&mut ui, "drop");
+    assert_eq!(toasts(&ui), ["It cannot be dropped"], "refused, with why");
+    assert_eq!(
+        worn(&ui).as_deref(),
+        Some("oilskin_hood"),
+        "a refused drop leaves the hood worn; its cells: {:?}",
+        bag(&ui, warden)
+            .cells()
+            .map(|cell| cell.map(Item::base))
+            .collect::<Vec<_>>()
+    );
+}

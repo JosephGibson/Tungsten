@@ -284,10 +284,11 @@ fn let_go(family: &mut Family, lineage: &mut Lineage) {
 }
 
 /// Family round `entity` passed a target on its pierce: its hits carry
-/// `delivery.pierced` from now on.
+/// `delivery.pierced`, and one more pass in their count, from now on.
 pub(crate) fn passed(world: &mut World, entity: Entity) {
     if let Some(delivery) = world.get_mut::<Delivery>(entity) {
         delivery.add_state(PIERCED);
+        delivery.pierced += 1;
     }
 }
 

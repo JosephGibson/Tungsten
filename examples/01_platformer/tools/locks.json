@@ -1959,6 +1959,13 @@
       "assets/sprites/icon_goblin.png": "b54f39dcddf4e8b505dc380ea638b02f73165ab63645c33f8ef9279fe575f7ec"
     }
   },
+  "items": {
+    "date": "2026-12-11",
+    "files": {
+      "assets/sprites/icon_health_draught.png": "332616098f33275371f9294e04cbb63d85d2bbb6f8f92ad0be4e9e4032037f02",
+      "assets/sprites/icon_mana_draught.png": "369014169db45f95946fbe0cbf833b76acc5bf6493dbb1403beccb7ec88b4d55"
+    }
+  },
   "music": {
     "date": "2026-10-28",
     "files": {

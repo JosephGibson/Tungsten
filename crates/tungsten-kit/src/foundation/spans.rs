@@ -247,7 +247,9 @@ impl StatusSpan {
 }
 
 /// A tag a holder's stat bands granted (redo 8.9): how many held bands
-/// grant it, and whether the holder carried it before the first did.
+/// grant it, and whether the holder carried it before the first did, so
+/// the last band leaves it on. An effect that granted it first and ends
+/// while a band holds it clears `prior`: the bands then take it off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GrantRow {
@@ -311,6 +313,10 @@ pub struct SimState {
     /// The space it is in, by membership; the outdoors' for none (redo
     /// 8.9). A save holds it by reference.
     pub(crate) space: Option<Entity>,
+    /// Whether its space is the kit's outdoors, which no save holds: a
+    /// save writes this where it has no reference to write, and the
+    /// membership finds the outdoors again by it.
+    pub(crate) outdoors: bool,
     /// A space's spans before its last events, by stat and start, which an
     /// occupant deferred within the horizon still reads.
     pub(crate) kept: Vec<HeldSpan>,
@@ -361,6 +367,7 @@ impl SimState {
     pub(crate) fn row_form(&self) -> SimState {
         SimState {
             space: None,
+            outdoors: false,
             kept: Vec::new(),
             ..self.clone()
         }
@@ -504,7 +511,7 @@ impl SimState {
 /// An `f64` as a save writes it: the shortest text that reads back to the
 /// same bits, as a string, since a JSON number's parse may round in its
 /// last bit; a number reads too.
-mod exact {
+pub(crate) mod exact {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// A number or its text.
@@ -516,11 +523,11 @@ mod exact {
     }
 
     #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `with` passes a reference.
-    pub(super) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&value.to_string())
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
         match Written::deserialize(deserializer)? {
             Written::Text(text) => text.parse::<f64>().map_err(serde::de::Error::custom),
             Written::Number(value) => Ok(value),
@@ -637,6 +644,9 @@ struct SimStateSave {
     draws: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept: Vec<SpanSave>,
+    /// In the kit's outdoors, which a reference cannot name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    outdoors: bool,
 }
 
 /// A kept span as a save writes it.
@@ -753,6 +763,7 @@ impl From<SimState> for SimStateSave {
             seed: state.seed,
             draws: state.draws,
             kept: state.kept.into_iter().map(kept_save).collect(),
+            outdoors: state.outdoors,
         }
     }
 }
@@ -875,6 +886,7 @@ impl TryFrom<SimStateSave> for SimState {
             seed: save.seed,
             draws: save.draws,
             space: None,
+            outdoors: save.outdoors,
             kept: save
                 .kept
                 .into_iter()

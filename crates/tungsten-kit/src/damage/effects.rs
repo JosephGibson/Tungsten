@@ -11,8 +11,11 @@ use std::fmt::Write as _;
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
+use tungsten_core::assets::data::DataStamp;
+use tungsten_core::ecs::lease::LeaseRows;
 use tungsten_core::physics::Position;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
+use tungsten_core::workers;
 use tungsten_core::{
     DataRef, DataRegistry, Entity, EventQueue, Inspectable, MissingAsset, Plugin, Schedule,
     SpawnContext, Time, World, system,
@@ -35,7 +38,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows_with;
 use crate::foundation::lines::{Line, Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, check_at_use, value_f64};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
@@ -48,8 +51,9 @@ use crate::present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, LookEntry, LookHolders, LookState, describe_looks,
 };
 use crate::react::cues::{CueLoops, LOOP_FADE, LoopWant, Wanter};
-use crate::sim::SimState;
 use crate::sim::body::SavedSites;
+use crate::sim::pass::SimRuntime;
+use crate::sim::{SimClock, SimState};
 use crate::{TIME_EPSILON, count_down};
 
 /// [`EffectsPlugin`]'s system that counts effects down and lands their
@@ -912,7 +916,9 @@ impl Effect {
     /// advances in world time, ending at 0 and held at its max. A sim status
     /// takes no `decay`, duration, period, fuel, emission or payload, which
     /// count game seconds a skip never passes; [`with_hours`](Self::with_hours)
-    /// gives it a world-time duration.
+    /// gives it a world-time duration. Only a holder the sim runs takes one:
+    /// a request on a target with no `sim` component, or in a World with no
+    /// sim clock, is [`Applied::Ignored`], since nothing would move or end it.
     ///
     /// # Panics
     ///
@@ -1000,6 +1006,16 @@ impl Effect {
     #[must_use]
     pub fn is_sim_status(&self) -> bool {
         self.intensity.is_some_and(|intensity| intensity.sim)
+    }
+
+    /// Whether an instance of it leaves its holder's tick nothing to do
+    /// (redo 8.11, KP10): a sim status, which the sim moves, that no tag
+    /// holds and that shows no look, its own or a band's.
+    pub(crate) fn passes_quietly(&self) -> bool {
+        self.is_sim_status()
+            && self.suppressed_by.is_empty()
+            && self.look.is_none()
+            && self.bands.iter().all(|band| band.look.is_none())
     }
 
     /// A sim status's rate a world hour; `None` for any other effect.
@@ -2571,6 +2587,61 @@ impl PartialEq for CountSlot {
     }
 }
 
+/// The IDs of a holder's instances' entries as a 64-bit mask, a bit an ID
+/// by its hash ([`IdMask::bit`]; an effect in place has no ID and sets
+/// none), so a read by ID that misses the mask returns without a look at
+/// the instances or their IDs (the deep perf pass's P6). A cache of the
+/// instances: set at an instance's insert, rebuilt at a removal, never
+/// saved, compared or printed, so equal to every other, as [`CountToken`]
+/// is.
+#[derive(Clone, Copy, Default)]
+struct IdMask(u64);
+
+impl PartialEq for IdMask {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl IdMask {
+    /// The bit of the entry `id`: the top six bits of the `Fx` mix (a
+    /// rotate, an xor and a multiply a word) over its bytes.
+    #[inline]
+    fn bit(id: &str) -> u64 {
+        let mut hash = 0_u64;
+        for chunk in id.as_bytes().chunks(8) {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            hash = (hash.rotate_left(5) ^ u64::from_le_bytes(word))
+                .wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        1 << (hash >> 58)
+    }
+
+    /// The mask of `instances`.
+    fn of(instances: &[EffectInstance]) -> Self {
+        let mut mask = Self::default();
+        for instance in instances {
+            mask.add(&instance.effect);
+        }
+        mask
+    }
+
+    /// Adds the bit of `effect`'s ID, when it names an entry.
+    fn add(&mut self, effect: &DataRef<Effect>) {
+        if let Some(id) = effect.id() {
+            self.0 |= Self::bit(id);
+        }
+    }
+
+    /// Whether an instance of the entry `id` may be among those the mask
+    /// was made of: false is sure, true asks the instances.
+    #[inline]
+    fn may_hold(self, id: &str) -> bool {
+        self.0 != 0 && self.0 & Self::bit(id) != 0
+    }
+}
+
 /// As the derive printed it before the counting pass's mark joined the
 /// fields: the mark is left out, and no `..` stands in for it, so what a
 /// trace or a failed comparison prints is what it printed.
@@ -2809,7 +2880,10 @@ impl From<EffectInstance> for InstanceFields {
 }
 
 /// One granted tag's ownership: how many live instances grant it, and
-/// whether the entity carried it before the first did.
+/// whether the entity carried it before the first did, so the last
+/// instance leaves it on. A stat band of the sim's that granted it first
+/// and lets go while an instance holds it clears `prior`: the instances
+/// then take it off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Granted {
@@ -2873,10 +2947,14 @@ pub struct Effects {
     /// slot here was set under this token or is unread; a pass that finds
     /// another's token, or none, starts the holder's slots over.
     counted: CountToken,
+    /// The instances' IDs ([`IdMask`]): every instance joins through
+    /// [`resolve_with`] or a save and leaves through
+    /// [`remove_instance`](Self::remove_instance).
+    ids: IdMask,
 }
 
 /// As the derive printed it before the counting pass's token joined the
-/// fields: the token is left out.
+/// fields: the token and the ID mask are left out.
 #[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for Effects {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2912,6 +2990,7 @@ impl TryFrom<EffectsSave> for Effects {
         save.granted.sort_by(|a, b| a.tag.cmp(&b.tag));
         Ok(Self {
             pending: save.pending,
+            ids: IdMask::of(&save.instances),
             instances: save.instances,
             next_serial: save.next_serial,
             granted: save.granted,
@@ -2954,34 +3033,81 @@ impl Effects {
 
     /// The active instances, oldest first.
     pub fn instances(&self) -> impl Iterator<Item = &EffectInstance> {
+        #[cfg(test)]
+        self.check_ids();
         self.instances.iter()
     }
 
     /// Whether an instance of the entry `id` is active.
     #[must_use]
     pub fn has(&self, id: &str) -> bool {
-        self.instances
-            .iter()
-            .any(|instance| instance.effect.id() == Some(id))
+        self.of_id(id).is_some()
     }
 
     /// The stacks of the entry `id`'s instance; 0 without one.
     #[must_use]
     pub fn stacks(&self, id: &str) -> u32 {
-        self.instances
-            .iter()
-            .find(|instance| instance.effect.id() == Some(id))
-            .map_or(0, |instance| instance.stacks)
+        self.of_id(id).map_or(0, |instance| instance.stacks)
     }
 
     /// The intensity of the entry `id`'s instance, when it is a status's;
     /// `None` without one.
     #[must_use]
     pub fn intensity(&self, id: &str) -> Option<f32> {
-        self.instances
+        self.of_id(id).and_then(|instance| instance.intensity)
+    }
+
+    /// The first instance of the entry `id`: none, with no look at the
+    /// instances, when the ID misses the mask ([`IdMask`]).
+    #[inline]
+    fn of_id(&self, id: &str) -> Option<&EffectInstance> {
+        let found = if self.ids.may_hold(id) {
+            self.instances
+                .iter()
+                .find(|instance| instance.effect.id() == Some(id))
+        } else {
+            None
+        };
+        #[cfg(test)]
+        self.check_of_id(id, found);
+        found
+    }
+
+    /// Takes the instance at `at` off, the ID mask rebuilt from the
+    /// instances left.
+    fn remove_instance(&mut self, at: usize) -> EffectInstance {
+        let instance = self.instances.remove(at);
+        self.ids = IdMask::of(&self.instances);
+        instance
+    }
+
+    /// The reference for [`IdMask`] (`D-342`): the mask is the one the
+    /// instances make now, bit for bit.
+    #[cfg(test)]
+    fn check_ids(&self) {
+        assert_eq!(
+            self.ids.0,
+            IdMask::of(&self.instances).0,
+            "a stale effect-ID mask on {self:?}"
+        );
+    }
+
+    /// The reference for a read by ID: the mask is right, and the read
+    /// found the instance the walk without the mask finds.
+    #[cfg(test)]
+    fn check_of_id(&self, id: &str, found: Option<&EffectInstance>) {
+        self.check_ids();
+        let walked = self
+            .instances
             .iter()
-            .find(|instance| instance.effect.id() == Some(id))
-            .and_then(|instance| instance.intensity)
+            .find(|instance| instance.effect.id() == Some(id));
+        assert!(
+            match (found, walked) {
+                (Some(found), Some(walked)) => std::ptr::eq(found, walked),
+                (found, walked) => found.is_none() && walked.is_none(),
+            },
+            "the ID mask's read of `{id}` differs from the walk's on {self:?}"
+        );
     }
 
     /// The tags the instances grant, with their live granters.
@@ -3079,7 +3205,8 @@ pub enum Applied {
     /// The target carries a `blocked_by` tag.
     Blocked,
     /// The target is gone, despawning or dead, the effect's entry is
-    /// missing, or a status's first build is 0.
+    /// missing, a status's first build is 0, or a sim status meets a target
+    /// the sim does not run.
     Ignored,
 }
 
@@ -3410,6 +3537,39 @@ pub(crate) fn apply_apart_quietly(world: &mut World, request: &EffectRequest) ->
         Resolve {
             apart: true,
             quiet: true,
+            place: None,
+        },
+    )
+    .1
+}
+
+/// Where the instance numbered `serial` stands among `entity`'s: what
+/// [`apply_apart_quietly_at`] puts one back by.
+pub(crate) fn instance_place(world: &World, entity: Entity, serial: u64) -> Option<(u64, usize)> {
+    let at = world
+        .get::<Effects>(entity)?
+        .instances
+        .iter()
+        .position(|instance| instance.serial == serial)?;
+    Some((serial, at))
+}
+
+/// [`apply_apart_quietly`] in the place of an instance a restore's rebuild
+/// just ended: the new one takes `place`'s serial and stands where that one
+/// stood, and the holder's next serial stays as saved, so a status gained
+/// after a load is numbered, and draws, as in the run that saved.
+pub(crate) fn apply_apart_quietly_at(
+    world: &mut World,
+    request: &EffectRequest,
+    place: (u64, usize),
+) -> Option<u64> {
+    resolve_with(
+        world,
+        request,
+        Resolve {
+            apart: true,
+            quiet: true,
+            place: Some(place),
         },
     )
     .1
@@ -3436,7 +3596,7 @@ fn end_by_serial(world: &mut World, entity: Entity, serial: u64, quiet: bool) ->
     }
     let slot = world.get_mut::<Effects>(entity).unwrap();
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     if !quiet {
@@ -3466,7 +3626,7 @@ pub(crate) fn end_effect_at(
     }
     let slot = world.get_mut::<Effects>(entity).unwrap();
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     send_expired(world, entity, instance.effect.id().map(str::to_owned), true);
@@ -3537,7 +3697,7 @@ pub(crate) fn sim_take(world: &mut World, entity: Entity, serial: u64) -> Option
         .iter()
         .position(|instance| instance.serial == serial)?;
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     let source = band_source(world, entity, serial);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
@@ -3636,6 +3796,62 @@ pub(crate) fn sim_mirror(world: &mut World, entity: Entity, serial: u64, x: f64)
         place_modifiers(world, entity, &effect, &effects.instances[i], false);
     }
     put_back(world, entity, effects);
+}
+
+/// What [`sim_mirror`] writes on a holder without a body whose rows are
+/// out of the World (the sim pass's systems fork), its definitions found
+/// by `definition` and `curve_of`: `Ok(Some((i, mirror, factor)))` for
+/// instance `i`, `Ok(None)` when it writes nothing, `Err(())` when it would
+/// place the instance's lines again, which the serial pass runs.
+pub(crate) fn mirror_own<'a>(
+    effects: &'a Effects,
+    stats: &Stats,
+    tags: Option<&Tags>,
+    definition: impl FnOnce(&'a DataRef<Effect>) -> Option<&'a Effect>,
+    curve_of: impl FnOnce(&'a DataRef<Curve>) -> Option<&'a Curve>,
+    serial: u64,
+    x: f64,
+) -> Result<Option<(usize, f32, f32)>, ()> {
+    let Some(i) = effects
+        .instances
+        .iter()
+        .position(|instance| instance.serial == serial)
+    else {
+        return Ok(None);
+    };
+    let mirror = x as f32;
+    if mirror.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return Ok(None);
+    }
+    let instance = &effects.instances[i];
+    let Some(effect) = definition(&instance.effect) else {
+        return Ok(None);
+    };
+    let factor = factor_with(effect, mirror, curve_of);
+    let strength = holder_factor_own(
+        stats,
+        tags,
+        StatId::STATUS_STRENGTH,
+        instance.effect.id(),
+        &instance.granted,
+    );
+    let lined = effect.has_lines() || !instance.lines.is_empty();
+    let place = lined
+        && ((factor != instance.factor && effect.scales(Scaled::scales_modifiers))
+            || strength.is_some());
+    if place {
+        return Err(());
+    }
+    Ok(Some((i, mirror, factor)))
+}
+
+/// Writes [`mirror_own`]'s answer on instance `i`.
+pub(crate) fn mirror_write(effects: &mut Effects, i: usize, mirror: f32, factor: f32) {
+    let instance = &mut effects.instances[i];
+    instance.intensity = Some(mirror);
+    instance.factor = factor;
+    #[cfg(test)]
+    effects.check_ids();
 }
 
 /// Brings `entity`'s sim status instance numbered `serial` to `reached`
@@ -3763,7 +3979,7 @@ pub(crate) fn consume_at(
         put_back(world, entity, effects);
         return true;
     }
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     expire(world, entity, &instance, depth);
@@ -4225,6 +4441,8 @@ const NO_RESTORE: &str = "the target has no Stats with the restore's stat and it
 const SUPPRESSED: &str = "the target carries a suppressing tag";
 const NO_BUILD: &str = "the status builds no intensity";
 const NO_FUEL: &str = "the holder has no Stats with the fuel's stat";
+const NO_SIM: &str = "the effect is a sim status and the sim does not run the target";
+const NO_DELTA: &str = "the sim takes no amount on the restore's stat, a derived one";
 
 /// Traces why `request`'s work on `target` did not run.
 fn skip(world: &mut World, target: Entity, action: &'static str, why: &'static str) {
@@ -4255,8 +4473,18 @@ fn curve_of<'a>(world: &'a World, curve: &'a DataRef<Curve>) -> Option<&'a Curve
 /// The factor `effect` takes at `scale`: its curve there, 1 without a
 /// curve, never below 0.
 pub(crate) fn factor_of(world: &World, effect: &Effect, scale: f32) -> f32 {
+    factor_with(effect, scale, |curve| curve_of(world, curve))
+}
+
+/// [`factor_of`], its curve found by `curve_of` (the sim pass's systems
+/// fork reads the round's definitions, not the World's).
+pub(crate) fn factor_with<'a>(
+    effect: &'a Effect,
+    scale: f32,
+    curve_of: impl FnOnce(&'a DataRef<Curve>) -> Option<&'a Curve>,
+) -> f32 {
     effect.scale.as_ref().map_or(1.0, |(curve, _)| {
-        curve_of(world, curve).map_or(1.0, |curve| curve.at(scale).max(0.0))
+        curve_of(curve).map_or(1.0, |curve| curve.at(scale).max(0.0))
     })
 }
 
@@ -4312,11 +4540,6 @@ pub(crate) fn holder_factor_at(
         return None;
     }
     let tags = world.get::<Tags>(holder);
-    let (min, max) = stats
-        .bounds_id(factor)
-        .map_or((0.0, f64::INFINITY), |(lo, hi)| {
-            (f64::from(lo), f64::from(hi))
-        });
     // A sited instance reads at its site, with the site's tags (redo 8.9).
     let site = match at {
         FactorAt::Holder => None,
@@ -4326,7 +4549,51 @@ pub(crate) fn holder_factor_at(
     let site_tags = site.map_or(&[][..], |site| {
         crate::sim::body::site_tags(world, holder, site)
     });
-    Some(with_status_name(id, |name| {
+    Some(holder_factor_rows(
+        stats, tags, factor, id, granted, site, site_tags,
+    ))
+}
+
+/// [`holder_factor_at`] for a holder without a body, whose rows are out of
+/// the World (the sim pass's systems fork): its instances sit at no site.
+pub(crate) fn holder_factor_own(
+    stats: &Stats,
+    tags: Option<&Tags>,
+    factor: StatId,
+    id: Option<&str>,
+    granted: &[String],
+) -> Option<f64> {
+    if stats.get_id(factor).is_none() && !stats.has_lines_id(factor) {
+        return None;
+    }
+    Some(holder_factor_rows(
+        stats,
+        tags,
+        factor,
+        id,
+        granted,
+        None,
+        &[],
+    ))
+}
+
+/// [`holder_factor_at`]'s read once the holder has the stat or a line on
+/// it: over the holder's `stats` and `tags`, at `site` with its tags.
+fn holder_factor_rows(
+    stats: &Stats,
+    tags: Option<&Tags>,
+    factor: StatId,
+    id: Option<&str>,
+    granted: &[String],
+    site: Option<&str>,
+    site_tags: &[String],
+) -> f64 {
+    let (min, max) = stats
+        .bounds_id(factor)
+        .map_or((0.0, f64::INFINITY), |(lo, hi)| {
+            (f64::from(lo), f64::from(hi))
+        });
+    with_status_name(id, |name| {
         let none: &[String] = &[];
         let context = [
             name.map_or(TagSet::Names(none), TagSet::Name),
@@ -4339,7 +4606,7 @@ pub(crate) fn holder_factor_at(
             None => read,
         };
         value_f64(&stats.sums_id_or(factor, &read, 1.0), min, max)
-    }))
+    })
 }
 
 /// Where a holder-side factor is read (redo 8.9): at the holder, at a site
@@ -4401,6 +4668,9 @@ fn times(value: f32, factor: Option<f64>) -> f32 {
 
 /// Puts `effects` back on `entity`.
 fn put_back(world: &mut World, entity: Entity, effects: Effects) {
+    // Each change to a holder's instances ends here: its ID mask is right.
+    #[cfg(test)]
+    effects.check_ids();
     match world.get_mut::<Effects>(entity) {
         Some(slot) => *slot = effects,
         None => world.insert(entity, effects),
@@ -4485,14 +4755,7 @@ fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f6
             skip(world, target, "restore", NO_RESTORE);
             return;
         };
-        let cap = f64::from(cap);
-        if settled >= cap {
-            return;
-        }
-        let raised = (settled + f64::from(restore.amount) * factor)
-            .min(cap)
-            .min(f64::from(f32::MAX));
-        crate::sim::add_delta(world, target, &restore.stat, raised - settled);
+        raise_settled(world, target, restore, factor, settled, cap);
         return;
     }
     let Some(stats) = world.get_mut::<Stats>(target) else {
@@ -4512,6 +4775,28 @@ fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f6
     stats.set_base(&restore.stat, raised as f32);
 }
 
+/// [`restore_stat`]'s raise of a stat the sim owns, from its `settled`
+/// value up to `cap`: a delta now, which is a sim event of `target`'s.
+fn raise_settled(
+    world: &mut World,
+    target: Entity,
+    restore: &Restore,
+    factor: f64,
+    settled: f64,
+    cap: f32,
+) {
+    let cap = f64::from(cap);
+    if settled >= cap {
+        return;
+    }
+    let raised = (settled + f64::from(restore.amount) * factor)
+        .min(cap)
+        .min(f64::from(f32::MAX));
+    if !crate::sim::add_delta(world, target, &restore.stat, raised - settled) {
+        skip(world, target, "restore", NO_DELTA);
+    }
+}
+
 /// Lands `count` of `instance`'s restore payloads on `target` at once, when
 /// its effect has a restore.
 fn restore_instance(world: &mut World, target: Entity, instance: &EffectInstance, count: u32) {
@@ -4524,6 +4809,25 @@ fn restore_instance(world: &mut World, target: Entity, instance: &EffectInstance
         return;
     };
     restore_stat(world, target, &restore, factor * f64::from(count));
+}
+
+/// `count` of `instance`'s restore payloads as one landing on a stat the sim
+/// owns, for [`raise_settled`]: the restore, its factor and the cap as it
+/// reads now. `None` for any other restore, which lands at once.
+fn sim_restore(
+    world: &World,
+    target: Entity,
+    instance: &EffectInstance,
+    count: u32,
+) -> Option<(Restore, f64, f32)> {
+    let effect = definition(world, &instance.effect)?;
+    let restore = effect.restore.restore()?;
+    if !crate::sim::pass::simulated(world, target, &restore.stat) {
+        return None;
+    }
+    let cap = world.get::<Stats>(target)?.get(&restore.max)?;
+    let factor = effect.payload_factor(instance.factor) * f64::from(count);
+    Some((restore.clone(), factor, cap))
 }
 
 /// Whether `entity` carries a tag that holds `instance`'s effect.
@@ -4673,7 +4977,8 @@ fn grant(
 }
 
 /// Gives back `tags`, one grant each: a tag leaves the entity when no
-/// instance grants it any more and the entity did not carry it before.
+/// instance and no stat band of the sim's grants it any more and the entity
+/// did not carry it before.
 fn release_tags(world: &mut World, target: Entity, granted: &mut Vec<Granted>, tags: &[String]) {
     for tag in tags {
         let Ok(at) = granted.binary_search_by(|row| row.tag.as_str().cmp(tag)) else {
@@ -4686,13 +4991,36 @@ fn release_tags(world: &mut World, target: Entity, granted: &mut Vec<Granted>, t
         }
         let prior = row.prior;
         granted.remove(at);
-        if !prior && let Some(carried) = world.get_mut::<Tags>(target) {
+        // A tag a stat band of the sim's still grants stays, the band's to
+        // take off.
+        if !prior
+            && !crate::sim::pass::takes_over_grant(world, target, tag)
+            && let Some(carried) = world.get_mut::<Tags>(target)
+        {
             carried.remove(tag);
         }
     }
     if !tags.is_empty() {
         crate::sim::pass::mark(world, target);
     }
+}
+
+/// Whether an instance on `entity` still grants `tag`, asked by the sim
+/// giving back a stat band's grant of a tag the entity did not carry
+/// before: the tag then stays, and the effects' row is the one that takes
+/// it off.
+pub(crate) fn takes_over_grant(world: &mut World, entity: Entity, tag: &str) -> bool {
+    let Some(effects) = world.get_mut::<Effects>(entity) else {
+        return false;
+    };
+    let Ok(at) = effects
+        .granted
+        .binary_search_by(|row| row.tag.as_str().cmp(tag))
+    else {
+        return false;
+    };
+    effects.granted[at].prior = false;
+    true
 }
 
 /// Takes `instance` off `target`: its modifiers by source, and each tag on
@@ -4769,18 +5097,21 @@ pub(crate) fn built(prior: f32, amount: f32, status_effect: f32, max: f32) -> f3
 
 /// How a request resolves: `apart` never finds an instance already there,
 /// so each makes its own; `quiet` sends no [`EffectApplied`] and traces
-/// nothing. The queued path sets neither, so an [`EffectInstance`] needs no
-/// field for them.
+/// nothing; `place` gives a new instance a serial and an index an ended
+/// one left, where it otherwise takes the holder's next and goes last. The
+/// queued path sets none, so an [`EffectInstance`] needs no field for them.
 #[derive(Debug, Clone, Copy, Default)]
 struct Resolve {
     apart: bool,
     quiet: bool,
+    place: Option<(u64, usize)>,
 }
 
 impl Resolve {
     const APART: Self = Self {
         apart: true,
         quiet: false,
+        place: None,
     };
 }
 
@@ -4821,6 +5152,12 @@ fn resolve_with(
         skipped(world, BLOCKED);
         return (Applied::Blocked, None);
     }
+    // A sim status moves and ends by its holder's span: a target the sim
+    // does not run would carry it unmoved for good.
+    if effect.is_sim_status() && !crate::sim::pass::holds(world, target) {
+        skipped(world, NO_SIM);
+        return (Applied::Ignored, None);
+    }
     let status_effect = status_effect_of(world, request);
     // A sited request on a holder with a body keeps an instance of its own
     // at its site; on one without, it lands unsited (redo 8.9).
@@ -4834,9 +5171,10 @@ fn resolve_with(
     } else {
         find_keyed(world, target, &request.effect, request.site, false)
     };
-    // A sim status on a holder lives in the holder's span, built in `f64`
-    // from the span's value, never from its mirror (redo 8.9).
-    let sim = effect.is_sim_status() && crate::sim::pass::holds(world, target);
+    // A sim status lives in its holder's span, built in `f64` from the
+    // span's value, never from its mirror (redo 8.9); no other target
+    // came this far.
+    let sim = effect.is_sim_status();
     let (prior_serial, prior_granted) = existing.map_or((None, &[][..]), |at| {
         let instance = &world.get::<Effects>(target).unwrap().instances[at];
         (Some(instance.serial), instance.granted.as_slice())
@@ -4950,12 +5288,22 @@ fn resolve_with(
         instances,
         next_serial,
         granted,
+        ids,
         ..
     } = &mut effects;
     let (outcome, stacks, made) = match existing {
         None => {
-            let serial = *next_serial;
-            *next_serial += 1;
+            let serial = if let Some((serial, _)) = mode.place {
+                debug_assert!(
+                    instances.iter().all(|held| held.serial != serial),
+                    "a placed instance takes a serial an ended one left"
+                );
+                serial
+            } else {
+                let serial = *next_serial;
+                *next_serial += 1;
+                serial
+            };
             let mut instance = EffectInstance {
                 effect: request.effect.clone(),
                 source: request.source,
@@ -4992,7 +5340,11 @@ fn resolve_with(
                     request.depth,
                 );
             }
-            instances.push(instance);
+            ids.add(&instance.effect);
+            match mode.place {
+                Some((_, at)) => instances.insert(at.min(instances.len()), instance),
+                None => instances.push(instance),
+            }
             (Applied::Applied, 1, Some(serial))
         }
         Some(at) => {
@@ -5169,13 +5521,15 @@ const COUNTING_ID: usize = 48;
 /// effects pays its read of them in none of its slower frames.
 const COUNTING_REST: u8 = 31;
 
-/// One `effects` entry [`Counting`] knows: its ID's bytes, in place, and
-/// whether it only counts.
+/// One `effects` entry [`Counting`] knows: its ID's bytes, in place,
+/// whether it only counts and whether it passes quietly
+/// ([`Effect::passes_quietly`]).
 #[derive(Clone, Copy)]
 struct Known {
     id: [u8; COUNTING_ID],
     len: usize,
     counts: bool,
+    quiet: bool,
 }
 
 /// Which `effects` entries only count their time down
@@ -5195,6 +5549,11 @@ struct Known {
 struct Counting {
     known: Vec<Known>,
     token: std::sync::Arc<()>,
+    /// The registry's stamp at the last refresh, and whether an ID joined
+    /// since: either reads the entries again at the next step's start, for
+    /// [`Ticker::quiet`], which reads them every step (redo 8.11, KP10).
+    stamp: Option<DataStamp>,
+    unread: bool,
 }
 
 impl Default for Counting {
@@ -5202,6 +5561,8 @@ impl Default for Counting {
         Self {
             known: Vec::with_capacity(COUNTING_CAP),
             token: std::sync::Arc::new(()),
+            stamp: None,
+            unread: false,
         }
     }
 }
@@ -5211,11 +5572,23 @@ impl Counting {
     fn refresh(&mut self, world: &World) {
         let data = world.get_resource::<DataRegistry>();
         for known in &mut self.known {
-            known.counts = std::str::from_utf8(&known.id[..known.len])
+            let effect = std::str::from_utf8(&known.id[..known.len])
                 .ok()
-                .and_then(|id| data?.get::<Effect>(id))
-                .is_some_and(Effect::only_counts);
+                .and_then(|id| data?.get::<Effect>(id));
+            known.counts = effect.is_some_and(Effect::only_counts);
+            known.quiet = effect.is_some_and(Effect::passes_quietly);
         }
+        self.stamp = data.map(|data| data.stamp().clone());
+        self.unread = false;
+    }
+
+    /// Whether the registry changed or an ID joined since the last refresh.
+    fn stale(&self, world: &World) -> bool {
+        self.unread
+            || world
+                .get_resource::<DataRegistry>()
+                .map(DataRegistry::stamp)
+                != self.stamp.as_ref()
     }
 
     /// Whether `instance`'s effect only counts down; false for an ID not
@@ -5242,9 +5615,11 @@ impl Counting {
                     id: [0; COUNTING_ID],
                     len: id.len(),
                     counts: false,
+                    quiet: false,
                 };
                 known.id[..id.len()].copy_from_slice(id);
                 self.known.push(known);
+                self.unread = true;
                 (self.known.len() - 1, false)
             }
             None => return false,
@@ -5263,21 +5638,16 @@ impl Counting {
     /// compiler inlined [`definition`] through the full step's code, which
     /// cost the steps of effects that do tick (02's `spread`, its
     /// `effect_tick` p95 1.36 to 1.45 ms).
+    ///
+    /// A holder of this pass whose IDs the known entries hold counts through
+    /// [`count_known`], the body a forked chunk runs ([`count_rows`]); a
+    /// holder to claim or an ID to add takes the rest, which writes them.
     #[inline(never)]
     fn count_down(&mut self, effects: &mut Effects, dt: f32) -> bool {
-        // The instances' places are this pass's only under its token: a
-        // holder from another pass, or one no pass has read, starts over.
-        let ours = effects
-            .counted
-            .0
-            .as_ref()
-            .is_some_and(|token| std::sync::Arc::ptr_eq(token, &self.token));
-        if !ours {
-            for instance in &mut effects.instances {
-                instance.slot = CountSlot(0);
-            }
-            effects.counted = CountToken(Some(std::sync::Arc::clone(&self.token)));
+        if let Some(plain) = count_known(&self.known, &self.token, effects, dt) {
+            return plain;
         }
+        self.claim(effects);
         let plain = effects.pending.is_empty()
             && effects.instances.iter_mut().all(|instance| {
                 instance.period_left.is_none()
@@ -5296,6 +5666,309 @@ impl Counting {
         }
         plain
     }
+
+    /// Makes `effects`' holder this pass's: the instances' places are this
+    /// pass's only under its token, so a holder from another pass, or one
+    /// no pass has read, starts over.
+    fn claim(&self, effects: &mut Effects) {
+        let ours = effects
+            .counted
+            .0
+            .as_ref()
+            .is_some_and(|token| std::sync::Arc::ptr_eq(token, &self.token));
+        if !ours {
+            for instance in &mut effects.instances {
+                instance.slot = CountSlot(0);
+            }
+            effects.counted = CountToken(Some(std::sync::Arc::clone(&self.token)));
+        }
+    }
+
+    /// Whether each of `effects`' instances passes quietly
+    /// ([`Effect::passes_quietly`]) by its known entry (redo 8.11, KP10),
+    /// its place found as [`Self::counts`] finds it: an ID that joins the
+    /// known ones does not until the next step's refresh reads it, and an
+    /// effect in place is read itself.
+    fn all_quiet(&mut self, effects: &mut Effects) -> bool {
+        if let Some(quiet) = known_quiet(&self.known, &self.token, effects) {
+            return quiet;
+        }
+        self.claim(effects);
+        effects.instances.iter_mut().all(|instance| {
+            if instance.slot.0 == 0 {
+                self.counts(instance);
+            }
+            match usize::from(instance.slot.0).checked_sub(1) {
+                Some(place) => self.known[place].quiet,
+                None => instance
+                    .effect
+                    .as_inline()
+                    .is_some_and(Effect::passes_quietly),
+            }
+        })
+    }
+}
+
+/// Whether `effects`' holder is the pass's of `token`: its instances'
+/// places hold only under that token ([`Counting::claim`]).
+#[inline]
+fn ours(effects: &Effects, token: &std::sync::Arc<()>) -> bool {
+    effects
+        .counted
+        .0
+        .as_ref()
+        .is_some_and(|held| std::sync::Arc::ptr_eq(held, token))
+}
+
+/// [`Counting::counts`] against `known` as it stands: `None` where `counts`
+/// would add `instance`'s ID to the known entries; the place set where the
+/// ID is found, as `counts` sets it.
+#[inline]
+fn known_counts(known: &[Known], instance: &mut EffectInstance) -> Option<bool> {
+    if let Some(place) = usize::from(instance.slot.0).checked_sub(1) {
+        return Some(known[place].counts);
+    }
+    let Some(id) = instance.effect.id() else {
+        return Some(instance.effect.as_inline().is_some_and(Effect::only_counts));
+    };
+    let id = id.as_bytes();
+    match known.iter().position(|known| &known.id[..known.len] == id) {
+        Some(place) => {
+            // `COUNTING_CAP` places, each plus one, fit a byte.
+            instance.slot = CountSlot(place as u8 + 1);
+            Some(known[place].counts)
+        }
+        None if known.len() < COUNTING_CAP && id.len() <= COUNTING_ID => None,
+        None => Some(false),
+    }
+}
+
+/// [`Counting::count_down`] for a holder of the pass of `token` against
+/// `known` as it stands: `None`, with the holder's time untouched, where the
+/// pass would claim the holder or add an ID. A deferred holder has set only
+/// places the pass sets too, so the pass's redo reads them back unchanged.
+/// One body for the pass and its forked chunks, so a holder counts alike on
+/// every thread.
+#[inline]
+fn count_known(
+    known: &[Known],
+    token: &std::sync::Arc<()>,
+    effects: &mut Effects,
+    dt: f32,
+) -> Option<bool> {
+    if !ours(effects, token) {
+        return None;
+    }
+    let mut unread = false;
+    let plain = effects.pending.is_empty()
+        && effects.instances.iter_mut().all(|instance| {
+            instance.period_left.is_none()
+                && instance.emit_left.is_none()
+                && instance
+                    .left
+                    .is_none_or(|left| dt <= 0.0 || count_down(left, dt) > 0.0)
+                && known_counts(known, instance).unwrap_or_else(|| {
+                    unread = true;
+                    false
+                })
+        });
+    if unread {
+        return None;
+    }
+    if plain && dt > 0.0 {
+        for instance in &mut effects.instances {
+            if let Some(left) = &mut instance.left {
+                *left = count_down(*left, dt);
+            }
+        }
+    }
+    Some(plain)
+}
+
+/// [`Counting::all_quiet`] for a holder of the pass of `token` against
+/// `known` as it stands, writing nothing: `None` where the pass would claim
+/// the holder or read an instance's ID. One body for the walk and the
+/// forked verdicts ([`verdict_of`]).
+#[inline]
+fn known_quiet(known: &[Known], token: &std::sync::Arc<()>, effects: &Effects) -> Option<bool> {
+    if !ours(effects, token) {
+        return None;
+    }
+    for instance in &effects.instances {
+        let quiet = match usize::from(instance.slot.0).checked_sub(1) {
+            Some(place) => known[place].quiet,
+            None if instance.effect.id().is_some() => return None,
+            None => instance
+                .effect
+                .as_inline()
+                .is_some_and(Effect::passes_quietly),
+        };
+        if !quiet {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+/// Holders a forked count-down chunk takes (about 70 ns a holder: some 18 µs
+/// a chunk) and the fewest that fork (`D-311`'s map workers, through a
+/// column lease).
+const COUNT_CHUNK: usize = 256;
+const COUNT_MIN: usize = 1_024;
+
+/// The count-down's lease: each holder's own `Effects`, written in place.
+type Holders = (Entity, &'static mut Effects);
+
+/// What a forked count-down reads besides its rows: the known entries,
+/// moved in and given back, the pass's token, the step's time and the
+/// stopped holders.
+struct CountShare {
+    known: Vec<Known>,
+    token: std::sync::Arc<()>,
+    dt: f32,
+    stopped: Stopped,
+}
+
+/// A holder a forked count-down did not count, in row order: one that takes
+/// the full step, or one the pass counts again in place, as it claims it or
+/// adds an ID.
+#[derive(Clone, Copy)]
+enum NotCounted {
+    Full(Entity),
+    Redo(Entity),
+}
+
+/// A chunk of the count-down: each row as the pass's own loop counts it,
+/// against the known entries as the step began.
+fn count_rows(share: &CountShare, rows: LeaseRows<'_, Holders>, out: &mut Vec<NotCounted>) {
+    for (entity, effects) in rows {
+        if share.stopped.has(entity) {
+            out.push(NotCounted::Full(entity));
+            continue;
+        }
+        match count_known(&share.known, &share.token, effects, share.dt) {
+            Some(true) => {}
+            Some(false) => out.push(NotCounted::Full(entity)),
+            None => out.push(NotCounted::Redo(entity)),
+        }
+    }
+}
+
+/// Holders a chunk of quiet verdicts takes and the fewest that fork.
+const VERDICT_CHUNK: usize = 256;
+const VERDICT_MIN: usize = 1_024;
+
+/// The quiet verdicts' lease: each holder's own `Effects` and sim state,
+/// read.
+type Verdicted = (Entity, &'static Effects, Option<&'static SimState>);
+
+/// What a chunk of verdicts reads besides its rows: the known entries,
+/// moved in and given back, the pass's token and the step's sim time.
+struct VerdictShare {
+    known: Vec<Known>,
+    token: std::sync::Arc<()>,
+    sim: SimNow,
+}
+
+/// What [`Ticker::quiet`] answers for a holder, found from its own rows
+/// before the walk: `Live` where it would write (a claim, an ID's place) and
+/// must run itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verdict {
+    Live,
+    /// `None`: the full step.
+    Full,
+    /// `Some(false)`.
+    Quiet,
+    /// `Some(true)`: quiet, its settle would check the sim's table.
+    Settles,
+}
+
+/// [`Ticker::quiet`]'s answer for one holder from its own rows, writing
+/// nothing.
+fn verdict_of(
+    share: &VerdictShare,
+    entity: Entity,
+    effects: &Effects,
+    state: Option<&SimState>,
+) -> Verdict {
+    if !effects.pending.is_empty() {
+        return Verdict::Full;
+    }
+    match known_quiet(&share.known, &share.token, effects) {
+        None => Verdict::Live,
+        Some(false) => Verdict::Full,
+        Some(true) => match (share.sim.now, state) {
+            (Some(now), Some(state)) if share.sim.in_process != Some(entity) => {
+                if state.due().is_some_and(|due| due <= now) {
+                    Verdict::Full
+                } else {
+                    Verdict::Settles
+                }
+            }
+            _ => Verdict::Quiet,
+        },
+    }
+}
+
+/// A chunk of verdicts, each with its holder's slot index.
+fn verdict_rows(
+    share: &VerdictShare,
+    rows: LeaseRows<'_, Verdicted>,
+    out: &mut Vec<(u32, Verdict)>,
+) {
+    for (entity, effects, state) in rows {
+        out.push((entity.id(), verdict_of(share, entity, effects, state)));
+    }
+}
+
+/// The sim's time and the holder it processes, read once a step for
+/// [`Ticker::quiet`] (redo 8.11, KP10) as the sim's settle reads them:
+/// abstract mode's stamp, else the clock's now. The tick runs outside the
+/// pass's events and its stamped writes, which put both back as they
+/// leave, so neither moves while it runs; the kit's tests check each read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SimNow {
+    now: Option<u64>,
+    in_process: Option<Entity>,
+}
+
+impl SimNow {
+    fn of(world: &World) -> Self {
+        let runtime = world.get_resource::<SimRuntime>();
+        Self {
+            now: world.get_resource::<SimClock>().map(|clock| {
+                runtime
+                    .and_then(|runtime| runtime.stamp)
+                    .unwrap_or_else(|| clock.now())
+            }),
+            in_process: runtime.and_then(|runtime| runtime.in_process),
+        }
+    }
+}
+
+/// A test's switch (redo 8.11, KP10): every holder takes the full step, the
+/// reference [`Ticker::quiet`] is compared with on a second World.
+#[cfg(test)]
+pub(crate) struct NoQuiet;
+
+/// A test's control (redo 8.11, KP10): [`Ticker::quiet`] passes over a
+/// holder that is due, as if its sim state were not.
+#[cfg(test)]
+pub(crate) struct QuietWhenDue;
+
+/// A test's count of the holders [`Ticker::quiet`] passed over.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct QuietSeen(pub(crate) usize);
+
+/// A test's counts of the walk's verdicts: those it trusted, and the walks
+/// whose verdicts forked.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct VerdictsTrusted {
+    pub(crate) trusted: usize,
+    pub(crate) forked: usize,
 }
 
 /// [`EFFECT_TICK`]'s state between steps, kept so a step allocates nothing
@@ -5308,6 +5981,8 @@ struct Ticker {
     rest: u8,
     met: usize,
     entities: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     payloads: Vec<Payload>,
     expired: Vec<EffectInstance>,
     /// The instances held last step and this step, as (entity, serial)
@@ -5324,6 +5999,12 @@ struct Ticker {
     /// Each running look's sound want: its holder, serial, sound ID and
     /// whether this step kept it.
     sounds: Vec<(Entity, u64, String, bool)>,
+    /// A forked count-down's holders it did not count, in row order.
+    not_counted: Vec<NotCounted>,
+    /// The quiet walk's forked verdicts, by entity slot, and the fork's
+    /// outputs before they are placed.
+    verdicts: Vec<Verdict>,
+    found: Vec<(u32, Verdict)>,
 }
 
 impl Ticker {
@@ -5336,6 +6017,11 @@ impl Ticker {
     /// after a run that found under an eighth it sits out
     /// [`COUNTING_REST`] steps, or until the holders grow by an eighth,
     /// and every holder takes the full step meanwhile, to the same end.
+    /// The known entries are also read again at a step's start when the
+    /// registry changed or an ID joined them. In a World with sim holders,
+    /// a holder whose step would change nothing is passed over
+    /// ([`Self::quiet`], redo 8.11, KP10): the sim's table is checked once
+    /// for the step when any such holder's settle would have checked it.
     fn run(&mut self, world: &mut World) {
         let dt = world
             .get_resource::<Time>()
@@ -5345,7 +6031,7 @@ impl Ticker {
             holders.0.clear();
         }
         let asking = self.rest == 0;
-        if asking {
+        if asking || self.counting.stale(world) {
             self.counting.refresh(world);
         }
         self.entities.clear();
@@ -5353,12 +6039,16 @@ impl Ticker {
         // A stopped holder's instances wait: it takes the full tick with no
         // time, which still queues its pending effects and lists its looks.
         let stopped = Stopped::of(world);
-        for (entity, effects) in world.query_mut::<(Entity, &mut Effects)>() {
-            holders += 1;
-            if asking && !stopped.has(entity) && self.counting.count_down(effects, dt) {
-                counted += 1;
-            } else {
-                self.entities.push(entity);
+        if asking && workers::lease_forks::<Holders, ()>(world, COUNT_CHUNK, COUNT_MIN) {
+            (holders, counted) = self.count_forked(world, dt, &stopped);
+        } else {
+            for (entity, effects) in world.query_mut::<(Entity, &mut Effects)>() {
+                holders += 1;
+                if asking && !stopped.has(entity) && self.counting.count_down(effects, dt) {
+                    counted += 1;
+                } else {
+                    self.entities.push(entity);
+                }
             }
         }
         if asking {
@@ -5378,12 +6068,49 @@ impl Ticker {
             self.entities.reserve_exact(room - self.entities.len());
         }
         let order = order_of(world);
-        self.entities.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.entities, &mut self.keys);
         let entities = std::mem::take(&mut self.entities);
         let present = Present::of(world);
-        for &entity in &entities {
+        // A quiet holder's step would change nothing: its settle's check of
+        // the sim's table alone runs, once a step (redo 8.11, KP10). Only a
+        // World with sim holders asks, where they are the many: elsewhere
+        // the check would only add to each holder's step (02's `spread`).
+        let sim = present.sim.then(|| SimNow::of(world));
+        // Forked verdicts hold until the walk's first full step: before it
+        // the walk writes only a live holder's own `Effects`, the known
+        // entries' tail and the sim's table, which no verdict reads.
+        let mut trusted = sim.is_some_and(|sim| self.fork_verdicts(world, sim, entities.len()));
+        let judged = trusted;
+        let mut first_full = None;
+        let mut table = false;
+        for (at, &entity) in entities.iter().enumerate() {
             let dt = if stopped.has(entity) { 0.0 } else { dt };
-            self.tick_entity(world, entity, dt, present);
+            let answer = match sim {
+                Some(sim) if trusted => self.trusted_quiet(world, entity, sim),
+                Some(sim) => self.quiet(world, entity, sim),
+                None => None,
+            };
+            if let Some(settles) = answer {
+                if settles && !table {
+                    crate::sim::pass::ensure_table(world);
+                    table = true;
+                }
+            } else {
+                // The walk's first full step: no verdict holds past it.
+                if trusted {
+                    trusted = false;
+                    first_full = Some(at);
+                }
+                self.tick_entity(world, entity, dt, present);
+            }
+        }
+        if judged {
+            log::debug!(
+                target: "effect_verdicts",
+                "{} holders walked, verdicts trusted for {}",
+                entities.len(),
+                first_full.unwrap_or(entities.len())
+            );
         }
         self.entities = entities;
         if !(self.lights.is_empty() && self.sounds.is_empty()) {
@@ -5395,6 +6122,184 @@ impl Ticker {
             std::mem::swap(&mut self.suppressed, &mut self.suppressed_now);
             self.suppressed_now.clear();
         }
+    }
+
+    /// The count-down pass forked over the holders' own `Effects` on the
+    /// World's map workers, in the pass's order (the query's): a holder
+    /// counts in place on any thread, against the known entries as the step
+    /// began; one the pass would claim or whose ID it would add is counted
+    /// again here, in row order, as are the pass's writes of the known
+    /// entries; the rest join the walk in row order. The holders and the
+    /// counted ones. Out of line, as [`Counting::count_down`] is: it runs once
+    /// a step, and [`Self::run`] stays the size it was.
+    #[inline(never)]
+    fn count_forked(&mut self, world: &mut World, dt: f32, stopped: &Stopped) -> (usize, usize) {
+        let holders = workers::lease_len::<Holders, ()>(world);
+        let share = CountShare {
+            known: std::mem::take(&mut self.counting.known),
+            token: std::sync::Arc::clone(&self.counting.token),
+            dt,
+            stopped: stopped.clone(),
+        };
+        let mut not_counted = std::mem::take(&mut self.not_counted);
+        let share = workers::lease_map::<Holders, (), _, _>(
+            world,
+            share,
+            COUNT_CHUNK,
+            COUNT_MIN,
+            &mut not_counted,
+            count_rows,
+        );
+        self.counting.known = share.known;
+        let mut redone = 0_usize;
+        for row in not_counted.drain(..) {
+            match row {
+                NotCounted::Full(entity) => self.entities.push(entity),
+                NotCounted::Redo(entity) => {
+                    redone += 1;
+                    let effects = world
+                        .get_mut::<Effects>(entity)
+                        .expect("a holder the lease lent");
+                    if !self.counting.count_down(effects, dt) {
+                        self.entities.push(entity);
+                    }
+                }
+            }
+        }
+        self.not_counted = not_counted;
+        let counted = holders - self.entities.len();
+        log::debug!(
+            target: "effect_countdown",
+            "{holders} holders forked, {counted} counted, {redone} counted again in place"
+        );
+        (holders, counted)
+    }
+
+    /// Every holder's [`Verdict`] for the walk, forked over its own rows on
+    /// the World's map workers and placed by entity slot; whether the walk
+    /// trusts them. A walk of `walked` holders under the minimum, or no
+    /// workers, and the walk checks each holder itself, as before. The test
+    /// build takes the verdicts at every walk, in place where they do not
+    /// fork, so each kit test's walk checks every verdict it trusts
+    /// ([`Self::trusted_quiet`]). Out of line, as [`Self::count_forked`] is.
+    #[inline(never)]
+    fn fork_verdicts(&mut self, world: &mut World, sim: SimNow, walked: usize) -> bool {
+        #[cfg(test)]
+        if world.has_resource::<NoQuiet>() || world.has_resource::<QuietWhenDue>() {
+            return false;
+        }
+        let forks = workers::forks(world, walked, VERDICT_CHUNK, VERDICT_MIN)
+            && workers::lease_forks::<Verdicted, ()>(world, VERDICT_CHUNK, VERDICT_MIN);
+        if !forks && !cfg!(test) {
+            return false;
+        }
+        #[cfg(test)]
+        if forks && let Some(counts) = world.get_resource_mut::<VerdictsTrusted>() {
+            counts.forked += 1;
+        }
+        let share = VerdictShare {
+            known: std::mem::take(&mut self.counting.known),
+            token: std::sync::Arc::clone(&self.counting.token),
+            sim,
+        };
+        let mut found = std::mem::take(&mut self.found);
+        found.clear();
+        let share = workers::lease_map::<Verdicted, (), _, _>(
+            world,
+            share,
+            VERDICT_CHUNK,
+            VERDICT_MIN,
+            &mut found,
+            verdict_rows,
+        );
+        self.counting.known = share.known;
+        let slots = found
+            .iter()
+            .map(|&(slot, _)| slot as usize + 1)
+            .max()
+            .unwrap_or(0);
+        if self.verdicts.len() < slots {
+            self.verdicts.resize(slots, Verdict::Live);
+        }
+        for &(slot, verdict) in &found {
+            self.verdicts[slot as usize] = verdict;
+        }
+        self.found = found;
+        true
+    }
+
+    /// [`Self::quiet`] from `entity`'s forked verdict, which holds while no
+    /// full step has run in the walk; a `Live` one runs it. The test build
+    /// checks each verdict it trusts against the holder's live check.
+    fn trusted_quiet(&mut self, world: &mut World, entity: Entity, sim: SimNow) -> Option<bool> {
+        let answer = match self.verdicts[entity.id() as usize] {
+            Verdict::Live => return self.quiet(world, entity, sim),
+            Verdict::Full => None,
+            Verdict::Quiet => Some(false),
+            Verdict::Settles => Some(true),
+        };
+        #[cfg(test)]
+        {
+            assert_eq!(
+                answer,
+                self.quiet(world, entity, sim),
+                "a forked verdict differs from {entity:?}'s live check"
+            );
+            if let Some(counts) = world.get_resource_mut::<VerdictsTrusted>() {
+                counts.trusted += 1;
+            }
+        }
+        answer
+    }
+
+    /// Whether `entity`'s step would change nothing (redo 8.11, KP10), and
+    /// then whether its settle would have checked the sim's table: nothing
+    /// pending, each instance one that passes quietly by the counting
+    /// pass's known entries ([`Counting::all_quiet`]), and no sim state,
+    /// no sim clock, the holder in process or its state started and not
+    /// due by now. The full step of such a holder settles nothing, puts
+    /// back what it took, finds each instance kept, lists no look and lands
+    /// nothing. `None` takes the full step. Kept out of line, as
+    /// [`Counting::count_down`] is.
+    #[inline(never)]
+    fn quiet(&mut self, world: &mut World, entity: Entity, sim: SimNow) -> Option<bool> {
+        #[cfg(test)]
+        if world.has_resource::<NoQuiet>() {
+            return None;
+        }
+        let effects = world.get_mut::<Effects>(entity)?;
+        if !effects.pending.is_empty() || !self.counting.all_quiet(effects) {
+            return None;
+        }
+        #[cfg(test)]
+        {
+            let effects = world.get::<Effects>(entity).unwrap();
+            assert!(
+                effects.instances.iter().all(|instance| {
+                    definition(world, &instance.effect).is_some_and(Effect::passes_quietly)
+                }),
+                "a known entry passes quietly where its definition does not"
+            );
+            assert_eq!(sim, SimNow::of(world), "the sim's time moved in the tick");
+        }
+        let quiet = match (sim.now, world.get::<SimState>(entity)) {
+            // Its settle checks the table and runs what is due by now.
+            (Some(now), Some(state)) if sim.in_process != Some(entity) => {
+                let due = state.due().is_some_and(|due| due <= now);
+                #[cfg(test)]
+                let due = due && !world.has_resource::<QuietWhenDue>();
+                (!due).then_some(true)
+            }
+            // No settle, or one that returns before the table.
+            _ => Some(false),
+        };
+        #[cfg(test)]
+        if quiet.is_some()
+            && let Some(seen) = world.get_resource_mut::<QuietSeen>()
+        {
+            seen.0 += 1;
+        }
+        quiet
     }
 
     /// Lists `entity`'s instances whose look runs on the World's
@@ -5545,6 +6450,7 @@ impl Ticker {
         for effect in effects.pending.drain(..) {
             queue_request(world, EffectRequest::new(entity, effect), false);
         }
+        let mut restores = Vec::new();
         if dt > 0.0 {
             let mut i = 0;
             while i < effects.instances.len() {
@@ -5564,8 +6470,15 @@ impl Ticker {
                     i += 1;
                     continue;
                 };
+                // A restore on a stat the sim owns is a sim event, which
+                // reads the entity's `Effects`: it lands once they are back,
+                // under the cap of its place here. Any other lands at once.
                 if ticked.landed > 0 {
-                    restore_instance(world, entity, &effects.instances[i], ticked.landed);
+                    let instance = &effects.instances[i];
+                    match sim_restore(world, entity, instance, ticked.landed) {
+                        Some(landing) => restores.push(landing),
+                        None => restore_instance(world, entity, instance, ticked.landed),
+                    }
                 }
                 let mut step = ticked.end;
                 if let Some(amount) = ticked.burn
@@ -5593,7 +6506,7 @@ impl Ticker {
                         i += 1;
                     }
                     Tick::Clear => {
-                        let instance = effects.instances.remove(i);
+                        let instance = effects.remove_instance(i);
                         release(world, entity, &mut effects, &instance);
                         self.expired.push(instance);
                     }
@@ -5601,6 +6514,11 @@ impl Ticker {
             }
         }
         put_back(world, entity, effects);
+        for (restore, factor, cap) in restores {
+            if let Some(settled) = crate::sim::pass::settled_value(world, entity, &restore.stat) {
+                raise_settled(world, entity, &restore, factor, settled, cap);
+            }
+        }
         self.list_looks(world, entity);
         for payload in self.payloads.drain(..) {
             match payload {
@@ -5688,8 +6606,9 @@ fn follow_intensity(world: &mut World, entity: Entity, effects: &mut Effects, i:
 /// emission's clock by the same time, its elapses one emission while the
 /// World holds chemistry; then its fuel's burn and its intensity's decay
 /// over the same time; then its time left, and what its end does, with the
-/// elapses, which a restore lands at once. `None`, with the instance as it
-/// was, while `entity` carries a tag that holds its effect.
+/// elapses, which a restore lands at once, or once the entity's instances
+/// have ticked on a stat the sim owns. `None`, with the instance as it was,
+/// while `entity` carries a tag that holds its effect.
 fn tick_instance(
     world: &World,
     entity: Entity,
@@ -5881,7 +6800,8 @@ fn tick_instance(
 /// lifetime (so no payload falls past the end), each elapse queueing a
 /// periodic [`DamageRequest`](crate::DamageRequest) or
 /// [`HealRequest`](crate::HealRequest) for this step's damage resolve, at
-/// most 16 a step, a restore's raising its stat's base at once, and counts
+/// most 16 a step, a restore's raising its stat's base at once (a stat the
+/// sim owns once the entity's instances have ticked), and counts
 /// its time left, unless the entity carries a `suppressed_by` tag, which
 /// holds the instance whole for the step: at 0, `clear` removes the
 /// instance with its modifiers and tags, sends [`EffectExpired`] and queues

@@ -2,7 +2,8 @@
   "components": {
     "iron_block": null,
     "tags": [
-      "conductive"
+      "conductive",
+      "cover"
     ],
     "pull": {
       "share": 0.2

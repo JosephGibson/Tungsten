@@ -266,6 +266,17 @@ pub struct Body {
 }
 
 impl Body {
+    /// Takes `kept`'s sites of the serials in `held`, its own plan kept: a
+    /// population row's, whose statuses its promotion gives back.
+    pub(crate) fn adopt_sites(&mut self, kept: &Body, held: &[u64]) {
+        self.sites = kept
+            .sites
+            .iter()
+            .filter(|(serial, _)| held.contains(serial))
+            .cloned()
+            .collect();
+    }
+
     /// A body of the plan `plan`, no instance sited.
     #[must_use]
     pub fn new(plan: impl Into<String>) -> Self {

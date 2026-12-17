@@ -2,9 +2,6 @@
 //! and capped, saved with its receivers and credits by save ID and its tile
 //! cells by their keys.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
-
 use serde::{Deserialize, Serialize};
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions, Saved};
 use tungsten_core::{DataRef, Entity, World};
@@ -12,55 +9,13 @@ use tungsten_core::{DataRef, Entity, World};
 use crate::chemistry::stimuli::Emission;
 use crate::chemistry::tiles::{Cell, CellSave};
 use crate::damage::effects::Effect;
+use crate::foundation::fast_hash::FastMap;
 use crate::foundation::saved::{Order, order_of};
 
-/// The hasher of the queue's two maps, which every candidate of every
-/// emission probes: a rotate, an xor and a multiply a word (the `Fx` mix),
-/// where the standard one's SipHash cost more than the rest of a probe.
-/// The keys are the World's own entities and cells, no input a player
-/// shapes, and neither map is ever walked, so its order is nothing's.
-#[derive(Default)]
-struct QueueHasher(u64);
-
-impl QueueHasher {
-    #[inline]
-    fn add(&mut self, word: u64) {
-        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-}
-
-impl Hasher for QueueHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(8) {
-            let mut word = [0; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            self.add(u64::from_le_bytes(word));
-        }
-    }
-
-    fn write_u8(&mut self, n: u8) {
-        self.add(u64::from(n));
-    }
-
-    fn write_u32(&mut self, n: u32) {
-        self.add(u64::from(n));
-    }
-
-    fn write_u64(&mut self, n: u64) {
-        self.add(n);
-    }
-
-    fn write_usize(&mut self, n: usize) {
-        self.add(n as u64);
-    }
-}
-
-/// A map on [`QueueHasher`].
-type QueueMap<K, V> = HashMap<K, V, BuildHasherDefault<QueueHasher>>;
+/// The queue's maps, which every candidate of every emission probes, on
+/// the kit's [`FastHasher`](crate::foundation::fast_hash::FastHasher): none
+/// is ever walked.
+type QueueMap<K, V> = FastMap<K, V>;
 
 /// What an entry runs on: an entity, or a placement's tile cell.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

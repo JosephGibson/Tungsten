@@ -1,0 +1,18 @@
+{
+  "title": "The lost lantern",
+  "start": "asked",
+  "stages": {
+    "asked": {
+      "journal": "Find the lamplighter's lantern in the cellar through the door at the cave mouth.",
+      "objectives": [{ "text": "Lantern found", "when": { "item": { "id": "keepsake" } } }],
+      "next": "found"
+    },
+    "found": {
+      "journal": "Take the lantern back to the lamplighter.",
+      "next": "returned"
+    },
+    "returned": {
+      "journal": "The lamplighter has the lantern back."
+    }
+  }
+}

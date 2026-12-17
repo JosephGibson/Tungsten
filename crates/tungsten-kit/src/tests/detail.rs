@@ -111,6 +111,33 @@ fn without_a_view_or_ai_detail_every_member_is_near() {
 }
 
 #[test]
+fn a_pass_reads_each_slow_factor_as_slowed_does() {
+    let mut world = world();
+    let inside = perceiver(&mut world, Vec2::new(100.0, 100.0));
+    let far = perceiver(&mut world, Vec2::new(100.0, 240.0 + 400.0));
+    let stranger = world.spawn_with((Position(Vec2::new(9_000.0, 0.0)),));
+    let all = [inside, far, stranger];
+    let mut slows = vec![7.0];
+    build(&mut world);
+    slowed_each(&world, &all, &mut slows);
+    assert!(slows.is_empty(), "no AiDetail: every factor 1");
+    world.insert_resource(AiDetail::new().with_slow(3));
+    build(&mut world);
+    slowed_each(&world, &all, &mut slows);
+    assert_eq!(slows, [1.0, 3.0, 1.0]);
+    for (&entity, &slow) in all.iter().zip(&slows) {
+        check_slowed(&world, entity, slow);
+    }
+    let index = world.remove_resource::<Neighbours>().unwrap();
+    slowed_each(&world, &all, &mut slows);
+    assert!(slows.is_empty(), "no index: every factor 1");
+    assert_eq!(all.map(|entity| slowed(&world, entity)), [1.0; 3]);
+    world.insert_resource(index);
+    slowed_each(&world, &[], &mut slows);
+    assert!(slows.is_empty());
+}
+
+#[test]
 fn a_mover_or_a_mind_is_banded_only_with_ai_detail() {
     let mut world = world();
     let thinker = world.spawn_with((Position(Vec2::new(2_000.0, 0.0)), Mind::new("guard")));
@@ -337,4 +364,53 @@ fn ensure_crowd_orders_the_queue_before_the_index() {
     let at = |name: &str| names.iter().position(|&found| found == name).unwrap();
     assert!(at(AI_QUEUE) < at(NEIGHBOURS), "{names:?}");
     assert!(world.has_resource::<AiQueue>() && world.has_resource::<AiBudget>());
+}
+
+/// Three perceivers looking every two steps, the look lane's budget one: the
+/// third's first look waits in the lane, and a restore frees it to fall due
+/// again at the next pass.
+#[test]
+#[ignore = "known issue: a look a restore frees does not fall due again"]
+fn a_look_freed_by_a_restore_falls_due_at_the_next_pass() {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(TilemapRegistry::new());
+    world.insert_resource(AiBudget::new().with_looks(1));
+    let mut schedule = Schedule::new();
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let dt = 1.0 / 60.0;
+    let sees = TagFilter::new().any(["team.player"]);
+    let eyes: [Entity; 3] = std::array::from_fn(|at| {
+        world.spawn_with((
+            Position(Vec2::new(at as f32 * 10.0, 0.0)),
+            Perception::new()
+                .with_sight(200.0, sees.clone())
+                .with_look_every(2.0 / 60.0),
+        ))
+    });
+    let quarry = world.spawn_with((Position(Vec2::new(50.0, 0.0)), Tags::new(["team.player"])));
+    let mut step = |world: &mut World| {
+        world.resource_mut::<Time>().advance_frame(dt);
+        schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    };
+    step(&mut world);
+    // The first looked, the second's first look is a step off and the
+    // third's, due past the room, waits.
+    let [first, _, third] = eyes;
+    assert!(world.get::<Perception>(first).unwrap().sees(quarry));
+    assert!(world.get::<Perception>(third).unwrap().waiting);
+    assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Look), 1);
+    restore_queue(&mut world);
+    assert!(!world.get::<Perception>(third).unwrap().waiting);
+    step(&mut world);
+    let perception = world.get::<Perception>(third).unwrap();
+    assert!(
+        perception.sees(quarry) || perception.waiting,
+        "its look falls due again at the pass after the restore: it neither looked nor \
+         waits, the lane holding {}",
+        world.resource::<AiQueue>().waiting(AiWork::Look)
+    );
 }

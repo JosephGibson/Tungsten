@@ -60,7 +60,7 @@ What `tungsten new` gives a game's agents (`D-312`, from 7.13g's evaluation and 
 
 ### The index of the engine's files
 
-- `AGENTS.md`'s section `## The engine's files` sends agents to the engine's own repository in Cargo's checkout, which `cargo metadata` names (the `tungsten` package's `manifest_path`) at the revision `Cargo.lock` pins, so what they read matches the engine the game builds against, offline, and follows the pin when the game upgrades.
+- `AGENTS.md`'s section `## The engine's files` sends agents to the engine's own repository in Cargo's checkout, which `tungsten engine` prints (the `tungsten` package's `manifest_path` in `cargo metadata`, less `crates/tungsten/Cargo.toml`) at the revision `Cargo.lock` pins, so what they read matches the engine the game builds against, offline, and follows the pin when the game upgrades.
 - It names the guide and `docs/levels.md` with the way to read them a section at a time, and the kit listing by search, because a whole read past a client's limit arrives cut: Claude Code shows a 2,000-character preview of a shell result past about 30,000 characters (<https://code.claude.com/docs/en/tools-reference.md>), and the evaluation's agents never read the saved rest.
 - `just ctx` checks that each engine path the section names exists in this repository, the tree a game's checkout holds.
 
@@ -77,7 +77,7 @@ claude -p 'Without tools, list the instruction files and skills loaded into your
 codex exec --sandbox read-only 'Without tools, list the AGENTS.md files and skills you were given.'
 ```
 
-Both should name the copy's `AGENTS.md` (Claude through `CLAUDE.md`). Then follow the index as it reads: `cargo metadata --format-version 1` names `crates/tungsten/Cargo.toml` in Cargo's checkout at the pinned revision, whose root holds `docs/getting-started.md`.
+Both should name the copy's `AGENTS.md` (Claude through `CLAUDE.md`). Then follow the index as it reads: `tungsten engine` prints Cargo's checkout at the pinned revision, whose root holds `docs/getting-started.md`.
 
 ## Local check tiers
 

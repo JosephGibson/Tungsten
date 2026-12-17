@@ -15,7 +15,7 @@ use tungsten::core::{
     World,
 };
 
-use tungsten::kit::{Aim, Hurtbox, despawn_recursive};
+use tungsten::kit::{Aim, Cutscene, Hurtbox, cutscene, despawn_recursive};
 
 use crate::game::GAMEPLAY;
 
@@ -353,10 +353,10 @@ pub fn despawn_tree(world: &mut World, entity: Entity) {
 }
 
 /// Whether `action` is held, through the `ActionMap`, in the input the UI
-/// left to the game.
+/// left to the game; never under a cutscene's lock.
 #[must_use]
 pub fn pressed(world: &World, action: &str) -> bool {
-    let Some(actions) = world.get_resource::<ActionMap>() else {
+    let Some(actions) = world.get_resource::<ActionMap>().filter(|_| !locked(world)) else {
         return false;
     };
     match world.get_resource::<RoutedInput>() {
@@ -368,10 +368,11 @@ pub fn pressed(world: &World, action: &str) -> bool {
 }
 
 /// Whether `action` was just pressed, through the `ActionMap`, in the input
-/// the UI left to the game; in the fixed step, since the last step.
+/// the UI left to the game; in the fixed step, since the last step; never
+/// under a cutscene's lock.
 #[must_use]
 pub fn just_pressed(world: &World, action: &str) -> bool {
-    let Some(actions) = world.get_resource::<ActionMap>() else {
+    let Some(actions) = world.get_resource::<ActionMap>().filter(|_| !locked(world)) else {
         return false;
     };
     match world.get_resource::<RoutedInput>() {
@@ -380,4 +381,13 @@ pub fn just_pressed(world: &World, action: &str) -> bool {
             .get_resource::<InputState>()
             .is_some_and(|input| actions.just_pressed(input, action)),
     }
+}
+
+/// Whether a running cutscene locks the game's actions, as its `lock`
+/// holds the kit's action input: 01's own reads of them wait too.
+fn locked(world: &World) -> bool {
+    let data = world.get_resource::<DataRegistry>();
+    cutscene::running(world)
+        .and_then(|id| data?.get::<Cutscene>(id))
+        .is_some_and(Cutscene::locks)
 }

@@ -1,6 +1,8 @@
-//! The tomes (01 (l)): three books hidden off the routes, each taken with
-//! an `interact` press after a panel over it has stated its gift and its
-//! cost. A book is a map object from its `tome_<kind>` prefab, which bobs
+//! The tomes (01 (l)): three books hidden off the routes, each taken on the
+//! kit's interact: the player's `interactor` focuses the nearest book its
+//! `interactable` reaches, the kit's prompt over it names the key, a panel
+//! over that states its gift and its cost, and a press takes it. A book is
+//! a map object from its `tome_<kind>` prefab, which bobs
 //! on the kit's oscillator, glows and trails its motes; no save names it,
 //! so the map spawns all three and a load takes off those the player
 //! holds. The player's [`Tomes`] lists the kinds taken, in order, which the
@@ -17,17 +19,14 @@ pub mod systems;
 
 use glam::Vec2;
 use tungsten::Plugin;
-use tungsten::core::{DataRegistry, Entity, Position, Schedule, Stage, Transform, World, system};
-use tungsten::kit::{Phase, STATS_APPLY, ensure_phases};
+use tungsten::core::{
+    DataRegistry, Entity, EventCursor, Position, Schedule, Stage, Transform, World, system,
+};
+use tungsten::kit::{Interactor, Phase, STATS_APPLY, ensure_phases};
 use tungsten::plugins::CAMERA_UPDATE;
 
 pub use components::{Tome, TomeData, TomeKind, Tomes};
 
-use crate::shared::body_centre;
-
-/// How near the player's body centre a book's centre must lie for its
-/// panel and its take, in world pixels.
-pub const REACH: f32 = 64.0;
 /// A book's centre from its sprite's top-left, and its take clip's.
 pub const BOOK_CENTRE: Vec2 = Vec2::splat(16.0);
 pub const TAKE_CENTRE: Vec2 = Vec2::splat(32.0);
@@ -35,7 +34,7 @@ pub const TAKE_CENTRE: Vec2 = Vec2::splat(32.0);
 /// over the book's.
 pub const TAKE_SECS: f32 = 0.48;
 pub const TAKE_Z: i32 = 13;
-/// The action that takes a book.
+/// The action the player's interactor reads, which takes a book.
 pub const INTERACT: &str = "interact";
 /// The data kind of the tomes' texts and art ([`TomeData`]), each by its
 /// kind's ID (`data/tomes/<id>.json`).
@@ -78,10 +77,10 @@ pub const ARCANE_SOURCE: &str = "tome.arcane";
 pub const ARCANE_FACTOR: f32 = 2.0;
 
 /// The tomes as a plugin: the `tome` component the books' prefabs name,
-/// the take in the tick phase before the kit's `stats_apply`, so what a
-/// tome changes of the player's stats lands in its own step, one a press;
-/// and the panel in `PostUpdate` after the camera's update, so it stands
-/// over the book the frame draws.
+/// the take of the kit's `Interacted` in the next step's tick phase,
+/// before the kit's `stats_apply`, so what a tome changes of the player's
+/// stats lands in its own step, one a press; and the panel in `PostUpdate`
+/// after the camera's update, so it stands over the book the frame draws.
 pub struct TomesPlugin;
 
 impl Plugin for TomesPlugin {
@@ -91,7 +90,11 @@ impl Plugin for TomesPlugin {
         world.register_saved::<Tomes>("tomes");
         world.register_data_kind::<TomeData>(TOMES);
         ensure_phases(schedule);
-        let take = system("tomes_take", systems::take).before(STATS_APPLY);
+        let mut used = EventCursor::new();
+        let take = system("tomes_take", move |world: &mut World| {
+            systems::take(world, &mut used);
+        })
+        .before(STATS_APPLY);
         schedule.add(Stage::FixedUpdate, Phase::Tick.join(take));
         let panel = system("tomes_panel", systems::panel).after(CAMERA_UPDATE);
         schedule.add(Stage::PostUpdate, panel);
@@ -108,16 +111,12 @@ pub fn centre(world: &World, book: Entity) -> Option<Vec2> {
     Some(at + BOOK_CENTRE)
 }
 
-/// The book nearest `player`'s body centre within [`REACH`], its kind and
-/// its centre.
+/// The book `player`'s interactor focuses, its kind and its centre.
 #[must_use]
-pub fn nearest(world: &World, player: Entity) -> Option<(Entity, TomeKind, Vec2)> {
-    let from = body_centre(world, player)?;
-    world
-        .query::<(Entity, &Tome)>()
-        .filter_map(|(book, tome)| Some((book, tome.kind, centre(world, book)?)))
-        .filter(|(.., at)| at.distance(from) <= REACH)
-        .min_by(|a, b| a.2.distance(from).total_cmp(&b.2.distance(from)))
+pub fn focused(world: &World, player: Entity) -> Option<(Entity, TomeKind, Vec2)> {
+    let book = world.get::<Interactor>(player)?.focus()?;
+    let kind = world.get::<Tome>(book)?.kind;
+    Some((book, kind, centre(world, book)?))
 }
 
 /// The tomes `player` holds, in the order taken.

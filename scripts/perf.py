@@ -59,6 +59,9 @@ BACKGROUND_SCAN_SECONDS = 1.0
 # Frames a GPU run takes past its window, so the window's last timestamps
 # land before the process exits: the renderer's ring depth (4) plus one.
 GPU_TAIL = 5
+# Beside the base's target dir: the commit it was last built from and the
+# packages built from it since (the deep perf pass's close, 2026-12-12).
+BUILT_RECORD = "tungsten-built.json"
 EXIT_REGRESSED = 1
 EXIT_ERROR = 2
 EXIT_INVALID = 3
@@ -299,6 +302,55 @@ def build(tree, package, flags, target_dir):
     return binary
 
 
+def build_record(target_dir):
+    """What `target_dir` was last built from: `{"commit", "packages"}`, or `{}`."""
+    try:
+        record = json.loads((Path(target_dir) / BUILT_RECORD).read_text())
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def base_needs_fresh_mtimes(target_dir, commit, packages):
+    """Whether the base's export must carry fresh mtimes so cargo rebuilds it.
+    `git archive` keeps each file's commit time, older than the outputs of any
+    later build into the same dir, so a base other than the one last built
+    there, or a package not built from it since, would reuse that build."""
+    record = build_record(target_dir)
+    return record.get("commit") != commit or not set(packages) <= set(record.get("packages", []))
+
+
+def record_build(target_dir, commit, packages, fresh):
+    """Record `commit` and the packages built from it beside `target_dir`; after
+    a fresh export only this sitting's packages count."""
+    kept = [] if fresh else build_record(target_dir).get("packages", [])
+    Path(target_dir).mkdir(parents=True, exist_ok=True)
+    record = {"commit": commit, "packages": sorted(set(kept) | set(packages))}
+    (Path(target_dir) / BUILT_RECORD).write_text(json.dumps(record, indent=2) + "\n")
+
+
+def drop_page_cache(path):
+    """Write back and drop `path`'s cached pages, so a run reads its binary cold:
+    a binary linked just before a sitting otherwise starts from a warmer cache
+    than the other side's (the benchmarks doc's `boot` section). False where
+    the platform or the file refuses."""
+    advise = getattr(os, "posix_fadvise", None)
+    if advise is None:
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        os.fsync(fd)
+        advise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def child_env(parent, extra=None):
     """`parent` without the inherited variables that change a measurement,
     plus `extra`."""
@@ -438,13 +490,16 @@ def bench_config_problems(log, row):
     return problems, config
 
 
-def one_run(row, binary, tree, run_dir, *, warmup, frames, gpu, lister, tree_reader, built, allow_background):
+def one_run(row, binary, tree, run_dir, *, warmup, frames, gpu, lister, tree_reader, built, allow_background, cold=()):
     """One measured child run and its analysis: its stats, digest, renderer,
-    config and problems, background load included."""
+    config and problems, background load included. The run's binary and the
+    `cold` ones (a sitting's other side) leave the page cache first."""
     label = "gpu" if gpu else "timing"
     env = child_env(os.environ, side_env(row, warmup=warmup, frames=frames, gpu=gpu, run_dir=run_dir))
     seen = set()
     deadline = row_deadline(row, warmup + frames + (GPU_TAIL if gpu else 0))
+    for path in dict.fromkeys([binary, *cold]):
+        drop_page_cache(path)
     result = run_child(
         [str(binary)], env, Path(tree) / row["folder"], run_dir / f"{label}.log",
         watch=lambda: seen.update(background_offenders(lister(), os.getpid())), deadline_s=deadline,
@@ -485,11 +540,12 @@ def one_run(row, binary, tree, run_dir, *, warmup, frames, gpu, lister, tree_rea
 
 
 def capture_row(row, binary, tree, out_dir, *, flags, provenance, machine_info, repeat=None, frames=None,
-                sitting=None, allow_background=False, lister=list_processes, tree_reader=None, watched=None):  # fmt: skip
+                sitting=None, allow_background=False, lister=list_processes, tree_reader=None, watched=None, cold=()):  # fmt: skip
     """`repeat` runs of `row` (a timing run, a GPU run beside it or alone, as
     the row's `gpu` says), then `capture.json` and `README.md` in `out_dir`.
     `tree_reader` must keep returning `watched` (the working tree's commit and
-    dirty state, by default the provenance's) or a run saw the tree change."""
+    dirty state, by default the provenance's) or a run saw the tree change.
+    Before each run `binary` and the `cold` binaries leave the page cache."""
     repeat = repeat or row["repeat"]
     frames = frames or row["frames"]
     warmup = row["warmup"]
@@ -507,7 +563,7 @@ def capture_row(row, binary, tree, out_dir, *, flags, provenance, machine_info, 
             print(f"{row['name']}: {'GPU' if is_gpu else 'timing'} run {index} of {repeat}...", flush=True)
             parts["gpu" if is_gpu else "cpu"] = one_run(
                 row, binary, tree, run_dir, warmup=warmup, frames=frames, gpu=is_gpu, lister=lister,
-                tree_reader=reader, built=built, allow_background=allow_background,
+                tree_reader=reader, built=built, allow_background=allow_background, cold=cold,
             )  # fmt: skip
         main = parts.get("cpu") or parts["gpu"]
         for part in parts.values():
@@ -705,14 +761,23 @@ def last_tag(repo=REPO_ROOT):
     return max(finals, key=lambda tag: tuple(int(part) for part in FINAL_TAG.fullmatch(tag).groups()))
 
 
-def export_tree(ref, dest, repo=REPO_ROOT):
+def full_commit(repo, ref):
+    """`ref`'s full commit hash, or PerfError."""
+    try:
+        return git_output(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise PerfError(f"cannot resolve {ref}") from error
+
+
+def export_tree(ref, dest, repo=REPO_ROOT, fresh_mtimes=False):
     """`git archive ref` into `dest`, emptied first; the export's tree state
-    records the ref's commit."""
+    records the ref's commit. Files keep their commit time, or with
+    `fresh_mtimes` take the time of extraction (`tar -m`)."""
     dest = Path(dest)
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     archive = subprocess.Popen(["git", "-C", str(repo), "archive", ref], stdout=subprocess.PIPE)
-    untar = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=archive.stdout)
+    untar = subprocess.run(["tar", "-x", *(["-m"] if fresh_mtimes else []), "-C", str(dest)], stdin=archive.stdout)
     archive.stdout.close()
     if archive.wait() != 0 or untar.returncode != 0:
         raise PerfError(f"cannot export {ref}")
@@ -852,7 +917,12 @@ def cmd_sitting(args, root=REPO_ROOT):
     started = time.monotonic()
     base_ref = args.base or last_tag()
     base_dir = Path(root) / "target" / "perf" / "base-tree"
-    base_tree = export_tree(base_ref, base_dir)
+    packages = list(dict.fromkeys(row["package"] for row in rows))
+    base_target = target_dir(root, "base", args.plain)
+    base_commit = full_commit(root, base_ref)
+    fresh = base_needs_fresh_mtimes(base_target, base_commit, packages)
+    print(f"Base {base_ref} ({base_commit[:12]}): {'exported with fresh mtimes, so it rebuilds' if fresh else 'last built here, its build reused'}", flush=True)
+    base_tree = export_tree(base_ref, base_dir, fresh_mtimes=fresh)
     try:
         frozen = changed_scripts(rows, load_registry(base_dir / "scripts" / "perf-rows.json"))
     except (OSError, ValueError):
@@ -868,12 +938,14 @@ def cmd_sitting(args, root=REPO_ROOT):
     flags = PLAIN_FLAGS if args.plain else ALIGNED_FLAGS
     machine_info = machine()
     binaries = {"A": {}, "B": {}}
-    for package in dict.fromkeys(row["package"] for row in rows):
+    for package in packages:
         binaries["B"][package] = build(root, package, flags, target_dir(root, "tree", args.plain))
         try:
-            binaries["A"][package] = build(base_dir, package, flags, target_dir(root, "base", args.plain))
+            binaries["A"][package] = build(base_dir, package, flags, base_target)
         except PerfError as error:
             print(f"Base: {error}; its rows read new", flush=True)
+    if binaries["A"]:
+        record_build(base_target, base_commit, list(binaries["A"]), fresh)
     sitting_id = utc_stamp()
     out = new_dir(Path(root) / "perf-runs", f"{sitting_id}-sitting{'-quick' if args.quick else ''}")
     print(f"Output directory: {out.relative_to(root)}", flush=True)
@@ -881,13 +953,14 @@ def cmd_sitting(args, root=REPO_ROOT):
     for row in rows:
         def capture(side, label, row=row):
             tree, provenance = (base_dir, base_tree) if side == "A" else (root, cand_tree)
+            other = binaries["B" if side == "A" else "A"].get(row["package"])
             for attempt in (1, 2):
                 directory = new_dir(out / "captures", f"{row['name']}-{label}")
                 taken = capture_row(
                     row, binaries[side][row["package"]], tree, directory, flags=flags, provenance=provenance,
                     machine_info=machine_info, sitting=sitting_id, allow_background=args.allow_background,
                     tree_reader=lambda: {key: value for key, value in tree_state(root).items() if key in ("commit", "dirty")},
-                    watched=cand_state,
+                    watched=cand_state, cold=[other] if other else [],
                 )  # fmt: skip
                 background = taken["reasons"] and all("background load" in reason for reason in taken["reasons"])
                 if taken["valid"] or not background or attempt == 2:

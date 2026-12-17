@@ -209,6 +209,21 @@
     },
     "lamplighter": {
       "path": "prefabs/lamplighter.json"
+    },
+    "pack_goblin": {
+      "path": "prefabs/pack_goblin.json"
+    },
+    "pack_flanker": {
+      "path": "prefabs/pack_flanker.json"
+    },
+    "cover_crate": {
+      "path": "prefabs/cover_crate.json"
+    },
+    "flee_post": {
+      "path": "prefabs/flee_post.json"
+    },
+    "decoy": {
+      "path": "prefabs/decoy.json"
     }
   },
   "data": {
@@ -223,6 +238,9 @@
       },
       "state": {
         "path": "data/state_tags.json"
+      },
+      "pack": {
+        "path": "data/pack_tags.json"
       }
     },
     "stats": {
@@ -272,6 +290,9 @@
       },
       "frozen": {
         "path": "data/effects/frozen.json"
+      },
+      "routed": {
+        "path": "data/effects/routed.json"
       }
     },
     "curves": {
@@ -315,6 +336,22 @@
       },
       "kegs_blow": {
         "path": "data/interactions/kegs_blow.json"
+      }
+    },
+    "minds": {
+      "pack": {
+        "path": "data/minds/pack.json"
+      },
+      "pack_flanker": {
+        "path": "data/minds/pack_flanker.json"
+      }
+    },
+    "behaviours": {
+      "take_cover": {
+        "path": "data/behaviours/take_cover.json"
+      },
+      "flee": {
+        "path": "data/behaviours/flee.json"
       }
     }
   },

@@ -1,5 +1,53 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "backdrops", "--out", "{out}", "--stage", "{stage}"],
   "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
-  "uses": ["terrain"]
+  "uses": ["terrain"],
+  "checks": {
+    "tiles": {
+      "sets": [
+        {"ids": ["sprites.ex10_cut_back_0_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_1_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_10_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_11_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_12_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_13_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_14_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_15_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_2_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_3_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_4_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_5_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_6_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_7_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_8_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_9_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_0_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_10_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_12_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_14_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_2_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_4_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_6_*"], "join": "x"},
+        {"ids": ["sprites.ex10_cut_back_iron_8_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_0_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_1_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_10_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_11_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_12_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_13_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_14_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_15_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_2_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_3_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_4_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_5_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_6_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_7_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_8_*"], "join": "x"},
+        {"ids": ["sprites.ex10_wet_back_9_*"], "join": "x"}
+      ],
+      "wrap": ["sprites.ex10_distant_ridges", "sprites.ex10_near_woodland", "sprites.ex10_far_tower", "sprites.ex10_far_arcade", "sprites.ex10_far_cliffs", "sprites.ex10_far_mine", "sprites.ex10_far_valley"]
+    },
+    "lit": {"ambient": [0.62, 0.62, 0.57], "light": {"color": [1, 0.43, 0.14], "intensity": 1.2, "radius": 175, "at": [0, 0]}, "clip": 0.05, "dark": 0.5, "skip": ["sprites.ex10_cave_*"]}
+  }
 }

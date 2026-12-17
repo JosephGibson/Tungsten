@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::assets::room::PlaceShape;
+use tungsten_core::save::Saved;
 use tungsten_core::{
     Aabb, DataRef, Entity, Floors, MissingAsset, Plugin, Position, RoomRegistry, Schedule,
     SpatialGrid, SpawnContext, TilemapInstance, Transform, World, floor_of, system,
@@ -20,11 +21,156 @@ use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
     describe_shape, round_trip,
 };
+use crate::foundation::fast_hash::{FastMap, FastSet};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
 use crate::foundation::stats::{Modifier, Stats, bounds_of, valid_stat};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
+
+/// The spaces' area-unload hook's name.
+const UNLOAD_HOOK: &str = "kit.spaces";
+
+/// The unload hook: each holder that stays in the World leaves the spaces
+/// that go with `area` for the outdoors, before its record is captured,
+/// while each is there to end its occupant statuses and send
+/// [`SpaceExited`]; the next membership pass finds the holder's space
+/// again. A holder that goes with the area keeps its space for its return.
+fn on_unload(world: &mut World, area: &str) {
+    let leaves = |world: &World, entity: Entity| {
+        world
+            .get::<tungsten_core::save::Saved>(entity)
+            .is_some_and(|saved| saved.area() == Some(area))
+    };
+    let Some(index) = world.get_resource::<SpaceIndex>() else {
+        return;
+    };
+    let outdoors = index.outdoors;
+    let staying: Vec<(Entity, Entity)> = index
+        .occupants
+        .iter()
+        .filter(|(space, _)| leaves(world, *space))
+        .flat_map(|(space, list)| list.iter().map(move |holder| (*space, *holder)))
+        .filter(|&(_, holder)| world.is_alive(holder) && !leaves(world, holder))
+        .collect();
+    if staying.is_empty() {
+        return;
+    }
+    // Into the outdoors, so a save taken before the next pass names a
+    // space; that pass checks every holder again, an unload that failed
+    // after this hook included, and moves each on to where it stands.
+    for (space, holder) in staying {
+        change_space(world, holder, Some(space), outdoors);
+    }
+    world.resource_mut::<SpaceIndex>().rebuilt = true;
+    #[cfg(test)]
+    world.resource::<SpaceIndex>().check_listed();
+}
+
+/// The spaces' restore hook's name.
+const RESTORE_HOOK: &str = "kit.spaces";
+
+/// The restore hook: the index brought to the restored spaces, and each
+/// holder counted in the space its restored state names, in save order,
+/// none left in a space it was in before; the next membership pass checks
+/// every holder again. A holder the restore took out stays listed until
+/// that pass, which takes its lines off its space with it. A saved
+/// contributor's lines stay as the save held them, under its save ID. A
+/// line under an entity's slot is none of this World's (a contributor's no
+/// save holds, or any contributor's in a save from before the ID named
+/// it): each comes off, and the contributors of a space that lost one put
+/// their own on again, in save order.
+fn on_restored(world: &mut World) {
+    if !world.has_resource::<SpaceIndex>() {
+        return;
+    }
+    refresh_index(world);
+    let index = world.resource::<SpaceIndex>();
+    let outdoors = index.outdoors;
+    let mut occupants: Vec<(Entity, Vec<Entity>)> = index
+        .occupants
+        .iter()
+        .map(|(space, list)| {
+            let gone = list
+                .iter()
+                .copied()
+                .filter(|holder| !world.is_alive(*holder));
+            (*space, gone.collect())
+        })
+        .collect();
+    let order = order_of(world);
+    let mut holders: Vec<((bool, u64), Entity, Entity)> = world
+        .query::<(Entity, &SimState)>()
+        .filter(|(entity, _)| !world.has::<Space>(*entity))
+        .filter_map(|(entity, state)| {
+            let space = state
+                .space
+                .or(if state.outdoors { outdoors } else { None })?;
+            Some((order.key(entity), entity, space))
+        })
+        .collect();
+    holders.sort_by_key(|&(key, ..)| key);
+    for (_, entity, space) in holders {
+        match occupants.iter_mut().find(|(held, _)| *held == space) {
+            Some((_, list)) => list.push(entity),
+            None => occupants.push((space, vec![entity])),
+        }
+    }
+    let mut contributors: Vec<((bool, u64), Entity)> = world
+        .query::<(Entity, &Contributes)>()
+        .map(|(entity, _)| (order.key(entity), entity))
+        .collect();
+    contributors.sort_by_key(|&(key, _)| key);
+    let mut contributed: Vec<(Entity, u64)> = contributors
+        .iter()
+        .filter_map(|&(_, entity)| Some((entity, saved_id(world, entity)?)))
+        .collect();
+    // One the restore took out keeps its ID for the pass that takes its
+    // lines off, unless the save's own contributor holds them now.
+    let gone: Vec<(Entity, u64)> = index
+        .contributed
+        .iter()
+        .copied()
+        .filter(|&(entity, id)| {
+            !world.is_alive(entity) && !contributed.iter().any(|&(_, held)| held == id)
+        })
+        .collect();
+    contributed.extend(gone);
+    let index = world.resource_mut::<SpaceIndex>();
+    index.set_occupants(occupants);
+    #[cfg(test)]
+    index.check_listed();
+    index.rebuilt = true;
+    index.contributed = contributed;
+    let spaces: Vec<Entity> = world
+        .query::<(Entity, &Space)>()
+        .map(|(entity, _)| entity)
+        .collect();
+    let stripped: Vec<Entity> = spaces
+        .into_iter()
+        .filter(|&space| {
+            world
+                .get_mut::<Stats>(space)
+                .is_some_and(|stats| stats.remove_modifiers_under(SLOT_SOURCES) > 0)
+        })
+        .collect();
+    for (_, entity) in contributors {
+        let space = world.get::<SimState>(entity).and_then(|state| state.space);
+        if space.is_some_and(|space| stripped.contains(&space)) {
+            contribute(world, entity);
+        }
+    }
+    // A space whose lines moved reads them again at its next pass.
+    let now = world
+        .get_resource::<crate::sim::clock::SimClock>()
+        .filter(|clock| clock.started())
+        .map(crate::sim::clock::SimClock::now);
+    if let Some(now) = now {
+        for space in stripped {
+            crate::sim::pass::mark_at(world, space, now);
+        }
+    }
+}
 
 /// [`SpacesPlugin`]'s membership system, in the overlap phase.
 pub const SPACE_MEMBERSHIP: &str = "space_membership";
@@ -43,9 +189,30 @@ pub(crate) const POLYGON_FORM: &str = "[[x, y], ..], three or more points";
 /// The stat the index keeps on every space: its occupants.
 pub(crate) const OCCUPANTS: &str = "occupants";
 
+/// What the source of a contributor no save holds begins with.
+const SLOT_SOURCES: &str = "contrib:";
+
+/// The source the lines of a contributor no save holds go under on its
+/// space: its entity's slot's.
+fn slot_source(contributor: Entity) -> String {
+    format!("{SLOT_SOURCES}{}", contributor.id())
+}
+
+/// The source a saved contributor's lines go under on its space: its save
+/// ID's, which a load keeps, so the lines a save holds are still its own
+/// in the World that loads it.
+fn saved_source(id: u64) -> String {
+    format!("contributes:{id:#x}")
+}
+
+/// `contributor`'s save ID, when a save holds it.
+fn saved_id(world: &World, contributor: Entity) -> Option<u64> {
+    world.get::<Saved>(contributor).map(|saved| saved.id().0)
+}
+
 /// The source a contributor's lines go under on its space.
-fn contribution_source(contributor: Entity) -> String {
-    format!("contrib:{}", contributor.id())
+fn contribution_source(world: &World, contributor: Entity) -> String {
+    saved_id(world, contributor).map_or_else(|| slot_source(contributor), saved_source)
 }
 
 /// A space's shape (redo 8.9): a spawned room's place's rect
@@ -236,9 +403,12 @@ pub(crate) struct Contribution {
 
 /// What an object puts on the space that holds it (redo 8.9), the scene
 /// component `contributes`: lines on the space's stats, each while its
-/// `while` passes the object's own tags, under the source
-/// `contrib:<entity>`. The object is a holder, so a band of its own (a
-/// stove's fuel running out) ends a line at its crossing's time.
+/// `while` passes the object's own tags, under a source of the object's
+/// own: `contributes:<save ID>` for a saved one, which a load keeps, and
+/// `contrib:<entity>` for one no save holds. Both prefixes are the
+/// spaces' own: a restore takes every `contrib:` line off a space. The
+/// object is a holder, so a band of its own (a stove's fuel running out)
+/// ends a line at its crossing's time.
 ///
 /// Scene name `contributes`: `{ "lines": [{ "stat": "temperature_target",
 /// "modifier": { "add": 14 }, "while": { "all": ["fire.lit"] } }] }`.
@@ -425,8 +595,29 @@ pub(crate) struct SpaceIndex {
     grid: RefCell<Option<SpatialGrid>>,
     outdoors: Option<Entity>,
     fingerprint: u64,
+    /// Whether it was rebuilt since the membership last checked every
+    /// holder.
+    rebuilt: bool,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
+    /// Each space's place in `occupants` (the deep perf pass's S1): its
+    /// lookup in place of a walk of every list, rebuilt when the lists are
+    /// replaced or one goes.
+    slot_of: FastMap<Entity, usize>,
+    /// Each `(space, holder)` pair `occupants` lists, beside it: every push
+    /// and removal on a list goes through [`SpaceIndex::list`] and
+    /// [`SpaceIndex::unlist`], so a holder's membership is a set read and
+    /// the lists keep their order (S1).
+    listed: FastSet<(Entity, Entity)>,
+    /// The membership's holders in its query's order at the pass that last
+    /// sorted them: a query that repeats them reads its order back (S1).
+    kept_input: Vec<Entity>,
+    /// The places in `kept_input` of its holders in save order, which a
+    /// repeated query takes while their keys still ascend (S1).
+    kept_order: Vec<u32>,
+    /// Each saved contributor that put lines on a space, with its save ID:
+    /// what its lines are under once it is gone.
+    contributed: Vec<(Entity, u64)>,
     /// Each holder's position at its last check, by slot.
     checked: Vec<(Entity, Vec2)>,
     /// Under a [`Floors`] table, each of `checked`'s floors beside it
@@ -438,6 +629,14 @@ pub(crate) struct SpaceIndex {
 const CELL: f32 = 64.0;
 
 impl SpaceIndex {
+    /// Keeps saved contributor `entity`'s save ID for the pass that takes
+    /// its lines off once it is gone.
+    fn note_contributor(&mut self, entity: Entity, id: u64) {
+        if !self.contributed.iter().any(|&(held, _)| held == entity) {
+            self.contributed.push((entity, id));
+        }
+    }
+
     fn find(&self, entity: Entity) -> Option<&Indexed> {
         self.spaces.iter().find(|indexed| indexed.entity == entity)
     }
@@ -483,23 +682,183 @@ impl SpaceIndex {
         best.map(|indexed| indexed.entity).or(self.outdoors)
     }
 
-    fn occupants_of(&self, space: Entity) -> &[Entity] {
-        self.occupants
-            .iter()
-            .find(|(held, _)| *held == space)
-            .map_or(&[], |(_, holders)| holders.as_slice())
+    /// `space`'s place in `occupants`, by `slot_of`; under test checked
+    /// against the walk it replaces (`D-342`'s reference).
+    fn slot(&self, space: Entity) -> Option<usize> {
+        let at = self.slot_of.get(&space).copied();
+        #[cfg(test)]
+        assert_eq!(
+            at,
+            self.occupants.iter().position(|(held, _)| *held == space),
+            "space membership index: the place of {space:?}'s list"
+        );
+        at
     }
 
-    fn occupants_mut(&mut self, space: Entity) -> &mut Vec<Entity> {
-        let at = if let Some(at) = self.occupants.iter().position(|(held, _)| *held == space) {
-            at
-        } else {
-            self.occupants.push((space, Vec::new()));
-            self.occupants.len() - 1
+    fn occupants_of(&self, space: Entity) -> &[Entity] {
+        self.slot(space)
+            .map_or(&[], |at| self.occupants[at].1.as_slice())
+    }
+
+    /// `space`'s place in `occupants`, an empty list added at the end for
+    /// one without a list, as each write on a list adds it.
+    fn slot_or_add(&mut self, space: Entity) -> usize {
+        if let Some(at) = self.slot(space) {
+            return at;
+        }
+        self.occupants.push((space, Vec::new()));
+        let at = self.occupants.len() - 1;
+        self.slot_of.insert(space, at);
+        at
+    }
+
+    /// Puts `holder` at the end of `space`'s list unless the list holds it:
+    /// whether it did not. The test is a set read, under test checked
+    /// against the list's `contains` it replaces.
+    fn list(&mut self, space: Entity, holder: Entity) -> bool {
+        let at = self.slot_or_add(space);
+        let fresh = self.listed.insert((space, holder));
+        #[cfg(test)]
+        assert_eq!(
+            fresh,
+            !self.occupants[at].1.contains(&holder),
+            "space membership index: {holder:?} on {space:?}'s list"
+        );
+        if fresh {
+            self.occupants[at].1.push(holder);
+        }
+        fresh
+    }
+
+    /// Takes `holder` off `space`'s list, an empty list added for a space
+    /// without one as before; the list's walk only when the set holds it.
+    fn unlist(&mut self, space: Entity, holder: Entity) {
+        let at = self.slot_or_add(space);
+        let held = self.listed.remove(&(space, holder));
+        #[cfg(test)]
+        assert_eq!(
+            held,
+            self.occupants[at].1.contains(&holder),
+            "space membership index: {holder:?} on {space:?}'s list"
+        );
+        if held {
+            self.occupants[at].1.retain(|listed| *listed != holder);
+        }
+    }
+
+    /// Replaces the lists, the set and the places built again from them.
+    fn set_occupants(&mut self, occupants: Vec<(Entity, Vec<Entity>)>) {
+        self.occupants = occupants;
+        self.listed.clear();
+        for (space, list) in &self.occupants {
+            self.listed
+                .extend(list.iter().map(|&holder| (*space, holder)));
+        }
+        self.reslot();
+    }
+
+    /// `slot_of` built again from `occupants`, a space's first list its
+    /// place, as the walk finds it.
+    fn reslot(&mut self) {
+        self.slot_of.clear();
+        for (at, (space, _)) in self.occupants.iter().enumerate() {
+            self.slot_of.entry(*space).or_insert(at);
+        }
+    }
+
+    /// Under test, the whole of the set and the places against the lists:
+    /// each listed pair in the set and no other, each list once and at its
+    /// place (`D-342`'s reference, after each pass that wrote the lists).
+    #[cfg(test)]
+    fn check_listed(&self) {
+        let mut pairs = 0;
+        for (at, (space, list)) in self.occupants.iter().enumerate() {
+            assert_eq!(
+                self.slot_of.get(space),
+                Some(&at),
+                "space membership index: the place of {space:?}'s list"
+            );
+            for holder in list {
+                assert!(
+                    self.listed.contains(&(*space, *holder)),
+                    "space membership index: {holder:?} on {space:?}'s list and not the set"
+                );
+            }
+            pairs += list.len();
+        }
+        assert_eq!(
+            self.slot_of.len(),
+            self.occupants.len(),
+            "space membership index: a place of no list"
+        );
+        assert_eq!(
+            self.listed.len(),
+            pairs,
+            "space membership index: a pair in the set and on no list"
+        );
+    }
+
+    /// `holders`, in their query's order, sorted by key as the stable sort
+    /// does (S1). When the query gave the same holders in the same order as
+    /// at the pass that last sorted them, their places then are read back
+    /// and taken while the keys, read again, ascend strictly along them,
+    /// which makes that the one sorted order; else they sort by key and
+    /// then place, the stable sort's order, and the places are kept. Under
+    /// test checked against the stable sort (`D-342`'s reference).
+    fn in_save_order(&mut self, holders: &[Holder]) -> Vec<Holder> {
+        #[cfg(test)]
+        let reference: Vec<((bool, u64), Entity)> = {
+            let mut reference = holders.to_vec();
+            reference.sort_by_key(|&(key, ..)| key);
+            reference
+                .into_iter()
+                .map(|(key, entity, _)| (key, entity))
+                .collect()
         };
-        &mut self.occupants[at].1
+        let repeats = self.kept_input.len() == holders.len()
+            && holders
+                .iter()
+                .zip(&self.kept_input)
+                .all(|(&(_, entity, _), &kept)| entity == kept);
+        let mut sorted = None;
+        if repeats {
+            let again: Vec<Holder> = self
+                .kept_order
+                .iter()
+                .map(|&at| holders[at as usize])
+                .collect();
+            if again.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                sorted = Some(again);
+            }
+        }
+        let sorted = sorted.unwrap_or_else(|| {
+            let mut keyed: Vec<((bool, u64), u32)> = holders
+                .iter()
+                .enumerate()
+                .map(|(at, &(key, ..))| (key, at as u32))
+                .collect();
+            keyed.sort_unstable();
+            self.kept_input.clear();
+            self.kept_input
+                .extend(holders.iter().map(|&(_, entity, _)| entity));
+            self.kept_order.clear();
+            self.kept_order.extend(keyed.iter().map(|&(_, at)| at));
+            keyed.iter().map(|&(_, at)| holders[at as usize]).collect()
+        });
+        #[cfg(test)]
+        assert!(
+            sorted
+                .iter()
+                .map(|&(key, entity, _)| (key, entity))
+                .eq(reference.iter().copied()),
+            "space membership order: the holders' order differs from sort_by_key's"
+        );
+        sorted
     }
 }
+
+/// A membership holder: its save-order key, itself and where it is.
+type Holder = ((bool, u64), Entity, Vec2);
 
 /// The innermost space holding `point` (redo 8.9): by depth, then the
 /// smaller area, then save order; the outdoors where no space holds it,
@@ -535,7 +894,9 @@ pub fn space_of(world: &World, entity: Entity) -> Option<Entity> {
 
 /// The space a holder's `from: { "space" }` reads: a space's parent, the
 /// outdoors' none (the world), a holder's own space. `None` reads the
-/// world.
+/// world. The tests' and the reference pass's; the pass reads a holder's
+/// state out of the World ([`read_space_with`]).
+#[cfg(test)]
 pub(crate) fn read_space(world: &World, entity: Entity) -> Option<Entity> {
     let own = world.get::<SimState>(entity).and_then(|state| state.space);
     read_space_with(world, entity, own)
@@ -555,6 +916,14 @@ pub(crate) fn read_space_with(
         own?
     };
     (Some(space) != index.outdoors).then_some(space)
+}
+
+/// Whether the World has a space index, and the index's outdoors: what
+/// [`read_space_with`] reads, for the sim pass's systems fork.
+pub(crate) fn outdoors_of(world: &World) -> (bool, Option<Entity>) {
+    world
+        .get_resource::<SpaceIndex>()
+        .map_or((false, None), |index| (true, index.outdoors))
 }
 
 /// The occupants `space` holds now.
@@ -595,7 +964,8 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
     let contributes = world.get::<Contributes>(contributor)?;
     let space = world.get::<SimState>(contributor)?.space?;
     let tags = world.get::<Tags>(contributor);
-    let source = contribution_source(contributor);
+    let saved = saved_id(world, contributor);
+    let source = saved.map_or_else(|| slot_source(contributor), saved_source);
     let held = world.get::<Stats>(space)?;
     // The passing lines on the stats the space has, in the order its own
     // modifiers list them (its stats', then the lines'): a stat it lacks
@@ -611,13 +981,20 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
         .collect();
     active.sort_by_key(|(stat, _)| position(stat));
     let stats = world.get_mut::<Stats>(space)?;
+    // One saved since it wrote its lines under its slot: those come off.
+    let renamed = saved.is_some() && stats.remove_modifiers(&slot_source(contributor)) > 0;
     let before: Vec<(String, Modifier)> = stats.modifiers_from(&source);
-    if before == active {
+    if before == active && !renamed {
         return None;
     }
     stats.remove_modifiers(&source);
     for (stat, modifier) in &active {
         stats.add_modifier(stat, &source, *modifier);
+    }
+    if let Some(id) = saved
+        && let Some(index) = world.get_resource_mut::<SpaceIndex>()
+    {
+        index.note_contributor(contributor, id);
     }
     Some(space)
 }
@@ -665,6 +1042,27 @@ fn shapes_now(world: &World) -> Shapes {
     (shaped, outdoors, floors)
 }
 
+/// `entity`'s handle as one word, its slot and its generation, so a space
+/// in a gone space's slot folds apart from it.
+fn handle_word(entity: Entity) -> u64 {
+    use std::hash::{Hash, Hasher};
+    /// The last eight bytes written: a handle's two words whole.
+    struct Words(u64);
+    impl Hasher for Words {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.0 = (self.0 << 8) | u64::from(byte);
+            }
+        }
+    }
+    let mut words = Words(0);
+    entity.hash(&mut words);
+    words.finish()
+}
+
 /// A fold of the spaces' entities and shapes, and under a [`Floors`]
 /// table their floors, which a change moves.
 fn fingerprint(
@@ -676,9 +1074,9 @@ fn fingerprint(
     let mut fold = |word: u64| {
         hash = (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3);
     };
-    fold(outdoors.map_or(u64::MAX, |entity| u64::from(entity.id())));
+    fold(outdoors.map_or(u64::MAX, handle_word));
     for (entity, shape) in spaces {
-        fold(u64::from(entity.id()));
+        fold(handle_word(*entity));
         let (min, max) = shape.bounds();
         for value in [min.x, min.y, max.x, max.y] {
             fold(u64::from(value.to_bits()));
@@ -762,6 +1160,26 @@ fn position_of(world: &World, entity: Entity) -> Option<Vec2> {
         .or_else(|| world.get::<Transform>(entity).map(|t| t.position))
 }
 
+/// Brings the index to the spaces as they are, rebuilt when they changed,
+/// which the next membership pass reads to check every holder again: the
+/// membership's first work, and a catch-up's, which runs an area's spaces
+/// before any pass has seen them. Whether a [`Floors`] table gives the
+/// shapes floors. Nothing without the index.
+pub(crate) fn refresh_index(world: &mut World) -> bool {
+    if !world.has_resource::<SpaceIndex>() {
+        return false;
+    }
+    let (spaces, outdoors, floors) = shapes_now(world);
+    let fresh = fingerprint(&spaces, floors.as_deref(), outdoors);
+    let index = world.resource_mut::<SpaceIndex>();
+    if index.fingerprint != fresh || index.grid.borrow().is_none() {
+        index.fingerprint = fresh;
+        build(&spaces, floors.as_deref(), outdoors, index);
+        index.rebuilt = true;
+    }
+    floors.is_some()
+}
+
 /// [`SPACE_MEMBERSHIP`]: nothing while no entity holds a [`SimState`]
 /// (`D-247`), so a World with the set and no holder spawns nothing; else
 /// the outdoors made at the first such pass; the index rebuilt when the
@@ -782,42 +1200,40 @@ fn membership(world: &mut World) {
             SimState::new(),
         ));
     }
-    let (spaces, outdoors, floors) = shapes_now(world);
-    let fresh = fingerprint(&spaces, floors.as_deref(), outdoors);
-    let rebuilt = {
-        let index = world.resource_mut::<SpaceIndex>();
-        if index.fingerprint == fresh && index.grid.borrow().is_some() {
-            false
-        } else {
-            index.fingerprint = fresh;
-            build(&spaces, floors.as_deref(), outdoors, index);
-            true
-        }
-    };
-    let floored = floors.is_some();
+    let floored = refresh_index(world);
+    // A rebuild since the last pass, here or at a catch-up before it.
+    let rebuilt = std::mem::take(&mut world.resource_mut::<SpaceIndex>().rebuilt);
     // Each holder that is no space, by save order.
     let order = order_of(world);
-    let mut holders: Vec<((bool, u64), Entity, Vec2)> = world
+    let holders: Vec<Holder> = world
         .query::<(Entity, &SimState)>()
         .filter(|(entity, _)| !world.has::<Space>(*entity))
         .filter_map(|(entity, _)| Some((order.key(entity), entity, position_of(world, entity)?)))
         .collect();
-    holders.sort_by_key(|&(key, ..)| key);
+    let holders = world.resource_mut::<SpaceIndex>().in_save_order(&holders);
     let moved = check_moves(world, &holders, rebuilt);
+    let outdoors = world.resource::<SpaceIndex>().outdoors;
     for (n, (_, entity, at)) in holders.into_iter().enumerate() {
         if !moved[n] {
             continue;
         }
         let floor = floored.then(|| floor_of(world, entity));
         let now_in = world.resource::<SpaceIndex>().at(at, floor);
-        let was_in = world.get::<SimState>(entity).and_then(|state| state.space);
+        // A load brings the outdoors back by its flag, no reference.
+        let was_in = world
+            .get::<SimState>(entity)
+            .and_then(|state| state.space.or(if state.outdoors { outdoors } else { None }));
         if now_in == was_in {
             // A load restored its space: the index counts it again.
             if let Some(space) = now_in {
-                let index = world.resource_mut::<SpaceIndex>();
-                let list = index.occupants_mut(space);
-                if !list.contains(&entity) {
-                    list.push(entity);
+                if world
+                    .get::<SimState>(entity)
+                    .is_some_and(|state| state.space != now_in)
+                {
+                    world.get_mut::<SimState>(entity).unwrap().space = now_in;
+                }
+                if world.resource_mut::<SpaceIndex>().list(space, entity) {
+                    apply_missing(world, entity, space);
                 }
             }
             continue;
@@ -835,11 +1251,77 @@ fn membership(world: &mut World) {
             .collect()
     };
     for (space, holder) in gone {
-        world
-            .resource_mut::<SpaceIndex>()
-            .occupants_mut(space)
-            .retain(|held| *held != holder);
+        world.resource_mut::<SpaceIndex>().unlist(space, holder);
+        // Its lines leave the space with it: a saved contributor's under
+        // its save ID, any other's under its slot, where a contributor in
+        // that slot here has written its own over them.
+        let saved = {
+            let index = world.resource_mut::<SpaceIndex>();
+            let at = index
+                .contributed
+                .iter()
+                .position(|&(held, _)| held == holder);
+            at.map(|at| index.contributed.swap_remove(at).1)
+        };
+        let taken = world
+            .resource::<SpaceIndex>()
+            .occupants_of(space)
+            .iter()
+            .any(|held| held.id() == holder.id() && world.has::<Contributes>(*held));
+        if let Some(stats) = world.get_mut::<Stats>(space) {
+            if let Some(id) = saved {
+                stats.remove_modifiers(&saved_source(id));
+            }
+            if !taken {
+                stats.remove_modifiers(&slot_source(holder));
+            }
+        }
         crate::sim::pass::changed(world, space);
+    }
+    // A gone space's list goes once it is empty.
+    let index = world.resource::<SpaceIndex>();
+    let dead: Vec<Entity> = index
+        .occupants
+        .iter()
+        .filter(|(space, list)| list.is_empty() && !world.is_alive(*space))
+        .map(|(space, _)| *space)
+        .collect();
+    if !dead.is_empty() {
+        // Empty lists alone: the set holds none of their pairs.
+        let index = world.resource_mut::<SpaceIndex>();
+        index.occupants.retain(|(space, _)| !dead.contains(space));
+        index.reslot();
+    }
+    #[cfg(test)]
+    world.resource::<SpaceIndex>().check_listed();
+}
+
+/// Applies each of `space`'s occupant statuses `entity` holds no instance
+/// of, as the index counts it in the space its saved form names: a
+/// population row ends its plain statuses and keeps its sim ones, so its
+/// promotion in its space loses none and takes none twice.
+fn apply_missing(world: &mut World, entity: Entity, space: Entity) {
+    let missing: Vec<DataRef<Effect>> = world
+        .get::<Space>(space)
+        .map(|space| {
+            space
+                .occupant_statuses
+                .iter()
+                .filter(|status| {
+                    !world
+                        .get::<crate::damage::effects::Effects>(entity)
+                        .is_some_and(|effects| {
+                            effects
+                                .instances()
+                                .any(|instance| instance.effect() == *status)
+                        })
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    for status in missing {
+        EffectRequest::new(entity, status).apply(world);
     }
 }
 
@@ -937,10 +1419,7 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
         for status in &statuses {
             end_effect(world, entity, status);
         }
-        world
-            .resource_mut::<SpaceIndex>()
-            .occupants_mut(from)
-            .retain(|held| *held != entity);
+        world.resource_mut::<SpaceIndex>().unlist(from, entity);
         if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceExited>>() {
             queue.send(SpaceExited {
                 entity,
@@ -948,8 +1427,10 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
             });
         }
     }
+    let outdoors = to.is_some_and(|to| world.get::<Space>(to).is_some_and(Space::is_outdoors));
     if let Some(state) = world.get_mut::<SimState>(entity) {
         state.space = to;
+        state.outdoors = outdoors;
     }
     if let Some(to) = to {
         let statuses = world
@@ -959,21 +1440,20 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
         for status in statuses {
             EffectRequest::new(entity, status).apply(world);
         }
-        let list = world.resource_mut::<SpaceIndex>().occupants_mut(to);
-        if !list.contains(&entity) {
-            list.push(entity);
-        }
+        world.resource_mut::<SpaceIndex>().list(to, entity);
         if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceEntered>>() {
             queue.send(SpaceEntered { entity, space: to });
         }
     }
     // Its own space moved, so a contributor's lines move with it.
     if world.has::<Contributes>(entity) {
-        let source = contribution_source(entity);
+        let source = contribution_source(world, entity);
         if let Some(from) = from
             && let Some(stats) = world.get_mut::<Stats>(from)
         {
             stats.remove_modifiers(&source);
+            // One saved since it wrote them left them under its slot.
+            stats.remove_modifiers(&slot_source(entity));
         }
         contribute(world, entity);
     }
@@ -1029,6 +1509,8 @@ impl Plugin for SpacesPlugin {
             },
             |def: Contributes, _: &SpawnContext<'_>| (def, SimState::new()),
         );
+        tungsten_core::save::on_area_unload(world, UNLOAD_HOOK, on_unload);
+        tungsten_core::save::on_restore(world, RESTORE_HOOK, on_restored);
         describe_spaces(world);
         schedule.add(
             Phase::Overlap.stage(),
@@ -1156,7 +1638,7 @@ fn describe_spaces(world: &mut World) {
         .field(FieldDescription::new(
             "lines",
             FieldType::List(Box::new(FieldType::Shape(CONTRIBUTION))),
-            "the lines, under the source `contrib:<entity>` on the space",
+            "the lines, under the object's own source on the space: `contributes:<save ID>`, or `contrib:<entity>` for an object no save holds",
         ))
         .genre(TOP_DOWN)
         .genre(RPG)

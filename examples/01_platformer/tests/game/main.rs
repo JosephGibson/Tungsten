@@ -11,8 +11,10 @@
 //! `cascades` the endings and their chains, `lightning` the strike and its
 //! conduction, `gun` the gun and its shots, `dummy` the training dummy,
 //! `enemies` the bestiary and `props` the crates and kegs; `hud` the bars;
-//! `tomes` the books, their panel, the take and the strip. The shell's own tests run in the
-//! template, on the same bytes, which `just repo-check` holds.
+//! `tomes` the books, their panel, the take and the strip; `items` the
+//! satchel, `rooms` the cellar, `story` the lamplighter's quest. The
+//! shell's own tests run in the template, on the same bytes, which
+//! `just repo-check` holds.
 
 mod areas;
 mod audio;
@@ -31,6 +33,7 @@ mod gun;
 mod hazards;
 mod hud;
 mod ice;
+mod items;
 mod level;
 mod lightning;
 mod player;
@@ -38,10 +41,12 @@ mod playthrough;
 mod presentation;
 mod props;
 mod regime;
+mod rooms;
 mod saves;
 mod seam;
 mod spawning;
 mod spells;
+mod story;
 mod tomes;
 mod workers;
 

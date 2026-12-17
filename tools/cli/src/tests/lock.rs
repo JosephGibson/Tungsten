@@ -52,10 +52,10 @@ fn the_locks_of_01_round_trip() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/01_platformer");
     let text = std::fs::read_to_string(dir.join(LOCKS)).unwrap();
     let locks = read_locks(&dir).unwrap();
-    assert_eq!(locks.len(), 20);
+    assert_eq!(locks.len(), 21);
     assert_eq!(
         locks.values().map(|lock| lock.files.len()).sum::<usize>(),
-        5003
+        5005
     );
     assert_eq!(locks_text(&locks), text);
 }

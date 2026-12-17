@@ -46,6 +46,19 @@ fn the_three_commands_parse() {
 }
 
 #[test]
+fn engine_takes_nothing() {
+    assert_eq!(parse_str(&["engine"]), Ok(Command::Engine));
+    assert_eq!(
+        parse_str(&["engine", "docs"]),
+        Err(UsageError(
+            "`engine` takes no further argument, given `docs`".to_owned()
+        ))
+    );
+    assert!(parse_str(&["engine", "--json"]).is_err());
+    assert!(usage_for(&[OsString::from("engine"), OsString::from("x")]).contains("  engine "));
+}
+
+#[test]
 fn no_command_is_a_usage_error() {
     assert_eq!(
         parse_str(&[]),
@@ -75,6 +88,53 @@ fn new_needs_exactly_one_path() {
             "`new` takes no further argument, given `b`".to_owned()
         ))
     );
+}
+
+#[test]
+fn new_takes_a_part_and_its_name() {
+    for (word, part) in [
+        ("feature", Part::Feature),
+        ("enemy", Part::Enemy),
+        ("status", Part::Status),
+    ] {
+        assert_eq!(
+            parse_str(&["new", word, "fire_trap"]),
+            Ok(Command::Scaffold(part, "fire_trap".to_owned()))
+        );
+        assert_eq!(
+            parse_str(&["new", word]),
+            Err(UsageError(format!(
+                "`new {word}` needs a name: `tungsten new {word} <name>` adds a {word} to the game here, and `tungsten new ./{word}` makes a game in the folder {word}"
+            )))
+        );
+        let folder = format!("./{word}");
+        assert_eq!(
+            parse_str(&["new", &folder]),
+            Ok(Command::New(PathBuf::from(folder)))
+        );
+        assert_eq!(
+            parse_str(&["new", word, "a", "b"]),
+            Err(UsageError(format!(
+                "`new {word}` takes no further argument, given `b`"
+            )))
+        );
+    }
+    // Only the three words name a part.
+    assert_eq!(
+        parse_str(&["new", "screen", "pause"]),
+        Err(UsageError(
+            "`new` takes no further argument, given `pause`".to_owned()
+        ))
+    );
+    // A mistake prints the forms with `new`'s own entry.
+    let usage = usage_for(&[OsString::from("new"), OsString::from("enemy")]);
+    assert!(usage.starts_with("  new <path>  Make a game"), "{usage}");
+    for form in ["feature", "enemy", "status"] {
+        assert!(
+            usage.contains(&format!("\n    new {form} <name>\n")),
+            "{usage}"
+        );
+    }
 }
 
 #[test]

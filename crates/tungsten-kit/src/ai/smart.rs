@@ -21,9 +21,10 @@ use super::mind::Mind;
 use crate::damage::effects::{Effect, Effects, end_effect_serial_quietly};
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
-    describe, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, describe_shape, round_trip,
 };
+use crate::foundation::fast_hash::FastMap;
 use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::Line;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -1020,9 +1021,288 @@ pub(crate) struct Held {
 /// holders choose again.
 #[derive(Debug, Default)]
 pub struct Reservations {
+    /// The places held, in the order held.
     held: Vec<Held>,
+    /// `held` by holder and by advert, kept in step with it.
+    index: PlaceIndex,
     /// Agreed or started, each kept while its user holds its place.
     pub(crate) meetings: Vec<Meeting>,
+}
+
+/// The reservation list's index (`D-342`'s KP2): each read answers by
+/// lookups, and none from a map's order. Its map values hold no allocation
+/// of their own (but an advert's places from 64), and each map keeps room
+/// for twice the list's capacity: a map at most half full rehashes in
+/// place, so the maps allocate only when the list grows, and the slot
+/// table when a holder's slot passes its end.
+#[derive(Default)]
+struct PlaceIndex {
+    /// Each holder's place by its entity's slot (`Entity::id`), read with
+    /// the generation check.
+    by_slot: Vec<Option<Held>>,
+    /// The places of holders whose slot another generation's place fills
+    /// (a holder gone and its slot reused before the stale pass drops its
+    /// place).
+    shared: FastMap<Entity, Held>,
+    /// How many places of each `(object, advert)` are held, a cover
+    /// point's [`COVER`] included, and which.
+    by_advert: FastMap<(Entity, u16), AdvertHeld>,
+    /// Each held place's holder by `(object, advert, place)`; cover
+    /// points, which all hold place 0, are not in it. Each place has one
+    /// holder at most, as `free_place` gives them.
+    by_place: FastMap<(Entity, u16, u16), Entity>,
+    /// The list capacity the maps were last sized for.
+    room: usize,
+}
+
+/// The places of one `(object, advert)` held: how many, and for an
+/// advert's places (not a cover point's) which, a bit each, set exactly
+/// when `by_place` holds the place's key.
+#[derive(Debug, Default)]
+struct AdvertHeld {
+    count: usize,
+    /// Places 0 to 63.
+    low: u64,
+    /// Places from 64, 64 a word: allocated only for such a place.
+    high: Vec<u64>,
+}
+
+impl AdvertHeld {
+    fn set(&mut self, place: u16) {
+        let (word, bit) = (usize::from(place) / 64, place % 64);
+        if word == 0 {
+            self.low |= 1 << bit;
+            return;
+        }
+        if self.high.len() < word {
+            self.high.resize(word, 0);
+        }
+        self.high[word - 1] |= 1 << bit;
+    }
+
+    fn unset(&mut self, place: u16) {
+        let (word, bit) = (usize::from(place) / 64, place % 64);
+        if word == 0 {
+            self.low &= !(1 << bit);
+        } else if let Some(bits) = self.high.get_mut(word - 1) {
+            *bits &= !(1 << bit);
+        }
+    }
+
+    /// Whether `place`'s bit is set.
+    #[cfg(test)]
+    fn is_set(&self, place: u16) -> bool {
+        let (word, bit) = (usize::from(place) / 64, place % 64);
+        let bits = if word == 0 {
+            self.low
+        } else {
+            self.high.get(word - 1).copied().unwrap_or(0)
+        };
+        bits & (1 << bit) != 0
+    }
+
+    /// The places the bits cover, past which none is set.
+    #[cfg(test)]
+    fn span(&self) -> usize {
+        64 * (1 + self.high.len())
+    }
+
+    /// The lowest place without its bit, below `capacity`.
+    fn first_clear(&self, capacity: u16) -> Option<u16> {
+        let capacity = usize::from(capacity);
+        let mut from = 0;
+        for bits in std::iter::once(self.low).chain(self.high.iter().copied()) {
+            if from >= capacity {
+                return None;
+            }
+            let ones = bits.trailing_ones() as usize;
+            if ones < 64 {
+                from += ones;
+                break;
+            }
+            from += 64;
+        }
+        if from < capacity {
+            u16::try_from(from).ok()
+        } else {
+            None
+        }
+    }
+}
+
+impl PlaceIndex {
+    /// Sizes the maps for a list of `capacity` places, when it grew.
+    fn fit(&mut self, capacity: usize) {
+        if capacity <= self.room {
+            return;
+        }
+        let want = 2 * capacity + 1;
+        self.by_advert
+            .reserve(want.saturating_sub(self.by_advert.len()));
+        self.by_place
+            .reserve(want.saturating_sub(self.by_place.len()));
+        self.room = capacity;
+    }
+
+    /// `holder`'s place.
+    fn held_by(&self, holder: Entity) -> Option<&Held> {
+        match self.by_slot.get(holder.id() as usize) {
+            Some(Some(held)) if held.holder == holder => Some(held),
+            _ if self.shared.is_empty() => None,
+            _ => self.shared.get(&holder),
+        }
+    }
+
+    fn add(&mut self, held: &Held) {
+        let slot = held.holder.id() as usize;
+        if slot >= self.by_slot.len() {
+            self.by_slot.resize(slot + 1, None);
+        }
+        match &mut self.by_slot[slot] {
+            Some(taken) if taken.holder != held.holder => {
+                self.shared.insert(held.holder, *held);
+            }
+            free => *free = Some(*held),
+        }
+        let advert = self
+            .by_advert
+            .entry((held.object, held.advert))
+            .or_default();
+        advert.count += 1;
+        if held.advert != COVER {
+            advert.set(held.place);
+            let taker = self
+                .by_place
+                .insert((held.object, held.advert, held.place), held.holder);
+            debug_assert!(
+                taker.is_none_or(|taker| taker == held.holder),
+                "reservation index: place {} of {:?}'s advert {} held twice",
+                held.place,
+                held.object,
+                held.advert
+            );
+        }
+        #[cfg(test)]
+        self.check_bits(held.object, held.advert, held.place);
+    }
+
+    fn remove(&mut self, held: &Held) {
+        match self.by_slot.get_mut(held.holder.id() as usize) {
+            Some(slot)
+                if slot
+                    .as_ref()
+                    .is_some_and(|taken| taken.holder == held.holder) =>
+            {
+                *slot = None;
+            }
+            _ => {
+                self.shared.remove(&held.holder);
+            }
+        }
+        let key = (held.object, held.advert);
+        let place = (held.object, held.advert, held.place);
+        let unset = held.advert != COVER && self.by_place.get(&place) == Some(&held.holder);
+        if unset {
+            self.by_place.remove(&place);
+        }
+        if let Some(advert) = self.by_advert.get_mut(&key) {
+            if unset {
+                advert.unset(held.place);
+            }
+            advert.count -= 1;
+            if advert.count == 0 {
+                debug_assert!(
+                    advert.low == 0 && advert.high.iter().all(|&bits| bits == 0),
+                    "reservation index: {:?}'s advert {} left with a place",
+                    held.object,
+                    held.advert
+                );
+                self.by_advert.remove(&key);
+            }
+        }
+        #[cfg(test)]
+        self.check_bits(held.object, held.advert, held.place);
+    }
+
+    fn clear(&mut self) {
+        self.by_slot.clear();
+        self.shared.clear();
+        self.by_advert.clear();
+        self.by_place.clear();
+    }
+
+    /// The places of `object`'s advert `advert` held, by anyone.
+    fn held_on(&self, object: Entity, advert: u16) -> usize {
+        self.by_advert
+            .get(&(object, advert))
+            .map_or(0, |advert| advert.count)
+    }
+
+    /// Whether `holder`'s place is one of `object`'s advert `advert`.
+    fn holds_on(&self, holder: Entity, object: Entity, advert: u16) -> bool {
+        self.held_by(holder)
+            .is_some_and(|held| held.object == object && held.advert == advert)
+    }
+
+    /// The lowest place of `object`'s advert `advert` (not [`COVER`]),
+    /// held by none or by `holder`, below `capacity`: the lowest place
+    /// without its bit, or `holder`'s own place when lower, as a holder
+    /// takes a place in `by_place` at its own place only (a hold drops
+    /// the old place first).
+    fn free_place(
+        &self,
+        object: Entity,
+        advert: u16,
+        capacity: u16,
+        holder: Entity,
+    ) -> Option<u16> {
+        let Some(held) = self.by_advert.get(&(object, advert)) else {
+            return (capacity > 0).then_some(0);
+        };
+        let free = held.first_clear(capacity);
+        let own = self
+            .held_by(holder)
+            .filter(|own| {
+                own.object == object
+                    && own.advert == advert
+                    && own.place < capacity
+                    && self.by_place.get(&(object, advert, own.place)) == Some(&holder)
+            })
+            .map(|own| own.place);
+        match (free, own) {
+            (Some(free), Some(own)) => Some(free.min(own)),
+            (free, own) => free.or(own),
+        }
+    }
+
+    /// Each place's bit of `object`'s advert `advert` is set exactly when
+    /// `by_place` holds its key, `written` (the place just written) and
+    /// every place the bits cover (the first word's when none is held): the
+    /// tests' check after each write.
+    #[cfg(test)]
+    fn check_bits(&self, object: Entity, advert: u16, written: u16) {
+        if advert == COVER {
+            return;
+        }
+        let held = self.by_advert.get(&(object, advert));
+        let span = held.map_or(64, AdvertHeld::span);
+        for place in (0..=u16::MAX).take(span).chain([written]) {
+            assert_eq!(
+                held.is_some_and(|held| held.is_set(place)),
+                self.by_place.contains_key(&(object, advert, place)),
+                "reservation index: place {place} of {object:?}'s advert {advert}'s bit"
+            );
+        }
+    }
+}
+
+impl std::fmt::Debug for PlaceIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let holders = self.by_slot.iter().flatten().count() + self.shared.len();
+        f.debug_struct("PlaceIndex")
+            .field("holders", &holders)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Reservations {
@@ -1040,12 +1320,146 @@ impl Reservations {
 
     /// `holder`'s place.
     pub(crate) fn of(&self, holder: Entity) -> Option<&Held> {
-        self.held.iter().find(|held| held.holder == holder)
+        let found = self.index.held_by(holder);
+        #[cfg(test)]
+        assert_eq!(
+            found,
+            self.scan_of(holder),
+            "reservation index: the place of {holder:?}"
+        );
+        found
     }
 
     /// The places of `object`'s advert `advert` held by others than
     /// `except`.
     pub(crate) fn count(&self, object: Entity, advert: u16, except: Option<Entity>) -> usize {
+        let own = except.is_some_and(|except| self.index.holds_on(except, object, advert));
+        let count = self
+            .index
+            .held_on(object, advert)
+            .saturating_sub(usize::from(own));
+        #[cfg(test)]
+        assert_eq!(
+            count,
+            self.scan_count(object, advert, except),
+            "reservation index: the count of {object:?}'s advert {advert}"
+        );
+        count
+    }
+
+    /// The lowest place of `object`'s advert `advert` free of others than
+    /// `holder`, below `capacity`.
+    pub(crate) fn free_place(
+        &self,
+        object: Entity,
+        advert: u16,
+        capacity: u16,
+        holder: Entity,
+    ) -> Option<u16> {
+        let free = if advert == COVER {
+            self.scan_free_place(object, advert, capacity, holder)
+        } else {
+            self.index.free_place(object, advert, capacity, holder)
+        };
+        #[cfg(test)]
+        assert_eq!(
+            free,
+            self.scan_free_place(object, advert, capacity, holder),
+            "reservation index: the free place of {object:?}'s advert {advert}"
+        );
+        free
+    }
+
+    /// Drops `holder`'s place; whether it held one.
+    pub(crate) fn drop_holder(&mut self, holder: Entity) -> bool {
+        let Some(held) = self.index.held_by(holder).copied() else {
+            #[cfg(test)]
+            assert_eq!(
+                self.scan_of(holder),
+                None,
+                "reservation index: a place the index lacks"
+            );
+            return false;
+        };
+        self.index.remove(&held);
+        // A holder holds one place at most.
+        let at = self.held.iter().position(|held| held.holder == holder);
+        #[cfg(test)]
+        assert!(at.is_some(), "reservation index: a place the list lacks");
+        if let Some(at) = at {
+            self.held.remove(at);
+        }
+        true
+    }
+
+    /// Holds a place for `held.holder`, replacing its old one.
+    fn hold(&mut self, held: Held) {
+        self.drop_holder(held.holder);
+        self.held.push(held);
+        self.index.fit(self.held.capacity());
+        self.index.add(&held);
+    }
+
+    /// Drops every place.
+    fn drop_every(&mut self) {
+        self.held.clear();
+        self.index.clear();
+    }
+
+    /// Drops every place held on `object`.
+    fn drop_object(&mut self, object: Entity) {
+        let index = &mut self.index;
+        self.held.retain(|held| {
+            let kept = held.object != object;
+            if !kept {
+                index.remove(held);
+            }
+            kept
+        });
+    }
+
+    /// Drops each place whose verdict in `keep`, by its place in the list,
+    /// is false.
+    fn drop_unkept(&mut self, keep: &[bool]) {
+        let index = &mut self.index;
+        let mut at = 0;
+        self.held.retain(|held| {
+            at += 1;
+            let kept = keep[at - 1];
+            if !kept {
+                index.remove(held);
+            }
+            kept
+        });
+    }
+
+    /// Whether a holder other than `holder` holds a cover square on
+    /// `placement` that shares a cell with `square`: read from the list
+    /// only when another holds a cover square there.
+    pub(crate) fn cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
+        let own = self.index.holds_on(holder, placement, COVER);
+        let others = self.index.held_on(placement, COVER) > usize::from(own);
+        let taken = others && self.scan_cover_taken(placement, square, holder);
+        #[cfg(test)]
+        assert_eq!(
+            taken,
+            self.scan_cover_taken(placement, square, holder),
+            "reservation index: cover on {placement:?}"
+        );
+        taken
+    }
+
+    /// The scan the index replaced for [`of`](Self::of): the tests'
+    /// reference.
+    #[cfg(test)]
+    fn scan_of(&self, holder: Entity) -> Option<&Held> {
+        self.held.iter().find(|held| held.holder == holder)
+    }
+
+    /// The scan the index replaced for [`count`](Self::count): the tests'
+    /// reference.
+    #[cfg(test)]
+    fn scan_count(&self, object: Entity, advert: u16, except: Option<Entity>) -> usize {
         self.held
             .iter()
             .filter(|held| {
@@ -1054,9 +1468,9 @@ impl Reservations {
             .count()
     }
 
-    /// The lowest place of `object`'s advert `advert` free of others than
-    /// `holder`, below `capacity`.
-    pub(crate) fn free_place(
+    /// The scan the index replaced for [`free_place`](Self::free_place):
+    /// the tests' reference, and the live read for a [`COVER`] advert.
+    fn scan_free_place(
         &self,
         object: Entity,
         advert: u16,
@@ -1073,22 +1487,10 @@ impl Reservations {
         })
     }
 
-    /// Drops `holder`'s place; whether it held one.
-    pub(crate) fn drop_holder(&mut self, holder: Entity) -> bool {
-        let before = self.held.len();
-        self.held.retain(|held| held.holder != holder);
-        self.held.len() != before
-    }
-
-    /// Holds a place for `held.holder`, replacing its old one.
-    fn hold(&mut self, held: Held) {
-        self.drop_holder(held.holder);
-        self.held.push(held);
-    }
-
-    /// Whether a holder other than `holder` holds a cover square on
-    /// `placement` that shares a cell with `square`.
-    pub(crate) fn cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
+    /// The scan behind [`cover_taken`](Self::cover_taken): its live read
+    /// once another holds a cover square on the placement, and the tests'
+    /// reference.
+    fn scan_cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
         self.held.iter().any(|held| {
             held.holder != holder
                 && held.object == placement
@@ -1323,6 +1725,7 @@ impl Plugin for SmartObjectsPlugin {
             |object: SmartObject, _: &SpawnContext<'_>| (object,),
         );
         save::on_restore(world, RESTORE_HOOK, drop_every_place);
+        save::on_area_unload(world, RESTORE_HOOK, end_area_work);
         let mut runner = Runner::default();
         schedule.add(
             Phase::Intent.stage(),
@@ -1339,11 +1742,58 @@ impl Plugin for SmartObjectsPlugin {
 /// are dropped too (redo 8.9's second part, §2.3, §2.6).
 fn drop_every_place(world: &mut World) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
-        reservations.held.clear();
+        reservations.drop_every();
         reservations.meetings.clear();
     }
     end_every_using(world);
     end_every_work(world);
+}
+
+/// The unload hook: the work done on `area`'s saved entities, or by one of
+/// them or by a holder already gone, ends before the area's record is
+/// captured, since the runs that held it leave with the area (redo 8.9's
+/// second part, §2.6).
+fn end_area_work(world: &mut World, area: &str) {
+    let leaves = |entity: Entity| {
+        world
+            .get::<save::Saved>(entity)
+            .is_some_and(|saved| saved.area() == Some(area))
+    };
+    let leaving: Vec<WorkHeld> = world
+        .get_resource::<Works>()
+        .map(|works| {
+            works
+                .held
+                .iter()
+                .copied()
+                .filter(|work| {
+                    !world.is_alive(work.holder) || leaves(work.holder) || leaves(work.object)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for work in leaving {
+        end_work_held(world, work);
+    }
+}
+
+/// Ends the work `entity` does and the work done on it, as it is taken out
+/// of the World into a row: no line of a run outlives the run in a row.
+pub(crate) fn end_work_with(world: &mut World, entity: Entity) {
+    let held: Vec<WorkHeld> = world
+        .get_resource::<Works>()
+        .map(|works| {
+            works
+                .held
+                .iter()
+                .copied()
+                .filter(|work| work.holder == entity || work.object == entity)
+                .collect()
+        })
+        .unwrap_or_default();
+    for work in held {
+        end_work_held(world, work);
+    }
 }
 
 /// Ends, quietly, each status a use applied: an instance whose source is an
@@ -1690,7 +2140,7 @@ fn end_every_work(world: &mut World) {
 /// §2.6).
 pub(crate) fn release_object(world: &mut World, object: Entity) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
-        reservations.held.retain(|held| held.object != object);
+        reservations.drop_object(object);
     }
     if let Some(works) = world.get_resource_mut::<Works>() {
         works.held.retain(|held| held.object != object);
@@ -1759,11 +2209,7 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     if keep.iter().all(|&kept| kept) {
         return;
     }
-    let mut at = 0;
-    world.resource_mut::<Reservations>().held.retain(|_| {
-        at += 1;
-        keep[at - 1]
-    });
+    world.resource_mut::<Reservations>().drop_unkept(keep);
 }
 
 /// A player's use of `object` by `interactor`: the first advert with room
@@ -1810,6 +2256,7 @@ fn describe_smart_objects(world: &mut World) {
             FieldType::List(Box::new(FieldType::Shape(ADVERT_SHAPE))),
             "its adverts, 1 to 16, no two of one ID",
         ))
+        .genre(PLATFORMER)
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)

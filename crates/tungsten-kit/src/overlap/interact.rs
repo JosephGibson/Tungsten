@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::text::TextOutline;
 use tungsten_core::ui::{InputDevice, PromptText, UiRouter};
 use tungsten_core::{
-    ActionMap, Entity, EventQueue, Floors, Inspectable, Plugin, Schedule, SpawnContext, World,
-    WorldLabel, WorldLabels, floor_of, system,
+    ActionMap, Entity, EventQueue, Floors, Inspectable, Plugin, Schedule, SpawnContext, Time,
+    World, WorldLabel, WorldLabels, floor_of, system,
 };
 
 use crate::foundation::describe::{
@@ -25,6 +25,7 @@ use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
 use crate::present::labels::srgb_byte;
 use crate::story::condition::{Condition, describe_conditions};
+use crate::story::runner::talking;
 
 /// [`InteractPlugin`]'s focus and press system, in the intent phase.
 pub const INTERACT: &str = "interact";
@@ -45,8 +46,10 @@ const OUTLINE: TextOutline = TextOutline::new([12, 12, 16, 255], 1.0);
 /// `when` holds, and sends an [`Interacted`] once a press of its `Intent`
 /// slot while it has one. Its prompt, the focus's verb after the binding
 /// of the action its [`ActionInput`] reads into that slot, floats over the
-/// focus once a frame. Under a [`Floors`] table its focus is on its own
-/// floor and its prompt on the focus's (redo 8.13).
+/// focus once a frame while the game clock runs and no talk does, but for
+/// an interactor a [`Mind`](crate::Mind) drives, which shows none. Under a
+/// [`Floors`] table its focus is on its own floor and its prompt on the
+/// focus's (redo 8.13).
 ///
 /// Scene name `interactor`:
 /// `{ "slot": "interact", "reach": 48, "font": "engine_mono", "size": 14, "color": [1, 1, 1, 1] }`,
@@ -504,8 +507,8 @@ impl Interacted {
 /// from one scan of the interactables a step, ties to the earlier
 /// interactable in that order, and an [`Interacted`] for a pressed slot
 /// with a focus; and [`INTERACT_PROMPT`] in the present phase, a world
-/// label over each live focus. Both do nothing in a World with no
-/// interactor.
+/// label over each live focus while the game clock runs and no talk does.
+/// Both do nothing in a World with no interactor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct InteractPlugin;
 
@@ -703,7 +706,7 @@ fn focus_of(
 /// `WorldLabels`, rebuilding its text when the focus moved; `held` is the
 /// scratch list of interactors.
 fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
-    if !world.has_any::<Interactor>() || !world.has_resource::<WorldLabels>() {
+    if !world.has_any::<Interactor>() || !world.has_resource::<WorldLabels>() || hidden(world) {
         return;
     }
     let device = world
@@ -716,6 +719,11 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
             .map(|(entity, _)| entity),
     );
     for &me in held.iter() {
+        // A mind that drives it presses its own slot: no player reads a
+        // prompt for it. One refused beside an input drives nothing.
+        if world.has::<crate::Mind>(me) && crate::ai::mind::refused(world, me).is_none() {
+            continue;
+        }
         let Some(focus) = world
             .get::<Interactor>(me)
             .and_then(Interactor::focus)
@@ -768,6 +776,16 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
         label.floor = floor;
         world.resource_mut::<WorldLabels>().push(label);
     }
+}
+
+/// Whether no prompt draws: the game clock stops (the game's pause, the
+/// stack's hold, the editor's stop or a room change's load), since the
+/// focus is found on the fixed step a stopped clock skips, or a talk runs.
+/// Each prompt keeps its built text and draws again once neither holds.
+fn hidden(world: &World) -> bool {
+    world.get_resource::<Time>().is_some_and(|time| {
+        time.is_paused() || time.is_held() || time.is_editing() || time.is_loading()
+    }) || talking(world)
 }
 
 /// The action `entity`'s [`ActionInput`] reads into `slot`, from its data

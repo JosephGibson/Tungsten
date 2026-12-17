@@ -117,7 +117,8 @@ impl Phases {
     fn on_at(self, elapsed: u64, day: u64) -> bool {
         let on = days_ms(self.on, day).max(1);
         let off = days_ms(self.off, day);
-        off == 0 || elapsed % (on + off) < on
+        // Days past what a `u64` of milliseconds holds are one phase on.
+        off == 0 || elapsed % on.saturating_add(off) < on
     }
 }
 
@@ -467,6 +468,9 @@ pub struct Storyteller {
     start: u64,
     next: u64,
     check: u64,
+    /// Written as the sim's own `f64`s are, so a slot's text reads the
+    /// same bits back; a plain number reads too.
+    #[serde(with = "crate::foundation::spans::exact")]
     points: f64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     last: BTreeMap<String, u64>,
@@ -632,10 +636,8 @@ fn factor(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
 pub(crate) fn run_check(world: &mut World) -> Option<bool> {
     let teller = world.get_resource::<Storyteller>()?;
     let entry = entry_of(world, &teller.entry)?;
-    let (day, hours) = world
-        .get_resource::<SimClock>()
-        .map_or((24 * HOUR_MS, 24.0), |clock| {
-            let calendar = clock.calendar_in_use();
+    let (day, hours) =
+        crate::sim::clock::calendar_ahead(world).map_or((24 * HOUR_MS, 24.0), |calendar| {
             (
                 calendar.day_ms().max(1),
                 f64::from(calendar.hours_per_day()),

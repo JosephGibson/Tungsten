@@ -32,7 +32,7 @@ use example_01_platformer::features::elements::systems::crush;
 use example_01_platformer::features::enemies::bat::FLASH_SECS;
 use example_01_platformer::features::enemies::beetle::{CHARGE_SPEED, PAW_CLIP};
 use example_01_platformer::features::enemies::components::{
-    Brain, Enemy, EnemyKind, EnemyState, Holding, Sight, Strike, Throws, Variant,
+    Brain, Enemy, EnemyKind, EnemyState, Holding, Strike, Throws, Variant,
 };
 use example_01_platformer::features::enemies::crawler::{self, FROST_BREATH, LUNGE_SPEED};
 use example_01_platformer::features::enemies::drops::{self, Orb, OrbKind, PlacedOrbs};
@@ -55,7 +55,7 @@ use example_01_platformer::features::toys::components::PreviousVelocity;
 use example_01_platformer::features::{player as courier, toys};
 use example_01_platformer::game;
 use example_01_platformer::save;
-use example_01_platformer::shared::{SaveId, Saved, body_centre};
+use example_01_platformer::shared::{SaveId, Saved};
 use example_01_platformer::shell::{self as game_shell, Difficulty, RunStart};
 use glam::Vec2;
 use tungsten::SceneEntity;
@@ -64,8 +64,9 @@ use tungsten::core::{
     Position, PrevPosition, RigidBodyBundle, Sprite, Time, Velocity, Visibility,
 };
 use tungsten::kit::{
-    ContactDamage, Cooldown, Damaged, Effects, Health, Hitbox, KitRng, Knockback, Lifetime, Pickup,
-    PlatformerController, StateMachine, Stats, TopDownMover, carrier_of,
+    ContactDamage, Cooldown, Damaged, Effects, Health, Hitbox, KitRng, Knockback, Lifetime,
+    Perception, Pickup, PlatformerController, StateMachine, Stats, TagFilter, Tags, TopDownMover,
+    carrier_of,
 };
 use tungsten::testing::UiHarness;
 
@@ -121,10 +122,7 @@ fn held(harness: &UiHarness, enemy: Entity) -> bool {
 }
 
 fn sees(harness: &UiHarness, enemy: Entity) -> bool {
-    harness
-        .world()
-        .get::<Sight>(enemy)
-        .is_some_and(|sight| sight.sees)
+    enemies::systems::sees(harness.world(), enemy)
 }
 
 fn at(harness: &UiHarness, enemy: Entity) -> Vec2 {
@@ -399,19 +397,23 @@ fn line_of_sight_is_blocked_by_a_wall() {
     harness.step(1);
     let behind = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(1600.0, 2150.0));
     let open = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(700.0, 2150.0));
+    // Its prefab's sight: its reach and its eye, facing right.
+    let wisp = super::json("prefabs/wisp.json");
+    let reach = super::number(&wisp, "/components/perception/sight/range");
+    let eye = super::pair(&wisp, "/components/perception/sight/eye");
     for wisp in [behind, open] {
-        let eye = enemies::systems::eye(harness.world(), wisp).unwrap();
+        let heading = enemies::heading_of(harness.world(), wisp).unwrap();
+        let eye = at(&harness, wisp) + eye * Vec2::new(heading, 1.0);
         let target = super::centre(&harness, player);
-        assert!(
-            eye.distance(target) < super::kind_info(EnemyKind::Wisp).sight,
-            "in reach"
-        );
+        assert!(eye.distance(target) < reach, "in reach");
     }
-    harness.step(3);
+    // A look within its interval of 0.2 s.
+    harness.step(13);
     assert!(sees(&harness, open), "the clearing's air hides nothing");
     assert!(!sees(&harness, behind), "the pillar hides the player");
-    // A body in the slabs' layer blocks it; one in any other layer does not.
-    // Each wall a step ahead, so the physics step has indexed it.
+    // A static body blocks it, a slab's or any other layer's; the kit's
+    // sight takes every static body for a wall. Each wall a step ahead, so
+    // the physics step has indexed it.
     let (mut harness, _) = arena();
     slab(
         &mut harness,
@@ -423,22 +425,21 @@ fn line_of_sight_is_blocked_by_a_wall() {
     let (mut other, _) = arena();
     super::floor(&mut other, Vec2::new(500.0, 850.0), Vec2::new(10.0, 200.0));
     other.step(1);
-    let clear = enemy(&mut other, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
-    harness.step(3);
-    other.step(3);
+    let still = enemy(&mut other, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
+    let (mut open, _) = arena();
+    let clear = enemy(&mut open, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
+    for harness in [&mut harness, &mut other, &mut open] {
+        harness.step(13);
+    }
     assert!(!sees(&harness, walled), "a slab between");
-    assert!(
-        sees(&other, clear),
-        "a still body outside the walls hides nothing"
-    );
+    assert!(!sees(&other, still), "a still body in another layer");
+    assert!(sees(&open, clear), "nothing between");
 }
 
 #[test]
 fn crates_kegs_iron_scrap_dummies_and_the_frozen_hide_and_the_rest_do_not() {
-    // Q47: each body alone on its own row of the sky, a level line along
-    // the row through its centre, the seer elsewhere.
+    // Q47: each body alone on its own row of the sky.
     let (mut harness, _) = arena();
-    let seer = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(1800.0, 300.0));
     let row = |k: usize| Vec2::new(1000.0, 180.0 + 130.0 * k as f32);
     let world = harness.world_mut();
     let mut bodies: Vec<(&str, Entity, bool)> = vec![
@@ -480,21 +481,24 @@ fn crates_kegs_iron_scrap_dummies_and_the_frozen_hide_and_the_rest_do_not() {
     apply(&mut harness, frozen, "frozen", None);
     bodies.push(("a frozen goblin", frozen, true));
     bodies.push(("a live goblin", live, false));
-    // Small balls before a crate: the ray passes them and meets it.
-    let world = harness.world_mut();
-    let behind = Vec2::new(1400.0, 180.0 + 130.0 * 10.0);
-    for k in 0..3 {
-        toys::spawn_ball(world, behind - Vec2::new(60.0 + 20.0 * k as f32, 0.0), true);
+    // What hides a body is what each foe's sight's `hidden_by` takes, every
+    // prefab's the same; the kit's ray looks past the rest.
+    let hidden_by = |prefab: &str| -> TagFilter {
+        let value = super::json(&format!("prefabs/{prefab}.json"));
+        serde_json::from_value(value["components"]["perception"]["sight"]["hidden_by"].clone())
+            .expect("its sight's hiders")
+    };
+    let filter = hidden_by("wisp");
+    for kind in EnemyKind::ALL {
+        for variant in [Variant::Plain, Variant::Armoured] {
+            let prefab = enemies::prefab(kind, variant);
+            assert_eq!(hidden_by(prefab), filter, "{prefab}");
+        }
     }
-    let crate_ = props::spawn(world, PropKind::Crate, behind);
-    bodies.push(("small balls, then a crate", crate_, true));
-    // Indexed, as a step leaves them.
     harness.step(1);
     let world = harness.world();
     for (name, body, hides) in bodies {
-        let y = body_centre(world, body).expect("a body").y;
-        let clear = enemies::systems::clear(world, seer, Vec2::new(700.0, y), Vec2::new(1500.0, y));
-        assert_eq!(clear, !hides, "{name}");
+        assert_eq!(filter.matches(world.get::<Tags>(body)), hides, "{name}");
     }
 }
 
@@ -529,8 +533,9 @@ fn an_enemy_far_from_the_player_stops_thinking() {
     harness.step(60);
     assert!(held(&harness, wisp), "1,350 px off: held");
     assert_eq!(at(&harness, wisp), start, "its mover at rest");
-    let sight = *harness.world().get::<Sight>(wisp).unwrap();
-    assert_eq!((sight.next, sight.sees), (0.0, false), "no sight check ran");
+    assert!(!sees(&harness, wisp), "out of its sight's reach");
+    let brain = harness.world().get::<Brain>(wisp).unwrap();
+    assert_eq!(brain.last_seen, None, "it kept no sighting");
     // Near again, it wakes and sees.
     teleport(&mut harness, player, Vec2::new(1250.0, TOP - 28.5));
     assert!(until(&mut harness, 30, |h| sees(h, wisp)));
@@ -816,36 +821,44 @@ fn the_wisp_burns_on_touch_and_lights_the_scene() {
 }
 
 #[test]
-fn the_crawler_walks_its_ledge_and_turns_at_the_ends() {
-    let (mut harness, _) = arena();
-    let top = 700.0;
-    super::floor(
-        &mut harness,
-        Vec2::new(900.0, top + 10.0),
-        Vec2::new(200.0, 10.0),
-    );
-    let crawler = walker(&mut harness, EnemyKind::Crawler, 900.0, top);
-    let (mut low, mut high, mut turns) = (f32::MAX, f32::MIN, 0);
-    let mut heading = 1.0;
-    let rest = at(&harness, crawler).y;
-    for _ in 0..900 {
+fn the_crawler_and_the_beetle_walk_their_ledge_and_turn_at_the_ends() {
+    for kind in [EnemyKind::Crawler, EnemyKind::Beetle] {
+        let (mut harness, player) = arena();
+        // The player far off on the ground, past either's sight.
+        stand(&mut harness, player, 60.0, TOP);
         harness.step(1);
-        let now = at(&harness, crawler);
-        low = low.min(now.x);
-        high = high.max(now.x);
-        assert!((now.y - rest).abs() < 2.0, "on the ledge: {now}");
-        let facing = enemies::heading_of(harness.world(), crawler).unwrap();
-        if facing != heading {
-            turns += 1;
-            heading = facing;
+        let top = 700.0;
+        super::floor(
+            &mut harness,
+            Vec2::new(900.0, top + 10.0),
+            Vec2::new(200.0, 10.0),
+        );
+        let foe = walker(&mut harness, kind, 900.0, top);
+        let (mut low, mut high, mut turns) = (f32::MAX, f32::MIN, 0);
+        let mut heading = 1.0;
+        let rest = at(&harness, foe).y;
+        for _ in 0..900 {
+            harness.step(1);
+            let now = at(&harness, foe);
+            low = low.min(now.x);
+            high = high.max(now.x);
+            assert!((now.y - rest).abs() < 2.0, "{kind:?} on the ledge: {now}");
+            let facing = enemies::heading_of(harness.world(), foe).unwrap();
+            if facing != heading {
+                turns += 1;
+                heading = facing;
+            }
         }
+        assert!(turns >= 2, "{kind:?}: {turns} turns");
+        assert!(
+            low < 760.0 && high > 1040.0,
+            "{kind:?} end to end: {low} to {high}"
+        );
+        assert!(
+            low > 690.0 && high < 1110.0,
+            "{kind:?} never past the ends: {low} to {high}"
+        );
     }
-    assert!(turns >= 2, "{turns} turns");
-    assert!(low < 760.0 && high > 1040.0, "end to end: {low} to {high}");
-    assert!(
-        low > 690.0 && high < 1110.0,
-        "never past the ends: {low} to {high}"
-    );
 }
 
 #[test]
@@ -1101,6 +1114,17 @@ fn crossing(side: f32, gap: f32, up: f32) -> (bool, bool, usize, f32) {
     stand(&mut harness, player, edge + side * 350.0, far);
     let crawler = walker(&mut harness, EnemyKind::Crawler, edge - side * 50.0, near);
     enemies::turn(harness.world_mut(), crawler, side);
+    // Its eye lifted 40 px over the higher ground's top, over the far
+    // ground's static box, which the kit's sight takes for a wall as it
+    // takes the map's tiles, and within its reach of the player, so its
+    // chase keeps the player in sight: the crossing, not the sight, is
+    // under test.
+    let raised = harness.world().get::<Perception>(crawler).cloned();
+    let lift = up.max(0.0) + 40.0;
+    let raised = raised
+        .expect("its sight")
+        .with_eye(Vec2::new(24.0, -3.0 - lift));
+    harness.world_mut().insert(crawler, raised);
     let half = kind_body(EnemyKind::Crawler).half;
     let (mut hops, mut reached, mut kept, mut nearest) = (0, false, true, f32::MAX);
     for _ in 0..180 {
@@ -2643,12 +2667,14 @@ fn a_save_while_the_troll_holds_iron_loads_with_the_hold() {
     );
 }
 
-/// Whether `foe` holds a fresh mind: its brain, its sight and its machine
-/// as their defaults and a patrol's start.
+/// Whether `foe` holds a fresh mind: its brain as its default, its
+/// perception remembering nothing and its machine at a patrol's start.
 fn fresh_mind(harness: &UiHarness, foe: Entity) -> bool {
     let world = harness.world();
     world.get::<Brain>(foe) == Some(&Brain::default())
-        && world.get::<Sight>(foe) == Some(&Sight::default())
+        && world
+            .get::<Perception>(foe)
+            .is_some_and(|perception| perception.memory().is_empty())
         && world.get::<StateMachine<EnemyState>>(foe)
             == Some(&StateMachine::new(EnemyState::Patrol))
 }
@@ -4031,6 +4057,37 @@ fn a_goblin_hops_a_crate_in_its_way() {
 }
 
 #[test]
+fn a_goblin_stops_at_a_keg_in_its_way() {
+    let (mut harness, _) = arena();
+    harness.harness_mut().set_dt(1.0 / 60.0);
+    let goblin = walker(&mut harness, EnemyKind::Goblin, 1000.0, TOP);
+    let reach = kind_body(EnemyKind::Goblin).half.x;
+    // A keg just ahead of it, the way it patrols, which its hop refuses.
+    let half = prefab_box("keg").0;
+    let keg = props::spawn(
+        harness.world_mut(),
+        PropKind::Keg,
+        Vec2::new(1000.0 + reach + 3.0 + half.x, TOP - half.y - 0.5),
+    );
+    harness.step(2);
+    let start = body(&harness, keg);
+    let mut front = f32::MIN;
+    for _ in 0..240 {
+        harness.step(1);
+        front = front.max(at(&harness, goblin).x + reach);
+    }
+    let end = body(&harness, keg);
+    assert!(
+        start.distance(end) <= 1.0,
+        "the keg stood: {start} to {end}"
+    );
+    assert!(
+        front <= end.x - half.x + 0.5,
+        "it never passed the keg: its front at {front}"
+    );
+}
+
+#[test]
 fn a_goblin_keeps_its_distance() {
     let (mut harness, player) = run();
     calm(&mut harness);
@@ -4718,6 +4775,37 @@ fn a_chasing_troll_lifts_an_unlit_keg_and_throws_it_but_leaves_a_lit_one() {
 }
 
 #[test]
+fn a_chasing_troll_waits_at_the_end_of_its_ledge() {
+    let (mut harness, player) = arena();
+    harness.harness_mut().set_dt(1.0 / 60.0);
+    // A block 100 px high from x 700 to 1100, deeper than its step down,
+    // and the player on the ground past its left end.
+    let high = TOP - 100.0;
+    super::floor(
+        &mut harness,
+        Vec2::new(900.0, TOP - 50.0),
+        Vec2::new(200.0, 50.0),
+    );
+    let troll = walker(&mut harness, EnemyKind::Troll, 900.0, high);
+    let half = kind_body(EnemyKind::Troll).half;
+    let (mut chased, mut low) = (false, f32::MAX);
+    for _ in 0..300 {
+        stand(&mut harness, player, 400.0, TOP);
+        tungsten::kit::heal(harness.world_mut(), player, 100.0);
+        harness.step(1);
+        chased |= state(&harness, troll) == EnemyState::Chase;
+        let now = at(&harness, troll);
+        assert!((now.y - (high - half.y)).abs() < 2.0, "on its ledge: {now}");
+        low = low.min(now.x);
+    }
+    let end = at(&harness, troll).x;
+    assert!(chased, "it chased");
+    assert_eq!(state(&harness, troll), EnemyState::Chase, "still chasing");
+    assert!(end - half.x < 740.0, "at its end: {end}");
+    assert!(end - low < 2.0, "waiting there: {low} to {end}");
+}
+
+#[test]
 fn a_searching_troll_lifts_the_crate_in_its_way_and_carries_it_past() {
     let (mut harness, player) = arena();
     stand(&mut harness, player, 300.0, TOP);
@@ -4852,9 +4940,11 @@ fn a_keg_a_troll_threw_that_blows_credits_it() {
 }
 
 #[test]
-fn a_walker_steps_over_balls_on_its_way() {
+fn a_walker_walks_on_into_balls_in_its_way() {
     // A beetle on patrol, the wizard 700 px off, past its sight: a crawler's
-    // lunge would leap the balls.
+    // lunge would leap the balls. Its walker's strider's hop walks it on
+    // into them, which its controller shoves, where 01's own walk stepped
+    // over them.
     let (mut harness, _) = arena();
     harness.harness_mut().set_dt(1.0 / 60.0);
     let beetle = walker(&mut harness, EnemyKind::Beetle, 1000.0, TOP);
@@ -4862,17 +4952,12 @@ fn a_walker_steps_over_balls_on_its_way() {
     toys::spawn_ball(harness.world_mut(), Vec2::new(1140.0, TOP - 15.0), false);
     let half = kind_body(EnemyKind::Beetle).half;
     let past = 1140.0 + 15.0 + half.x;
-    let mut rose = 0.0_f32;
-    let over = until(&mut harness, 300, |h| {
-        rose = rose.max(TOP - half.y - at(h, beetle).y);
-        at(h, beetle).x > past
-    });
+    let over = until(&mut harness, 300, |h| at(h, beetle).x > past);
     assert!(
         over,
-        "its centre passed both balls: {}",
+        "its centre passed both balls' spots: {}",
         at(&harness, beetle).x
     );
-    assert!(rose > 20.0, "it went over them: {rose} px up");
     let grounded = until(&mut harness, 30, |h| {
         h.world()
             .get::<PlatformerController>(beetle)

@@ -16,9 +16,9 @@
 //! reload runs "reloading", the tile greyed under the reload's sweep and
 //! every cartridge spent. Above the lane where the shell's toasts rise. Two
 //! roots gameplay owns, drawn and frozen under a pause, which the pointer
-//! passes through; and a third, hidden under a pause, the panel over a
-//! book in reach: its name, what it gives, what it costs and the key that
-//! takes it.
+//! passes through; and a third, hidden under a pause, the panel over the
+//! book the player's interactor focuses: its name, what it gives and what
+//! it costs, over the kit's prompt naming the key that takes it.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -41,7 +41,7 @@ use crate::features::gun::components::Reload;
 use crate::features::gun::{self, RELOAD_SECS};
 use crate::features::level::systems::drawn_time;
 use crate::features::run::Run;
-use crate::features::tomes::{self, BOOK_CENTRE, TomeKind};
+use crate::features::tomes::{self, TomeKind};
 use crate::shell::{self, theme};
 
 /// A bar: its bordered track, the fill as wide as the share left, which
@@ -112,8 +112,8 @@ pub struct Strip {
     pub tiles: [WidgetId; 3],
 }
 
-/// The panel over a book in reach: its root, the book's name, what it
-/// gives and what it costs, over the key that takes it.
+/// The panel over the focused book: its root, the book's name, what it
+/// gives and what it costs, over the kit's prompt.
 #[derive(Debug, Clone, Copy)]
 pub struct Panel {
     pub root: WidgetId,
@@ -265,14 +265,14 @@ const WHITE: [u8; 4] = [255; 4];
 const CLEAR: [u8; 4] = [0; 4];
 /// The book's panel: its width, the name's size and line, the alpha the
 /// theme's background takes behind it, its border's width and the room
-/// between it and the book's top.
+/// between its foot and the book's centre, in UI units: the kit's prompt,
+/// its foot 16 over the centre (the interactable's offset) and 14 high,
+/// and a gap.
 const PANEL_WIDTH: f32 = 280.0;
 const PANEL_NAME: [f32; 2] = [17.0, 22.0];
 const PANEL_ALPHA: u8 = 230;
 const PANEL_BORDER: f32 = 1.0;
-const PANEL_LIFT: f32 = 10.0;
-/// What the panel's last line says, the key from the player's bindings.
-const TAKE_PROMPT: &str = "{action:interact} Take";
+const PANEL_LIFT: f32 = 40.0;
 
 /// Builds the HUD for the run gameplay starts: its roots owned by gameplay,
 /// shown and frozen under a pause; each slot's icon its spell's ability's
@@ -737,7 +737,6 @@ fn book_panel(tree: &mut UiTree) -> Panel {
     let gives = tree.label(root, "");
     let costs = tree.label(root, "");
     widgets::danger(tree, costs);
-    widgets::prompt_row(tree, root, TAKE_PROMPT);
     tree.set_visibility(root, Visibility::Hidden);
     Panel {
         root,
@@ -748,8 +747,8 @@ fn book_panel(tree: &mut UiTree) -> Panel {
 }
 
 /// Shows the panel for `book`, its kind and its centre, over the book and
-/// kept on screen, or hides it with none: what `tomes_panel` sets after
-/// the camera's update.
+/// its prompt and kept on screen, or hides it with none: what
+/// `tomes_panel` sets after the camera's update.
 pub fn panel(world: &mut World, book: Option<(TomeKind, Vec2)>) {
     let Some(panel) = world.get_resource::<Hud>().map(|hud| hud.panel) else {
         return;
@@ -761,8 +760,7 @@ pub fn panel(world: &mut World, book: Option<(TomeKind, Vec2)>) {
         return;
     };
     let scale = ui_scale(world);
-    let top = centre - Vec2::new(0.0, BOOK_CENTRE.y);
-    let at = world.resource::<CameraState>().world_to_screen(top) / scale;
+    let at = world.resource::<CameraState>().world_to_screen(centre) / scale;
     // Only a text the panel does not show yet is copied out of the data.
     let changed: Vec<(WidgetId, String)> = {
         let tome = crate::features::tomes::data(world, kind);
@@ -781,7 +779,7 @@ pub fn panel(world: &mut World, book: Option<(TomeKind, Vec2)>) {
     for (id, text) in changed {
         tree.set_plain_text(id, &text);
     }
-    // The last layout's size, over the book's top and inside the view.
+    // The last layout's size, over the book's prompt and inside the view.
     let size = tree
         .rect(panel.root)
         .map_or(Vec2::new(PANEL_WIDTH, 0.0), |rect| rect.size());

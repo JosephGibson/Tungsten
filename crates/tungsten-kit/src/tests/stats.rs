@@ -956,22 +956,29 @@ fn a_primary_change_recomputes_its_per_lines() {
         Line::new(Modifier::Add(2.0)),
         Per::new("vigour", 1.0),
     );
+    stats.check_known();
     stats.set_base("vigour", 25.0);
+    stats.check_known();
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(150.0), "a new base");
     stats.add_modifier("vigour", "ring", Modifier::Add(5.0));
+    stats.check_known();
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "a modifier");
     stats.add_line("vigour", "node", Line::new(Modifier::Pct(1.0)));
+    stats.check_known();
     assert_eq!(
         stats.get(Stats::MAX_HEALTH),
         Some(220.0),
         "an unscoped line: 60 vigour"
     );
     assert_eq!(stats.remove_modifiers("node"), 1);
+    stats.check_known();
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "its removal");
     let stats = stats.with_bounds("vigour", 0.0, 10.0);
+    stats.check_known();
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(120.0), "a clamp");
     let mut stats = stats;
     assert!(stats.set_base_id(StatId::of("vigour"), 0.0));
+    stats.check_known();
     assert_eq!(
         stats.get(Stats::MAX_HEALTH),
         Some(110.0),
@@ -979,6 +986,7 @@ fn a_primary_change_recomputes_its_per_lines() {
     );
     // Removing the line itself recomputes its stat.
     assert_eq!(stats.remove_modifiers("base"), 1);
+    stats.check_known();
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(100.0));
     assert!(stats.lines().next().is_none());
 }
@@ -1110,6 +1118,7 @@ fn stats_without_per_lines_keep_kept_empty() {
     stats.add_modifier("armor", "plate", Modifier::Add(1.0));
     stats.add_line("armor", "base", Line::new(Modifier::Pct(0.5)));
     stats.set_base("vigour", 4.0);
+    stats.check_known();
     assert!(stats.kept.is_none(), "unscoped lines on its stats");
     assert_eq!(stats.get("armor"), Some(4.5));
     stats.add_line_per(
@@ -1118,9 +1127,11 @@ fn stats_without_per_lines_keep_kept_empty() {
         Line::new(Modifier::Add(1.0)),
         Per::new("vigour", 2.0),
     );
+    stats.check_known();
     assert!(stats.kept.as_ref().is_some_and(|kept| kept.has_per()));
     assert_eq!(stats.get("armor"), Some(7.5), "(3 + 2) × 1.5");
     assert_eq!(stats.remove_modifiers("base"), 2);
+    stats.check_known();
     assert!(stats.kept.is_none(), "the box drops with its last line");
     assert_eq!(stats.get("armor"), Some(3.0));
 }
@@ -1351,12 +1362,20 @@ fn a_curve_base_reads_its_holders_level() {
     let pup = world.spawn_prefab("pup", [0.0, 0.0]).unwrap();
     assert_eq!(max_health(&world, brute), Some(40.0), "level 1's at spawn");
     world.insert(brute, Health::new(25.0));
+    for entity in [brute, whelp, pup] {
+        let stats = world.get::<Stats>(entity).unwrap();
+        stats.check_known();
+        assert!(stats.known.curved, "the spawn kept its curve");
+    }
     step(&mut world, &mut schedule);
     assert_eq!(
         [brute, whelp, pup].map(|entity| max_health(&world, entity)),
         [Some(410.0), Some(150.0), Some(40.0)],
         "its first step reads 38's, 12's, and 1's without a level"
     );
+    for entity in [brute, whelp, pup] {
+        world.get::<Stats>(entity).unwrap().check_known();
+    }
     let stats = world.get::<Stats>(brute).unwrap();
     assert_eq!(stats.base(Stats::MAX_HEALTH), Some(410.0));
     assert_eq!(stats.get(Stats::CRIT_MULTIPLIER), Some(1.5));
@@ -1373,6 +1392,8 @@ fn a_curve_base_reads_its_holders_level() {
         .set_base(Stats::MAX_HEALTH, 7.0);
     step(&mut world, &mut schedule);
     let stats = world.get::<Stats>(brute).unwrap();
+    stats.check_known();
+    assert!(!stats.known.curved, "the curve went");
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(7.0));
     assert!(stats.kept.is_none(), "the box went with its one curve");
     assert_eq!(
@@ -1485,8 +1506,10 @@ fn a_curve_stat_saves_its_curve_and_a_plain_save_its_bytes() {
     // Read at once at the saved level, so the restore reads as the save.
     let same = restored(Curve::new([(1.0, 40.0), (38.0, 410.0), (100.0, 2000.0)]));
     assert_eq!(same, stats);
+    same.check_known();
     // The curve of the day.
     let today = restored(Curve::new([(1.0, 50.0), (38.0, 500.0)]));
+    today.check_known();
     assert_eq!(today.base(Stats::MAX_HEALTH), Some(500.0));
     assert_eq!(today.get(Stats::MAX_HEALTH), Some(1875.0));
     // A save without a curve keeps its bytes: lines, modifiers and bounds.
@@ -1510,6 +1533,8 @@ fn a_curve_stat_saves_its_curve_and_a_plain_save_its_bytes() {
     // the curve before any item takes the stand-in, so the health it
     // holds keeps its share exactly.
     let record: Stats = serde_json::from_str(&serde_json::to_string(&stats).unwrap()).unwrap();
+    record.check_known();
+    assert!(record.known.curved, "the load kept its curve");
     assert_eq!(record.base(Stats::MAX_HEALTH), Some(0.0), "a stand-in");
     let entered = world.spawn_with((record, Level::fixed(38), Health::new(1537.5)));
     crate::damage(&mut world, entered, 537.5);
@@ -1561,4 +1586,488 @@ fn base_and_curve_together_are_refused() {
     .unwrap_err()
     .to_string();
     assert!(error.contains("`base` and `curve` together"), "{error}");
+}
+
+/// The four stats `stats_apply` writes, each by a search by name: the
+/// reference `Applied::of` replaced (redo 8.11, `D-342`'s KP3).
+fn four_gets(stats: &Stats) -> Applied {
+    Applied {
+        move_speed: stats.get(Stats::MOVE_SPEED),
+        max_health: stats.get(Stats::MAX_HEALTH),
+        cooldown_rate: stats.get(Stats::COOLDOWN_RATE),
+        damage: stats.get(Stats::DAMAGE),
+    }
+}
+
+#[test]
+fn well_known_scan_reads_what_four_gets_read_for_every_subset() {
+    let four = [
+        Stats::MOVE_SPEED,
+        Stats::MAX_HEALTH,
+        Stats::COOLDOWN_RATE,
+        Stats::DAMAGE,
+    ];
+    let bases = [2.0_f32, 3.0, 4.0, 5.0];
+    // Names that sort before, among and after the four.
+    let others = ["armor", "food", "luck", "rest", "zeal"];
+    for mask in 0..16_u32 {
+        for count in 0..=others.len() {
+            let mut stats = Stats::new();
+            for (bit, name) in four.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    stats = stats.with(name, bases[bit]);
+                }
+            }
+            for name in &others[..count] {
+                stats = stats.with(name, 0.5);
+            }
+            // A modifier on each held one, so a value is not its base.
+            for name in four {
+                stats.add_modifier(name, "ring", Modifier::Add(1.5));
+                stats.check_known();
+            }
+            let read = Applied::of(&stats);
+            assert_eq!(read, four_gets(&stats), "mask {mask:04b}, {count} others");
+            assert_eq!(Applied::from_known(&stats.known), read, "kept");
+            for (bit, value) in [
+                read.move_speed,
+                read.max_health,
+                read.cooldown_rate,
+                read.damage,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let held = mask & (1 << bit) != 0;
+                assert_eq!(
+                    value,
+                    held.then_some(bases[bit] + 1.5),
+                    "mask {mask:04b}, {count} others, stat {bit}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn well_known_scan_an_id_under_another_name_reads_by_name() {
+    // FNV-1a 64 meets no collision among short names, so the test gives a
+    // stat a well-known ID by hand: `armor` under `damage`'s, with and
+    // without the real one beside it.
+    for real in [false, true] {
+        let mut stats = Stats::new()
+            .with("armor", 7.0)
+            .with(Stats::MOVE_SPEED, 30.0);
+        if real {
+            stats = stats.with(Stats::DAMAGE, 3.0);
+        }
+        let at = stats.search("armor").unwrap();
+        stats.stats[at].id = StatId::DAMAGE;
+        let read = Applied::of(&stats);
+        assert_eq!(read, four_gets(&stats), "real: {real}");
+        assert_eq!(read.damage, real.then_some(3.0), "never armor's 7");
+        assert_eq!(read.move_speed, Some(30.0));
+        // The kept read takes the same fallback.
+        stats.refresh_known();
+        assert_eq!(Applied::from_known(&stats.known), read, "real: {real}");
+    }
+}
+
+#[test]
+fn well_known_scan_stats_apply_writes_what_get_reads_through_each_writer() {
+    let (mut world, mut schedule) = rig();
+    let shape = crate::HitShape::circle(4.0);
+    let full = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new()
+            .with("armor", 1.0)
+            .with(Stats::COOLDOWN_RATE, 2.0)
+            .with(Stats::DAMAGE, 3.0)
+            .with(Stats::MAX_HEALTH, 8.0)
+            .with(Stats::MOVE_SPEED, 40.0)
+            .with("zeal", 1.0),
+    ));
+    let some = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new().with("food", 0.5).with(Stats::DAMAGE, 2.0),
+    ));
+    let none = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new().with("food", 0.5).with("rest", 0.8),
+    ));
+    let check = |world: &World, at: &str| {
+        for entity in [full, some, none] {
+            let stats = world.get::<Stats>(entity).unwrap();
+            assert_eq!(Applied::of(stats), four_gets(stats), "{at}");
+            stats.check_known();
+            assert_eq!(Applied::from_known(&stats.known), four_gets(stats), "{at}");
+            let run = world.get::<PlatformerController>(entity).unwrap();
+            assert_eq!(
+                run.run_speed(),
+                stats.get(Stats::MOVE_SPEED).unwrap_or(200.0),
+                "{at}: run speed"
+            );
+            let health = world.get::<Health>(entity).unwrap();
+            assert_eq!(
+                health.max(),
+                stats.get(Stats::MAX_HEALTH).unwrap_or(5.0),
+                "{at}: max health"
+            );
+            let cooldown = world.get::<Cooldown>(entity).unwrap();
+            assert_eq!(
+                cooldown.rate(),
+                stats.get(Stats::COOLDOWN_RATE).unwrap_or(1.0),
+                "{at}: cooldown rate"
+            );
+            let hitbox = world.get::<Hitbox>(entity).unwrap();
+            assert_eq!(
+                hitbox.damage(),
+                stats.get(Stats::DAMAGE).unwrap_or(1.0),
+                "{at}: damage"
+            );
+        }
+    };
+    step(&mut world, &mut schedule);
+    check(&world, "spawned");
+
+    let stats = world.get_mut::<Stats>(full).unwrap();
+    stats.set_base(Stats::MOVE_SPEED, 55.0);
+    stats.add_modifier(Stats::MAX_HEALTH, "ring", Modifier::Pct(0.5));
+    step(&mut world, &mut schedule);
+    check(&world, "a base and a modifier");
+
+    world
+        .get_mut::<Stats>(some)
+        .unwrap()
+        .set_base(Stats::COOLDOWN_RATE, 0.5);
+    let stats = world.get_mut::<Stats>(none).unwrap();
+    stats.add_line(Stats::DAMAGE, "blade", Line::new(Modifier::Add(4.0)));
+    step(&mut world, &mut schedule);
+    check(&world, "a stat added and a line kept for a missing one");
+
+    world
+        .get_mut::<Stats>(none)
+        .unwrap()
+        .set_base(Stats::DAMAGE, 1.0);
+    step(&mut world, &mut schedule);
+    check(&world, "the missing one added, taking its line");
+
+    assert_eq!(
+        world
+            .get_mut::<Stats>(full)
+            .unwrap()
+            .remove_modifiers("ring"),
+        1
+    );
+    world.get_mut::<Stats>(some).unwrap().add_modifier(
+        Stats::DAMAGE,
+        "curse",
+        Modifier::Override(0.0),
+    );
+    step(&mut world, &mut schedule);
+    check(&world, "a modifier removed and an override");
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stats_apply's one-pass read differs")]
+fn well_known_scan_a_well_known_name_under_another_id_fails_the_check() {
+    // The control: the pass takes an ID it misses for a name the holder
+    // lacks, which holds because a stat's ID is its name's. A `damage`
+    // under `armor`'s ID breaks that, and the check against the four
+    // searches by name fails.
+    let mut stats = Stats::new().with(Stats::DAMAGE, 3.0);
+    let at = stats.search(Stats::DAMAGE).unwrap();
+    stats.stats[at].id = StatId::of("armor");
+    let _ = Applied::of(&stats);
+}
+
+/// A named change, boxed for [`known_changes`]' table.
+type Change = (&'static str, Box<dyn Fn(&mut Stats)>);
+
+fn named(what: &'static str, change: impl Fn(&mut Stats) + 'static) -> Change {
+    (what, Box::new(change))
+}
+
+/// Each change a holder's stats take, as the kit makes them: every
+/// mutator, the sim's mirror, the curve paths and the load.
+fn known_changes() -> Vec<Change> {
+    let blasts = TagFilter::new().all(["hit.blast"]);
+    let aura = blasts.clone();
+    let life = DataRef::inline(Curve::new([(1.0, 40.0), (38.0, 410.0)]));
+    let speed = DataRef::inline(Curve::new([(1.0, 50.0), (10.0, 95.0)]));
+    vec![
+        named("a well-known stat comes", |s| {
+            s.set_base(Stats::MAX_HEALTH, 100.0);
+        }),
+        named("a base replaced", |s| s.set_base(Stats::MOVE_SPEED, 90.0)),
+        named("a modifier", |s| {
+            assert!(s.add_modifier(Stats::MOVE_SPEED, "haste", Modifier::Pct(0.5)));
+        }),
+        named("a modifier on a stat it lacks", |s| {
+            assert!(!s.add_modifier(Stats::DAMAGE, "blade", Modifier::Add(1.0)));
+        }),
+        named("a line kept for a stat it lacks", |s| {
+            s.add_line(Stats::DAMAGE, "blade", Line::new(Modifier::Add(4.0)));
+        }),
+        named("the stat comes and takes its line", |s| {
+            s.set_base(Stats::DAMAGE, 1.0);
+        }),
+        named("an unscoped line on a held stat", |s| {
+            s.add_line(
+                Stats::DAMAGE,
+                "passive:edge",
+                Line::new(Modifier::Pct(0.25)),
+            );
+        }),
+        named("a scoped line", move |s| {
+            s.add_line(
+                Stats::MOVE_SPEED,
+                "base",
+                Line::new(Modifier::Mul(0.5)).with(blasts.clone()),
+            );
+        }),
+        named("a line counted per a primary", |s| {
+            s.add_line_per(
+                Stats::MAX_HEALTH,
+                "base",
+                Line::new(Modifier::Add(2.0)),
+                Per::new("vigour", 1.0),
+            );
+        }),
+        named("the primary moves", |s| s.set_base("vigour", 25.0)),
+        named("a modifier on the primary", |s| {
+            assert!(s.add_modifier("vigour", "passive:ring", Modifier::Add(5.0)));
+        }),
+        named("the sim's mirror of the primary", |s| {
+            assert!(s.set_base_id(StatId::of("vigour"), 30.0));
+        }),
+        named("the sim's mirror, unchanged", |s| {
+            assert!(s.set_base_id(StatId::of("vigour"), 30.0));
+        }),
+        named("the sim's mirror of a well-known stat", |s| {
+            assert!(s.set_base_id(StatId::MOVE_SPEED, 70.0));
+        }),
+        named("the sim's mirror of a stat it lacks", |s| {
+            assert!(!s.set_base_id(StatId::COOLDOWN_RATE, 2.0));
+        }),
+        named("a clamp", |s| {
+            *s = std::mem::take(s).with_bounds("vigour", 0.0, 20.0);
+        }),
+        named("a curve base", move |s| {
+            s.keep_curve(Stats::MAX_HEALTH, life.clone(), 0);
+        }),
+        named("the curve read", |s| s.set_curve_base(0, Some(410.0), 38)),
+        named("the curve met without a read", |s| {
+            s.set_curve_base(0, None, 39);
+        }),
+        named("a second curve", move |s| {
+            s.keep_curve(Stats::MOVE_SPEED, speed.clone(), 1);
+        }),
+        named("the sim's mirror drops a curve", |s| {
+            assert!(s.set_base_id(StatId::MOVE_SPEED, 60.0));
+        }),
+        named("a base by hand drops the last", |s| {
+            s.set_base(Stats::MAX_HEALTH, 7.0);
+        }),
+        named("the sources under a prefix go", |s| {
+            assert_eq!(s.remove_modifiers_under("passive:"), 2);
+        }),
+        named("a source goes", |s| {
+            assert_eq!(s.remove_modifiers("haste"), 1);
+        }),
+        named("the lines from base go", |s| {
+            assert_eq!(s.remove_modifiers("base"), 2);
+        }),
+        named("a source it lacks", |s| {
+            assert_eq!(s.remove_modifiers("none"), 0);
+        }),
+        named("a scoped line alone", move |s| {
+            s.add_line(
+                Stats::MOVE_SPEED,
+                "aura",
+                Line::new(Modifier::Add(3.0)).with(aura.clone()),
+            );
+        }),
+        named("the scoped line goes alone", |s| {
+            assert_eq!(s.remove_modifiers("aura"), 1);
+        }),
+        // No per line and no curve from here: a game stat's change alone
+        // leaves `known` as it was.
+        named("the sim's mirror of a game stat alone", |s| {
+            assert!(s.set_base_id(StatId::of("vigour"), 12.0));
+        }),
+        named("a modifier on a game stat alone", |s| {
+            assert!(s.add_modifier("vigour", "plate", Modifier::Add(1.0)));
+        }),
+        named("an unscoped line on a game stat alone", |s| {
+            s.add_line("vigour", "plate", Line::new(Modifier::Pct(0.5)));
+        }),
+        named("a game stat's modifiers go alone", |s| {
+            assert_eq!(s.remove_modifiers("plate"), 2);
+        }),
+        named("a game stat comes alone", |s| s.set_base("luck", 1.0)),
+        named("a stat loaded with a curve", |s| {
+            *s = serde_json::from_value(json!({
+                "max_health": { "curve": [[1, 5], [11, 55]] },
+                "damage": { "base": 2.0 }
+            }))
+            .unwrap();
+        }),
+        named("its stand-in read", |s| s.set_curve_base(0, Some(30.0), 6)),
+    ]
+}
+
+#[test]
+fn known_follows_every_change() {
+    // A `Vec` and a `Box` take half the bytes on a 32-bit target.
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        std::mem::size_of::<Stats>(),
+        64,
+        "the kept reads fill the line the stats left"
+    );
+    let empty = Stats::new();
+    empty.check_known();
+    assert_eq!(Applied::from_known(&empty.known), Applied::default());
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MOVE_SPEED, 80.0)
+        .with("armor", 2.0)
+        .with_bounds("armor", 0.0, 10.0);
+    stats.check_known();
+    for (what, change) in known_changes() {
+        change(&mut stats);
+        stats.check_known();
+        assert_eq!(
+            Applied::from_known(&stats.known),
+            four_gets(&stats),
+            "{what}"
+        );
+        assert_eq!(stats.known.curved, stats.has_curves(), "{what}");
+        stats.clone().check_known();
+        let back: Stats = serde_json::from_value(serde_json::to_value(&stats).unwrap()).unwrap();
+        back.check_known();
+        if !stats.has_curves() {
+            // A curve base saves its curve and loads a stand-in.
+            assert_eq!(back, stats, "{what}");
+        }
+    }
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(30.0),
+        "the stand-in read"
+    );
+    assert!(stats.known.curved);
+}
+
+#[test]
+fn every_stats_mutator_has_a_known_case() {
+    // Release builds never check `known` against the stats: each public and
+    // crate mutator of `Stats` meets `known_follows_every_change`, so one
+    // that skips `refresh_known` fails there. `known` reads no revision.
+    let source = include_str!("../foundation/stats.rs");
+    let tests = include_str!("stats.rs");
+    let from = tests.find("fn known_changes()").unwrap();
+    let to = tests
+        .find("fn stats_apply_writes_through_every_change()")
+        .unwrap();
+    let cases = &tests[from..to];
+    let mut inside = false;
+    let mut seen = Vec::new();
+    for line in source.lines() {
+        if line == "impl Stats {" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if line == "}" {
+            break;
+        }
+        let line = line.trim_start();
+        let Some(rest) = line
+            .strip_prefix("pub fn ")
+            .or_else(|| line.strip_prefix("pub(crate) fn "))
+        else {
+            continue;
+        };
+        let Some((name, args)) = rest.split_once('(') else {
+            continue;
+        };
+        if !(args.starts_with("&mut self") || args.starts_with("mut self"))
+            || name == "set_revision"
+        {
+            continue;
+        }
+        assert!(
+            cases.contains(&format!(".{name}(")),
+            "`Stats::{name}` changes the stats with no case in `known_changes`"
+        );
+        seen.push(name);
+    }
+    // The scan itself still finds them: nine when this test was written.
+    assert!(seen.len() >= 9, "the scan found {seen:?}");
+}
+
+#[test]
+fn stats_apply_writes_through_every_change() {
+    // Each change met by a step, so the write's check reads the kept
+    // reads against `get` on every one.
+    let (mut world, mut schedule) = rig();
+    let shape = crate::HitShape::circle(4.0);
+    let holder = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new()
+            .with("vigour", 20.0)
+            .with(Stats::MOVE_SPEED, 80.0),
+    ));
+    step(&mut world, &mut schedule);
+    for (what, change) in known_changes() {
+        change(world.get_mut::<Stats>(holder).unwrap());
+        step(&mut world, &mut schedule);
+        let stats = world.get::<Stats>(holder).unwrap();
+        stats.check_known();
+        // An item keeps its last speed once the stat is gone.
+        if let Some(speed) = stats.get(Stats::MOVE_SPEED) {
+            let run = world.get::<PlatformerController>(holder).unwrap();
+            assert_eq!(run.run_speed(), speed, "{what}");
+        }
+    }
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stats_apply's kept read differs")]
+fn a_stale_kept_read_fails_stats_applys_check() {
+    // A change that missed `refresh_known`, made by hand.
+    let (mut world, mut schedule) = rig();
+    let mut stats = Stats::new().with(Stats::DAMAGE, 3.0);
+    stats.known.values[3] = 4.0;
+    world.spawn_with((stats,));
+    step(&mut world, &mut schedule);
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stats_apply's kept curve flag differs")]
+fn a_stale_curve_flag_fails_stats_applys_check() {
+    let (mut world, mut schedule) = rig();
+    let mut stats = Stats::new().with(Stats::DAMAGE, 3.0);
+    stats.known.curved = true;
+    world.spawn_with((stats,));
+    step(&mut world, &mut schedule);
 }

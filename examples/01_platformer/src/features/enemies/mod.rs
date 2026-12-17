@@ -4,20 +4,24 @@
 //! spots the player by line of sight, alerts its neighbours, chases,
 //! attacks after a tell, searches where it last saw the player and returns
 //! home. Their prefabs hold their kit items: a kinematic body on a mover
-//! (a flyer's top-down mover, a walker's platformer controller), health
+//! (a flyer's top-down mover, a walker's platformer controller walked by
+//! the kit's walker, which hops what its numbers let it, a keg or a bomb
+//! never, steps down, leaps and turns at its ends), health
 //! with its death policy, stats, a hurtbox, a touch that hurts the player,
 //! resistances, a status threshold, knockback, the hit flash they show
-//! unlit and their cues' sounds.
+//! unlit, their cues' sounds and their perception, whose sight the tiles,
+//! the static slabs and the bodies tagged `cover` hide, a frozen foe among
+//! them (its freeze grants the tag).
 //!
-//! 01 adds what the kit has no item for: the sight (two casts, the tiles
-//! and the slabs' layer), the alert passed to the enemies near the one that
+//! 01 adds what the kit has no item for: the spotting its perception's
+//! sight sends, the alert passed to the enemies near the one that
 //! saw, the hold that stops a dead, dormant, frozen or stunned enemy's
 //! machine and sets a frozen one's touch aside, the difficulty's factor on
 //! health and damage, a frozen flyer's
 //! fall, a bat's roost, a troll's hold and throws, a goblin's throws, its
 //! stab, its fidgets and its flight, a crawler's fear of the light, its
-//! retreat and its snowball ([`snowball`]), the walkers' hops and leaps
-//! ([`hop`]), the deaths' bursts, and the tags their prefabs' clip rules
+//! retreat, its two legs and its snowball ([`snowball`]), the orders the
+//! states give the walkers, the deaths' bursts, and the tags their prefabs' clip rules
 //! read, the troll's steps and its shifted drawing; the kit's animator
 //! shows their clips and draws the troll's bar. A run keeps its placed
 //! enemies' save IDs, so a save names the dead as gone; the summon slot
@@ -32,7 +36,6 @@ pub mod crawler;
 pub mod draw;
 pub mod drops;
 pub mod goblin;
-pub mod hop;
 pub mod snowball;
 pub mod systems;
 pub mod troll;
@@ -48,7 +51,8 @@ use tungsten::core::{
 use tungsten::kit::{
     Admission, CHARACTER_ANIMATOR, EFFECT_LOOK_LATE, FOLLOW, Facing, Health, KIT_DEBUG_DRAW,
     KNOCKBACK, Line, Modifier, PLATFORMER_CONTROLLER, PROJECTILE_TICK, Phase, Stats, Steering,
-    TOP_DOWN_MOVER, TagFilter, WorldSource, WorldSources, admit_spawn, ensure_phases,
+    TOP_DOWN_MOVER, TagFilter, WALKER, Walker, WorldSource, WorldSources, admit_spawn,
+    ensure_phases,
 };
 use tungsten::physics::{SpatialFilter, overlap};
 use tungsten::{Extracts, Plugin, SceneEntity};
@@ -59,13 +63,14 @@ use crate::game::GAMEPLAY;
 use crate::shared::{self, BODIES, Body, Saved, despawn_tree, spawn_key_burst};
 use crate::shell::Difficulty;
 use components::{
-    Brain, Enemy, EnemyKind, EnemyState, PlacedEnemies, Shown, Sight, Spotted, Throws, Variant,
+    Brain, Enemy, EnemyKind, EnemyState, PlacedEnemies, Shown, Spotted, Throws, Variant,
 };
 
 /// The state machine's system, in the intent phase.
 pub const ENEMY_STATES: &str = "enemy_states";
-/// The seconds between two sight checks.
-pub const SIGHT_EVERY: f32 = 0.2;
+/// The seconds between two of a foe's looks, its prefab's perception's
+/// `every`, within which the kit's perception takes each one's first.
+pub const LOOK_EVERY: f32 = 0.2;
 /// How far a spotting's alert reaches the enemies near the one that saw.
 pub const ALERT_REACH: f32 = 320.0;
 /// Past this distance from the player an enemy thinks nothing (Q7).
@@ -97,6 +102,15 @@ pub const WALK_SHOVE_MOST: f32 = 8.0;
 /// The ledge or body a walker steps over on its way, half a tile: a ball,
 /// a bowling ball, a rock or a bomb, never a crate or a keg.
 pub const WALK_STEP: f32 = 32.0;
+/// A strider's hop, px/s up, its prefab walker's `hop.rise` (the beetle's,
+/// the troll's, a crawler's patrol's): next to none and clearing nothing,
+/// so it walks on into a body ahead, which its controller's step and shove
+/// take, a wall still its end, a keg or a bomb refused.
+pub const STRIDE_HOP: f32 = 1.0;
+/// The deepest drop a walker's walk steps down, px under its feet: the
+/// kit walker's 14 px of ledge slack and a step; its prefab walker's
+/// `drop`, but the goblin's, and a crawler's patrol's ([`crawler::legs`]).
+pub const WALK_DROP: f32 = 46.0;
 
 /// What an enemy's controller meets: everything but lava's surface, which
 /// holds the player alone, so a walker or a frozen flyer falls in.
@@ -112,7 +126,7 @@ pub const ENEMY_KINDS: &str = "enemy_kinds";
 /// A kind's entry in the [`ENEMY_KINDS`] data: how far either side of its
 /// body's centre a lightning bolt meets it (the opaque columns of its
 /// walk's or its flight's frames, mirrored as it faces; Q49), its mass for
-/// impacts and the walkers' shove, its sight's reach, its alert's seconds,
+/// impacts and the walkers' shove, its alert's seconds,
 /// the black hole's hold on it, which a blast's push takes too, the force
 /// push's wave's weight on it (`toys::wave`), its ice cube's art, whether
 /// it flies, and its recovery's seconds after an attack; its knockback's
@@ -125,7 +139,6 @@ pub const ENEMY_KINDS: &str = "enemy_kinds";
 pub struct KindInfo {
     pub strike: f32,
     pub mass: f32,
-    pub sight: f32,
     pub alert: f32,
     pub pull: f32,
     pub wave: f32,
@@ -140,7 +153,6 @@ pub struct KindInfo {
 struct KindForm {
     strike: f32,
     mass: f32,
-    sight: f32,
     alert: f32,
     pull: f32,
     wave: f32,
@@ -158,7 +170,6 @@ impl TryFrom<KindForm> for KindInfo {
         }
         for (field, value) in [
             ("strike", form.strike),
-            ("sight", form.sight),
             ("alert", form.alert),
             ("pull", form.pull),
             ("wave", form.wave),
@@ -171,7 +182,6 @@ impl TryFrom<KindForm> for KindInfo {
         Ok(Self {
             strike: form.strike,
             mass: form.mass,
-            sight: form.sight,
             alert: form.alert,
             pull: form.pull,
             wave: form.wave,
@@ -200,7 +210,9 @@ pub fn info(world: &World, kind: EnemyKind) -> &KindInfo {
 /// name; the throws in flight; in the intent phase the sight, the alerts,
 /// the hold and then a burning goblin's panic before the state machine,
 /// whose hooks run each kind's rules, the "!" and the rests on the kit's
-/// effects and cooldowns; in the move phase the
+/// effects and cooldowns, and give the walkers their orders before the
+/// kit's walker walks them, a crawler chittering at each hop or leap after
+/// it; in the move phase the
 /// trolls' holds after the movers and the dropped orbs' fall after the
 /// kit's magnet; in the overlap phase the orbs collected and the
 /// crawlers' snowballs' bursts after the kit's projectile step
@@ -221,13 +233,11 @@ impl Plugin for EnemiesPlugin {
         world.register_component::<Enemy>("enemy");
         // A foe's mind and its looks' bookkeeping, fresh in its prefab.
         world.register_component::<Brain>("brain");
-        world.register_component::<Sight>("sight");
         world.register_component::<tungsten::kit::StateMachine<EnemyState>>("enemy_state");
         world.register_component::<Shown>("shown");
         world.register_component::<drops::Orb>("orb");
         world.register_saved::<Enemy>("enemy");
         world.register_saved::<Brain>("brain");
-        world.register_saved::<Sight>("sight");
         world.register_saved::<tungsten::kit::StateMachine<EnemyState>>("enemy_state");
         world.register_saved::<components::Displaced>("displaced");
         world.register_saved::<drops::Orb>("orb");
@@ -255,12 +265,16 @@ impl Plugin for EnemiesPlugin {
         })
         .before("enemy_hold");
         let hold = system("enemy_hold", systems::hold).before(ENEMY_STATES);
-        let fire = system("wisp_fire", wisp::fire).after(ENEMY_STATES);
+        // Before the kit's walker, so the states' orders walk in their step.
+        let fire = system("wisp_fire", wisp::fire)
+            .after(ENEMY_STATES)
+            .before(WALKER);
+        let chitters = system("crawler_chitters", crawler::chitters).after(WALKER);
         let chill = system("chill_grades", combat::systems::chill_grades).before(ENEMY_STATES);
         let panics = system("goblin_panic", goblin::panics)
             .after("enemy_hold")
             .before(ENEMY_STATES);
-        for desc in [sight, alerts, hold, fire, chill, panics] {
+        for desc in [sight, alerts, hold, fire, chill, panics, chitters] {
             schedule.add(Stage::FixedUpdate, Phase::Intent.join(desc));
         }
         let holds = system("troll_holds", troll::holds)
@@ -423,12 +437,60 @@ fn settle_record(world: &mut World, enemy: Entity, kind: EnemyKind, corner: Vec2
     }
 }
 
+/// The seconds a load's restored foes keep the sight their saves held,
+/// [`LOOK_EVERY`] from the load, while the kit's perception, which no save
+/// holds, takes their first looks (`systems::sight`). A resource, never
+/// saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FirstLooks(pub f32);
+
 /// What a restored enemy's spawn gave it beyond its prefab and its saved
-/// state: its kind's body and its hold on rock ([`fit`]).
+/// state: its kind's body and its hold on rock ([`fit`]); and, the load's
+/// foes together, [`LOOK_EVERY`] to keep the sight they saved
+/// ([`FirstLooks`]).
 pub fn restored(world: &mut World, enemy: Entity) {
+    world.insert_resource(FirstLooks(LOOK_EVERY));
     fit(world, enemy);
     disarm_as_prefab(world, enemy);
     steering_as_prefab(world, enemy);
+    walker_as_prefab(world, enemy);
+}
+
+/// An older save's walker record, which held no walker, takes its
+/// prefab's, read from the prefab's data. Each walker then heads as it
+/// faces, as an older save's foe held only its facing, and a crawler walks
+/// on its state's legs ([`crawler::legs`]).
+fn walker_as_prefab(world: &mut World, enemy: Entity) {
+    let Some(mine) = world.get::<Enemy>(enemy).copied() else {
+        return;
+    };
+    if info(world, mine.kind).flyer {
+        return;
+    }
+    let heading = heading_of(world, enemy).unwrap_or(1.0);
+    if !world.has::<Walker>(enemy) {
+        let side = if heading < 0.0 { "left" } else { "right" };
+        let walker = world
+            .get_resource::<PrefabRegistry>()
+            .and_then(|prefabs| prefabs.get(prefab(mine.kind, mine.variant)))
+            .and_then(|data| data.components.get("walker"))
+            .and_then(|walker| {
+                let mut walker = walker.clone();
+                walker
+                    .as_object_mut()?
+                    .insert("heading".to_owned(), Value::from(side));
+                Walker::deserialize(walker).ok()
+            });
+        if let Some(walker) = walker {
+            world.insert(enemy, walker);
+        }
+    }
+    if let Some(walker) = world.get_mut::<Walker>(enemy) {
+        walker.set_heading(heading);
+    }
+    if mine.kind == EnemyKind::Crawler {
+        crawler::legs(world, enemy, crawler::hopping(world, enemy));
+    }
 }
 
 /// An older save's flyer record, which held no steering, takes its
@@ -622,8 +684,8 @@ pub fn clip_secs(world: &World, clip: &str) -> f32 {
 }
 
 /// Which way `enemy` faces along x, 1 right or -1 left: its prefab's
-/// `facing`, from an intent it never has, so only [`turn`] turns it; none
-/// without one.
+/// `facing`, from its intent, which a walker's walker writes as it walks,
+/// a flyer never, else turned by [`turn`]; none without one.
 #[must_use]
 pub fn heading_of(world: &World, enemy: Entity) -> Option<f32> {
     let facing = world.get::<Facing>(enemy)?;
@@ -635,10 +697,17 @@ pub fn heading_of(world: &World, enemy: Entity) -> Option<f32> {
 }
 
 /// Turns `enemy` to `heading` along x, 1 right or -1 left
-/// (`Facing::face`); its facing holds it until the next turn.
+/// (`Facing::face`), a walker's walker with it; its facing holds it until
+/// the next turn or its walker's run.
 pub fn turn(world: &mut World, enemy: Entity, heading: f32) {
     if let Some(facing) = world.get_mut::<Facing>(enemy) {
         facing.face(Vec2::new(heading, 0.0));
+    }
+    if heading.is_finite()
+        && heading != 0.0
+        && let Some(walker) = world.get_mut::<Walker>(enemy)
+    {
+        walker.set_heading(heading);
     }
 }
 

@@ -4,6 +4,7 @@ pub mod bundle;
 mod command_buffer;
 mod entity;
 mod event_queue;
+pub mod lease;
 pub mod query;
 mod resource;
 mod storage;

@@ -1,0 +1,50 @@
+{
+  "speaker": "lamplighter",
+  "start": "open",
+  "nodes": {
+    "open": {
+      "branch": [
+        { "when": { "quest": { "id": "lost_lantern", "is": "done", "target": "other" } }, "next": "thanks" },
+        { "when": { "quest": { "id": "lost_lantern", "stage": "found", "target": "other" } }, "next": "return" },
+        { "when": { "quest": { "id": "lost_lantern", "target": "other" } }, "next": "reminder" },
+        { "when": { "item": { "id": "keepsake", "target": "other" } }, "next": "spotted" },
+        { "next": "greet" }
+      ]
+    },
+    "greet": {
+      "lines": [
+        "Evening, courier. Mind the water.",
+        "My lantern fell down the cellar through that door in the rock, and these knees won't take its steps."
+      ],
+      "choices": [
+        {
+          "text": "I'll bring it up.",
+          "do": [{ "quest": { "id": "lost_lantern", "op": "start", "target": "other" } }],
+          "next": "accepted"
+        },
+        { "text": "Not tonight.", "back": true, "next": "declined" }
+      ]
+    },
+    "spotted": {
+      "do": [
+        { "quest": { "id": "lost_lantern", "op": "start", "target": "other" } },
+        { "quest": { "id": "lost_lantern", "op": "advance", "target": "other" } }
+      ],
+      "lines": ["Evening, courier. Is that my lantern you've got there?"],
+      "next": "return"
+    },
+    "accepted": { "lines": ["Bless you. A small brass thing; you'll know it."] },
+    "declined": { "lines": ["Another night, then."] },
+    "reminder": { "lines": ["The cellar's through the door in the rock. A small brass lantern, gone out."] },
+    "return": {
+      "do": [
+        { "take": { "item": "keepsake", "target": "other" } },
+        { "give": { "item": "health_draught", "count": 2, "target": "other" } },
+        { "quest": { "id": "lost_lantern", "op": "advance", "target": "other" } },
+        { "quest": { "id": "lost_lantern", "op": "advance", "target": "other" } }
+      ],
+      "lines": ["That's the one. Gone out, but it's mine.", "Two draughts, for the climb out."]
+    },
+    "thanks": { "lines": ["The lantern's on its hook again. Safe roads, courier."] }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "considerations": [
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          600,
+          0
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "cover",
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          2000,
+          0.5
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.flee"
+        ]
+      }
+    }
+  ],
+  "hostile": {
+    "any": [
+      "team.player"
+    ]
+  }
+}

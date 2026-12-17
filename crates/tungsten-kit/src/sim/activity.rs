@@ -7,9 +7,10 @@
 //! `work` line added at the commit and ended with it. Choices fall on the
 //! grid alone and commit in save order against the live reservations and
 //! the stocks, a failed reservation or draw taking the next candidate; a
-//! band's `choose` ends an activity at its time. Nothing moves until the
-//! leaving, which ends the activities, releases their places, makes the
-//! minds due and stands each holder at its activity's spot.
+//! band's `choose` ends an activity at its time. An activity's end stands
+//! its holder at its place's spot, and nothing else moves; the leaving ends
+//! the activities still held, releases their places, makes the minds due
+//! and stands each holder at its activity's spot.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
@@ -33,7 +34,7 @@ use crate::sim::pass::{
     ROUND_CHUNK, ROUND_MIN, Rounds, SimRuntime, end_status_at, ensure_table, prune_kept, stamped,
 };
 use crate::sim::population::{Member, Population};
-use crate::sim::residents::{DaySchedule, block_at, day_ms, spot};
+use crate::sim::residents::{DaySchedule, Resident, block_at, day_ms, spot};
 use crate::sim::spaces::{Space, tier_of};
 use crate::story::travel::destination;
 
@@ -158,8 +159,9 @@ pub(crate) struct Minds {
 impl Minds {
     /// Abstract mode entered (§2.9) by `holders`, in save order, each with
     /// a mind and a time from `from` (none leaves it as it is): one
-    /// mid-use keeps its advert as its activity until its status's end or
-    /// its block's, whichever is first, rounded up to the grid; with
+    /// mid-use keeps its advert as its activity until its status's end
+    /// (with no status, its hours' once its wait for them began) or its
+    /// block's, whichever is first, rounded up to the grid; with
     /// `members`, a member promoted mid-activity keeps its activity until
     /// its end; any other's behaviour ends and it chooses at the first grid
     /// time after its time.
@@ -187,25 +189,30 @@ impl Minds {
             let keep = in_use(world, entity);
             let kept = end_for_abstract(world, entity, keep);
             let (until, serial) = match kept {
-                Some((_, serial)) => (
-                    Some(
-                        serial
-                            .and_then(|serial| {
-                                world
-                                    .get::<SimState>(entity)?
-                                    .status_of(serial)
-                                    .map(|status| status.end)
-                            })
-                            .unwrap_or(NEVER),
-                    ),
-                    serial,
-                ),
+                Some((_, serial, hours)) => {
+                    let end = match serial {
+                        Some(serial) => world
+                            .get::<SimState>(entity)
+                            .and_then(|state| state.status_of(serial))
+                            .map(|status| status.end),
+                        // No status: the end its wait for its hours set.
+                        None => hours,
+                    };
+                    (Some(end.unwrap_or(NEVER)), serial)
+                }
                 None if members => {
                     let until = world
                         .get::<Member>(entity)
                         .filter(|member| member.activity().is_some())
                         .and_then(Member::until)
                         .filter(|&until| until > from);
+                    // One it does not take up is over: its next row keeps
+                    // none.
+                    if until.is_none()
+                        && let Some(member) = world.get_mut::<Member>(entity)
+                    {
+                        member.clear_activity();
+                    }
                     // The row's use's status, whose end its activity's
                     // `until` is (§2.8): ended with the activity.
                     let serial = until.and_then(|until| {
@@ -229,7 +236,7 @@ impl Minds {
                 };
                 heap.push(Reverse((ends, END, 0, key, i)));
                 Minded::Doing(Activity {
-                    choice: kept.map(|(choice, _)| choice),
+                    choice: kept.map(|(choice, ..)| choice),
                     serial,
                     ends,
                 })
@@ -509,6 +516,9 @@ fn end_activity(world: &mut World, entity: Entity, activity: Activity) {
             }
         }
         release_place(world, entity);
+    } else if let Some(member) = world.get_mut::<Member>(entity) {
+        // A row's kept activity ends with it: its next row keeps none.
+        member.clear_activity();
     }
 }
 
@@ -575,7 +585,9 @@ pub(crate) fn arrived(world: &mut World, entity: Entity, departed: u64) {
 /// row from its own, a resident from its row's, the area's restored
 /// holders from the area's, a minded one choosing from the first grid
 /// time after it; then each stands at its activity's spot. A holder with
-/// no departure is left to the live pass.
+/// no departure is left to the live pass: a row's holder first promoted
+/// by this load, and the area's own once a catch-up has run them from its
+/// last unload, which a save taken after it keeps.
 pub(crate) fn catch_up_area(world: &mut World, area: &str) {
     if !world.has_any::<SimState>() {
         return;
@@ -602,17 +614,35 @@ pub(crate) fn catch_up_area(world: &mut World, area: &str) {
         .filter(|(_, _, saved)| saved.area() == Some(area))
         .map(|(entity, ..)| (order.key(entity), entity))
         .collect();
+    // The area's own left with it, once: a catch-up that ran since, before
+    // a save or in this run, leaves them to the live pass.
     let left = world
         .get_resource::<Population>()
-        .and_then(|table| table.departed(area));
+        .and_then(|table| table.to_catch_up(area));
+    // A row's holder not yet started was first promoted by this load: it
+    // never left, and is the live pass's.
+    let fresh: Vec<Entity> = holders
+        .iter()
+        .map(|&(_, entity)| entity)
+        .filter(|&entity| {
+            left.is_some()
+                && (world.has::<Member>(entity) || world.has::<Resident>(entity))
+                && world
+                    .get::<SimState>(entity)
+                    .is_some_and(|state| !state.started)
+        })
+        .collect();
     let from = |_: &World, entity: Entity| {
         arrivals
             .iter()
             .find(|&&(arrived, _)| arrived == entity)
             .map(|&(_, at)| at)
-            .or(left)
+            .or_else(|| left.filter(|_| !fresh.contains(&entity)))
     };
     run(world, holders, &from, true, now);
+    if let Some(table) = world.get_resource_mut::<Population>() {
+        table.caught_up(area);
+    }
 }
 
 /// The catch-up of the holders promoted live since the last one (a
@@ -660,6 +690,10 @@ fn run(
     }
     holders.sort_unstable_by_key(|&(key, _)| key);
     ensure_table(world);
+    // An area's spaces, loaded since the last membership pass, are in the
+    // index before they run: their parents, their tiers, the space at a
+    // point.
+    crate::sim::spaces::refresh_index(world);
     if !world.has_resource::<SimRuntime>() {
         world.insert_resource(SimRuntime::default());
     }
@@ -673,12 +707,15 @@ fn run(
             crate::sim::settle(world, entity);
         }
     }
-    {
+    // The interrupts a settle raised since the last pass wait here: a mind
+    // this run enters takes its own below, and any other holder's is the
+    // next pass's to drain.
+    let mut pending = {
         let runtime = world.resource_mut::<SimRuntime>();
         runtime.skipping = true;
-        runtime.interrupts.clear();
         runtime.marked.clear();
-    }
+        std::mem::take(&mut runtime.interrupts)
+    };
     let tiers: Vec<u32> = holders
         .iter()
         .map(|&(_, entity)| tier_of(world, entity))
@@ -701,6 +738,20 @@ fn run(
         }
     }
     let mut changed: Vec<Entity> = Vec::new();
+    pending.retain(|&(holder, at, interrupt)| {
+        let Some(j) = places
+            .of(&holders, holder)
+            .filter(|&j| minds.held.get(j).is_some_and(Option::is_some))
+        else {
+            return true;
+        };
+        if interrupt == Interrupt::Choose {
+            // Never before the time its abstract mode begins at.
+            let at = from(world, holder).map_or(at, |left| at.max(left));
+            minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
+        }
+        false
+    });
     let mut batch: Vec<usize> = Vec::new();
     let mut ran: Vec<usize> = Vec::new();
     let mut raised: Vec<(Entity, u64, Interrupt)> = Vec::new();
@@ -768,6 +819,9 @@ fn run(
     let runtime = world.resource_mut::<SimRuntime>();
     runtime.skipping = false;
     runtime.last = minds.counts;
+    // Those kept, ahead of what the run raised after them.
+    let raised = std::mem::replace(&mut runtime.interrupts, pending);
+    runtime.interrupts.extend(raised);
     minds.counts
 }
 

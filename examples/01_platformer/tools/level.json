@@ -96,6 +96,16 @@
       "y": 34
     },
     {
+      "name": "prefab.cellar_door",
+      "x": 206.5,
+      "y": 63
+    },
+    {
+      "name": "prefab.lamplighter",
+      "x": 210,
+      "y": 63
+    },
+    {
       "name": "walk_start",
       "x": 36.375,
       "y": 36
@@ -10224,8 +10234,8 @@
     {
       "kind": "bat",
       "name": "ravine bat c",
-      "x": 209.5,
-      "y": 58
+      "x": 183.5,
+      "y": 50
     },
     {
       "kind": "wisp",

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use serde_json::{Value, json};
 use tungsten_core::physics::{
@@ -1489,4 +1491,686 @@ fn the_marked_join_merges_by_save_order_each_holder_once() {
     let mut empty = Vec::new();
     merge_sorted(&mut empty, &[key(3)], &mut buffer);
     assert_eq!(empty, vec![key(3)]);
+}
+
+#[test]
+fn a_toward_that_reached_a_moving_from_target_waits_for_the_grid() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new().build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    declare(&mut world);
+    // A room warming toward 20 and never there; a holder who feels it, its
+    // warmth's target the felt temperature through a curve, 0.5 at 20.
+    curve(&mut world, "felt_to_warmth", &[(0.0, 0.0), (40.0, 1.0)]);
+    declare_more(
+        &mut world,
+        "a_hamlet",
+        json!({
+            "temperature": { "approach": { "target": "temperature_target", "rate": 0.5 } },
+            "temperature_target": {},
+            "felt": { "from": { "space": "temperature" } },
+            "warmth_target": { "from": { "stat": "felt", "curve": "felt_to_warmth" } }
+        }),
+    );
+    let room = world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 48.0])),
+        stats(&[("temperature", 0.0), ("temperature_target", 20.0)]),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ));
+    let entity = world.spawn_with((
+        Transform::from_position(Vec2::new(10.0, 10.0)),
+        stats(&[
+            ("felt", 0.0),
+            ("warmth_target", 0.0),
+            ("warmth", 0.0),
+            ("warmth_fall", 0.5),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, entity), Some(room));
+    // It samples the moving room on its grid: the first point at 15 minutes.
+    let minute = 60_000;
+    assert_eq!(state(&world, entity).next_event(), Some(15 * minute));
+    // At 15 minutes the target reads 0.5 × (1 − e^-0.125), which warmth,
+    // rising 0.5 an hour, reaches seven minutes on, at 22:03; the target
+    // moves on at under half that rate.
+    until(&mut world, &mut schedule, 28 * minute);
+    let warmth = value(&world, entity, "warmth");
+    assert!(warmth > 0.05, "warmth rose to its target ({warmth})");
+    assert_eq!(
+        state(&world, entity).next_event(),
+        Some(30 * minute),
+        "held at the target it reached until its grid's next point, now {}",
+        now(&world)
+    );
+}
+
+#[test]
+fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "fever",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 2,
+                "bands": [{ "at": { "min": 0.5, "max": 1.0 } }] }),
+    );
+    let entity = holder(
+        &mut world,
+        &[("mana", 0.25), ("mana_rate", 0.0), ("mana_max", 1.0)],
+    );
+    step(&mut world, &mut schedule);
+    let serial = apply(&mut world, entity, "fever", 0.25);
+    let applied = now(&world);
+    let span = |world: &World| {
+        state(world, entity)
+            .status_of(serial)
+            .map(|status| (status.end, status.drawn.clone()))
+    };
+    let before = span(&world).expect("the status's span");
+    assert_eq!(before.0, applied + 2 * HOUR, "its hours");
+    assert_eq!(before.1.len(), 1, "its band's level, drawn once");
+    // A plain effect restoring the simulated mana each game second: one
+    // period on, its restore has landed as a delta.
+    let drip = Effect::new()
+        .with_period(1.0)
+        .with_restore("mana", 0.125, "mana_max");
+    EffectRequest::new(entity, DataRef::inline(drip)).apply(&mut world);
+    steps(&mut world, &mut schedule, 65);
+    assert_eq!(value(&world, entity, "mana"), 0.375, "one restore landed");
+    assert_eq!(
+        span(&world),
+        Some(before),
+        "the sim status keeps its span, its end and its drawn level"
+    );
+}
+
+#[test]
+fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
+    // Food's band below 0.3 and the effect `chill` grant one tag. Whether
+    // the holder carries it once the first granter has gone and the second
+    // still grants it, and once both have gone.
+    let carried = |effect_first: bool| {
+        let (mut world, mut schedule) = rig();
+        declare_more(
+            &mut world,
+            "banded",
+            json!({ "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+                { "below": 0.3, "gap": 0.1, "grant": ["status.cold"] }
+            ] } }),
+        );
+        effect(&mut world, "chill", json!({ "grant": ["status.cold"] }));
+        // A meal: food rises past the band's gap.
+        let meal = |world: &mut World, entity: Entity| {
+            world.get_mut::<Stats>(entity).unwrap().add_modifier(
+                "food_rate",
+                "meal",
+                Modifier::Add(3.0),
+            );
+            changed(world, entity);
+        };
+        let entity = holder(&mut world, &[("food", 0.4), ("food_rate", -1.0)]);
+        step(&mut world, &mut schedule);
+        let chill = DataRef::<Effect>::by_id("chill");
+        if effect_first {
+            EffectRequest::new(entity, chill.clone()).apply(&mut world);
+        }
+        // 0.3 at 0.1 h: the band entered.
+        until(&mut world, &mut schedule, HOUR / 10 + 1_000);
+        assert!(state(&world, entity).holds_band("food", 0));
+        assert!(world.get::<Tags>(entity).unwrap().has("status.cold"));
+        if effect_first {
+            // The effect ends; the band holds.
+            assert!(crate::end_effect(&mut world, entity, &chill));
+            step(&mut world, &mut schedule);
+            assert!(state(&world, entity).holds_band("food", 0));
+        } else {
+            // The effect applies, then food rises past the band's gap.
+            EffectRequest::new(entity, chill.clone()).apply(&mut world);
+            meal(&mut world, entity);
+            until(&mut world, &mut schedule, HOUR / 4);
+            assert!(!state(&world, entity).holds_band("food", 0));
+            assert!(world.get::<Effects>(entity).unwrap().has("chill"));
+        }
+        let under_one = world.get::<Tags>(entity).unwrap().has("status.cold");
+        // Then the second granter goes too.
+        if effect_first {
+            let from = now(&world);
+            meal(&mut world, entity);
+            until(&mut world, &mut schedule, from + HOUR / 4);
+            assert!(!state(&world, entity).holds_band("food", 0));
+        } else {
+            assert!(crate::end_effect(&mut world, entity, &chill));
+            step(&mut world, &mut schedule);
+        }
+        let under_none = world.get::<Tags>(entity).unwrap().has("status.cold");
+        (under_one, under_none)
+    };
+    let (band_left, effect_ended) = (carried(false), carried(true));
+    assert!(
+        band_left.0 && effect_ended.0,
+        "the tag stays while a granter holds it: carried after the band left under a live effect \
+         {}, after the effect ended under a held band {}",
+        band_left.0,
+        effect_ended.0
+    );
+    assert!(
+        !band_left.1 && !effect_ended.1,
+        "the tag leaves with its last granter: carried after both went, the band first {}, the \
+         effect first {}",
+        band_left.1,
+        effect_ended.1
+    );
+}
+
+#[test]
+fn a_derived_stats_band_flips_at_the_event_a_declared_line_takes_it_past_the_level() {
+    let (mut world, mut schedule) = rig();
+    // Pace carries a declared line reading the dynamic food; comfort is
+    // derived from pace and banded above 0.5.
+    declare_more(
+        &mut world,
+        "eased",
+        json!({
+            "pace": { "lines": [{ "modifier": { "add": { "from": "food" } } }] },
+            "comfort": { "from": { "stat": "pace" }, "bands": [
+                { "above": 0.5, "grant": ["status.cold"] }
+            ] }
+        }),
+    );
+    let entity = holder(
+        &mut world,
+        &[
+            ("food", 0.0),
+            ("food_rate", 1.0),
+            ("pace", 0.0),
+            ("comfort", 0.0),
+        ],
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(value(&world, entity, "comfort"), 0.0);
+    assert!(!state(&world, entity).holds_band("comfort", 0));
+    // Food reaches its max at 1 h, an event: pace's line reads it again
+    // and comfort follows it to 1, past its band's level.
+    until(&mut world, &mut schedule, HOUR + 2_000);
+    assert_eq!(value(&world, entity, "comfort"), 1.0);
+    assert!(
+        state(&world, entity).holds_band("comfort", 0),
+        "comfort at 1 holds its band above 0.5 from the event that moved it, or a millisecond \
+         on (next event {:?})",
+        state(&world, entity).next_event()
+    );
+}
+
+#[test]
+#[ignore = "known issue: an occupant ahead of its deferred space reads the space's old value"]
+fn an_occupant_settled_ahead_of_its_deferred_space_ends_at_the_values_of_no_deferral() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
+    // A shack whose fuel runs out at 450 s, its temperature falling from 20
+    // toward 0 from then; eight holders before it in save order, due at
+    // that time too. Its occupant's chill rises by the felt temperature
+    // under 20; an effect's tick settles it each step, and it has `events`
+    // events of its own while a budget of one keeps the shack waiting: its
+    // food's floor near 452.5 s, its mana's max near 455.5 s. Its chill at
+    // 470 s.
+    let chill = |budget: usize, events: usize| -> f64 {
+        let mut world = World::new();
+        world.insert_resource(Time::new());
+        world.insert_resource(CommandBuffer::new());
+        let mut schedule = Schedule::new();
+        TagsPlugin::new().build(&mut schedule, &mut world);
+        StatsPlugin::new().build(&mut schedule, &mut world);
+        EffectsPlugin.build(&mut schedule, &mut world);
+        SimPlugin::new()
+            .with_budget(budget)
+            .build(&mut schedule, &mut world);
+        SpacesPlugin.build(&mut schedule, &mut world);
+        schedule.resolve().unwrap();
+        declare(&mut world);
+        curve(&mut world, "felt_to_chill", &[(0.0, 3600.0), (20.0, 0.0)]);
+        declare_more(
+            &mut world,
+            "a_shack",
+            json!({
+                "fuel": { "min": 0, "max": 1, "rate": "burn", "bands": [
+                    { "below": 0, "lines": [
+                        { "stat": "temperature_target", "modifier": { "add": -20 } }
+                    ] }
+                ] },
+                "burn": {},
+                "temperature": { "approach": { "target": "temperature_target", "rate": 360 } },
+                "temperature_target": {},
+                "felt": { "from": { "space": "temperature" } },
+                "chill": { "rate": "chill_rate" },
+                "chill_rate": { "from": { "stat": "felt", "curve": "felt_to_chill" } }
+            }),
+        );
+        for _ in 0..8 {
+            holder(&mut world, &[("food", 0.5), ("food_rate", -4.0)]);
+        }
+        let shack = world.spawn_with((
+            Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 48.0])),
+            stats(&[
+                ("fuel", 0.5),
+                ("burn", -4.0),
+                ("temperature", 20.0),
+                ("temperature_target", 20.0),
+            ])
+            .with_bounds("fuel", 0.0, 1.0),
+            Tags::new([] as [&str; 0]),
+            SimState::new(),
+        ));
+        let mut pairs = vec![
+            ("felt", 20.0),
+            ("chill", 0.0),
+            ("chill_rate", 0.0),
+            ("food", 4.0 * 452.5 / 3600.0),
+            ("food_rate", -4.0),
+        ];
+        if events == 2 {
+            pairs.extend([("mana", 1.0 - 4.0 * 455.5 / 3600.0), ("mana_rate", 4.0)]);
+        }
+        let occupant = world.spawn_with((
+            Transform::from_position(Vec2::new(10.0, 10.0)),
+            stats(&pairs),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ));
+        step(&mut world, &mut schedule);
+        step(&mut world, &mut schedule);
+        assert_eq!(space_of(&world, occupant), Some(shack));
+        let ticking = Effect::new().with_period(1_000.0);
+        EffectRequest::new(occupant, DataRef::inline(ticking)).apply(&mut world);
+        until(&mut world, &mut schedule, 457_000);
+        let last = state(&world, occupant)
+            .span_of(StatId::of("chill"))
+            .unwrap()
+            .t0;
+        assert!(last > 450_000, "the occupant's own events ran ({last})");
+        assert_eq!(
+            state(&world, shack).due().is_some_and(|due| due <= 450_000),
+            budget == 1,
+            "the shack waits on a budget of one"
+        );
+        until(&mut world, &mut schedule, 470_000);
+        settle_all(&mut world);
+        assert!(state(&world, shack).holds_band("fuel", 0));
+        value(&world, occupant, "chill")
+    };
+    let (deferred, direct) = (chill(1, 1), chill(512, 1));
+    assert!(
+        (deferred - direct).abs() < 1e-9,
+        "one event of its own inside the wait: chill {deferred} deferred, {direct} with no deferral"
+    );
+    let (deferred, direct) = (chill(1, 2), chill(512, 2));
+    assert!(
+        (deferred - direct).abs() < 1e-9,
+        "two events of its own inside the wait: chill {deferred} deferred, {direct} with no \
+         deferral"
+    );
+}
+
+#[test]
+fn add_delta_on_a_derived_stat_moves_it_or_answers_false() {
+    let (mut world, mut schedule) = rig();
+    declare_more(
+        &mut world,
+        "derived",
+        json!({ "comfort": { "from": { "stat": "ease" } }, "ease": {} }),
+    );
+    let entity = holder(&mut world, &[("ease", 0.5), ("comfort", 0.0)]);
+    step(&mut world, &mut schedule);
+    assert_eq!(value(&world, entity, "comfort"), 0.5);
+    let added = add_delta(&mut world, entity, "comfort", 5.0);
+    let after = value(&world, entity, "comfort");
+    assert!(
+        !added || after != 0.5,
+        "a delta on a derived stat moves it, or answers false and changes nothing: answered \
+         {added}, comfort {after} (mirror {:?})",
+        base(&world, entity, "comfort")
+    );
+}
+
+/// Inserts the `stats` entry `late`: a need the tests' declarations lack.
+fn declare_late(world: &mut World) {
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "thirst": { "min": 0, "max": 1, "rate": "thirst_rate" },
+        "thirst_rate": {}
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("late", list);
+}
+
+/// Whether the table keeps the registry's stamp.
+fn kept_stamp(world: &World) -> bool {
+    world.resource::<SimTable>().stamp.as_ref() == Some(world.resource::<DataRegistry>().stamp())
+}
+
+/// The rig with a hungry holder, after the step that builds the table.
+fn built() -> (World, Schedule) {
+    let (mut world, mut schedule) = rig();
+    holder(&mut world, &[("food", 0.5), ("food_rate", -1.0)]);
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<SimTable>().fingerprint.is_some());
+    assert!(kept_stamp(&world), "built under the registry's stamp");
+    (world, schedule)
+}
+
+#[test]
+fn registry_stamp_a_declaration_added_after_a_step_rebuilds_the_table() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    assert!(
+        world
+            .resource::<SimTable>()
+            .find(StatId::of("thirst"))
+            .is_none()
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<SimTable>().fingerprint, print);
+    declare_late(&mut world);
+    assert!(!kept_stamp(&world), "the insert gave a fresh stamp");
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_ne!(table.fingerprint, print);
+    assert!(table.find(StatId::of("thirst")).is_some(), "the new need");
+    assert!(kept_stamp(&world));
+}
+
+#[test]
+fn registry_stamp_the_same_content_put_back_keeps_its_fingerprint() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    let stats = world.resource::<SimTable>().stats.clone();
+    // A kind registered and the same entry put back: each a fresh stamp,
+    // neither a declaration changed.
+    world.register_data_kind::<Vec<u8>>("bytes");
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    assert!(kept_stamp(&world));
+    declare(&mut world);
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_eq!(table.fingerprint, print);
+    assert_eq!(table.stats, stats);
+    assert!(kept_stamp(&world), "kept under the new stamp");
+}
+
+#[test]
+fn registry_stamp_a_replaced_registry_rebuilds() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    // Another rig's registry: the same declarations, then one more need.
+    let (mut same, _) = rig();
+    world.insert_resource(same.remove_resource::<DataRegistry>().unwrap());
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<SimTable>().fingerprint, print);
+    assert!(kept_stamp(&world));
+    let (mut more, _) = rig();
+    declare_late(&mut more);
+    world.insert_resource(more.remove_resource::<DataRegistry>().unwrap());
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_ne!(table.fingerprint, print);
+    assert!(table.find(StatId::of("thirst")).is_some());
+    assert!(kept_stamp(&world));
+}
+
+/// The negative control: a table that is not the declarations' under the
+/// registry's stamp, as a write that kept the stamp would leave it, fails
+/// the early return's debug check.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stale under the registry's stamp")]
+fn registry_stamp_a_stale_table_under_its_stamp_fails_the_debug_check() {
+    let (mut world, mut schedule) = built();
+    world.resource_mut::<SimTable>().fingerprint = Some(0);
+    step(&mut world, &mut schedule);
+}
+
+/// The event-scratch tests' World (redo 8.11, KP6), `first` and six more
+/// holders: `first` whose food reaches its floor at 450 s, every other one
+/// deriving `felt` from its warmth through a curve and `doubled` from
+/// `felt`; three plain ones reaching the floor two steps later; two at
+/// 450.7 s and 450.2 s; and one alone at 270 s. A sim status is applied
+/// after the first step to the first holder and the seventh. `seed` sets
+/// the warmths' targets, each reached past the run. On the reference pass
+/// when `reference`, with a trace.
+fn scratch_world(
+    sim: &SimPlugin,
+    seed: u64,
+    first: usize,
+    reference: bool,
+) -> (World, Schedule, Vec<Entity>) {
+    let (mut world, mut schedule) = rig_with(sim);
+    if reference {
+        world.insert_resource(ReferencePass);
+    }
+    world.insert_resource(EventTrace::default());
+    curve(&mut world, "feel", &[(0.0, 0.0), (1.0, 10.0)]);
+    declare_more(
+        &mut world,
+        "derived",
+        json!({
+            "felt": { "from": { "stat": "warmth", "curve": "feel" } },
+            "doubled": { "from": { "stat": "felt" } }
+        }),
+    );
+    effect(
+        &mut world,
+        "rising",
+        json!({ "intensity": { "max": 1, "rate": 0.5 } }),
+    );
+    let mut draw = seed;
+    let mut target = move || {
+        draw = draw
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        0.5 + 0.5 * ((draw >> 40) as f32 / (1_u64 << 24) as f32)
+    };
+    let mut holders = Vec::new();
+    for at in 0..first {
+        let mut pairs = vec![("food", 0.5), ("food_rate", -4.0)];
+        if at % 2 == 0 {
+            pairs.extend([
+                ("warmth", 0.0),
+                ("warmth_target", target()),
+                ("warmth_fall", 1.0),
+                ("felt", 0.0),
+                ("doubled", 0.0),
+            ]);
+        }
+        holders.push(holder(&mut world, &pairs));
+    }
+    for _ in 0..3 {
+        holders.push(holder(&mut world, &[("food", 0.5017), ("food_rate", -4.0)]));
+    }
+    // Two due inside one step, the later one first in save order: one pass
+    // runs them in two rounds, by due time.
+    for food in [0.50078, 0.50022] {
+        holders.push(holder(&mut world, &[("food", food), ("food_rate", -4.0)]));
+    }
+    holders.push(holder(&mut world, &[("food", 0.3), ("food_rate", -4.0)]));
+    step(&mut world, &mut schedule);
+    for at in [0, 6] {
+        apply(&mut world, holders[at], "rising", 0.25);
+    }
+    (world, schedule, holders)
+}
+
+/// A traced pass's backlog kind, from its `(backlog, overdue, budget)`: 1
+/// smaller than the budget, 2 equal to it, 3 larger with none overdue, 4
+/// more overdue than the budget with some not, 5 all overdue past the
+/// budget; 0 for the rest.
+fn backlog_kind(&(len, late, budget): &(usize, usize, usize)) -> usize {
+    if late > budget {
+        if late == len { 5 } else { 4 }
+    } else if len > budget {
+        if late == 0 { 3 } else { 0 }
+    } else if len == budget {
+        2
+    } else {
+        1
+    }
+}
+
+/// Runs the scratch World and its reference twin to `end` and checks that
+/// they ran the same events in the same order through the same passes, and
+/// end in the same state; returns the passes' backlog kinds.
+fn scratch_pair(sim: &SimPlugin, seed: u64, first: usize, end: u64) -> BTreeSet<usize> {
+    let (mut kept, mut kept_schedule, kept_holders) = scratch_world(sim, seed, first, false);
+    let (mut old, mut old_schedule, old_holders) = scratch_world(sim, seed, first, true);
+    until(&mut kept, &mut kept_schedule, end);
+    until(&mut old, &mut old_schedule, end);
+    let (a, b) = (kept.resource::<EventTrace>(), old.resource::<EventTrace>());
+    assert!(a.events.len() > kept_holders.len(), "the run ran events");
+    assert_eq!(a.events, b.events, "the events and their order");
+    assert_eq!(a.passes, b.passes, "the passes' backlogs");
+    assert_eq!(kept_holders, old_holders);
+    for &entity in &kept_holders {
+        assert_eq!(state(&kept, entity), state(&old, entity));
+        let bits: Vec<_> = state(&kept, entity).span_bits().collect();
+        assert_eq!(bits, state(&old, entity).span_bits().collect::<Vec<_>>());
+        assert_eq!(kept.get::<Stats>(entity), old.get::<Stats>(entity));
+        let statuses = |world: &World| {
+            world
+                .get::<Effects>(entity)
+                .map(|effects| {
+                    effects
+                        .instances()
+                        .map(|instance| {
+                            (instance.serial(), instance.effect().id().map(str::to_owned))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        assert_eq!(statuses(&kept), statuses(&old));
+    }
+    a.passes.iter().map(backlog_kind).collect()
+}
+
+#[test]
+fn event_scratch_each_backlog_runs_the_reference_events_in_order_to_its_state() {
+    let mut kinds = BTreeSet::new();
+    for seed in [1, 2] {
+        let tight = SimPlugin::new().with_budget(2).with_horizon(1);
+        kinds.extend(scratch_pair(&tight, seed, 10, 460_000));
+    }
+    kinds.extend(scratch_pair(
+        &SimPlugin::new().with_budget(10),
+        3,
+        10,
+        460_000,
+    ));
+    // A round of eighty, past the workers' least, then rounds of fewer
+    // from the solves it kept.
+    kinds.extend(scratch_pair(&SimPlugin::new(), 4, 80, 460_000));
+    for kind in 1..=5 {
+        assert!(
+            kinds.contains(&kind),
+            "backlog kind {kind} not reached: {kinds:?}"
+        );
+    }
+}
+
+#[test]
+fn event_scratch_no_two_due_holders_share_a_due_and_key() {
+    // Holders due together, saved and unsaved, some despawned and others
+    // spawned on their freed indices: the backlog's `(due, key)` pairs,
+    // which the partition orders, are distinct, so its first `n` are one
+    // set whatever order the partition leaves them in.
+    let sim = SimPlugin::new().with_budget(2).with_horizon(4);
+    let (mut world, mut schedule, holders) = scratch_world(&sim, 5, 10, false);
+    for (at, &entity) in holders.iter().enumerate() {
+        if at % 2 == 1 {
+            tungsten_core::save::name(&mut world, entity, None, &format!("due_{at}")).unwrap();
+        }
+    }
+    for &entity in holders.iter().skip(1).step_by(4) {
+        world.despawn(entity);
+    }
+    let fresh: Vec<Entity> = (0..3)
+        .map(|_| holder(&mut world, &[("food", 0.5), ("food_rate", -4.0)]))
+        .collect();
+    assert!(
+        fresh
+            .iter()
+            .any(|entity| holders.iter().any(|old| old.id() == entity.id())),
+        "a holder spawned on a freed index"
+    );
+    let mut shared = 0;
+    while now(&world) < 460_000 {
+        step(&mut world, &mut schedule);
+        let at = now(&world);
+        let order = order_of(&world);
+        let due: Vec<(u64, (bool, u64))> = world
+            .query::<(Entity, &SimState)>()
+            .filter_map(|(entity, state)| {
+                state
+                    .due()
+                    .filter(|&due| due <= at)
+                    .map(|due| (due, order.key(entity)))
+            })
+            .collect();
+        let pairs: BTreeSet<(u64, (bool, u64))> = due.iter().copied().collect();
+        assert_eq!(pairs.len(), due.len(), "at {at}");
+        let times: BTreeSet<u64> = due.iter().map(|&(due, _)| due).collect();
+        shared += due.len() - times.len();
+    }
+    assert!(shared > 0, "holders waited due at one time");
+}
+
+#[test]
+fn event_scratch_a_partition_at_the_budget_alone_fails_on_more_overdue_than_the_budget() {
+    // The control: the selection leaves out the overdue holders past the
+    // budget, and the check against the sort fails at the first backlog
+    // holding more of them than the budget, the fourth kind; the kinds
+    // before it pass.
+    let sim = SimPlugin::new().with_budget(2).with_horizon(1);
+    let (mut world, mut schedule, _) = scratch_world(&sim, 1, 10, false);
+    world.insert_resource(PartitionAtBudget);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(&mut world, &mut schedule, 460_000);
+    }));
+    let Err(panic) = run else {
+        panic!("the partition at the budget alone passed the check");
+    };
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains("the pass's partition chose other holders than the sort"),
+        "{message}"
+    );
+    let kinds: Vec<usize> = world
+        .resource::<EventTrace>()
+        .passes
+        .iter()
+        .map(backlog_kind)
+        .collect();
+    assert_eq!(kinds.last(), Some(&4), "{kinds:?}");
+    assert!(
+        kinds[..kinds.len() - 1].iter().all(|&kind| kind < 4),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&3),
+        "a larger backlog passed first: {kinds:?}"
+    );
 }

@@ -6,7 +6,9 @@
   "components": {
     "keg": null,
     "tags": [
-      "conductive"
+      "conductive",
+      "cover",
+      "keg"
     ],
     "pull": {
       "share": 0.4

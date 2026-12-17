@@ -27,11 +27,14 @@ use crate::testing::Harness;
 mod arpg;
 mod coverage;
 mod determinism;
+mod digests;
 mod platformer;
 mod rpg;
 mod shooter;
 mod sim;
 mod top_down;
+
+pub(crate) use digests::Recipe;
 
 /// The five reference genres and the sim's (redo 8.9's second part), each
 /// a fixture folder.
@@ -128,8 +131,10 @@ fn intern_prefab_sprites(app: &mut App, manifest: &Path) {
 /// A harness with `plugins` built after the engine's, then
 /// `SimPlugins::set()` and `BuildPlugins::set()`, so every fixture may name
 /// the sim's components and the build's kinds, the fixture actions and
-/// handlers declared and the genre's manifest loaded, at dt `dt`.
-pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Harness {
+/// handlers declared and the genre's manifest loaded, at dt `dt`. It comes
+/// as a [`Recipe`], which checks the World's digest against its pin when it
+/// drops (8.10).
+pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Recipe {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(plugins);
     app.add_plugins(SimPlugins::set());
@@ -143,7 +148,7 @@ pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Harness {
         .load_manifest(manifest)
         .unwrap_or_else(|e| panic!("{genre}: the fixture loads: {e}"));
     harness.set_dt(dt);
-    harness
+    Recipe::new(harness)
 }
 
 /// `KitPlugins::set()` with M64's motion and facing plugins built last, in

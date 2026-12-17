@@ -6,19 +6,19 @@ use super::PhysicsBuffers;
 use super::gather::TileCache;
 use crate::physics::PhysicsConfig;
 use crate::physics::broadphase::{
-    ProxyId, QueryMarks, Run, SpatialGrid, for_each_run_in_both, for_each_run_in_both_shared,
+    DistinctRun, ProxyId, SpatialGrid, for_each_distinct_run_in_both,
 };
 use crate::physics::collision::Aabb;
 use glam::{Vec2, Vec4};
 
 /// The pair grid: the entity proxies, staged at every pair build, and the
 /// tile proxies, staged once for each tile cache version, cell size and
-/// inflation, their ids offset by the entity count. While the tiles
-/// outnumber the build's moving proxies a query walks both in the order one
-/// grid staging every proxy in proxy order returns; otherwise the build
-/// stages the tiles into the entity grid, that one grid. Either way no
-/// candidate order changes (D-080's rule), so the choice is cost alone:
-/// each moving proxy's query pays the walk, each build the staging.
+/// inflation, their ids offset by the entity count. While the tiles stay
+/// apart ([`keeps_tiles_apart`]) a query walks both in the order one grid
+/// staging every proxy in proxy order returns; otherwise the build stages
+/// the tiles into the entity grid, that one grid. Either way no candidate
+/// order changes (D-080's rule), so the choice is cost alone: each moving
+/// proxy's query pays the walk, each build the staging.
 #[derive(Debug, Default)]
 pub(super) struct PairGrid {
     pub(super) bodies: SpatialGrid,
@@ -30,6 +30,10 @@ pub(super) struct PairGrid {
     /// Tests: the layout every build takes, whatever the cost.
     #[cfg(test)]
     pub(super) force_split: Option<bool>,
+    /// Tests: the builds that kept the tiles apart by their cells alone,
+    /// the tiles no more than the moving proxies.
+    #[cfg(test)]
+    pub(super) apart_by_cells: usize,
     /// What `tiles` holds: the cache version and the cell size and
     /// inflation bits it was staged with.
     staged: Option<(u64, u32, u32)>,
@@ -38,13 +42,10 @@ pub(super) struct PairGrid {
 }
 
 /// One participant's scratch for the step's forked stages (`D-298`), kept
-/// across forks: its marks for the pair grid's two grids and the repair
-/// grid, and what it wrote for the chunks it took.
+/// across forks: what it wrote for the chunks it took. The grids it walks
+/// are distinct ones, which need no marks of its own.
 #[derive(Debug, Default)]
 pub(super) struct WorkerScratch {
-    pub(super) bodies: QueryMarks,
-    pub(super) tiles: QueryMarks,
-    pub(super) repair: QueryMarks,
     /// A walk's candidates, for a stage that cuts them after the walk.
     pub(super) candidates: Vec<ProxyId>,
     /// The pairs of the build or repair chunks it took, or a removal's kept
@@ -68,6 +69,12 @@ pub(super) struct WorkerScratch {
     pub(super) found: Vec<(u32, u32)>,
     pub(super) removed_impulses: Vec<(u128, f32)>,
     pub(super) removed_tangents: Vec<(u128, f32)>,
+    /// The first worker's, while the step lends it the pair loop's island
+    /// unions (UNION-OFF): the frame's union-find and the substep's unions
+    /// in the loop's order, which it makes while the step solves. Empty
+    /// otherwise.
+    pub(super) islands: Vec<u32>,
+    pub(super) unions: Vec<(u32, u32)>,
 }
 
 /// Where a removal chunk's outputs lie in its participant's scratch, each
@@ -94,6 +101,12 @@ const BUILD_CHUNK_FORCED: usize = 16;
 /// The fewest moving proxies whose build forks: under it the walks cost less
 /// than waking the workers.
 const BUILD_FORK_MIN: usize = 1024;
+/// A moving proxy's walk of both grids, in tile cell refs: what keeping the
+/// tiles apart adds to each query of a build, against the cells a build that
+/// stages the tiles into the entity grid stages for them. Example 01's
+/// awake pit, 10,093 tiles over 90,837 cells beside 11,907 moving balls,
+/// keeps them apart from three participants on and stages them at one or two.
+const SPLIT_WALK_REFS: usize = 16;
 /// A repair's members a participant takes at a time when its walks fork, in
 /// one the lockstep tests force, and the fewest members whose walks fork.
 const REPAIR_CHUNK: usize = 32;
@@ -123,8 +136,7 @@ type RemovedRecords<'a> = (&'a mut Vec<(u128, f32)>, &'a mut Vec<(u128, f32)>);
 pub(super) fn remove_work(
     data: &super::pool::ForkData,
     scratch: &mut WorkerScratch,
-    chunk_size: usize,
-    chunks: usize,
+    chunks: super::pool::Chunks,
     friction_on: bool,
 ) {
     let (pairs, pair_impulses, pair_tangents, sent_pairs) = (
@@ -155,16 +167,14 @@ pub(super) fn remove_work(
     found.clear();
     removed_impulses.clear();
     removed_tangents.clear();
-    while let Some(chunk) = data.take_chunk(chunks) {
-        let from = chunk * chunk_size;
-        let to = (from + chunk_size).min(pairs.len());
+    while let Some(chunk) = data.take_chunk(chunks.count) {
         let starts = [
             kept_pairs.len(),
             found.len(),
             removed_impulses.len(),
             removed_tangents.len(),
         ];
-        for index in from..to {
+        for index in chunks.range(chunk) {
             let (a, b) = pairs[index];
             let impulse = pair_impulses[index];
             let tangent = if friction_on {
@@ -223,12 +233,10 @@ fn removal_forked(
 ) -> usize {
     let (pairs, sent_pairs, pair_impulses, pair_tangents) = lists;
     let (removed_impulses, removed_tangents) = removed;
-    let chunk = fork.chunk(REMOVAL_CHUNK, REMOVAL_CHUNK_FORCED);
-    let chunks = pairs.len().div_ceil(chunk);
+    let chunks = fork.chunks(pairs.len(), REMOVAL_CHUNK, REMOVAL_CHUNK_FORCED);
     let workers = fork.workers();
     let data = workers.fork(super::pool::ForkData {
         stage: super::pool::Stage::Remove {
-            chunk,
             chunks,
             friction_on,
         },
@@ -252,7 +260,7 @@ fn removal_forked(
     if friction_on {
         pair_tangents.clear();
     }
-    workers.index_chunks(chunks, |scratch| &scratch.spans);
+    workers.index_chunks(chunks.count, |scratch| &scratch.spans);
     for &(participant, ordinal, _) in &workers.chunk_at {
         let from = &workers.scratches[participant as usize];
         let span = from.removal[ordinal as usize];
@@ -283,8 +291,7 @@ fn removal_forked(
 pub(super) fn repair_work(
     data: &super::pool::ForkData,
     scratch: &mut WorkerScratch,
-    chunk_size: usize,
-    chunks: usize,
+    chunks: super::pool::Chunks,
     friction_on: bool,
     carried: bool,
     carried_tangents: bool,
@@ -299,9 +306,6 @@ pub(super) fn repair_work(
     let (found, repair_impulses, repair_tangents) =
         (&data.found, &data.repair_impulses, &data.repair_tangents);
     let WorkerScratch {
-        bodies: body_marks,
-        tiles: tile_marks,
-        repair: repair_marks,
         pairs,
         spans,
         sent,
@@ -314,11 +318,9 @@ pub(super) fn repair_work(
     impulses.clear();
     tangents.clear();
     spans.clear();
-    while let Some(chunk) = data.take_chunk(chunks) {
+    while let Some(chunk) = data.take_chunk(chunks.count) {
         let start = pairs.len();
-        let from = chunk * chunk_size;
-        let to = (from + chunk_size).min(data.list.len());
-        for &member in &data.list[from..to] {
+        for &member in &data.list[chunks.range(chunk)] {
             let aabb = &data.pair_aabbs[member as usize];
             let query = query_bounds(aabb);
             let member_key = proxies[member as usize].key;
@@ -339,9 +341,7 @@ pub(super) fn repair_work(
                     });
                 }
             };
-            grid.for_each_run_in_marks(
-                body_marks,
-                tile_marks,
+            grid.for_each_run_in_built(
                 aabb,
                 #[inline(always)]
                 |mut run| {
@@ -361,8 +361,7 @@ pub(super) fn repair_work(
                     });
                 },
             );
-            repair_grid.for_each_run_in_shared(
-                repair_marks,
+            repair_grid.for_each_distinct_run_in(
                 aabb,
                 0,
                 #[inline(always)]
@@ -425,14 +424,12 @@ fn repair_walks_forked(
     let (repair_impulses, repair_tangents) = carried_maps;
     let (pairs, sent_pairs, pair_impulses, pair_tangents) = outputs;
     let (friction_on, carried, carried_tangents) = switches;
-    let chunk = fork.chunk(REPAIR_CHUNK, REPAIR_CHUNK_FORCED);
-    let chunks = tripped.len().div_ceil(chunk);
+    let chunks = fork.chunks(tripped.len(), REPAIR_CHUNK, REPAIR_CHUNK_FORCED);
     grid.prepare();
     repair_grid.prepare();
     let workers = fork.workers();
     let data = workers.fork(super::pool::ForkData {
         stage: super::pool::Stage::Repair {
-            chunk,
             chunks,
             friction_on,
             carried,
@@ -464,7 +461,7 @@ fn repair_walks_forked(
     *found = data.found;
     *repair_impulses = data.repair_impulses;
     *repair_tangents = data.repair_tangents;
-    workers.index_chunks(chunks, |scratch| &scratch.spans);
+    workers.index_chunks(chunks.count, |scratch| &scratch.spans);
     #[cfg(test)]
     let admitted = pairs.len();
     for &(participant, start, count) in &workers.chunk_at {
@@ -494,8 +491,7 @@ pub(super) fn build_work(
     data: &super::pool::ForkData,
     scratch: &mut WorkerScratch,
     bodies: usize,
-    chunk_size: usize,
-    chunks: usize,
+    chunks: super::pool::Chunks,
 ) {
     let (grid, pair_flags, pair_bounds, layers) = (
         &data.grid,
@@ -505,19 +501,13 @@ pub(super) fn build_work(
     );
     let pair_aabbs = &data.pair_aabbs[..bodies];
     let WorkerScratch {
-        bodies: body_marks,
-        tiles: tile_marks,
-        pairs: out,
-        spans,
-        ..
+        pairs: out, spans, ..
     } = scratch;
     out.clear();
     spans.clear();
-    while let Some(chunk) = data.take_chunk(chunks) {
+    while let Some(chunk) = data.take_chunk(chunks.count) {
         let start = out.len();
-        let from = chunk * chunk_size;
-        let to = (from + chunk_size).min(bodies);
-        for a_idx in from..to {
+        for a_idx in chunks.range(chunk) {
             if pair_flags[a_idx] & PAIR_AWAKE == 0 {
                 continue;
             }
@@ -527,9 +517,7 @@ pub(super) fn build_work(
                 oversize_pairs(a_idx, query, pair_bounds, pair_flags, layers, out);
                 continue;
             }
-            grid.for_each_run_in_marks(
-                body_marks,
-                tile_marks,
+            grid.for_each_run_in_built(
                 aabb,
                 #[inline(always)]
                 |mut run| {
@@ -569,17 +557,12 @@ fn build_walks_forked(
     pairs: &mut Vec<(u32, u32)>,
     before: impl FnOnce() -> bool,
 ) {
-    let chunk = fork.chunk(BUILD_CHUNK, BUILD_CHUNK_FORCED);
+    let chunks = fork.chunks(bodies, BUILD_CHUNK, BUILD_CHUNK_FORCED);
     let workers = fork.workers();
     grid.prepare();
-    let chunks = bodies.div_ceil(chunk);
     let (data, remapped) = workers.fork_with(
         super::pool::ForkData {
-            stage: super::pool::Stage::Build {
-                bodies,
-                chunk,
-                chunks,
-            },
+            stage: super::pool::Stage::Build { bodies, chunks },
             grid: std::mem::take(grid),
             pair_flags: std::mem::take(pair_flags),
             pair_bounds: std::mem::take(pair_bounds),
@@ -589,7 +572,7 @@ fn build_walks_forked(
         },
         |data, scratch, _| {
             let remapped = before();
-            build_work(data, scratch, bodies, chunk, chunks);
+            build_work(data, scratch, bodies, chunks);
             remapped
         },
     );
@@ -604,7 +587,7 @@ fn build_walks_forked(
     *pair_bounds = data.pair_bounds;
     *pair_aabbs = data.pair_aabbs;
     *layers = data.layers;
-    workers.index_chunks(chunks, |scratch| &scratch.spans);
+    workers.index_chunks(chunks.count, |scratch| &scratch.spans);
     for &(participant, start, count) in &workers.chunk_at {
         let from = &workers.scratches[participant as usize].pairs;
         pairs.extend_from_slice(&from[start as usize..(start + count) as usize]);
@@ -618,7 +601,7 @@ impl PairGrid {
 
     /// Build the staged entries of the grids a walk reads, as the first
     /// [`Self::for_each_run_in`] would, so
-    /// [`Self::for_each_run_in_marks`] finds them built.
+    /// [`Self::for_each_run_in_built`] finds them built.
     pub(super) fn prepare(&mut self) {
         self.bodies.prepare();
         if self.split {
@@ -626,50 +609,28 @@ impl PairGrid {
         }
     }
 
-    /// [`Self::for_each_run_in`] over prepared grids through `&self`, with a
-    /// participant's marks: the same runs in the same order.
+    /// [`Self::for_each_run_in`] over prepared grids through `&self`: the
+    /// same runs in the same order, for the step's participants together.
     #[inline(always)]
-    pub(super) fn for_each_run_in_marks(
-        &self,
-        body_marks: &mut QueryMarks,
-        tile_marks: &mut QueryMarks,
-        query: &Aabb,
-        visit: impl FnMut(Run<'_>),
-    ) {
+    pub(super) fn for_each_run_in_built(&self, query: &Aabb, visit: impl FnMut(DistinctRun<'_>)) {
         if !self.split {
-            self.bodies
-                .for_each_run_in_shared(body_marks, query, 0, visit);
+            self.bodies.for_each_distinct_run_in(query, 0, visit);
             return;
         }
-        for_each_run_in_both_shared(
-            &self.bodies,
-            &self.tiles,
-            body_marks,
-            tile_marks,
-            self.tile_base,
-            query,
-            visit,
-        );
+        for_each_distinct_run_in_both(&self.bodies, &self.tiles, self.tile_base, query, visit);
     }
 
-    /// Walk the proxies overlapping `query` a [`Run`] at a time, as one
-    /// grid would: the entity grid's walk when it holds the tiles too, else
-    /// both grids' walk. The pair passes loop over each run themselves
-    /// ([`Run::each`]), so their tests of a candidate compile into that
-    /// loop wherever the walk hands a run over.
+    /// Walk the proxies overlapping `query` a [`DistinctRun`] at a time, as
+    /// one grid would: the entity grid's walk when it holds the tiles too,
+    /// else both grids' walk. Both grids are distinct ones, so a run keeps
+    /// each candidate in the first cell the query meets it, with no marks.
+    /// The pair passes loop over each run themselves
+    /// ([`DistinctRun::each`]), so their tests of a candidate compile into
+    /// that loop wherever the walk hands a run over.
     #[inline(always)]
-    pub(super) fn for_each_run_in(&mut self, query: &Aabb, visit: impl FnMut(Run<'_>)) {
-        if !self.split {
-            self.bodies.for_each_run_in(query, 0, visit);
-            return;
-        }
-        for_each_run_in_both(
-            &mut self.bodies,
-            &mut self.tiles,
-            self.tile_base,
-            query,
-            visit,
-        );
+    pub(super) fn for_each_run_in(&mut self, query: &Aabb, visit: impl FnMut(DistinctRun<'_>)) {
+        self.prepare();
+        self.for_each_run_in_built(query, visit);
     }
 
     /// Collect the proxies overlapping `query`, in
@@ -696,6 +657,7 @@ impl PairGrid {
             return;
         }
         self.tiles.set_cell_size(cell_size);
+        self.tiles.set_distinct();
         self.tile_aabbs.clear();
         bounds.clear();
         for (ordinal, proxy) in tiles.proxies.iter().enumerate() {
@@ -1510,6 +1472,8 @@ pub(super) fn build_pairs(
     oversize.clear();
     let oversize_radius = OVERSIZE_CELLS * grid.cell_size();
     grid.bodies.clear();
+    // Each entity proxy stages once, the tiles after them: a distinct grid.
+    grid.bodies.set_distinct();
     pair_aabbs.clear();
     pair_bounds.clear();
     pair_budgets.clear();
@@ -1571,11 +1535,16 @@ pub(super) fn build_pairs(
     }
     // The tiles: static, never awake, grown by the static radius; staged
     // once for the cache and kept across builds, and into the entity grid
-    // too, after the entity proxies, when the moving proxies' queries
-    // outnumber them.
+    // too, after the entity proxies, when the moving proxies' queries cost
+    // more than staging them there would ([`keeps_tiles_apart`]).
     grid.stage_tiles(tiles, grid.cell_size(), static_radius, tile_bounds);
     grid.tile_base = bodies as ProxyId;
-    grid.split = tiles.len() > moving;
+    let walkers = if forks { fork.participants as usize } else { 1 };
+    grid.split = keeps_tiles_apart(tiles.len(), grid.tiles.cell_refs(), moving, walkers);
+    #[cfg(test)]
+    {
+        grid.apart_by_cells += usize::from(grid.split && tiles.len() <= moving);
+    }
     #[cfg(test)]
     if let Some(split) = grid.force_split {
         grid.split = split;
@@ -1669,6 +1638,22 @@ pub(super) fn build_pairs(
     }
 }
 
+/// Whether a build keeps the tiles in their own grid, `tile_refs` cells
+/// staged once for the cache, rather than staging them into the entity grid
+/// (`D-203`'s cost rule): while they outnumber its `moving` proxies, each a
+/// query, or while staging their cells, on the step's thread alone, costs
+/// more than the second grid's walk costs each of the build's `walkers`
+/// (its participants when its walks fork, else 1). Either layout gives every
+/// query the same candidates in the same order, so the rule is cost alone.
+pub(super) fn keeps_tiles_apart(
+    tiles: usize,
+    tile_refs: usize,
+    moving: usize,
+    walkers: usize,
+) -> bool {
+    tiles > moving || tile_refs.saturating_mul(walkers) > moving.saturating_mul(SPLIT_WALK_REFS)
+}
+
 /// A build's pairs of the oversize proxy `a_idx` (D-081). No cell holds it
 /// and no other querier meets it: one pass over every proxy in proxy order,
 /// each pair stored as a build stores it, a pair of two oversize proxies by
@@ -1748,7 +1733,10 @@ pub(super) fn collect_tripped(
 /// D-234). Every other proxy keeps its pairs, inflated AABB and budget, and
 /// the pair grid is not restaged. A woken member is awake from here on, so
 /// it pairs with sleepers and statics as its querier. As in a build, proxies
-/// whose layers do not meet are not paired.
+/// whose layers do not meet are not paired. Out of line, so the reuse that
+/// [`refresh_pairs`] returns with most substeps stays small where it is
+/// inlined.
+#[inline(never)]
 fn repair_pairs(config: &PhysicsConfig, sub_dt: f32, time_left: f32, buffers: &mut PhysicsBuffers) {
     let PhysicsBuffers {
         proxies,
@@ -1890,6 +1878,8 @@ fn repair_pairs(config: &PhysicsConfig, sub_dt: f32, time_left: f32, buffers: &m
         repair_grid.set_cell_size(config.broadphase_cell_size);
     }
     repair_grid.clear();
+    // `repaired` holds each proxy once: a distinct grid.
+    repair_grid.set_distinct();
     for &id in repaired.iter() {
         repair_grid.insert(id, &pair_aabbs[id as usize]);
     }
@@ -1913,6 +1903,7 @@ fn repair_pairs(config: &PhysicsConfig, sub_dt: f32, time_left: f32, buffers: &m
             (friction_on, carried, carried_tangents),
         );
     } else {
+        repair_grid.prepare();
         for &member in tripped.iter() {
             let aabb = &pair_aabbs[member as usize];
             let query = query_bounds(aabb);
@@ -1956,7 +1947,7 @@ fn repair_pairs(config: &PhysicsConfig, sub_dt: f32, time_left: f32, buffers: &m
                     });
                 },
             );
-            repair_grid.for_each_run_in(
+            repair_grid.for_each_distinct_run_in(
                 aabb,
                 0,
                 #[inline(always)]

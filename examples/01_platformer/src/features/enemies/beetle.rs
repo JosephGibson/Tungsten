@@ -16,7 +16,9 @@ use tungsten::kit::{Hitbox, PlatformerController, carrier_of, use_ability};
 use tungsten::physics::{SpatialFilter, overlap, wake};
 
 use super::components::{Enemy, EnemyKind, EnemyState};
-use super::systems::{armed, elapsed, face, go, pace, player, rest, sees, stride};
+use super::systems::{
+    Going, armed, chase_to, elapsed, face, go, pace, player, rest, sees, walk_to,
+};
 use super::troll::meets;
 use super::{ARRIVED, centre, heading_of};
 use crate::features::audio::{self, components::Sound};
@@ -80,7 +82,7 @@ pub fn chase(world: &mut World, beetle: Entity) {
         rest(world, beetle);
         return;
     }
-    stride(world, beetle, across.signum(), 1.0);
+    chase_to(world, beetle, target);
 }
 
 /// Its tell: it faces the player and paws the ground.
@@ -222,5 +224,5 @@ pub fn seek(world: &mut World, beetle: Entity, point: Option<Vec2>) -> bool {
         rest(world, beetle);
         return true;
     }
-    !stride(world, beetle, across.signum(), SEARCH_PACE)
+    walk_to(world, beetle, point, SEARCH_PACE) != Going::On
 }

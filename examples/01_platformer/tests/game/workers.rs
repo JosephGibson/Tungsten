@@ -1,27 +1,41 @@
 //! The systems' map (`D-311`) in example 01: a burning pit with iron sliding
 //! on it steps alike serially and with `SystemWorkers` forcing every map of
-//! its fire and friction systems to fork, at 2, 3, 4, 6 and 12 participants.
+//! its fire and friction systems and every column lease (`ball_look`'s
+//! tints, the effects' count-down) to fork, at 1, 2, 3, 4, 6 and 12
+//! participants: bodies, flames, sprite colours and effects' time left.
 
 use example_01_platformer::features::elements::{self, components::Flame};
 use example_01_platformer::features::run::pit;
 use example_01_platformer::features::toys::components::{IronBlock, SmallBall};
 use glam::Vec2;
-use tungsten::core::{Entity, Position, SystemWorkers, Velocity, World};
+use tungsten::core::{Entity, Position, Sprite, SystemWorkers, Velocity, World};
+use tungsten::kit::Effects;
 use tungsten::testing::UiHarness;
 
 use super::run;
 
-const COUNTS: [usize; 5] = [2, 3, 4, 6, 12];
+const COUNTS: [usize; 6] = [1, 2, 3, 4, 6, 12];
 const BALLS: usize = 2_000;
 const SETTLE: u32 = 120;
 const STEPS: u32 = 90;
 
-/// Every body's position and velocity bits and each ball's flame: whether it
-/// is exposed, by entity, in entity order.
-fn state(world: &World) -> Vec<(u32, [u32; 4], Option<bool>)> {
-    let mut rows: Vec<(u32, [u32; 4], Option<bool>)> = world
-        .query::<(Entity, &Position, &Velocity, Option<&Flame>)>()
-        .map(|(entity, at, velocity, flame)| {
+/// A body's row: its entity, position and velocity bits, its flame's
+/// exposure, its sprite's colour and its effects' time left (bits, `MAX` for
+/// none).
+type Row = (u32, [u32; 4], Option<bool>, Option<[u8; 4]>, Vec<u32>);
+
+/// Every body's row, in entity order.
+fn state(world: &World) -> Vec<Row> {
+    let mut rows: Vec<Row> = world
+        .query::<(
+            Entity,
+            &Position,
+            &Velocity,
+            Option<&Flame>,
+            Option<&Sprite>,
+            Option<&Effects>,
+        )>()
+        .map(|(entity, at, velocity, flame, sprite, effects)| {
             (
                 entity.id(),
                 [
@@ -31,6 +45,13 @@ fn state(world: &World) -> Vec<(u32, [u32; 4], Option<bool>)> {
                     velocity.0.y.to_bits(),
                 ],
                 flame.map(|flame| flame.exposed),
+                sprite.map(|sprite| sprite.color),
+                effects.map_or_else(Vec::new, |effects| {
+                    effects
+                        .instances()
+                        .map(|instance| instance.left().map_or(u32::MAX, f32::to_bits))
+                        .collect()
+                }),
             )
         })
         .collect();
@@ -138,6 +159,11 @@ fn a_burning_pit_with_iron_steps_alike_with_its_maps_forked() {
     assert!(slowed, "friction slowed no sliding block");
     for (count, harness) in &forced {
         let workers = harness.world().get_resource::<SystemWorkers>().unwrap();
-        assert!(workers.started(), "{count} participants never forked");
+        assert_eq!(
+            workers.started(),
+            *count > 1,
+            "{count} participants: forked {}",
+            workers.started()
+        );
     }
 }

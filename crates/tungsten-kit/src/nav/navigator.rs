@@ -19,7 +19,9 @@ use super::door::{DOOR, Door, describe_door, pass_climbs, pass_doors, take_link_
 use super::flow::{FieldKey, UNREACHED};
 use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
-use crate::ai::detail::{AiQueue, AiWork, order_lane, slowed};
+#[cfg(test)]
+use crate::ai::detail::check_slowed;
+use crate::ai::detail::{AiQueue, AiWork, order_lane, slowed_each};
 use crate::ai::neighbours::ensure_crowd;
 use crate::ai::pattern::steers;
 use crate::ai::perception::{Perception, Recall, Sense};
@@ -29,7 +31,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::tags::Tags;
 use crate::foundation::{non_negative, optional_vec2, positive};
 use crate::intent::action_input::Intent;
@@ -1220,6 +1222,11 @@ impl Refusal {
 struct Runner {
     /// The step's navigators, in the World's order.
     entities: Vec<Entity>,
+    /// Each one's slow factor, read once a pass (`slows[at]` for
+    /// `entities[at]`); empty when every factor is 1 ([`slowed_each`]).
+    slows: Vec<f32>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     resolver: Resolver,
     warned: HashSet<(Entity, Refusal)>,
     /// The step's doors, in the World's order, and the shut ones' boxes.
@@ -1287,16 +1294,19 @@ impl Runner {
                 .query::<(Entity, &Navigator)>()
                 .map(|(entity, _)| entity),
         );
-        self.entities.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.entities, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.entities);
         if self.climbing {
             // A climbing navigator waits for its crossing (redo 8.13).
             self.entities.retain(|&entity| !world.has::<Climb>(entity));
         }
+        // Nothing the plans do moves a band or the detail.
+        slowed_each(world, &self.entities, &mut self.slows);
         self.resolver.begin();
         for at in 0..self.entities.len() {
             let entity = self.entities[at];
-            self.plan(world, &mut grids, entity, dt);
+            let slow = self.slows.get(at).copied().unwrap_or(1.0);
+            self.plan(world, &mut grids, entity, dt, slow);
         }
         serve(world, &mut grids, budget, self.climbing);
         grids.build_fields(budget.fields());
@@ -1333,8 +1343,16 @@ impl Runner {
         Some(refusal)
     }
 
-    /// The step's goal resolved, and a search queued when one is wanted.
-    fn plan(&mut self, world: &mut World, grids: &mut NavGrids, entity: Entity, dt: f32) {
+    /// The step's goal resolved, and a search queued when one is wanted;
+    /// `slow` its factor ([`slowed_each`]).
+    fn plan(
+        &mut self,
+        world: &mut World,
+        grids: &mut NavGrids,
+        entity: Entity,
+        dt: f32,
+        slow: f32,
+    ) {
         let Some(navigator) = world.get::<Navigator>(entity) else {
             return;
         };
@@ -1342,7 +1360,7 @@ impl Runner {
             return;
         }
         if navigator.flow {
-            self.plan_flow(world, grids, entity, dt);
+            self.plan_flow(world, grids, entity, dt, slow);
             return;
         }
         let Some(centre) = centre(world, entity) else {
@@ -1358,7 +1376,8 @@ impl Runner {
         let resolved =
             resolved.map(|resolved| (resolved.index, resolved.point, resolved.hop.is_some()));
         // A far navigator's moving goal waits `slow` times longer.
-        let slow = slowed(world, entity);
+        #[cfg(test)]
+        check_slowed(world, entity, slow);
         let key = order_of(world).key(entity);
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
         let stop = navigator.stop;
@@ -1499,7 +1518,14 @@ impl Runner {
     /// under it, the field for that cell its key, asked for while it is not
     /// built; a goal that moved cell asks for its new field at most every
     /// `repath` seconds and keeps sampling the old until the new is built.
-    fn plan_flow(&mut self, world: &mut World, grids: &mut NavGrids, entity: Entity, dt: f32) {
+    fn plan_flow(
+        &mut self,
+        world: &mut World,
+        grids: &mut NavGrids,
+        entity: Entity,
+        dt: f32,
+        slow: f32,
+    ) {
         let Some(centre) = centre(world, entity) else {
             return;
         };
@@ -1524,7 +1550,8 @@ impl Runner {
                 });
             Some((grid.id, grid.cell.max_element(), goal))
         });
-        let slow = slowed(world, entity);
+        #[cfg(test)]
+        check_slowed(world, entity, slow);
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
         let repath = navigator.repath * slow;
         let walk = &mut navigator.walk;

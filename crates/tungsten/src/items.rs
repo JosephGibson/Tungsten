@@ -566,10 +566,20 @@ fn wear_action(world: &mut World, _: UiAction) {
 fn drop_action(world: &mut World, _: UiAction) {
     match acted_on(world) {
         Some(ItemPlace::Cell(cell)) => dropped_cell(world, cell),
-        Some(ItemPlace::Worn(slot)) => match taken_off(world, &slot) {
-            Ok(cell) => dropped_cell(world, cell),
-            Err(why) => toast(world, refused(why)),
-        },
+        Some(ItemPlace::Worn(slot)) => {
+            // Read before it comes off: one that drops nothing stays worn.
+            let lands = bag(world).and_then(|bag| bag.worn(&slot)).map(|item| {
+                base_of(world, item.base()).is_some_and(|base| base.ground().is_some())
+            });
+            match lands {
+                Some(true) => match taken_off(world, &slot) {
+                    Ok(cell) => dropped_cell(world, cell),
+                    Err(why) => toast(world, refused(why)),
+                },
+                Some(false) => toast(world, "It cannot be dropped"),
+                None => toast(world, refused(ItemRefusal::NoItem)),
+            }
+        }
         None => {}
     }
     done(world);

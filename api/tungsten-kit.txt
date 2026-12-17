@@ -5145,10 +5145,18 @@ impl<Z, T> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TriggerZone<Z,
 pub struct tungsten_kit::prelude::Walker
 impl tungsten_kit::Walker
 pub fn tungsten_kit::Walker::ahead(&self) -> core::option::Option<tungsten_kit::Ahead>
+pub fn tungsten_kit::Walker::arrived(&self) -> bool
+pub fn tungsten_kit::Walker::blocked(&self) -> bool
+pub fn tungsten_kit::Walker::goal(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Walker::heading(&self) -> f32
 pub fn tungsten_kit::Walker::is_on(&self) -> bool
 pub fn tungsten_kit::Walker::new(f32) -> Self
+pub fn tungsten_kit::Walker::not_hopping(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
+pub fn tungsten_kit::Walker::set_goal(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
+pub fn tungsten_kit::Walker::set_heading(&mut self, f32)
 pub fn tungsten_kit::Walker::set_on(&mut self, bool)
+pub fn tungsten_kit::Walker::set_pace(&mut self, f32)
+pub fn tungsten_kit::Walker::set_toward(&mut self, core::option::Option<tungsten_kit::Target>)
 pub fn tungsten_kit::Walker::stopping(self) -> Self
 pub fn tungsten_kit::Walker::toward(self, tungsten_kit::Target) -> Self
 pub fn tungsten_kit::Walker::with_drop(self, f32) -> Self
@@ -10588,6 +10596,7 @@ pub tungsten_kit::HitRecord::killed: bool
 pub tungsten_kit::HitRecord::lethal: bool
 pub tungsten_kit::HitRecord::parts: alloc::vec::Vec<tungsten_kit::HitPartRecord>
 pub tungsten_kit::HitRecord::periodic: bool
+pub tungsten_kit::HitRecord::pierced: u32
 pub tungsten_kit::HitRecord::sheet: core::option::Option<alloc::boxed::Box<tungsten_kit::SheetRecord>>
 pub tungsten_kit::HitRecord::source: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::HitRecord::target: tungsten_core::ecs::entity::Entity
@@ -12288,6 +12297,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Parent
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Parent
 #[non_exhaustive] pub struct tungsten_kit::PartOrigin
 pub tungsten_kit::PartOrigin::added: core::option::Option<alloc::string::String>
+pub tungsten_kit::PartOrigin::curve: core::option::Option<(alloc::string::String, f32)>
 pub tungsten_kit::PartOrigin::kind: alloc::string::String
 pub tungsten_kit::PartOrigin::range: [f32; 2]
 pub tungsten_kit::PartOrigin::steps: alloc::vec::Vec<tungsten_kit::OriginStep>
@@ -14933,10 +14943,18 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Volley
 pub struct tungsten_kit::Walker
 impl tungsten_kit::Walker
 pub fn tungsten_kit::Walker::ahead(&self) -> core::option::Option<tungsten_kit::Ahead>
+pub fn tungsten_kit::Walker::arrived(&self) -> bool
+pub fn tungsten_kit::Walker::blocked(&self) -> bool
+pub fn tungsten_kit::Walker::goal(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Walker::heading(&self) -> f32
 pub fn tungsten_kit::Walker::is_on(&self) -> bool
 pub fn tungsten_kit::Walker::new(f32) -> Self
+pub fn tungsten_kit::Walker::not_hopping(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
+pub fn tungsten_kit::Walker::set_goal(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
+pub fn tungsten_kit::Walker::set_heading(&mut self, f32)
 pub fn tungsten_kit::Walker::set_on(&mut self, bool)
+pub fn tungsten_kit::Walker::set_pace(&mut self, f32)
+pub fn tungsten_kit::Walker::set_toward(&mut self, core::option::Option<tungsten_kit::Target>)
 pub fn tungsten_kit::Walker::stopping(self) -> Self
 pub fn tungsten_kit::Walker::toward(self, tungsten_kit::Target) -> Self
 pub fn tungsten_kit::Walker::with_drop(self, f32) -> Self

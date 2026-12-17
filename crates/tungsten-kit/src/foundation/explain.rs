@@ -339,6 +339,9 @@ pub struct PartOrigin {
     pub range: [f32; 2],
     /// The `added` line's source, or none for the skill's own base.
     pub added: Option<String>,
+    /// The `levels` curve that set the skill's own base, by its ID (`in
+    /// place` for one written there), and the level it was read at.
+    pub curve: Option<(String, f32)>,
     /// The conversions and extras on the way, in order.
     pub steps: Vec<OriginStep>,
 }
@@ -349,6 +352,7 @@ impl PartOrigin {
             kind: kind.to_owned(),
             range,
             added: added.map(str::to_owned),
+            curve: None,
             steps: Vec::new(),
         }
     }
@@ -404,7 +408,8 @@ pub struct SheetRecord {
     /// (redo 8.7).
     pub supports: Vec<SupportRecord>,
     /// `skill_level`, `crit_chance`, `crit_multiplier`, `cost` (when the
-    /// skill has one) and `cooldown`.
+    /// skill has one), `cooldown`, `projectile_speed` and `pierce` (when a
+    /// payload flies at one, or holds a volley), `area` and `use_speed`.
     pub stats: Vec<StatRecord>,
     /// Its parts, in order.
     pub parts: Vec<PartRecord>,
@@ -534,6 +539,9 @@ pub struct HitRecord {
     pub source: Option<Entity>,
     /// A periodic request's hit.
     pub periodic: bool,
+    /// The targets its family round, or a round it forked from, passed on
+    /// their pierce before it, each marking its hits `delivery.pierced`.
+    pub pierced: u32,
     /// The range draw every part shared, for a delivery's hit.
     pub draw: Option<f32>,
     /// Its crit.
@@ -557,6 +565,7 @@ impl HitRecord {
             target,
             source,
             periodic,
+            pierced: 0,
             draw: None,
             crit: CritRecord::None,
             parts: Vec::new(),
@@ -777,6 +786,9 @@ fn write_origins(
         } else {
             write!(f, "{} {min}–{max}", short(&origin.kind))?;
         }
+        if let Some((curve, level)) = &origin.curve {
+            write!(f, " (curve {curve} at level {level})")?;
+        }
         if let Some(u) = u {
             write!(f, " at u {u:.2} → {:.2}", origin.at(u))?;
         }
@@ -830,9 +842,14 @@ impl fmt::Display for HitRecord {
         if let Some(source) = self.source {
             write!(f, " from {source}")?;
         }
+        let pierced = match self.pierced {
+            0 => String::new(),
+            1 => ", after 1 pierce".to_owned(),
+            n => format!(", after {n} pierces"),
+        };
         let killed = if self.killed { ", killed" } else { "" };
         let lethal = if self.lethal { ", lethal" } else { "" };
-        writeln!(f, ": {:.2}{killed}{lethal}", self.amount)?;
+        writeln!(f, ": {:.2}{pierced}{killed}{lethal}", self.amount)?;
         let crit = match self.crit {
             CritRecord::None => "no crit".to_string(),
             CritRecord::Decided(true) => "crit (decided)".to_string(),

@@ -468,3 +468,98 @@ fn a_spoiling_item_is_stamped_on_landing() {
     let flask = lay(&mut world, &Item::new("oil_flask"), Vec2::ZERO, pell).unwrap();
     assert_eq!(made(&world, flask), 0);
 }
+
+// The kit debug pass, slice B: the two recorded rows on a laid drop.
+
+#[test]
+fn a_laid_drop_lies_on_the_ground_after_a_save_and_load() {
+    let rig_with_dropper = || {
+        let (mut world, schedule) = rig();
+        let warden = collector(&mut world, 50.0, 4);
+        saves::name(&mut world, warden, None, "warden").unwrap();
+        (world, schedule, warden)
+    };
+    let (mut world, _, warden) = rig_with_dropper();
+    give(&mut world, warden, "oil_flask", 3);
+    drop_item(&mut world, warden, 0, 2).unwrap();
+    let lying = |world: &World| -> Vec<(String, u32)> {
+        world
+            .query::<(Entity, &GroundItem)>()
+            .map(|(_, ground)| (ground.item().base().to_owned(), ground.item().count()))
+            .collect()
+    };
+    assert_eq!(lying(&world), [("oil_flask".to_owned(), 2)]);
+    let saved = capture_world(&world).unwrap();
+    let (mut fresh, _, warden) = rig_with_dropper();
+    restore_world(&mut fresh, &saved, &(Restored,)).unwrap();
+    assert_eq!(held(&fresh, warden, "oil_flask"), 1, "the bag as saved");
+    assert_eq!(
+        lying(&fresh),
+        [("oil_flask".to_owned(), 2)],
+        "the drop that lay on the ground at the save lies there after the load"
+    );
+}
+
+#[test]
+fn a_laid_drop_is_saved_where_its_dropper_is() {
+    let area_of = |world: &mut World, dropper: Entity| {
+        give(world, dropper, "oil_flask", 1);
+        let drop = drop_item(world, dropper, 0, 1).unwrap();
+        world
+            .get::<saves::Saved>(drop)
+            .map(|saved| saved.area().map(str::to_owned))
+    };
+    // A World that saves nothing lays it as before.
+    let (mut world, _) = rig();
+    let nobody = collector(&mut world, 0.0, 4);
+    assert_eq!(area_of(&mut world, nobody), None);
+    // A dropper an area owns, one named globally, one no save holds.
+    let (mut world, _) = rig();
+    let owned = collector(&mut world, 0.0, 4);
+    saves::name(&mut world, owned, Some("yard"), "porter").unwrap();
+    let global = collector(&mut world, 50.0, 4);
+    saves::name(&mut world, global, None, "warden").unwrap();
+    let unsaved = collector(&mut world, 100.0, 4);
+    assert_eq!(
+        area_of(&mut world, owned),
+        Some(Some("yard".to_owned())),
+        "its dropper's area"
+    );
+    assert_eq!(area_of(&mut world, global), Some(None), "global");
+    assert_eq!(area_of(&mut world, unsaved), Some(None), "global");
+}
+
+#[test]
+fn a_collected_ground_item_shows_no_label_in_the_frame_it_is_taken() {
+    let (mut world, mut schedule) = rig();
+    let warden = collector(&mut world, 0.0, 4);
+    let flasks = lying(&mut world, 200.0, Item::new("oil_flask").with_count(3));
+    let labels = |world: &mut World| -> Vec<String> {
+        world
+            .resource_mut::<WorldLabels>()
+            .drain()
+            .map(|label| label.text)
+            .collect()
+    };
+    // Out of reach it is labelled.
+    schedule.run_stage(Stage::PostUpdate, &mut world, |_, _| {});
+    assert_eq!(labels(&mut world), ["Oil Flask \u{d7}3"]);
+    // One frame as the app runs it: the step, the present phase, then the
+    // flush.
+    let near = Vec2::new(2.0, 0.0);
+    world.get_mut::<Position>(flasks).unwrap().0 = near;
+    world.get_mut::<PrevPosition>(flasks).unwrap().0 = near;
+    world.resource_mut::<Time>().advance_frame(STEP);
+    schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+    schedule.run_stage(Stage::PostUpdate, &mut world, |_, _| {});
+    assert_eq!(held(&world, warden, "oil_flask"), 3, "taken this frame");
+    assert!(
+        world.has::<crate::lifecycle::ended::Despawning>(flasks),
+        "marked for this frame's flush"
+    );
+    assert_eq!(
+        labels(&mut world),
+        [] as [&str; 0],
+        "an item a collector took this frame is labelled no more"
+    );
+}

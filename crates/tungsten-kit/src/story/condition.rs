@@ -513,15 +513,16 @@ impl Condition {
     }
 
     /// The lone `counter` form's name, target and least bound, when it is
-    /// one with a `min`: a journal shows its count against it.
+    /// one with a `min` above 0 and no `max`, so its count at the `min` is
+    /// the form holding: a journal shows its count against it.
     pub(crate) fn counter_goal(&self) -> Option<(&str, Target, i64)> {
         match &self.form {
             Form::Counter {
                 name,
                 min: Some(min),
+                max: None,
                 target,
-                ..
-            } => Some((name, *target, *min)),
+            } if *min > 0 => Some((name, *target, *min)),
             _ => None,
         }
     }
@@ -889,11 +890,42 @@ impl TryFrom<StatConditionFields> for StatConditionDef {
 
 /// A tags form's object: a tag filter's lists and a target.
 #[derive(Serialize, Deserialize)]
+#[serde(try_from = "TagsConditionFields")]
 pub(crate) struct TagsConditionDef {
     #[serde(flatten)]
     filter: TagFilter,
+    target: EntityTarget,
+}
+
+/// A tags form's object as data writes it, each key named: a flattened
+/// filter would take an unknown key for one of its own and drop it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TagsConditionFields {
+    #[serde(default)]
+    all: Vec<String>,
+    #[serde(default)]
+    any: Vec<String>,
+    #[serde(default)]
+    none: Vec<String>,
     #[serde(default)]
     target: EntityTarget,
+}
+
+impl TryFrom<TagsConditionFields> for TagsConditionDef {
+    type Error = String;
+
+    fn try_from(fields: TagsConditionFields) -> Result<Self, Self::Error> {
+        let lists = serde_json::json!({
+            "all": fields.all,
+            "any": fields.any,
+            "none": fields.none,
+        });
+        Ok(Self {
+            filter: serde_json::from_value(lists).map_err(|error| error.to_string())?,
+            target: fields.target,
+        })
+    }
 }
 
 impl TryFrom<ConditionDef> for Condition {

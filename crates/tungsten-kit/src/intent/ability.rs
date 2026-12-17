@@ -1088,6 +1088,16 @@ impl Ability {
         })
     }
 
+    /// Its first volley, walked as `first_speed`: a sheet's `pierce` base.
+    pub(crate) fn first_volley(&self) -> Option<&Volley> {
+        let levels = self.weapon.iter().flat_map(|w| w.level_payloads());
+        let mut payloads = self.payload.iter().chain(levels.flat_map(|(_, list)| list));
+        payloads.find_map(|payload| match payload {
+            Payload::Volley(volley) => Some(&**volley),
+            _ => None,
+        })
+    }
+
     /// Its charges, refill and whether they refill together, when it has
     /// charges.
     #[must_use]
@@ -4513,6 +4523,28 @@ pub(crate) fn needs_direction(target: &AbilityTarget, payload: &[Payload]) -> bo
     matches!(target, AbilityTarget::Aim) || payload.iter().any(Payload::needs_direction)
 }
 
+/// A test's switch (redo 8.11, `D-342`'s KP7): each tick clones its holder's
+/// [`Abilities`] as it did, the reference the taking tick is compared with.
+#[cfg(test)]
+pub(crate) struct CloneAbilities;
+
+/// A test's control (redo 8.11, `D-342`'s KP7): each tick reads its holder's
+/// [`Abilities`] through the World after taking its own, and asserts they
+/// are the same.
+#[cfg(test)]
+pub(crate) struct ReadAbilitiesMidTick;
+
+/// `entity`'s [`Abilities`] for its tick: taken, the default left in their
+/// place until the tick writes them back (redo 8.11, `D-342`'s KP7), since nothing
+/// between reads them through the World; cloned under [`CloneAbilities`].
+fn take_abilities(world: &mut World, entity: Entity) -> Option<Abilities> {
+    #[cfg(test)]
+    if world.has_resource::<CloneAbilities>() {
+        return world.get::<Abilities>(entity).cloned();
+    }
+    world.get_mut::<Abilities>(entity).map(std::mem::take)
+}
+
 /// [`ABILITY_TICK`]'s state between steps.
 #[derive(Default)]
 struct Ticker {
@@ -4556,10 +4588,17 @@ impl Ticker {
             .get::<Stats>(entity)
             .and_then(|stats| stats.get(Stats::COOLDOWN_RATE))
             .map_or(1.0, |rate| rate.max(0.0));
-        let Some(abilities) = world.get::<Abilities>(entity) else {
+        let Some(mut abilities) = take_abilities(world, entity) else {
             return;
         };
-        let mut abilities = abilities.clone();
+        #[cfg(test)]
+        if world.has_resource::<ReadAbilitiesMidTick>() {
+            assert_eq!(
+                world.get::<Abilities>(entity),
+                Some(&abilities),
+                "a mid-tick read of the holder's abilities"
+            );
+        }
         self.scratch.uses.clear();
         self.scratch.bursts.clear();
         let pressed = |slot: &str| {

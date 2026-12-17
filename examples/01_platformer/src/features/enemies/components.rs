@@ -89,11 +89,13 @@ impl Enemy {
 }
 
 /// What an enemy knows: where it last saw the player, the point it
-/// searches, the point a neighbour's alert passed it, and the attack its
-/// tell chose, so a load swings the same one and its clip comes from saved
-/// state. A fresh alert's "!" is its `alert_mark` effect and a rest after
-/// an attack its kit `Cooldown` (schema 32). Saved; an older save's brains
-/// chose none.
+/// searches, the point a neighbour's alert passed it, the attack its tell
+/// chose, so a load swings the same one and its clip comes from saved
+/// state, and whether its perception saw the player at its last look while
+/// it was awake, which the sight keeps (`systems::sight`). A fresh alert's
+/// "!" is its `alert_mark` effect and a rest after an attack its kit
+/// `Cooldown` (schema 32). Saved; an older save's brains chose none, and
+/// saw as their `sight` did (schema 42).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Brain {
@@ -102,6 +104,8 @@ pub struct Brain {
     pub alert: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike: Option<Strike>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seeing: bool,
 }
 
 /// The attack an enemy's tell chose: a goblin's rock, bomb, stab or
@@ -147,15 +151,6 @@ impl Strike {
             Strike::Dash => "strike.dash",
         }
     }
-}
-
-/// An enemy's sight: the seconds to its next check and whether its last
-/// check saw the player. Saved, so a load checks when the run would have.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Sight {
-    pub next: f32,
-    pub sees: bool,
 }
 
 /// An enemy's state on the kit's state machine (`D-158`).
@@ -372,8 +367,8 @@ impl Throws {
 pub struct PlacedEnemies(pub Vec<u64>);
 
 /// An enemy's sight of the player turning on: the spotter and the point it
-/// saw from, which alerts its neighbours; each that comes freshly alert
-/// stings (`Sound::Alerted`).
+/// saw from, its centre, which alerts its neighbours; each that comes
+/// freshly alert stings (`Sound::Alerted`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spotted {
     pub spotter: Entity,

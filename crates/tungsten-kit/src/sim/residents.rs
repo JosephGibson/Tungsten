@@ -58,8 +58,9 @@ const MOST_BLOCKS: usize = 24;
 /// second part, §2.9), whose `sim` its catch-up runs.
 const SIMULATING: [&str; 2] = ["space", "contributes"];
 
-/// [`ResidentsPlugin`]'s system, first in `PreUpdate`, where the frame's
-/// command buffer is empty.
+/// [`ResidentsPlugin`]'s system, in `PreUpdate` after the systems already
+/// there: it works only in a frame whose command buffer is empty, and
+/// waits for one.
 pub const RESIDENTS_TICK: &str = "residents_tick";
 
 /// A block of a resident's day (8.1's third plan): from `from` to `to`
@@ -278,9 +279,8 @@ impl DaySchedule {
 /// World's calendar, and its room and place in the World's rooms when it
 /// holds any.
 fn check_schedule(schedule: &DaySchedule, world: &World) -> Result<(), MissingAsset> {
-    let hours = world
-        .get_resource::<SimClock>()
-        .map_or(24, |clock| clock.calendar_in_use().hours_per_day());
+    let hours =
+        crate::sim::clock::calendar_ahead(world).map_or(24, |calendar| calendar.hours_per_day());
     for (i, block) in schedule.blocks.iter().enumerate() {
         for (field, hour) in [("from", block.from), ("to", block.to)] {
             if f64::from(hour) >= f64::from(hours) {
@@ -363,8 +363,8 @@ impl From<ResidentList> for BTreeMap<String, ResidentDecl> {
 }
 
 /// The `residents` kind's check: each prefab and schedule there, no prefab
-/// naming a component that gives a `SimState` (its base's included), and
-/// each home in the World's rooms.
+/// naming `space` or `contributes` (its base's included; a `sim` is
+/// allowed, which its catch-up runs), and each home in the World's rooms.
 fn check_residents(list: &ResidentList, world: &World) -> Result<(), MissingAsset> {
     for (key, decl) in &list.0 {
         world.check_prefab_id(&format!("{key}.prefab"), &decl.prefab)?;
@@ -393,8 +393,8 @@ fn check_residents(list: &ResidentList, world: &World) -> Result<(), MissingAsse
     Ok(())
 }
 
-/// The first component of `prefab`, or a base it extends, that gives an
-/// entity a `SimState`.
+/// The first of `space` and `contributes` that `prefab`, or a base it
+/// extends, names.
 fn simulating(world: &World, prefab: &str) -> Option<&'static str> {
     let prefabs = world.get_resource::<PrefabRegistry>()?;
     let mut at = prefabs.get(prefab);
@@ -504,9 +504,7 @@ fn declared(world: &World) -> BTreeMap<String, ResidentDecl> {
 
 /// World milliseconds in a day of the World's calendar.
 pub(crate) fn day_ms(world: &World) -> u64 {
-    world
-        .get_resource::<SimClock>()
-        .map_or(24 * 3_600_000, |clock| clock.calendar_in_use().day_ms())
+    crate::sim::clock::calendar_ahead(world).map_or(24 * 3_600_000, |calendar| calendar.day_ms())
 }
 
 /// The block of `schedule`, a `schedules` entry, at world time `t`: the one
@@ -648,7 +646,25 @@ pub fn demote(world: &mut World, entity: Entity) -> Result<(), ResidentError> {
                 .map(SimClock::now)
         })
         .flatten();
-    let taken = take_entity(world, entity).map_err(|err| ResidentError::Save(err.to_string()))?;
+    // Its run goes with it, unsaved: the status its use applied ends here,
+    // quietly as a restore ends one, or the row would hold it with no run
+    // to end it; the work it did and the work done on it end too.
+    let using = world.get::<Mind>(entity).and_then(|mind| mind.run.using);
+    if let Some(serial) = using {
+        crate::sim::settle(world, entity);
+        crate::damage::effects::end_effect_serial_quietly(world, entity, serial);
+    }
+    crate::ai::smart::end_work_with(world, entity);
+    let taken = match take_entity(world, entity) {
+        Ok(taken) => taken,
+        Err(err) => {
+            // It stays, its use over: its mind chooses again.
+            if using.is_some() {
+                let _ = crate::ai::mind::rethink(world, entity);
+            }
+            return Err(ResidentError::Save(err.to_string()));
+        }
+    };
     let residents = residents_mut(world);
     if let Some(now) = left {
         residents.departed.insert(key.clone(), now);
@@ -746,7 +762,9 @@ fn warn_once(world: &mut World, key: &str, why: &str) {
 /// own, a resident from its row's, the room's restored holders from the
 /// room's, which [`PopulationPlugin`](crate::sim::PopulationPlugin)
 /// records (without it they stay the live pass's); then each stands at
-/// its activity's spot. A holder that never left is the live pass's.
+/// its activity's spot. A holder that never left is the live pass's, and
+/// so are the room's own at a second catch-up before it unloads again,
+/// the entry after a load among them.
 pub fn catch_up(world: &mut World, room: &str) {
     crate::sim::activity::catch_up_area(world, room);
 }

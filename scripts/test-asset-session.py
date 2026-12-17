@@ -119,6 +119,38 @@ class AssetSession(unittest.TestCase):
         self.assertIn("after the page, +5.0 min: 'Looks good'", out)
         self.assertNotIn("Locked", out.split("first review page")[0])
 
+    def test_subagents_calls_writes_and_review_scripts(self):
+        # A session that draws through a subagent, as the parallel trial does:
+        # the subagent's calls, writes and review scripts beside the main
+        # thread's, which keep their own lines, and the session's with it.
+        draw = "/repo/target/tungsten/review/items/round-1/draw.py"
+        write(self.dir / "eeee5555-0000.jsonl", [
+            prompt(0, "Draw the items."),
+            call(60, "e1", 1_000, tool("u1", "Write", file_path="/repo/tools/families/items.json", content="z" * 20)),
+            result(61, "u1"),
+        ])
+        write(self.dir / "eeee5555-0000" / "subagents" / "agent-a.jsonl", [
+            call(70, "a1", 2_000, tool("v1", "Write", file_path=draw, content="d" * 40)),
+            # The same message again, a content block a line.
+            call(71, "a1", 2_000, tool("v2", "Bash", command="cat > review/look.sh <<'EOF'\nlook\nEOF\n")),
+            call(80, "a2", 500, tool("v3", "Edit", file_path=draw, new_string="e" * 5),
+                 # The same script again, named from the review folder.
+                 tool("v4", "Bash", command="cat > review/items/round-1/draw.py <<'EOF'\nd\nEOF\n")),
+            {"type": "assistant", "timestamp": at(81),
+             "message": {"id": "x1", "model": "<synthetic>", "content": [text("API Error")], "usage": {"output_tokens": 9}}},
+        ])
+        out = self.run_main("--session", "eeee")
+        self.assertIn("model calls: 1; output tokens: 1,000", out)
+        self.assertIn("review scripts written by hand: 0\n", out)
+        self.assertIn("subagent agent-a.jsonl: 2 calls, 2,500 output tokens; 50 characters written "
+                      "(review:script 50); review scripts written by hand: 3", out)
+        self.assertIn(f"  {draw}: 45 chars (Write, Edit)", out)
+        self.assertIn("  review/look.sh: 4 chars (heredoc)", out)
+        self.assertIn("  review/items/round-1/draw.py: 1 chars (heredoc)", out)
+        # The two names of draw.py are one script in the session's count.
+        self.assertIn("with its subagents: model calls 3; output tokens 3,500; characters written 70, "
+                      "review scripts 71.4 %, other review files 0.0 %; review scripts written by hand: 2", out)
+
     def test_served_url_is_a_page_and_index_outside_a_review_folder_is_not(self):
         out = self.run_main("--session", "bbbb")
         self.assertIn("first review page: 1.0 min active", out)

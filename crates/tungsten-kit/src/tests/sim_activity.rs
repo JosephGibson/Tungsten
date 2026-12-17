@@ -838,3 +838,420 @@ fn floored_space_a_resident_promoted_upstairs_stands_on_its_places_floor() {
     assert_eq!(centre_of(&world, tam), Some(Vec2::new(32.0, 32.0)));
     assert_eq!(floor_of(&world, tam), 1, "the cots' floor");
 }
+
+#[test]
+fn a_catch_up_from_before_an_objects_last_event_leaves_its_stock_at_its_draws() {
+    use crate::sim::residents::{Resident, ResidentList};
+    // A hall that stays loaded, a larder in it whose stock rises 1 an hour,
+    // and a resident away from 02:00 to 10:00: its row, left at 02:00, is
+    // promoted at 10:00 and caught up alone from 02:00, its one meal drawn
+    // at 02:05, hours before the larder's last event.
+    let (mut world, mut schedule) = village(1.0);
+    let stocks: StatBoundsList = serde_json::from_value(json!({
+        "stock": { "min": 0, "max": 1000, "rate": "stock_rate" },
+        "stock_rate": { "min": -10, "max": 10 }
+    }))
+    .unwrap();
+    let day: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 0, "to": 2, "at": "hall.table", "activity": "eat" },
+        { "from": 2, "to": 10, "at": "away.yard", "activity": "eat" },
+        { "from": 10, "to": 24, "at": "hall.table", "activity": "eat" }
+    ] }))
+    .unwrap();
+    let people: ResidentList =
+        serde_json::from_value(json!({ "tam": { "prefab": "roamer", "schedule": "roamer" } }))
+            .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("stocks", stocks);
+    data.insert("roamer", day);
+    data.insert("people", people);
+    for (id, components) in [
+        (
+            "roamer",
+            json!({ "stats": { "fatigue": 0, "fatigue_rate": 0 },
+                    "mind": { "mind": "villager", "schedule": "roamer" }, "sim": {} }),
+        ),
+        (
+            "larder",
+            json!({ "stats": { "stock": 20, "stock_rate": 1 }, "sim": {},
+                    "smart_object": { "adverts": [{
+                        "id": "eat", "tags": ["activity.eat"], "behaviour": "eat", "capacity": 4,
+                        "hours": 8, "stock": { "stat": "stock" }, "spot": [0, 16]
+                    }] } }),
+        ),
+    ] {
+        let prefab = json!({ "tag": id, "components": components });
+        world.resource_mut::<PrefabRegistry>().insert(
+            id.to_owned(),
+            serde_json::from_value::<PrefabData>(prefab).unwrap(),
+        );
+    }
+    let hall = json!({ "version": 1, "cell": [16, 16], "size": [8, 8],
+        "places": [{ "id": "table", "point": [2, 2] }] });
+    world
+        .insert_room("hall", Room::from_json(&hall.to_string()).unwrap())
+        .unwrap();
+    frame(&mut world, &mut schedule);
+    let larder = object(&mut world, "larder", Vec2::new(64.0, 32.0));
+    enter(&mut world, "hall");
+    let live = |world: &World| world.query::<(Entity, &Resident)>().next().map(|(e, _)| e);
+    assert!(live(&world).is_some(), "promoted into the hall");
+    // 02:00: its block names another room, so the tick demotes it there.
+    world.resource_mut::<SimClock>().set_now(2 * HOUR);
+    frame(&mut world, &mut schedule);
+    assert!(live(&world).is_none(), "a row from 02:00");
+    // 10:00: a live draw, the larder's last event; then the tick promotes
+    // the row and catches it up alone.
+    world.resource_mut::<SimClock>().set_now(10 * HOUR);
+    assert!(crate::sim::add_delta(&mut world, larder, "stock", -1.0));
+    let before = value(&mut world, larder, "stock");
+    schedule.run_stage(Stage::PreUpdate, &mut world, |_, _| {});
+    assert!(live(&world).is_some(), "promoted at 10:00");
+    assert_eq!(now(&world), 10 * HOUR);
+    let last = world.resource::<SimRuntime>().last;
+    assert_eq!((last.choices, last.commits), (1, 1), "{last:?}");
+    close(
+        value(&mut world, larder, "stock"),
+        before - 1.0,
+        "the larder's stock at 10:00, its value then less the one draw of the catch-up",
+    );
+}
+
+#[test]
+fn a_member_whose_kept_activity_a_leaving_ended_chooses_at_its_next_catch_up() {
+    let (mut world, mut schedule) = village(22.05);
+    populate(&mut world, 1);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "village");
+    let member = |world: &World| {
+        world
+            .query::<(Entity, &Member)>()
+            .next()
+            .map(|(entity, _)| entity)
+            .unwrap()
+    };
+    let asleep = |world: &World, entity: Entity| {
+        world
+            .get::<Tags>(entity)
+            .is_some_and(|tags| tags.has("status.sleeping"))
+    };
+    // Live to 22:20: asleep in the cots, its status to past 06:00.
+    until(&mut world, &mut schedule, 22 * HOUR + 20 * MINUTE);
+    let tobin = member(&world);
+    assert!(in_use(&world, tobin) && asleep(&world, tobin), "asleep");
+    // Left at 23:00 and back at 01:00: its row's sleep is kept to the
+    // return, whose leaving ends it.
+    world.resource_mut::<SimClock>().set_now(23 * HOUR);
+    world.unload_room("village").unwrap();
+    world.resource_mut::<SimClock>().set_now(DAY + HOUR);
+    enter(&mut world, "village");
+    let tobin = member(&world);
+    assert!(!asleep(&world, tobin), "the leaving ended its sleep");
+    // Left again at 01:01, before its mind's next use, and back at 05:00.
+    world
+        .resource_mut::<SimClock>()
+        .set_now(DAY + HOUR + MINUTE);
+    world.unload_room("village").unwrap();
+    world.resource_mut::<SimClock>().set_now(DAY + 5 * HOUR);
+    enter(&mut world, "village");
+    let last = world.resource::<SimRuntime>().last;
+    assert_eq!(
+        (last.choices, last.commits),
+        (1, 1),
+        "awake when it left at 01:01, it chose at 01:05 and slept in the cots: {last:?}"
+    );
+}
+
+#[test]
+fn a_mid_use_holder_of_an_advert_with_hours_and_no_status_keeps_it_for_its_hours() {
+    // A kiln fired 2 h at a time by whoever holds it, with no status; a
+    // worker on an 08:00–18:00 block half an hour into it as an 8 h skip
+    // begins.
+    let (mut world, mut schedule) = village(8.0);
+    let crafts: StatBoundsList = serde_json::from_value(json!({
+        "craft": { "min": 0, "max": 1000, "rate": "craft_rate" },
+        "craft_rate": { "min": 0, "max": 100 }
+    }))
+    .unwrap();
+    let shift: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 8, "to": 18, "at": "village.mill", "activity": "work" }
+    ] }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("crafts", crafts);
+    data.insert("shift", shift);
+    let kiln = json!({ "tag": "kiln", "components": {
+        "stats": { "craft": 0, "craft_rate": 0 }, "sim": {},
+        "smart_object": { "adverts": [{
+            "id": "fire", "tags": ["activity.work"], "behaviour": "work", "capacity": 1,
+            "hours": 2, "work": { "stat": "craft", "rate": 1 }, "spot": [0, 8]
+        }] }
+    } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "kiln".to_owned(),
+        serde_json::from_value::<PrefabData>(kiln).unwrap(),
+    );
+    let kiln = object(&mut world, "kiln", Vec2::ZERO);
+    let tobin = villager(&mut world, Vec2::new(64.0, 64.0), 1.0);
+    world.insert(tobin, Mind::new("villager").with_schedule("shift"));
+    until(&mut world, &mut schedule, 8 * HOUR + 30 * MINUTE);
+    assert!(in_use(&world, tobin), "half an hour into its use");
+    assert_eq!(
+        reservation_of(&world, tobin).map(|held| held.object()),
+        Some(kiln)
+    );
+    assert!(
+        !world.get::<Tags>(tobin).unwrap().has("status.working"),
+        "no status"
+    );
+    let from = now(&world);
+    skip(&mut world, from + 8 * HOUR, &[]).unwrap();
+    // Its 2 h end 90 minutes in, at 10:00 on the grid; it fires the kiln
+    // again there and every 2 h after, four times by 16:30.
+    let last = world.resource::<SimRuntime>().last;
+    assert_eq!(
+        (last.choices, last.commits),
+        (4, 4),
+        "kept for its hours, not to its block's end at 18:00: {last:?}"
+    );
+}
+
+#[test]
+fn a_choose_a_settle_raised_outlives_a_catch_up_of_other_holders() {
+    // A worker's food falls under 0.3 at about 09:09, its band entered by a
+    // settle between two passes; before the next pass the village is
+    // entered, or not, its catch-up running its one member.
+    let run = |entered: bool| {
+        let (mut world, mut schedule) = village(9.0);
+        populate(&mut world, 1);
+        let [_, _, mill] = yard(&mut world);
+        let tobin = villager(&mut world, Vec2::new(64.0, 64.0), 0.31);
+        until(&mut world, &mut schedule, 9 * HOUR + 5 * MINUTE);
+        assert_eq!(
+            reservation_of(&world, tobin).map(|held| held.object()),
+            Some(mill),
+            "at work"
+        );
+        world
+            .resource_mut::<SimClock>()
+            .set_now(9 * HOUR + 20 * MINUTE);
+        crate::sim::settle(&mut world, tobin);
+        assert!(world.get::<Tags>(tobin).unwrap().has("need.food.hungry"));
+        let raised = &world.resource::<SimRuntime>().interrupts;
+        assert!(
+            matches!(raised[..], [(holder, _, Interrupt::Choose)] if holder == tobin),
+            "raised by the settle: {raised:?}"
+        );
+        if entered {
+            enter(&mut world, "village");
+        }
+        frame(&mut world, &mut schedule);
+        frame(&mut world, &mut schedule);
+        reservation_of(&world, tobin).and_then(|held| {
+            let smart = world.get::<SmartObject>(held.object())?;
+            Some(smart.adverts()[0].id().to_owned())
+        })
+    };
+    assert_eq!(
+        run(false).as_deref(),
+        Some("eat"),
+        "the next pass drains it: the worker drops its work and eats"
+    );
+    assert_eq!(
+        run(true).as_deref(),
+        Some("eat"),
+        "a catch-up of the village's member before that pass leaves the worker's choose for it"
+    );
+}
+
+#[test]
+fn a_nested_space_caught_up_reads_its_parent_as_one_that_stayed() {
+    use tungsten_core::SaveId;
+    use tungsten_core::save::SaveState;
+    // A home of two spaces under a world at 4 °C: a cottage at 18 that
+    // barely leaks, and a pantry inside it that takes its parent's
+    // temperature within the hour. Their temperatures a day and a minute
+    // after 09:00, the home lived in or left for the day and caught up.
+    let run = |away: bool| {
+        let (mut world, mut schedule) = village(8.0);
+        let climate: StatBoundsList = serde_json::from_value(json!({
+            "temperature": { "min": -50, "max": 80,
+                "approach": { "target": "temperature_target", "rate": "exchange" } },
+            "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+            "exchange": { "min": 0, "max": 10 }
+        }))
+        .unwrap();
+        let calendar: Calendar = serde_json::from_value(json!({
+            "ratio": 3600, "start": { "hour": 8 },
+            "seasons": [{ "name": "year", "days": 360, "mean": 4 }]
+        }))
+        .unwrap();
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert("climate", climate);
+        data.insert("days", calendar);
+        for (id, rect, exchange) in [
+            ("cottage", [0, 0, 200, 200], 0.001),
+            ("pantry", [20, 20, 40, 40], 2.0),
+        ] {
+            let prefab = json!({ "tag": id, "components": { "space": {
+                "shape": { "rect": rect },
+                "stats": { "temperature": 18, "temperature_target": 18, "exchange": exchange }
+            } } });
+            world.resource_mut::<PrefabRegistry>().insert(
+                id.to_owned(),
+                serde_json::from_value::<PrefabData>(prefab).unwrap(),
+            );
+        }
+        let home = json!({ "version": 1, "cell": [16, 16], "size": [16, 16], "objects": [
+            { "id": "cottage", "prefab": "cottage", "at": [0, 0] },
+            { "id": "pantry", "prefab": "pantry", "at": [2, 2] }
+        ] });
+        world
+            .insert_room("home", Room::from_json(&home.to_string()).unwrap())
+            .unwrap();
+        frame(&mut world, &mut schedule);
+        enter(&mut world, "home");
+        until(&mut world, &mut schedule, 9 * HOUR);
+        if away {
+            world.unload_room("home").unwrap();
+        }
+        until(&mut world, &mut schedule, DAY + 9 * HOUR);
+        if away {
+            enter(&mut world, "home");
+        }
+        frame(&mut world, &mut schedule);
+        let [cottage, pantry] = ["home.cottage", "home.pantry"].map(|id| {
+            world
+                .resource::<SaveState>()
+                .named_entity(SaveId::authored(id))
+                .unwrap()
+        });
+        (
+            value(&mut world, cottage, "temperature"),
+            value(&mut world, pantry, "temperature"),
+        )
+    };
+    let (cottage, pantry) = run(false);
+    assert!(
+        cottage > 17.0 && (cottage - pantry).abs() < 0.5,
+        "lived in, the pantry holds the cottage's {cottage}: {pantry}"
+    );
+    let (left_cottage, left_pantry) = run(true);
+    assert!(
+        (left_cottage - cottage).abs() < 0.5,
+        "the cottage a day on: {left_cottage} against {cottage}"
+    );
+    assert!(
+        (left_pantry - pantry).abs() < 0.5,
+        "caught up, the pantry read its parent, the cottage at {left_cottage}, not the world's 4: {left_pantry} against {pantry} lived in"
+    );
+}
+
+/// The hut: a room whose own hermit, a villager of its file, eats from its
+/// own granary and works its own mill.
+fn hut(world: &mut World) {
+    let hut = json!({ "version": 1, "cell": [16, 16], "size": [32, 16],
+        "objects": [
+            { "id": "its_granary", "prefab": "granary", "at": [2, 2] },
+            { "id": "its_mill", "prefab": "mill", "at": [20, 2] },
+            { "id": "hermit", "prefab": "villager", "at": [10, 4] }
+        ] });
+    world
+        .insert_room("hut", Room::from_json(&hut.to_string()).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn a_second_catch_up_of_an_area_runs_none_of_its_own_again() {
+    use tungsten_core::save::capture_world;
+    let (mut world, mut schedule) = village(7.0);
+    hut(&mut world);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "hut");
+    let hermit = |world: &World| {
+        world
+            .query::<(Entity, &Mind)>()
+            .next()
+            .map(|(entity, _)| entity)
+            .unwrap()
+    };
+    let caught = |world: &World| {
+        serde_json::to_value(capture_world(world).unwrap()).unwrap()["resources"]["population"]
+            ["caught"]
+            .clone()
+    };
+    // Left at 07:42 and entered at 13:30: its own hermit is caught up from
+    // its departure, and the table says so.
+    until(&mut world, &mut schedule, 7 * HOUR + 42 * MINUTE);
+    world.unload_room("hut").unwrap();
+    assert_eq!(caught(&world), json!(null), "none while it is away");
+    world
+        .resource_mut::<SimClock>()
+        .set_now(13 * HOUR + 30 * MINUTE);
+    enter(&mut world, "hut");
+    let first = world.resource::<SimRuntime>().last;
+    assert!(first.choices > 0, "caught up from 07:42: {first:?}");
+    assert_eq!(caught(&world), json!(["hut"]));
+    // Lived half an hour; then a second catch-up, as the entry after a load
+    // of a save taken here makes: the hermit is the live pass's.
+    until(&mut world, &mut schedule, 14 * HOUR);
+    let held = |world: &World| {
+        let hermit = hermit(world);
+        (
+            serde_json::to_string(world.get::<SimState>(hermit).unwrap()).unwrap(),
+            in_use(world, hermit),
+        )
+    };
+    let before = held(&world);
+    crate::sim::residents::catch_up(&mut world, "hut");
+    let second = world.resource::<SimRuntime>().last;
+    assert_eq!((second.choices, second.commits), (0, 0), "{second:?}");
+    assert_eq!(held(&world), before);
+    // Its next unload ends that: the next entry runs it from there.
+    world.unload_room("hut").unwrap();
+    assert_eq!(caught(&world), json!(null));
+    world.resource_mut::<SimClock>().set_now(20 * HOUR);
+    enter(&mut world, "hut");
+    let third = world.resource::<SimRuntime>().last;
+    assert!(third.choices > 0, "caught up from 14:00: {third:?}");
+}
+
+#[test]
+fn a_resident_first_promoted_at_a_load_is_not_run_from_the_areas_last_unload() {
+    use crate::sim::residents::{Resident, ResidentList};
+    // The village left at 07:42 with one member; `keeper`, a resident on
+    // the villagers' day, is declared while it is away or not at all. The
+    // entry at 13:30 promotes it for the first time.
+    let choices = |declared: bool| {
+        let (mut world, mut schedule) = village(7.3);
+        populate(&mut world, 1);
+        frame(&mut world, &mut schedule);
+        enter(&mut world, "village");
+        world
+            .resource_mut::<SimClock>()
+            .set_now(7 * HOUR + 42 * MINUTE);
+        world.unload_room("village").unwrap();
+        if declared {
+            let people: ResidentList = serde_json::from_value(
+                json!({ "keeper": { "prefab": "villager", "schedule": "villager" } }),
+            )
+            .unwrap();
+            world
+                .resource_mut::<DataRegistry>()
+                .insert("people", people);
+        }
+        world
+            .resource_mut::<SimClock>()
+            .set_now(13 * HOUR + 30 * MINUTE);
+        enter(&mut world, "village");
+        assert_eq!(
+            world.query::<&Resident>().count(),
+            usize::from(declared),
+            "promoted at the load"
+        );
+        let last = world.resource::<SimRuntime>().last;
+        (last.choices, last.commits)
+    };
+    // It never left: the catch-up makes the member's choices alone.
+    assert_eq!(choices(true), choices(false));
+}

@@ -4,17 +4,19 @@ use crate::foundation::lines::Line;
 use crate::foundation::stats::{Modifier, StatBoundsList, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
 use crate::intent::action_input::Intent;
+use crate::motion::platformer::{PlatformerController, PlatformerControllerPlugin};
 use crate::motion::steering::Steering;
 use crate::motion::target::Target;
 use crate::motion::top_down::{TopDownMover, TopDownMoverPlugin};
 use crate::nav::navigator::{NavGoal, NavPlugin, Navigator};
+use crate::nav::walker::{Walker, WalkerPlugin};
 use crate::overlap::interact::InteractPlugin;
 use crate::react::counters::{Counters, CountersPlugin, Flags};
 use crate::react::cues::CuesPlugin;
 use crate::sim::{DaySchedule, SimPlugin};
 use serde_json::json;
-use tungsten_core::physics::{PhysicsPlugin, Position};
-use tungsten_core::{CommandBuffer, Stage, TilemapRegistry, Time};
+use tungsten_core::physics::{Collider, PhysicsPlugin, Position, RigidBodyBundle};
+use tungsten_core::{Bundle, CommandBuffer, Stage, TilemapRegistry, Time};
 
 pub(crate) const DT: f32 = 1.0 / 60.0;
 
@@ -38,6 +40,16 @@ const TAGS: [&str; 12] = [
 /// interaction, navigation, smart objects and minds; `sim` adds the sim
 /// clock and span pass.
 pub(crate) fn rig_with(sim: bool) -> (World, Schedule) {
+    rig_of(sim, false)
+}
+
+/// [`rig`]'s World with the platformer controller and the walker, a side
+/// view's (redo 8.4).
+pub(crate) fn rig_platform() -> (World, Schedule) {
+    rig_of(false, true)
+}
+
+fn rig_of(sim: bool, platform: bool) -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
     world.insert_resource(CommandBuffer::new());
@@ -56,6 +68,10 @@ pub(crate) fn rig_with(sim: bool) -> (World, Schedule) {
     NavPlugin.build(&mut schedule, &mut world);
     SmartObjectsPlugin.build(&mut schedule, &mut world);
     MindPlugin.build(&mut schedule, &mut world);
+    if platform {
+        PlatformerControllerPlugin.build(&mut schedule, &mut world);
+        WalkerPlugin.build(&mut schedule, &mut world);
+    }
     if sim {
         SimPlugin::new().build(&mut schedule, &mut world);
     }
@@ -131,6 +147,33 @@ pub(crate) fn walker(world: &mut World, at: Vec2, mind: &str) -> Entity {
         Intent::default(),
         Mind::new(mind),
     ))
+}
+
+/// Static ground from `x0` to `x1` across, its top at `top`.
+pub(crate) fn ground(world: &mut World, x0: f32, x1: f32, top: f32) -> Entity {
+    let half = Vec2::new((x1 - x0) * 0.5, 10.0);
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(x0 + half.x, top + half.y)),
+        Collider::aabb(half),
+    ))
+}
+
+/// A 16 × 24 body on a 120 px/s platformer controller, its feet at
+/// `feet`, holding a mind of `mind`, with a walker, off until a `go`, when
+/// `walking` (redo 8.4).
+pub(crate) fn platform_holder(world: &mut World, feet: Vec2, walking: bool, mind: &str) -> Entity {
+    let body = RigidBodyBundle::kinematic(
+        Position(feet - Vec2::new(0.0, 12.0)),
+        Collider::aabb(Vec2::new(8.0, 12.0)),
+    );
+    let controller = PlatformerController::new(120.0, 300.0).with_gravity(1_500.0);
+    let holder = world.spawn_with(body.with((controller, Intent::default(), Mind::new(mind))));
+    if walking {
+        let mut walker = Walker::new(1.0);
+        walker.set_on(false);
+        world.insert(holder, walker);
+    }
+    holder
 }
 
 pub(crate) fn mind(world: &World, entity: Entity) -> &Mind {
@@ -1720,4 +1763,165 @@ fn a_run_with_cargo_skips_timed_rechecks() {
     );
     assert_eq!(counts(&world).aborted(), 0, "the haul ran to its drop");
     assert_eq!(counts(&world).ended(), 1);
+}
+
+#[test]
+#[ignore = "known issue: a choice waiting past the budget is served to a held mind"]
+fn a_mind_held_while_its_choice_waits_past_the_budget_chooses_nothing() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(MindBudget::new(1));
+    insert_mind(
+        &mut world,
+        "jammable",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+                "hold": { "any": ["status.jammed"] } }),
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("sit", "loiter").with_capacity(8)],
+    );
+    let first = holder(&mut world, Vec2::ZERO, "jammable");
+    let second = holder(&mut world, Vec2::ZERO, "jammable");
+    world.insert(second, Tags::new(["team.player"]));
+    step(&mut world, &mut schedule);
+    assert_eq!(counts(&world).choices(), 1, "a budget of one");
+    assert!(mind(&world, first).behaviour().is_some());
+    assert_eq!(mind(&world, second).behaviour(), None, "it waits");
+    // Jammed while its choice waits in the queue.
+    world
+        .get_mut::<Tags>(second)
+        .unwrap()
+        .insert("status.jammed");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (
+            counts(&world).choices(),
+            mind(&world, second).behaviour(),
+            reserved(&world, bench, "sit")
+        ),
+        (1, None, 1),
+        "no choice while held: the waiting one is not served"
+    );
+}
+
+#[test]
+#[ignore = "known issue: a mind's stat input reads a simulated stat's last mirror"]
+fn the_stat_input_reads_a_simulated_stat_at_the_steps_world_time() {
+    let (mut world, mut schedule) = rig_with(true);
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 8 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    declare(
+        &mut world,
+        json!({
+            "fatigue": { "min": 0, "max": 1, "rate": "fatigue_rate" },
+            "fatigue_rate": { "min": -10, "max": 10 }
+        }),
+    );
+    insert_mind(
+        &mut world,
+        "weary",
+        json!({ "considerations": [{ "input": { "stat": "fatigue" } }],
+                "recheck": { "near": 600, "far": 600 } }),
+    );
+    let cot = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("rest", "loiter")],
+    );
+    // A tenth an hour from 0, its bound ten hours off: no event on the way.
+    let tired = Stats::new()
+        .with("fatigue", 0.0)
+        .with_bounds("fatigue", 0.0, 1.0)
+        .with("fatigue_rate", 0.1);
+    let tobin = world.spawn_with((
+        Position(Vec2::ZERO),
+        tired,
+        SimState::new(),
+        Mind::new("weary"),
+    ));
+    // Five world hours, a world minute a step.
+    steps(&mut world, &mut schedule, 300);
+    assert_eq!(mind(&world, tobin).object(), None, "rested at its start");
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    let now = world.resource::<SimClock>().now();
+    let span = world
+        .get::<SimState>(tobin)
+        .unwrap()
+        .value("fatigue", now)
+        .unwrap();
+    assert!((span - 0.5).abs() < 0.01, "five hours at 0.1: {span}");
+    let chosen = mind(&world, tobin);
+    assert!(
+        chosen.object() == Some(cot) && (chosen.score() - span).abs() < 0.01,
+        "its `stat` input reads fatigue now, {span}: it chose {:?} at {}",
+        chosen.object(),
+        chosen.score()
+    );
+}
+
+#[test]
+#[ignore = "known issue: a mind's scan lists characters on other floors"]
+fn a_character_on_another_floor_is_no_candidate_of_a_scan_or_of_explain_choice() {
+    use tungsten_core::{Above, PhysicsLayers, insert_floors, set_floor};
+    let (mut world, mut schedule) = rig();
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(&mut world, table));
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    // A character offering a seat 20 px off, a floor up.
+    let upstairs = world.spawn_with((
+        Position(Vec2::new(20.0, 0.0)),
+        TopDownMover::new(60.0),
+        SmartObject::new([Advert::new("sit", "loiter")]),
+    ));
+    set_floor(&mut world, upstairs, 1);
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    let explained = crate::ai::choice::explain_choice(&world, tobin)
+        .unwrap()
+        .won()
+        .map(|won| won.object);
+    // Its first choosing step: the index not yet built for adverts.
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (explained, mind(&world, tobin).object()),
+        (None, None),
+        "{upstairs:?} is a floor up: no winner of `explain_choice`, no choice of the scan"
+    );
+}
+
+#[test]
+fn a_mind_beside_a_controller_chooses_only_with_a_walker_beside_it() {
+    // Redo 8.4: a walker drives the controller, so the mind beside it
+    // chooses; with no walker the controller still refuses the mind.
+    let (mut world, mut schedule) = rig_platform();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    ground(&mut world, 0.0, 800.0, 300.0);
+    let post = object(
+        &mut world,
+        Vec2::new(300.0, 288.0),
+        vec![Advert::new("sit", "loiter").with_capacity(2)],
+    );
+    let walking = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "near");
+    let bare = platform_holder(&mut world, Vec2::new(500.0, 300.0), false, "near");
+    assert_eq!(refused(&world, walking), None);
+    assert!(refused(&world, bare).is_some());
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, walking).object(), Some(post));
+    assert_eq!(mind(&world, bare).behaviour(), None);
 }

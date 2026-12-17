@@ -237,6 +237,77 @@ fn pierce_comes_first_and_tags_pierced() {
     assert!(!children.contains(&dart));
 }
 
+/// A level-20 lance down a line of four: its hits' explanations name the
+/// `levels` curve that set their base, the sheet's `pierce` (the volley's
+/// 1 and a skill line's 1) and the pierces before each (8.6's pass 4).
+#[test]
+fn a_levelled_lances_hits_name_its_curve_and_their_pierces() {
+    use crate::build::explain_hit;
+    use crate::foundation::curve::Curve;
+    use crate::foundation::explain::{KitExplain, LineOutcome};
+
+    let (mut world, mut schedule) = rig();
+    let points = Curve::new([(1.0, 10.0), (10.0, 40.0), (20.0, 120.0)]);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("hoarfrost_damage", points);
+    world.insert_resource(KitExplain::new());
+    let skill = Skill::new()
+        .with_damage("damage.fire", 10.0, 10.0)
+        .with_level_curve("damage", DataRef::by_id("hoarfrost_damage"))
+        .with_line(SkillLine::stat(
+            Stats::PIERCE,
+            Line::new(Modifier::Add(1.0)),
+        ));
+    let lance = aimed(volley("lance").with_pierce(1)).with_skill(skill);
+    let user = shooter(&mut world, lance);
+    world
+        .get_mut::<Abilities>(user)
+        .unwrap()
+        .set_level("#0", 20);
+    let foes = [60.0, 120.0, 180.0, 240.0].map(|x| foe(&mut world, x, 0.0));
+    fire(&mut world, user);
+    let did = steps(&mut world, &mut schedule, 30);
+    assert_eq!(did.targets(), foes[..3], "pierce 2: the fourth spared");
+    assert!(
+        did.hurt.iter().all(|&(_, amount)| amount == 120.0),
+        "{:?}",
+        did.hurt
+    );
+    let hit_on = |target| explain_hit(&world, target, 0).unwrap();
+    let pierced: Vec<u32> = foes[..3].iter().map(|&foe| hit_on(foe).pierced).collect();
+    assert_eq!(pierced, [0, 1, 2]);
+    let second = format!("hit on {} from {user}: 120.00, after 1 pierce\n", foes[1]);
+    assert!(hit_on(foes[1]).to_string().starts_with(&second));
+    let hit = hit_on(foes[2]);
+    let curve = Some(("hoarfrost_damage".to_owned(), 20.0));
+    assert_eq!(hit.parts[0].origins[0].curve, curve);
+    let sheet = hit.sheet.as_deref().unwrap();
+    let pierce = sheet
+        .stats
+        .iter()
+        .find(|stat| stat.stat == Stats::PIERCE)
+        .unwrap();
+    assert_eq!(
+        (pierce.base, pierce.clamp, pierce.value),
+        (1.0, [0.0, 16.0], 2.0)
+    );
+    let lines: Vec<(&str, &LineOutcome)> = (pierce.lines.iter())
+        .map(|line| (line.source.as_str(), &line.outcome))
+        .collect();
+    assert_eq!(lines, [("skill:#0", &LineOutcome::Applied)]);
+    let listing = format!("{hit}{sheet}");
+    for line in [
+        format!("hit on {} from {user}: 120.00, after 2 pierces", foes[2]),
+        "  pierce 2.00 in [0, 16]: 2.00 × 1.00 × 1.00".to_owned(),
+        "fire part  120–120   from fire 120–120 (curve hoarfrost_damage at level 20)".to_owned(),
+    ] {
+        assert!(listing.lines().any(|got| got == line), "{line}\n{listing}");
+    }
+    let at_hit = "120.00   from fire 120–120 (curve hoarfrost_damage at level 20) at u ";
+    assert!(listing.contains(at_hit), "{listing}");
+}
+
 #[test]
 fn a_family_lives_through_the_steps_before_its_first_rounds_land() {
     let (mut world, mut schedule) = rig();

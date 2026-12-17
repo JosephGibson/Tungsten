@@ -1,0 +1,35 @@
+{
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "bind": {
+              "text": "item.name"
+            },
+            "key": "name",
+            "kind": "label"
+          },
+          {
+            "key": "lines",
+            "kind": "repeat",
+            "row": {
+              "field": "text",
+              "kind": "small"
+            },
+            "rows": "item.lines"
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "gap": "spacing.xs",
+          "max_width": "control_width",
+          "padding": "spacing.sm"
+        }
+      }
+    ],
+    "kind": "root",
+    "layer": "game_popup"
+  },
+  "version": 1
+}

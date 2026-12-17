@@ -29,7 +29,8 @@ use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, TilemapRegist
 use tungsten_render::SpriteInstance;
 
 use super::{
-    DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
+    DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
+    teleport,
 };
 use crate::kit::sim::{
     Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, set_priority, skip,
@@ -798,7 +799,7 @@ struct InCellar;
 /// makes the view isometric; its tiles and the lodger sized as they draw,
 /// and the view shown from its top-left at view (−320, −64), so the whole
 /// room draws.
-fn cellar(dt: f32) -> Harness {
+fn cellar(dt: f32) -> Recipe {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     harness
         .world_mut()
@@ -1006,7 +1007,7 @@ struct InTenement;
 /// A harness at `dt` with the tenement spawned at the origin and stepped
 /// once: its tenant at the door, sent by its prefab to its bed on floor 1,
 /// and its parlour's space on floor 0 and its attic's on floor 1.
-fn tenement(dt: f32) -> (Harness, Entity, Entity, Entity) {
+fn tenement(dt: f32) -> (Recipe, Entity, Entity, Entity) {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     let room = harness
         .world_mut()

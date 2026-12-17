@@ -1,7 +1,8 @@
 //! Travel between rooms (8.1's third plan): [`AreasPlugin`]'s driver takes
 //! the kit's travel request ([`TravelRequest`](crate::kit::TravelRequest),
 //! which the `travel` cue action and [`travel`] write) and changes rooms
-//! behind a fade, one room loaded through it at a time, at `(0, 0)`.
+//! behind a fade, one room loaded through it at a time, at its origin:
+//! `(0, 0)`, or the point [`AreasPlugin::origin`] gives (redo 8.4).
 //!
 //! A change waits while the screens change or a rebind captures, then: the
 //! game clock stops (its loading stop, [`Time::set_loading`]); the fade
@@ -15,6 +16,13 @@
 //! fails after its unload goes back to the room it left; one that fails
 //! before its fade changes nothing; either keeps its error
 //! ([`Areas::last_error`]) and logs it once.
+//!
+//! [`leave`] takes a traveller out of the room to the game's own map
+//! (redo 8.4): it waits and fades as a change does, the room unloads into
+//! its kept record, the traveller lands at the point given and the camera
+//! cuts to it, and [`AreaChanged`] goes out with no room entered. The
+//! driver is then in no room until a travel or a [`start`] enters one, a
+//! travel back taking up the room's record.
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -30,22 +38,25 @@ use tungsten_core::{
     Transform, World, set_floor, system,
 };
 
-use crate::kit::{Tags, Travel, TravelError, TravelRequest, may_travel, request_travel};
+use crate::kit::{Tags, TravelError, TravelRequest, may_travel, request_travel};
 
-/// [`AreasPlugin`]'s system, first in `PreUpdate`, before the UI's roots and
-/// the state dispatcher: it runs where the frame's command buffer is empty,
-/// after the last frame's flush.
+/// [`AreasPlugin`]'s system, in `PreUpdate` before the UI's roots and the
+/// state dispatcher, where the frame's command buffer is empty after the
+/// last frame's flush. Nothing orders it before a game's own `PreUpdate`
+/// systems: one that queues a command goes after it by name, or the room's
+/// unload refuses the buffer and the traveller stays.
 pub const AREAS_TRAVEL: &str = "areas_travel";
 
 /// A room change done (8.1's third plan): the room left, none for the
-/// first, and the room entered. Sent in the first frame whose game clock
-/// runs after the load.
+/// first, and the room entered, none for a [`leave`] to the game's own map
+/// (redo 8.4). Sent in the first frame whose game clock runs after the
+/// change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AreaChanged {
     /// The room left.
     pub from: Option<String>,
-    /// The room entered.
-    pub to: String,
+    /// The room entered; none when a [`leave`] took the traveller out.
+    pub to: Option<String>,
 }
 
 /// How many objects a frame of a change's load spawns.
@@ -65,12 +76,14 @@ struct Settings {
     fade_in: f32,
     color: [f32; 4],
     slice: Slice,
+    /// Where each room's top-left spawns.
+    origin: Vec2,
 }
 
 /// The spawn a change gives each room's instance and objects, its bundle's
 /// type erased.
 trait Spawner {
-    fn begin(&self, world: &mut World, room: &str) -> Result<RoomLoad, AreaError>;
+    fn begin(&self, world: &mut World, room: &str, origin: Vec2) -> Result<RoomLoad, AreaError>;
     fn next(
         &self,
         world: &mut World,
@@ -83,8 +96,8 @@ trait Spawner {
 struct WithBundle<B>(B);
 
 impl<B: Bundle + Clone + 'static> Spawner for WithBundle<B> {
-    fn begin(&self, world: &mut World, room: &str) -> Result<RoomLoad, AreaError> {
-        world.begin_room(room, Vec2::ZERO, &self.0)
+    fn begin(&self, world: &mut World, room: &str, origin: Vec2) -> Result<RoomLoad, AreaError> {
+        world.begin_room(room, origin, &self.0)
     }
 
     fn next(
@@ -105,9 +118,18 @@ impl<B: Bundle + Clone + 'static> Spawner for WithBundle<B> {
     }
 }
 
+/// Where a change takes its traveller.
+enum Destination {
+    /// A room's place, `<room>.<place>`.
+    Place { room: String, place: String },
+    /// Out of the room to the game's own map, at this point (redo 8.4).
+    Out(Vec2),
+}
+
 /// A change in flight.
 struct Change {
-    travel: Travel,
+    who: Entity,
+    to: Destination,
     from: Option<String>,
     /// The traveller's point before the change, where a failed one puts it
     /// back.
@@ -136,6 +158,11 @@ pub struct Areas {
     change: Option<Change>,
     /// Whether a change is in flight, also while the driver holds it.
     busy: bool,
+    /// A [`leave`] waiting: its traveller and its point.
+    leaving: Option<(Entity, Vec2)>,
+    /// The changes' announcements, kept in order for the first frame whose
+    /// clock runs.
+    announce: Vec<AreaChanged>,
     last_error: Option<String>,
     settings: Settings,
     spawner: Rc<dyn Spawner>,
@@ -152,7 +179,8 @@ impl std::fmt::Debug for Areas {
 }
 
 impl Areas {
-    /// The room the driver last entered.
+    /// The room the driver is in: the one it last entered, none before
+    /// the first and after a [`leave`].
     #[must_use]
     pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
@@ -194,8 +222,28 @@ impl<B: Bundle + Clone + 'static> AreasPlugin<B> {
                 fade_in: 0.25,
                 color: [0.0, 0.0, 0.0, 1.0],
                 slice: Slice::Millis(4.0),
+                origin: Vec2::ZERO,
             },
         }
+    }
+
+    /// Spawns each room with its top-left at `at`, in [`start`] as in a
+    /// change (redo 8.4): a game whose own map fills the space about
+    /// `(0, 0)` puts its rooms clear of it. A room's places and objects
+    /// move with it.
+    ///
+    /// # Panics
+    ///
+    /// When `at` is not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn origin(mut self, at: Vec2) -> Self {
+        assert!(
+            at.is_finite(),
+            "AreasPlugin::origin: the origin is finite (got {at})"
+        );
+        self.settings.origin = at;
+        self
     }
 
     /// Fades out over `out` and in over `fade_in` real seconds (0 at once)
@@ -257,12 +305,22 @@ impl<B: Bundle + Clone + 'static> Plugin for AreasPlugin<B> {
             current: None,
             change: None,
             busy: false,
+            leaving: None,
+            announce: Vec::new(),
             last_error: None,
             settings: self.settings,
             spawner: Rc::new(WithBundle(self.with.clone())),
         });
         world.register_event::<AreaChanged>();
         register_hooks(world);
+        // A restore replaces the run a kept announcement and a waiting
+        // leave spoke of.
+        tungsten_core::save::on_restore(world, "areas_announce", |world| {
+            if let Some(areas) = world.get_resource_mut::<Areas>() {
+                areas.announce.clear();
+                areas.leaving = None;
+            }
+        });
         schedule.add(
             Stage::PreUpdate,
             system(AREAS_TRAVEL, areas_travel)
@@ -297,21 +355,24 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 /// Enters `room` at once, the run's first (8.1's third plan): spawned at
-/// `(0, 0)` with the plugin's bundle, then entered, and the room the
-/// driver is in. No fade; a change waiting goes on waiting.
+/// the driver's origin with the plugin's bundle, then entered, and the
+/// room the driver is in. No fade; a change waiting goes on waiting.
 ///
 /// # Errors
 ///
 /// [`StartError::NoDriver`] without [`AreasPlugin`]; the spawn's or the
 /// entry's error, with the room spawned up to it.
 pub fn start(world: &mut World, room: &str) -> Result<SpawnedRoom, StartError> {
-    let spawner = world
+    let (spawner, origin) = world
         .get_resource::<Areas>()
-        .map(|areas| Rc::clone(&areas.spawner))
+        .map(|areas| (Rc::clone(&areas.spawner), areas.settings.origin))
         .ok_or(StartError::NoDriver)?;
-    let spawned = spawn_whole(world, &*spawner, room).map_err(StartError::Area)?;
+    let spawned = spawn_whole(world, &*spawner, room, origin).map_err(StartError::Area)?;
     spawner.enter(world, room).map_err(StartError::Entry)?;
-    world.resource_mut::<Areas>().current = Some(room.to_owned());
+    let areas = world.resource_mut::<Areas>();
+    areas.current = Some(room.to_owned());
+    areas.announce.clear();
+    areas.leaving = None;
     Ok(spawned)
 }
 
@@ -325,19 +386,95 @@ pub fn travel(world: &mut World, who: Entity, to: &str) -> Result<(), TravelErro
     request_travel(world, who, to)
 }
 
+/// Why [`leave`] asked for no change (redo 8.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LeaveError {
+    /// The driver is in no room, or the World has no [`AreasPlugin`].
+    NoRoom,
+    /// Refused as a travel is: one waits, a cutscene runs, or the
+    /// traveller is gone or belongs to the room.
+    Travel(TravelError),
+}
+
+impl std::fmt::Display for LeaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LeaveError::NoRoom => f.write_str("the areas driver is in no room"),
+            LeaveError::Travel(err) => err.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for LeaveError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            LeaveError::NoRoom => None,
+            LeaveError::Travel(err) => Some(err),
+        }
+    }
+}
+
+/// Asks for `who` to leave the room the driver is in for the game's own
+/// map, landing at `at` (redo 8.4). The change waits as a travel does;
+/// then, behind its fade, the room unloads into its kept record, `who`
+/// lands at `at` (on floor 0 under a `Floors` table) and the camera cuts
+/// to it, and [`AreaChanged`] goes out with `to` none. The driver is then
+/// in no room; a travel back enters the room again from its record. A
+/// travel asked for while the leave waits runs after it, from no room. A
+/// [`start`] or a restore drops a leave that waits.
+///
+/// # Errors
+///
+/// [`LeaveError::NoRoom`] when the driver is in no room; as a travel,
+/// [`TravelError::Waiting`] while a change runs or a travel or a leave
+/// waits, [`TravelError::Cutscene`] while a cutscene runs, and as
+/// [`may_travel`]. Nothing changes on an error.
+///
+/// # Panics
+///
+/// When `at` is not finite.
+#[track_caller]
+pub fn leave(world: &mut World, who: Entity, at: Vec2) -> Result<(), LeaveError> {
+    assert!(
+        at.is_finite(),
+        "areas::leave: the point is finite (got {at})"
+    );
+    let Some(areas) = world
+        .get_resource::<Areas>()
+        .filter(|areas| areas.current.is_some())
+    else {
+        return Err(LeaveError::NoRoom);
+    };
+    if crate::kit::cutscene::running(world).is_some() {
+        return Err(LeaveError::Travel(TravelError::Cutscene));
+    }
+    let travel_waits = world
+        .get_resource::<TravelRequest>()
+        .is_some_and(|request| request.waiting().is_some());
+    if areas.busy || areas.leaving.is_some() || travel_waits {
+        return Err(LeaveError::Travel(TravelError::Waiting));
+    }
+    may_travel(world, who).map_err(LeaveError::Travel)?;
+    world.resource_mut::<Areas>().leaving = Some((who, at));
+    Ok(())
+}
+
 /// Whether a change is in flight.
 #[must_use]
 pub fn changing(world: &World) -> bool {
     world.get_resource::<Areas>().is_some_and(Areas::changing)
 }
 
-/// Spawns `room` whole at `(0, 0)`: its load begun, every object, finished.
+/// Spawns `room` whole at `origin`: its load begun, every object,
+/// finished.
 fn spawn_whole(
     world: &mut World,
     spawner: &dyn Spawner,
     room: &str,
+    origin: Vec2,
 ) -> Result<SpawnedRoom, AreaError> {
-    let mut load = spawner.begin(world, room)?;
+    let mut load = spawner.begin(world, room, origin)?;
     if let Err(err) = spawner.next(world, &mut load, usize::MAX) {
         load.abandon(world);
         return Err(err);
@@ -345,18 +482,24 @@ fn spawn_whole(
     load.finish(world)
 }
 
-/// [`AREAS_TRAVEL`]: a change in flight a phase on, else a travel waiting
-/// started once the screens settle.
+/// [`AREAS_TRAVEL`]: a change in flight a phase on, else a leave or a
+/// travel waiting started once the screens settle, the leave first.
 fn areas_travel(world: &mut World) {
     let Some(areas) = world.get_resource_mut::<Areas>() else {
         return;
     };
+    let leaving = areas.leaving.is_some();
     let Some(mut change) = areas.change.take() else {
+        announce(world);
         let waiting = world
             .get_resource::<TravelRequest>()
             .is_some_and(|request| request.waiting().is_some());
-        if waiting && crate::screens::settled(world) {
-            begin(world);
+        if (leaving || waiting) && crate::screens::settled(world) {
+            if leaving {
+                begin_leave(world);
+            } else {
+                begin(world);
+            }
         }
         return;
     };
@@ -364,6 +507,29 @@ fn areas_travel(world: &mut World) {
         world.resource_mut::<Areas>().change = Some(change);
     } else {
         world.resource_mut::<Areas>().busy = false;
+    }
+    announce(world);
+}
+
+/// Sends each kept [`AreaChanged`], in order, in a frame whose game clock
+/// runs, where a fixed-step reader sees it: under a game's pause they
+/// wait, past their changes' ends when the pause outlasts them. A start or
+/// a restore drops them with the run they spoke of.
+fn announce(world: &mut World) {
+    let runs = world
+        .get_resource::<Time>()
+        .is_some_and(|time| time.delta() > 0.0);
+    let Some(areas) = world.get_resource_mut::<Areas>().filter(|_| runs) else {
+        return;
+    };
+    if areas.announce.is_empty() {
+        return;
+    }
+    let kept = std::mem::take(&mut areas.announce);
+    if let Some(queue) = world.get_resource_mut::<EventQueue<AreaChanged>>() {
+        for event in kept {
+            queue.send(event);
+        }
     }
 }
 
@@ -408,13 +574,42 @@ fn begin(world: &mut World) {
         );
         return;
     }
-    let back = point_of(world, travel.who);
+    let destination = Destination::Place {
+        room: travel.room,
+        place: travel.place,
+    };
+    start_change(world, travel.who, destination);
+}
+
+/// Starts the waiting leave (redo 8.4): refused with no fade when its
+/// traveller can no longer travel or the driver is in no room, else the
+/// clock stopped and the fade begun.
+fn begin_leave(world: &mut World) {
+    let Some((who, at)) = world.resource_mut::<Areas>().leaving.take() else {
+        return;
+    };
+    if let Err(err) = may_travel(world, who) {
+        fail(world, format!("leaving refused: {err}"));
+        return;
+    }
+    if world.resource::<Areas>().current.is_none() {
+        fail(world, "leaving refused: in no room".to_owned());
+        return;
+    }
+    start_change(world, who, Destination::Out(at));
+}
+
+/// A change's start: the clock stopped and the fade begun, from the room
+/// the driver is in.
+fn start_change(world: &mut World, who: Entity, to: Destination) {
+    let back = point_of(world, who);
     if let Some(time) = world.get_resource_mut::<Time>() {
         time.set_loading(true);
     }
     let areas = world.resource_mut::<Areas>();
     areas.change = Some(Change {
-        travel,
+        who,
+        to,
         from: areas.current.clone(),
         back,
         phase: Phase::Out { elapsed: 0.0 },
@@ -456,6 +651,12 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
             } else {
                 1.0
             };
+            // A cover something else left up, a cutscene's fade, is not
+            // lifted to be laid again.
+            let covered = world
+                .get_resource::<ScreenFade>()
+                .map_or(0.0, |fade| fade.0.progress);
+            let progress = progress.max(covered.min(1.0));
             set_fade(world, progress, settings.color);
             if progress < 1.0 {
                 return true;
@@ -469,8 +670,22 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 lift(world, change, None);
                 return true;
             }
-            let room = change.travel.room.clone();
-            let place = change.travel.place.clone();
+            let (room, place) = match &change.to {
+                Destination::Place { room, place } => (room.clone(), place.clone()),
+                // A leave (redo 8.4): the traveller lands on the game's map.
+                &Destination::Out(at) => {
+                    land(world, change.who, at, Some(0));
+                    let areas = world.resource_mut::<Areas>();
+                    areas.current = None;
+                    areas.last_error = None;
+                    let announce = AreaChanged {
+                        from: change.from.clone(),
+                        to: None,
+                    };
+                    lift(world, change, Some(announce));
+                    return true;
+                }
+            };
             let known = world
                 .get_resource::<RoomRegistry>()
                 .is_some_and(|rooms| rooms.place(&room, &place).is_some());
@@ -483,7 +698,7 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 );
                 return true;
             }
-            match spawner.begin(world, &room) {
+            match spawner.begin(world, &room, settings.origin) {
                 Ok(load) => change.phase = Phase::Loading { load },
                 Err(err) => {
                     go_back(world, change, &*spawner, format!("loading `{room}`: {err}"));
@@ -505,7 +720,10 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                     }
                 }
             };
-            let room = change.travel.room.clone();
+            let Destination::Place { room, .. } = &change.to else {
+                unreachable!("a leave loads no room");
+            };
+            let room = room.clone();
             match done {
                 Ok(false) => return true,
                 Ok(true) => {}
@@ -538,27 +756,29 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 );
                 return true;
             }
-            let place = spawned.place(&change.travel.place);
+            let Destination::Place { place, .. } = &change.to else {
+                unreachable!("a leave loads no room");
+            };
+            let place = spawned.place(place);
             let at = place
                 .and_then(|place| spot(&place.shape))
                 .unwrap_or(Vec2::ZERO);
             let floor = place.map_or(0, |place| place.floor);
-            land(world, change.travel.who, at, Some(floor));
+            land(world, change.who, at, Some(floor));
             let areas = world.resource_mut::<Areas>();
             areas.current = Some(room.clone());
             areas.last_error = None;
             let announce = AreaChanged {
                 from: change.from.clone(),
-                to: room,
+                to: Some(room),
             };
             lift(world, change, Some(announce));
             true
         }
         Phase::In { elapsed, announce } => {
-            if let Some(event) = announce.take()
-                && let Some(queue) = world.get_resource_mut::<EventQueue<AreaChanged>>()
-            {
-                queue.send(event);
+            // Kept on the resource: a game's pause may outlast the change.
+            if let Some(event) = announce.take() {
+                world.resource_mut::<Areas>().announce.push(event);
             }
             *elapsed += dt;
             let progress = if settings.fade_in > 0.0 {
@@ -615,14 +835,15 @@ fn go_back(world: &mut World, change: &mut Change, spawner: &dyn Spawner, error:
     }
     fail(world, error);
     if let Some(from) = change.from.clone() {
-        let back = spawn_whole(world, spawner, &from)
+        let origin = world.resource::<Areas>().settings.origin;
+        let back = spawn_whole(world, spawner, &from, origin)
             .map_err(|err| err.to_string())
             .and_then(|_| spawner.enter(world, &from).map_err(|err| err.to_string()));
         if let Err(err) = back {
             log::error!("areas: going back to `{from}`: {err}");
         }
     }
-    land(world, change.travel.who, change.back, None);
+    land(world, change.who, change.back, None);
     lift(world, change, None);
 }
 

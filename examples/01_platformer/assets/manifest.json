@@ -1081,6 +1081,9 @@
       },
       "statuses": {
         "path": "data/cue_rules/statuses.json"
+      },
+      "story": {
+        "path": "data/cue_rules/story.json"
       }
     },
     "damage_types": {
@@ -1387,6 +1390,37 @@
       },
       "tome_pact_taken": {
         "path": "data/world_cues/tome_pact_taken.json"
+      }
+    },
+    "item_bases": {
+      "health_draught": {
+        "path": "data/item_bases/health_draught.json"
+      },
+      "keepsake": {
+        "path": "data/item_bases/keepsake.json"
+      },
+      "mana_draught": {
+        "path": "data/item_bases/mana_draught.json"
+      }
+    },
+    "dialogue": {
+      "lamplighter": {
+        "path": "data/dialogue/lamplighter.json"
+      }
+    },
+    "quests": {
+      "lost_lantern": {
+        "path": "data/quests/lost_lantern.json"
+      }
+    },
+    "speakers": {
+      "lamplighter": {
+        "path": "data/speakers/lamplighter.json"
+      }
+    },
+    "cutscenes": {
+      "lamplighter_intro": {
+        "path": "data/cutscenes/lamplighter_intro.json"
       }
     }
   },
@@ -2530,6 +2564,18 @@
     },
     "wisp_embers": {
       "path": "prefabs/wisp_embers.json"
+    },
+    "cellar_door": {
+      "path": "prefabs/cellar_door.json"
+    },
+    "cellar_exit": {
+      "path": "prefabs/cellar_exit.json"
+    },
+    "keepsake": {
+      "path": "prefabs/keepsake.json"
+    },
+    "lamplighter": {
+      "path": "prefabs/lamplighter.json"
     }
   },
   "shaders": {
@@ -16106,6 +16152,26 @@
     "ex10_wisp_float_7_left": {
       "filter": "nearest",
       "path": "sprites/wisp_float_7_left.png"
+    },
+    "ex10_icon_health_draught": {
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/icon_health_draught.png"
+    },
+    "ex10_icon_mana_draught": {
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/icon_mana_draught.png"
     }
   },
   "tilemaps": {
@@ -16125,11 +16191,108 @@
     },
     "title": {
       "path": "ui/screens/title.json"
+    },
+    "cell_menu": {
+      "path": "ui/game/cell_menu.json"
+    },
+    "inventory": {
+      "path": "ui/game/inventory.json"
+    },
+    "item_tooltip": {
+      "path": "ui/game/item_tooltip.json"
+    },
+    "dialogue": {
+      "path": "ui/game/dialogue.json"
     }
   },
   "ui_themes": {
     "shell": {
       "path": "ui/themes/shell.json"
+    }
+  },
+  "rooms": {
+    "cellar": {
+      "path": "rooms/cellar.json"
+    }
+  },
+  "tilesets": {
+    "cellar": {
+      "path": "tilesets/cellar.json"
+    }
+  },
+  "aseprite": {
+    "ex10_keepsake": {
+      "expect": {
+        "anchor": true,
+        "clips": {
+          "icon": {
+            "durations": [
+              100
+            ],
+            "frames": 1,
+            "looping": false
+          },
+          "world": {
+            "durations": [
+              100
+            ],
+            "frames": 1,
+            "looping": false
+          }
+        },
+        "count": 2,
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/hand/ex10_keepsake.aseprite"
+    },
+    "ex10_villager": {
+      "emissive_mask": {
+        "colors": [
+          "#f67c28",
+          "#ffc050"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "clips": {
+          "idle": {
+            "durations": [
+              260,
+              200,
+              260,
+              200
+            ],
+            "frames": 4,
+            "looping": true
+          },
+          "talk": {
+            "durations": [
+              200,
+              180
+            ],
+            "frames": 2,
+            "looping": true
+          }
+        },
+        "count": 6,
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/hand/ex10_villager.aseprite"
     }
   }
 }

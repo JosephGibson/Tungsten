@@ -1,0 +1,25 @@
+{
+  "tag": "flee_post",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "flee",
+          "tags": [
+            "advert.flee"
+          ],
+          "behaviour": "flee",
+          "capacity": 3,
+          "when": {
+            "tags": {
+              "all": [
+                "squad.routed"
+              ],
+              "target": "other"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

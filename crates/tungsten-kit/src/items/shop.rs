@@ -478,11 +478,52 @@ fn scale_count(world: &World, visit: &ShopVisit, scale: &PriceScale) -> i64 {
     counters.map_or(0, |counters| counters.get(&scale.counter))
 }
 
+/// `value` as data wrote it: its shortest decimal read as an `f64`, where
+/// `f64::from` keeps the `f32`'s own error (0.7 as 0.699999988) and a price
+/// floors or rounds a coin short.
+fn written(value: f32) -> f64 {
+    use std::fmt::Write;
+
+    struct Digits {
+        bytes: [u8; 48],
+        len: usize,
+    }
+    impl Write for Digits {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            let end = self.len + text.len();
+            self.bytes
+                .get_mut(self.len..end)
+                .ok_or(std::fmt::Error)?
+                .copy_from_slice(text.as_bytes());
+            self.len = end;
+            Ok(())
+        }
+    }
+    let mut digits = Digits {
+        bytes: [0; 48],
+        len: 0,
+    };
+    // The exponent form stays short at any size.
+    if write!(digits, "{value:e}").is_err() {
+        return f64::from(value);
+    }
+    std::str::from_utf8(&digits.bytes[..digits.len])
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or_else(|| f64::from(value))
+}
+
+/// `value` a few ulps up, so a product that is a whole or a half-way
+/// number in decimal floors or rounds as one.
+fn nudged(value: f64) -> f64 {
+    value + value.abs() * 4.0 * f64::EPSILON
+}
+
 /// The shop's price factor now.
 fn factor(world: &World, visit: &ShopVisit, shop: &Shop) -> f64 {
     shop.scale.as_ref().map_or(1.0, |scale| {
         let count = scale_count(world, visit, scale) as f64;
-        (1.0 + f64::from(scale.per) * count).clamp(f64::from(scale.min), f64::from(scale.max))
+        (1.0 + written(scale.per) * count).clamp(written(scale.min), written(scale.max))
     })
 }
 
@@ -500,7 +541,7 @@ fn charge(world: &World, visit: &ShopVisit, shop: &Shop, base: &str) -> Option<u
     if price == 0 {
         return Some(0);
     }
-    let scaled = (f64::from(price) * factor(world, visit, shop)).round();
+    let scaled = nudged(f64::from(price) * factor(world, visit, shop)).round();
     Some(scaled.clamp(1.0, f64::from(u32::MAX)) as u32)
 }
 
@@ -649,7 +690,7 @@ pub fn sell(world: &mut World, cell: usize, count: u32) -> Result<u32, ShopRefus
         return Err(ShopRefusal::NotBought);
     }
     let q = charge(world, &visit, &shop, &base).unwrap_or(0);
-    let each = (f64::from(q) * f64::from(shop.sell)).floor() as u32;
+    let each = nudged(f64::from(q) * written(shop.sell)).floor() as u32;
     let paid = each.saturating_mul(units);
     world
         .get_mut::<crate::Inventory>(visit.customer)

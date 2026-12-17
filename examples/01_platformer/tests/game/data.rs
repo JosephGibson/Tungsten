@@ -211,10 +211,18 @@ fn each_enemy_kind_has_its_data() {
     assert_eq!(listed, kinds, "six entries, one a kind");
     for (kind, [strike, mass, sight, alert, pull, wave, recover], flyer) in table {
         let ice = format!("ex10_status_ice_{}", kind.name());
+        // Its sight's reach, its prefabs' perception's now, which looks
+        // every `LOOK_EVERY`.
+        for variant in [Variant::Plain, Variant::Armoured] {
+            let prefab = enemies::prefab(kind, variant);
+            let range = super::prefab_number(prefab, "/components/perception/sight/range");
+            assert_eq!(range, sight, "{prefab}");
+            let every = super::prefab_number(prefab, "/components/perception/sight/every");
+            assert_eq!(every, enemies::LOOK_EVERY, "{prefab}");
+        }
         let want = KindInfo {
             strike,
             mass,
-            sight,
             alert,
             pull,
             wave,
@@ -252,9 +260,13 @@ fn a_spray_look_or_a_kind_out_of_range_is_refused() {
     let mut value = crawler.clone();
     value["mass"] = json!(0);
     refused(kind(value), "mass");
-    // 1e39 is past f32's range: an infinite sight.
+    // 1e39 is past f32's range: an infinite alert.
     let mut value = crawler.clone();
-    value["sight"] = json!(1e39);
+    value["alert"] = json!(1e39);
+    refused(kind(value), "alert");
+    // A sight is its prefab's perception's now.
+    let mut value = crawler.clone();
+    value["sight"] = json!(400);
     refused(kind(value), "sight");
     // Today's entries are taken.
     for name in ["flame", "frost"] {

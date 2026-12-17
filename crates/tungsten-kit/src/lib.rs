@@ -14,15 +14,16 @@
 //!
 //! An item joins the kit when it is generic, names no game type and passes
 //! a recipe (a fixture of prefabs and data plus a harness test, with no
-//! game Rust) in two of the five reference genres: platformer, top-down,
-//! RPG, shooter and action RPG (`D-155`, as the kit foundations amend it;
-//! `D-218`). Each item has a scene component under its bare name, rustdoc
-//! with an example, a unit test and a harness test.
+//! game Rust) in two of the six reference genres: platformer, top-down,
+//! RPG, shooter, action RPG and simulation (`D-155`, as the kit foundations
+//! amend it; `D-218`, `D-316`). Each item has a scene component under its
+//! bare name, rustdoc with an example, a unit test and a harness test.
 //!
 //! # Composing a game
 //!
-//! [`KitPlugins::set()`] is every kit plugin that takes no game type, which
-//! a game builds after the engine's `DefaultPlugins`
+//! [`KitPlugins::set()`] is every kit plugin that takes no game type, but
+//! for the opt-in sets ([`build::BuildPlugins`], [`sim::SimPlugins`]): a
+//! game builds it after the engine's `DefaultPlugins`
 //! (`app.add_plugins(KitPlugins::set())`); `without` drops one.
 //! [`SoundOnEvent`], [`TriggerZone`], [`StateMachinePlugin`] and
 //! [`CuesOnEvent`] take a game type, so a game adds them itself. [`prelude`] imports the plugins,

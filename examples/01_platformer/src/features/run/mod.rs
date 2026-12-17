@@ -13,7 +13,7 @@ pub mod systems;
 use glam::Vec2;
 use tungsten::core::save::{self as engine_save, SaveState};
 use tungsten::core::{Entity, EventCursor, Schedule, Stage, Time, With, World, system};
-use tungsten::kit::{Health, Phase, ensure_phases};
+use tungsten::kit::{Flags, Health, Phase, cutscene, ensure_phases};
 use tungsten::{GameState, Plugin, StateContext, StateId, StateStack};
 
 pub use components::Run;
@@ -112,6 +112,8 @@ impl GameState for GameplayState {
         self.dead_for = 0.0;
         world.insert_resource(Cascades::default());
         world.insert_resource(Summon::default());
+        // The game's flags start empty, as a load's are its save's.
+        world.insert_resource(Flags::new());
         level::spawn(world);
         dummy::start(world);
         enemies::start(world, start.difficulty);
@@ -158,6 +160,8 @@ impl GameState for GameplayState {
         for entity in saved {
             ctx.world.remove_component::<Saved>(entity);
         }
+        // A cutscene still running ends with its run, its rigs and lock too.
+        cutscene::skip(ctx.world);
         level::despawn(ctx.world);
         audio::stop(ctx.world);
         spells::stop(ctx.world);

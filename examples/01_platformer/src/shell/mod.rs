@@ -36,6 +36,7 @@ use tungsten::core::{
     system,
 };
 use tungsten::screens::{self, Confirm, ModalScreen, ScreensPlugin};
+use tungsten::story::CUTSCENE_CANCEL;
 use tungsten::transition::TransitionPhase;
 use tungsten::{
     DebugHud, Exiting, GameState, Plugin, StateId, StateStack, plugins::STATE_DISPATCHER,
@@ -242,7 +243,10 @@ impl Plugin for ShellPlugin {
         schedule.add(Stage::Startup, system("shell_start", start));
         let save = system("shell_save", save_due).before(STATE_DISPATCHER);
         schedule.add(Stage::PreUpdate, save);
-        schedule.add(Stage::Update, system("shell_frame", frame));
+        // Before the story UI's skip, so the press that skips a cutscene
+        // finds it running, whatever order a game adds its plugins in.
+        let update = system("shell_frame", frame).before_if_present(CUTSCENE_CANCEL);
+        schedule.add(Stage::Update, update);
         // After the kit's trace, so a game system joining a kit phase before
         // React leaves it last; one in React may follow it, which changes
         // nothing, since it only marks that a step ran. The shell's games
@@ -716,8 +720,8 @@ fn save_due(world: &mut World) {
 
 /// `shell_frame`: game over's passes, the run's playtime, the exit's save
 /// of the Settings screen's changes while it is open, after a confirm's
-/// safe answer, the pause key, focus loss and the end of game over's
-/// entrance.
+/// safe answer, the pause key while no cutscene runs, focus loss and the
+/// end of game over's entrance.
 fn frame(world: &mut World) {
     let real = world.resource::<Time>().real_delta();
     let died = world.resource_mut::<Shell>().died.as_mut().map(|secs| {
@@ -739,7 +743,9 @@ fn frame(world: &mut World) {
         settings::save(world);
     }
     let open = idle(world) && top(world) == Some(game::GAMEPLAY);
-    if open && pressed(world, "state_pause", true) {
+    // A cutscene keeps the key: the story UI's skip reads Escape too.
+    let cutscene = tungsten::kit::cutscene::running(world).is_some();
+    if open && !cutscene && pressed(world, "state_pause", true) {
         push(world, pause::PauseState::default());
     }
     focus(world, open);

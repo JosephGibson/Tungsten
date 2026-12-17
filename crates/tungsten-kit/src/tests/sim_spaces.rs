@@ -990,3 +990,428 @@ fn floored_space_the_outdoors_holds_a_body_on_an_unclaimed_floor() {
     assert_eq!(space_of(&world, body), Some(shack));
     assert!(tagged(&world, body, "in.enclosed"));
 }
+
+#[test]
+fn a_despawned_contributors_lines_come_off_its_space() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    let target = |world: &World| world.get::<Stats>(shack).unwrap().get("temperature_target");
+    assert_eq!(target(&world), Some(18.0), "the lit stove's line is on");
+    // The stove gone: no `while` of its passes, so its line comes off and
+    // the shack's target is the outdoors' 4 °C again.
+    world.despawn(heater);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        target(&world),
+        Some(4.0),
+        "a gone contributor's line came off its space"
+    );
+}
+
+#[test]
+fn a_holder_whose_spaces_room_unloads_has_its_occupant_statuses_ended() {
+    let (mut world, mut schedule) = rig();
+    let mut prefabs = PrefabRegistry::new();
+    let anchor: PrefabData = serde_json::from_value(json!({ "tag": "hall_anchor" })).unwrap();
+    prefabs.insert("hall_anchor".to_string(), anchor);
+    world.insert_resource(prefabs);
+    world.insert_resource(RoomRegistry::new());
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "objects": [{ "id": "anchor", "prefab": "hall_anchor", "at": [2, 2],
+                           "set": { "space": { "shape": { "place": "inn.hall" },
+                                               "occupant_statuses": ["in_enclosed"] } } }],
+             "places": [{ "id": "hall", "rect": [1, 1, 4, 3] }] }"#,
+    )
+    .unwrap();
+    world.insert_room("inn", room).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(Restored,)).unwrap();
+    tungsten_core::save::enter_area(&mut world, "inn", &(Restored,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    // A global saved walker inside the hall, cells 1..5 by 1..4 of 16 pixels.
+    let oda = walker(&mut world, Vec2::new(40.0, 40.0));
+    tungsten_core::save::name(&mut world, oda, None, "oda").unwrap();
+    step(&mut world, &mut schedule);
+    let hall = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    assert_eq!(space_of(&world, oda), Some(hall));
+    assert!(tagged(&world, oda, "in.enclosed"), "the hall's status");
+    // The inn unloaded under it: the walker has left the hall.
+    world.unload_room("inn").unwrap();
+    assert!(!world.is_alive(hall));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    assert!(
+        !tagged(&world, oda, "in.enclosed"),
+        "the hall's occupant status ended on the holder that left it"
+    );
+}
+
+#[test]
+fn a_space_in_a_gone_spaces_slot_with_its_rect_is_indexed_at_once() {
+    let (mut world, mut schedule) = rig();
+    let shed = bare(&mut world, [0.0, 0.0, 64.0, 48.0], &[], 0.0);
+    let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shed));
+    assert!(
+        !tagged(&world, oda, "in.enclosed"),
+        "the shed has no status"
+    );
+    // The shed replaced inside one step by a shack of its rect, which takes
+    // its slot: another space, with an occupant status.
+    world.despawn(shed);
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    assert_eq!(shack.id(), shed.id(), "the slot reused");
+    assert_ne!(shack, shed, "another generation");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        space_at(&world, Vec2::new(10.0, 10.0)),
+        Some(shack),
+        "the index rebuilt when a space was removed and one added"
+    );
+    assert_eq!(space_of(&world, oda), Some(shack));
+    assert!(
+        tagged(&world, oda, "in.enclosed"),
+        "the shack's occupant status"
+    );
+}
+
+#[test]
+fn a_restore_into_a_stepped_world_takes_a_moved_holder_off_its_old_space() {
+    /// A walker's `Transform` in a save: its position, as the umbrella's
+    /// saved form holds it.
+    #[derive(Serialize, Deserialize)]
+    struct At([f32; 2]);
+    impl From<&Transform> for At {
+        fn from(transform: &Transform) -> Self {
+            Self(transform.position.to_array())
+        }
+    }
+    impl From<At> for Transform {
+        fn from(at: At) -> Self {
+            Transform::from_position(at.0.into())
+        }
+    }
+    // A new run: a walker in the barn, beside a shack.
+    let build = || {
+        let (mut world, schedule) = rig();
+        world.register_saved_with(
+            "transform",
+            tungsten_core::SaveOptions::<Transform>::form::<At>(),
+        );
+        let counted = [("occupants", 0.0)];
+        let shack = bare(&mut world, [0.0, 0.0, 100.0, 100.0], &counted, 0.0);
+        let barn = bare(&mut world, [200.0, 0.0, 100.0, 100.0], &counted, 0.0);
+        let oda = walker(&mut world, Vec2::new(210.0, 10.0));
+        for (entity, called) in [(shack, "shack"), (barn, "barn"), (oda, "oda")] {
+            tungsten_core::save::name(&mut world, entity, None, called).unwrap();
+        }
+        (world, schedule, shack, barn, oda)
+    };
+    // The save: the walker has moved into the shack.
+    let (mut world, mut schedule, shack, _, oda) = build();
+    step(&mut world, &mut schedule);
+    put(&mut world, oda, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    let saved = capture_world(&world).unwrap();
+    // A run that has stepped, its walker counted in its barn.
+    let (mut loaded, mut loaded_schedule, shack_b, barn_b, oda_b) = build();
+    step(&mut loaded, &mut loaded_schedule);
+    assert_eq!(occupants_of(&loaded, barn_b), [oda_b]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(
+        space_of(&loaded, oda_b),
+        Some(shack_b),
+        "its space by reference"
+    );
+    assert_eq!(
+        loaded.get::<Transform>(oda_b).unwrap().position,
+        Vec2::new(10.0, 10.0),
+        "where the save has it"
+    );
+    step(&mut loaded, &mut loaded_schedule);
+    step(&mut loaded, &mut loaded_schedule);
+    assert_eq!(occupants_of(&loaded, shack_b), [oda_b]);
+    assert_eq!(
+        occupants_of(&loaded, barn_b),
+        [] as [Entity; 0],
+        "a load checks every holder again: the barn holds no one"
+    );
+    assert_eq!(
+        loaded.get::<Stats>(barn_b).unwrap().base("occupants"),
+        Some(0.0)
+    );
+}
+
+/// A shack at 6 °C and a stove in it, saved as `stove`, lit: its line on.
+fn shack_and_saved_stove() -> (World, Schedule, Entity, Entity) {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    tungsten_core::save::name(&mut world, heater, None, "stove").unwrap();
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    (world, schedule, shack, heater)
+}
+
+fn target_of(world: &World, space: Entity) -> Option<f32> {
+    world.get::<Stats>(space).unwrap().get("temperature_target")
+}
+
+#[test]
+fn a_saved_contributors_lines_are_under_its_save_id_and_come_off_with_it() {
+    let (mut world, mut schedule, shack, heater) = shack_and_saved_stove();
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    let id = saved_id(&world, heater).expect("saved");
+    let under = |world: &World, source: &str| {
+        world
+            .get::<Stats>(shack)
+            .unwrap()
+            .modifiers_from(source)
+            .len()
+    };
+    assert_eq!(under(&world, &saved_source(id)), 1);
+    assert_eq!(under(&world, &slot_source(heater)), 0);
+    world.despawn(heater);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(target_of(&world, shack), Some(4.0));
+    assert_eq!(under(&world, &saved_source(id)), 0);
+}
+
+#[test]
+fn a_contributor_saved_after_it_wrote_its_lines_holds_them_once() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    assert_eq!(target_of(&world, shack), Some(18.0), "under its slot");
+    tungsten_core::save::name(&mut world, heater, None, "stove").unwrap();
+    assert_eq!(contribute(&mut world, heater), Some(shack));
+    assert_eq!(target_of(&world, shack), Some(18.0), "once");
+    let stats = world.get::<Stats>(shack).unwrap();
+    assert!(stats.modifiers_from(&slot_source(heater)).is_empty());
+}
+
+#[test]
+fn a_restore_takes_slot_lines_off_and_leaves_a_saved_contributors() {
+    let add: Modifier = serde_json::from_value(json!({ "add": 14 })).unwrap();
+    // A line under a slot beside the saved stove's own: off at a restore,
+    // the stove's untouched.
+    let (mut world, _, shack, heater) = shack_and_saved_stove();
+    let id = saved_id(&world, heater).unwrap();
+    world
+        .get_mut::<Stats>(shack)
+        .unwrap()
+        .add_modifier("temperature_target", "contrib:99", add);
+    assert_eq!(target_of(&world, shack), Some(32.0));
+    on_restored(&mut world);
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    // A save from before the ID named the source: the stove's line is
+    // under the slot it had there, and goes back on under its ID.
+    let (mut world, _, shack, _) = shack_and_saved_stove();
+    let stats = world.get_mut::<Stats>(shack).unwrap();
+    stats.remove_modifiers(&saved_source(id));
+    stats.add_modifier("temperature_target", "contrib:99", add);
+    on_restored(&mut world);
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    let stats = world.get::<Stats>(shack).unwrap();
+    assert_eq!(stats.modifiers_from(&saved_source(id)).len(), 1);
+}
+
+/// Each holder's space's list, the lists by their spaces.
+fn lists(world: &World) -> Vec<(Entity, Vec<Entity>)> {
+    world.resource::<SpaceIndex>().occupants.clone()
+}
+
+/// The membership's set and places (the deep perf pass's S1) through each
+/// write on the lists: holders entering, crossing and leaving spaces, a
+/// holder its state names in its space counted again, a gone holder, a
+/// gone space's list, a slot reused by a holder and by a space. The
+/// index's own test reference checks each read and, after each pass, an
+/// unload and a restore, the whole set and every place against the lists
+/// (the unload and restore tests above run it there).
+#[test]
+fn space_membership_index_mirrors_the_lists_at_every_write() {
+    let (mut world, mut schedule) = rig();
+    let inn = space(&mut world, [0.0, 0.0, 100.0, 100.0], &[]);
+    let shack = space(&mut world, [200.0, 0.0, 64.0, 48.0], &[]);
+    let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+    let bo = walker(&mut world, Vec2::new(210.0, 10.0));
+    let ivo = walker(&mut world, Vec2::new(500.0, 500.0));
+    step(&mut world, &mut schedule);
+    let out = outdoors(&world);
+    assert_eq!(
+        lists(&world),
+        [(inn, vec![oda]), (shack, vec![bo]), (out, vec![ivo])]
+    );
+    // Crossings: the lists keep their order, each holder at its new list's
+    // end.
+    put(&mut world, ivo, Vec2::new(20.0, 20.0));
+    put(&mut world, oda, Vec2::new(220.0, 20.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        lists(&world),
+        [(inn, vec![ivo]), (shack, vec![bo, oda]), (out, vec![])]
+    );
+    // A holder its state already names in the inn: counted again, its
+    // statuses applied once.
+    let eli = walker(&mut world, Vec2::new(30.0, 30.0));
+    world.get_mut::<SimState>(eli).unwrap().space = Some(inn);
+    step(&mut world, &mut schedule);
+    assert_eq!(occupants_of(&world, inn), [ivo, eli]);
+    assert!(tagged(&world, eli, "in.enclosed"));
+    // A gone holder leaves its list; a holder in its slot is another.
+    world.despawn(bo);
+    let ada = walker(&mut world, Vec2::new(230.0, 20.0));
+    assert_eq!(ada.id(), bo.id(), "the slot reused");
+    step(&mut world, &mut schedule);
+    assert_eq!(occupants_of(&world, shack), [oda, ada]);
+    // A gone space and one in its slot at once: its holders cross to the
+    // new space, whose list goes at the end; the gone one's empty list
+    // goes, and the lists after it move up, their places with them.
+    world.despawn(shack);
+    let barn = space(&mut world, [200.0, 0.0, 64.0, 48.0], &[]);
+    assert_eq!(barn.id(), shack.id(), "the slot reused");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        lists(&world),
+        [(inn, vec![ivo, eli]), (out, vec![]), (barn, vec![oda, ada])]
+    );
+    assert_eq!(occupants_of(&world, shack), [] as [Entity; 0]);
+    assert_eq!(occupants_of(&world, barn), [oda, ada]);
+    // A holder leaving the last list, and back.
+    put(&mut world, ada, Vec2::new(500.0, 500.0));
+    step(&mut world, &mut schedule);
+    put(&mut world, ada, Vec2::new(240.0, 20.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(occupants_of(&world, barn), [oda, ada]);
+    assert_eq!(occupants_of(&world, out), [] as [Entity; 0]);
+    world.resource::<SpaceIndex>().check_listed();
+}
+
+/// A space's list added empty by a holder its state names there leaving it
+/// unlisted, then the space gone: the empty list goes and the lists after
+/// it move up, their places with them (S1's places after a list goes).
+#[test]
+fn space_membership_index_a_gone_spaces_empty_list_moves_the_places_up() {
+    let (mut world, mut schedule) = rig();
+    let inn = space(&mut world, [0.0, 0.0, 100.0, 100.0], &[]);
+    let eli = walker(&mut world, Vec2::new(200.0, 200.0));
+    world.get_mut::<SimState>(eli).unwrap().space = Some(inn);
+    step(&mut world, &mut schedule);
+    let out = outdoors(&world);
+    assert_eq!(space_of(&world, eli), Some(out));
+    assert_eq!(lists(&world), [(inn, vec![]), (out, vec![eli])]);
+    world.despawn(inn);
+    step(&mut world, &mut schedule);
+    assert_eq!(lists(&world), [(out, vec![eli])]);
+    assert_eq!(occupants_of(&world, out), [eli]);
+    world.resource::<SpaceIndex>().check_listed();
+}
+
+/// The negative control: a holder put on a space's list alone, the set
+/// left as it was, fails the membership's comparison when the holder
+/// enters that space.
+#[test]
+#[should_panic(expected = "space membership index")]
+fn space_membership_index_a_holder_listed_alone_fails_the_comparison() {
+    let (mut world, mut schedule) = rig();
+    let inn = space(&mut world, [0.0, 0.0, 100.0, 100.0], &[]);
+    let oda = walker(&mut world, Vec2::new(200.0, 0.0));
+    step(&mut world, &mut schedule);
+    let index = world.resource_mut::<SpaceIndex>();
+    let at = index.slot_or_add(inn);
+    index.occupants[at].1.push(oda);
+    put(&mut world, oda, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+}
+
+/// The negative control: two spaces' lists swapped alone, their places
+/// left as they were, fail the next read's comparison.
+#[test]
+#[should_panic(expected = "space membership index: the place of")]
+fn space_membership_index_lists_moved_alone_fail_the_comparison() {
+    let (mut world, mut schedule) = rig();
+    let inn = space(&mut world, [0.0, 0.0, 100.0, 100.0], &[]);
+    walker(&mut world, Vec2::new(10.0, 10.0));
+    walker(&mut world, Vec2::new(200.0, 0.0));
+    step(&mut world, &mut schedule);
+    world.resource_mut::<SpaceIndex>().occupants.swap(0, 1);
+    let _ = occupants_of(&world, inn);
+}
+
+/// The membership's holders' order kept (S1): a query that repeats its
+/// holders reads their order back while their keys ascend strictly along
+/// it, and sorts again when the keys turn or tie or the query changes;
+/// ties keep the query's order, as the stable sort does. The index's
+/// test reference checks each call against that sort; this test is also
+/// the order's negative control, failing on the turned keys when the
+/// order kept is taken without its keys' check.
+#[test]
+fn space_membership_order_kept_follows_the_keys_and_the_query() {
+    let mut world = World::new();
+    let [a, b, c] = [(); 3].map(|()| world.spawn());
+    let mut index = SpaceIndex::default();
+    let mut order = |entities: &[Entity], keys: &[u64]| -> Vec<Entity> {
+        let holders: Vec<Holder> = entities
+            .iter()
+            .zip(keys)
+            .map(|(&entity, &key)| ((false, key), entity, Vec2::ZERO))
+            .collect();
+        let sorted = index.in_save_order(&holders);
+        sorted.into_iter().map(|(_, entity, _)| entity).collect()
+    };
+    assert_eq!(order(&[a, b, c], &[5, 1, 3]), [b, c, a]);
+    assert_eq!(order(&[a, b, c], &[5, 1, 3]), [b, c, a], "read back");
+    assert_eq!(order(&[a, b, c], &[9, 1, 3]), [b, c, a], "read back");
+    assert_eq!(order(&[a, b, c], &[1, 5, 3]), [a, c, b], "the keys turned");
+    assert_eq!(order(&[a, b, c], &[2, 2, 1]), [c, a, b], "tied");
+    assert_eq!(order(&[a, b, c], &[2, 2, 1]), [c, a, b], "tied again");
+    assert_eq!(order(&[c, a, b], &[1, 2, 2]), [c, a, b], "the query moved");
+    assert_eq!(order(&[b, a, c], &[4, 6, 5]), [b, c, a], "the query moved");
+    assert_eq!(order(&[b, a], &[4, 6]), [b, a], "one gone");
+    assert_eq!(order(&[], &[]), [] as [Entity; 0]);
+    assert_eq!(order(&[a, b, c], &[3, 2, 1]), [c, b, a]);
+    assert_eq!(index.kept_order, [2, 1, 0]);
+    assert_eq!(index.kept_input, [a, b, c]);
+}

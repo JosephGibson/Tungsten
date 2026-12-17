@@ -1,0 +1,31 @@
+//! The `${name}` status in a run: its effect grants `status.${name}` for
+//! its three seconds.
+
+use tungsten::core::{DataRef, Entity};
+use tungsten::kit::{Applied, EffectRequest, Tags};
+use tungsten::testing::UiHarness;
+
+/// The effect.
+const EFFECT: &str = "${name}";
+/// The tag it grants.
+const TAG: &str = "status.${name}";
+
+/// Whether `entity` carries [`TAG`].
+fn tagged(harness: &UiHarness, entity: Entity) -> bool {
+    let tags = harness.world().get::<Tags>(entity);
+    tags.is_some_and(|tags| tags.has(TAG))
+}
+
+#[test]
+fn ${name}_grants_its_tag_for_three_seconds() {
+    let mut harness = super::harness();
+    super::start(&mut harness);
+    let world = harness.world_mut();
+    let target = world.spawn_with((Tags::default(),));
+    let request = EffectRequest::new(target, DataRef::by_id(EFFECT));
+    assert_eq!(request.apply(world), Applied::Applied);
+    harness.step(150);
+    assert!(tagged(&harness, target), "2.5 s in");
+    harness.step(60);
+    assert!(!tagged(&harness, target), "3.5 s in");
+}

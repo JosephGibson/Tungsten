@@ -1,0 +1,7 @@
+{
+  "name": "Mana Draught",
+  "icon": "ex10_icon_mana_draught",
+  "text": "A blue tonic that restores mana as a mana orb does.",
+  "stack": 5,
+  "use": [{ "effect": { "id": "orb_mana" } }]
+}

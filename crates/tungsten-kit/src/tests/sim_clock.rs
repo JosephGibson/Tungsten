@@ -537,3 +537,41 @@ fn phases_out_of_order_or_past_the_day_are_refused() {
         ("phases.0.cue", "bell")
     );
 }
+
+#[test]
+fn a_reseed_before_the_first_step_is_the_seed_the_clock_starts_on() {
+    let (mut world, mut schedule) = rig(Some(calendar(json!({
+        "seed": 99,
+        "seasons": [{ "name": "thaw", "days": 15 }]
+    }))));
+    // A game reseeds per run in its setup, before any step.
+    world.resource_mut::<SimClock>().reseed(42);
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert!(world.resource::<SimClock>().started());
+    assert_eq!(
+        world.resource::<SimClock>().seed(),
+        42,
+        "the calendar's seed at the start, unless reseeded"
+    );
+    // Through a save taken before the first step too, a seed of 0 as well;
+    // a started clock writes no word of it.
+    assert!(
+        !serde_json::to_string(world.resource::<SimClock>())
+            .unwrap()
+            .contains("reseeded")
+    );
+    let (mut world, mut schedule) = rig(Some(calendar(json!({
+        "seed": 99,
+        "seasons": [{ "name": "thaw", "days": 15 }]
+    }))));
+    world.resource_mut::<SimClock>().reseed(0);
+    let text = serde_json::to_string(world.resource::<SimClock>()).unwrap();
+    *world.resource_mut::<SimClock>() = serde_json::from_str(&text).unwrap();
+    crate::sim::clock::reattach_calendar(&mut world);
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(
+        world.resource::<SimClock>().seed(),
+        0,
+        "a reseed before the start holds through a save"
+    );
+}

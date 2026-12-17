@@ -7,6 +7,10 @@
     "tome": {
       "kind": "arcane"
     },
+    "interactable": {
+      "verb": "Take",
+      "radius": 64
+    },
     "animation": {
       "id": "ex10_tome_arcane_idle"
     },

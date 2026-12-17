@@ -1,0 +1,60 @@
+{
+  "tag": "pack_goblin",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          12
+        ]
+      }
+    },
+    "platformer_controller": {
+      "run_speed": 120,
+      "jump_speed": 300,
+      "gravity": 1500
+    },
+    "walker": {
+      "hop": {
+        "rise": 500,
+        "clear": 20
+      },
+      "drop": 64,
+      "on": false
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "perception": {
+      "sight": {
+        "range": 800,
+        "see": {
+          "any": [
+            "team.player"
+          ]
+        }
+      }
+    },
+    "mind": {
+      "mind": "pack"
+    },
+    "health": {
+      "max": 10
+    },
+    "squad": {
+      "id": "pack",
+      "hostile": {
+        "any": [
+          "team.player"
+        ]
+      },
+      "morale": {
+        "loss": 0.4,
+        "below": 0.3,
+        "effect": "routed"
+      }
+    }
+  }
+}

@@ -1,4 +1,7 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "player", "--out", "{out}", "--stage", "{stage}"],
-  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"]
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "checks": {
+    "lit": {"ambient": [0.62, 0.62, 0.57], "light": {"color": [1, 0.43, 0.14], "intensity": 1.2, "radius": 175, "at": [0, 0]}, "clip": 0.1, "dark": 0.5}
+  }
 }

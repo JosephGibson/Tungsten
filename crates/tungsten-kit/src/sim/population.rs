@@ -247,6 +247,12 @@ pub struct Member {
 }
 
 impl Member {
+    /// The activity its row gave it is over.
+    pub(crate) fn clear_activity(&mut self) {
+        self.activity = None;
+        self.until = None;
+    }
+
     /// Its key, `<area>.<group>.<n>`.
     #[must_use]
     pub fn key(&self) -> &str {
@@ -281,7 +287,8 @@ impl Member {
 
 /// A demoted row's state, as a save holds it: its `SimState` (spans,
 /// bands, granted tags, statuses with their serials and drawn levels, seed
-/// and draws), its `Stats` and its effects, its sim statuses alone; and the
+/// and draws), its `Stats`, its effects, its sim statuses alone, and its
+/// body, which names their sites; and the
 /// space it was in, by its save ID or as the outdoors, which its promotion
 /// finds again, so the membership moves it on from there and an occupant
 /// status it holds is neither lost nor applied twice.
@@ -296,6 +303,10 @@ struct Kept {
     stats: Option<Stats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Effects>,
+    /// Its body, for the sites of the statuses it keeps; boxed, so a row
+    /// with none holds a pointer's room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body: Option<Box<crate::sim::Body>>,
 }
 
 /// The space a demoted row was in: the outdoors, or a saved space by its
@@ -348,6 +359,8 @@ pub struct Population {
     tags: Vec<Option<Box<[u32]>>>,
     generated: BTreeSet<String>,
     left: BTreeMap<String, u64>,
+    /// The areas a catch-up has run from their last unload.
+    caught: BTreeSet<String>,
     /// Each string's place in `strings`; not saved.
     interned: BTreeMap<Box<str>, u32>,
     /// The prefabs warned of, each once; not saved.
@@ -385,6 +398,8 @@ struct PopulationSave {
     generated: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     left: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    caught: BTreeSet<String>,
 }
 
 /// `at` as a column's index: `None` for [`NONE`].
@@ -421,6 +436,7 @@ impl From<Population> for PopulationSave {
                 .collect(),
             generated: table.generated,
             left: table.left,
+            caught: table.caught,
         }
     }
 }
@@ -500,6 +516,7 @@ impl TryFrom<PopulationSave> for Population {
                 .collect(),
             generated: save.generated,
             left: save.left,
+            caught: save.caught,
             interned,
             warned: BTreeSet::new(),
         })
@@ -545,10 +562,26 @@ impl Population {
         self.left.get(area).copied()
     }
 
+    /// The world time area `area`'s own holders are caught up from: its
+    /// last unload's, until a catch-up has run from it.
+    pub(crate) fn to_catch_up(&self, area: &str) -> Option<u64> {
+        self.departed(area).filter(|_| !self.caught.contains(area))
+    }
+
+    /// Records that area `area`'s catch-up ran from its last unload: a
+    /// second one before it unloads again, the entry after a load among
+    /// them, runs none of its own holders from there again. Saved, so a
+    /// load knows it of an area the save holds loaded.
+    pub(crate) fn caught_up(&mut self, area: &str) {
+        if self.left.contains_key(area) && !self.caught.contains(area) {
+            self.caught.insert(area.to_owned());
+        }
+    }
+
     /// Its bytes: the columns' capacities, the keys' and strings' text, the
     /// strings' lookup (its keys and two words a node) and each row's tags,
-    /// counted; a demoted row's state at its struct's size, its spans, lines
-    /// and instances on the heap left out.
+    /// counted; a demoted row's state at its struct's size and its body's,
+    /// its spans, lines, instances and sites on the heap left out.
     #[must_use]
     pub fn bytes(&self) -> usize {
         use std::mem::size_of;
@@ -574,6 +607,13 @@ impl Population {
                 .map(|string| string.len() + size_of::<Box<str>>() + 2 * size_of::<usize>())
                 .sum::<usize>()
             + self.kept.iter().flatten().count() * size_of::<Kept>()
+            + self
+                .kept
+                .iter()
+                .flatten()
+                .filter(|kept| kept.body.is_some())
+                .count()
+                * size_of::<crate::sim::Body>()
             + self
                 .tags
                 .iter()
@@ -837,6 +877,7 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
     for serial in others {
         end_effect_serial_quietly(world, entity, serial);
     }
+    crate::ai::smart::end_work_with(world, entity);
     let (activity, until) = activity_of(world, entity, now.unwrap_or(0));
     let (home, schedule) = world
         .get::<Member>(entity)
@@ -860,6 +901,9 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
         effects: world
             .get::<Effects>(entity)
             .map(|effects| effects.row_form(|effect| sim(world, effect))),
+        body: world
+            .get::<crate::sim::Body>(entity)
+            .map(|body| Box::new(body.clone())),
     };
     let tags = world
         .get::<Tags>(entity)
@@ -919,6 +963,8 @@ pub(crate) fn demote_area(world: &mut World, area: &str) {
     if let Some(now) = now {
         let table = world.resource_mut::<Population>();
         if holds_sim || table.generated.contains(area) {
+            // Its next catch-up runs its own from this departure.
+            table.caught.remove(area);
             match table.left.get_mut(area) {
                 Some(at) => *at = now,
                 None => {
@@ -991,6 +1037,7 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
         space,
         stats,
         effects,
+        body,
     } = *kept;
     if let Some(stats) = stats {
         world.insert(entity, stats);
@@ -1017,11 +1064,23 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
         }
         world.insert(entity, effects);
     }
+    // The sites of the statuses it kept, on the body its prefab gives now.
+    if let Some(kept) = body {
+        let held: Vec<u64> = world
+            .get::<Effects>(entity)
+            .map(|effects| effects.instances().map(EffectInstance::serial).collect())
+            .unwrap_or_default();
+        if let Some(fresh) = world.get_mut::<crate::sim::Body>(entity) {
+            fresh.adopt_sites(&kept, &held);
+        }
+    }
     if let Some(tags) = row.tags {
         world.insert(entity, Tags::new(tags));
     }
     if let Some(mut sim) = sim {
         sim.space = space.and_then(|space| space_of_ref(world, space));
+        // Named by its flag while no pass has made the outdoors yet.
+        sim.outdoors = space == Some(SpaceRef::Outdoors);
         world.insert(entity, sim);
         // Its catch-up runs it from its departure (§2.9).
         if let Some(departed) = row.departed {

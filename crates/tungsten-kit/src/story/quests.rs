@@ -197,9 +197,9 @@ impl Quest {
 
     /// Stage `stage`'s objectives as a journal shows them for `holder`
     /// (`None`: the game's quests): each one's text, how far along it is and
-    /// its goal. A lone `counter` form with a `min` gives its count, held to
-    /// the goal, against that `min`; any other form 1 of 1 while it holds,
-    /// else 0 of 1.
+    /// its goal. A lone `counter` form with a `min` above 0 and no `max`
+    /// gives its count, held to the goal, against that `min`, 0 where its
+    /// target is absent; any other form 1 of 1 while it holds, else 0 of 1.
     pub fn progress<'a>(
         &'a self,
         world: &'a World,
@@ -213,12 +213,15 @@ impl Quest {
             .map(move |objective| {
                 let (have, need) = match objective.when.counter_goal() {
                     Some((name, target, min)) => {
+                        // As the form reads them: a `self` with no holder
+                        // and an `other` name nothing.
                         let counters = match (target, holder) {
-                            (Target::Game, _) | (_, None) => world.get_resource::<Counters>(),
-                            (_, Some(entity)) => world.get::<Counters>(entity),
+                            (Target::Game, _) => world.get_resource::<Counters>(),
+                            (Target::Subject, Some(entity)) => world.get::<Counters>(entity),
+                            _ => None,
                         };
                         let count = counters.map_or(0, |counters| counters.get(name));
-                        (count.clamp(0, min.max(0)), min)
+                        (count.clamp(0, min), min)
                     }
                     None => (i64::from(objective.when.holds(world, holder, None)), 1),
                 };
@@ -615,7 +618,9 @@ fn quest_tick(world: &mut World, holders: &mut Vec<(Entity, (bool, u64))>) {
     }
 }
 
-/// `holder`'s active quests whose objectives all hold complete their stage.
+/// `holder`'s active quests whose objectives all hold complete their stage,
+/// each one still active at that stage with them holding when its turn
+/// comes.
 fn tick_holder(world: &mut World, holder: Holder) {
     let ready: Vec<(String, String)> = {
         let Some(quests) = quests_of(world, holder) else {
@@ -636,7 +641,20 @@ fn tick_holder(world: &mut World, holder: Holder) {
             .collect()
     };
     for (id, stage) in ready {
-        if let Some(quest) = quest_data(world, &id).cloned() {
+        let Some(quest) = quest_data(world, &id).cloned() else {
+            continue;
+        };
+        // An earlier reward of this pass may have moved it on, failed it
+        // or undone an objective.
+        let still = quests_of(world, holder)
+            .and_then(|quests| quests.get(&id))
+            .is_some_and(|state| state.status() == QuestStatus::Active && state.stage() == stage)
+            && quest.stage(&stage).is_some_and(|data| {
+                data.objectives
+                    .iter()
+                    .all(|objective| objective.when.holds(world, holder, None))
+            });
+        if still {
             complete(world, holder, &id, &quest, &stage);
         }
     }

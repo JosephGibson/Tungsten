@@ -1,6 +1,7 @@
 use super::*;
 use crate::ai::mind::tests::{
-    counts, holder, insert_behaviour, insert_mind, mind, object, rig, rig_with, step, steps, walker,
+    counts, ground, holder, insert_behaviour, insert_mind, mind, object, platform_holder, rig,
+    rig_platform, rig_with, step, steps, walker,
 };
 use crate::ai::mind::{MindBudget, rethink};
 use crate::ai::smart::{Advert, reservation_of, reserved};
@@ -8,6 +9,7 @@ use crate::damage::health::Health;
 use crate::foundation::stats::Stats;
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::trace::KitTrace;
+use crate::nav::walker::Walker;
 use crate::overlap::interact::{Interacted, Interactor};
 use crate::react::counters::{Counters, Flags};
 use crate::story::condition::Condition;
@@ -875,4 +877,218 @@ fn a_haul_runs_on_past_its_pick_up() {
         .collect();
     assert_eq!(laid, [Vec2::new(216.0, 0.0)], "in the yard's cell");
     assert!(!world.has::<Hauling>(tobin));
+}
+
+#[test]
+#[ignore = "known issue: a machine behaviour is not aborted by a failing when"]
+fn a_failing_when_aborts_a_machine_behaviour() {
+    let (mut world, mut schedule) = rig();
+    near_mind(&mut world);
+    insert_behaviour(&mut world, "game_run", json!({ "machine": true }));
+    let open = Advert::new("pray", "game_run").with_when(Condition::flag("open").for_game());
+    let shrine = object(&mut world, Vec2::new(10.0, 0.0), vec![open]);
+    world.resource_mut::<Flags>().set("open", true);
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).behaviour(), Some("game_run"));
+    assert_eq!(reserved(&world, shrine, "pray"), 1);
+    world.resource_mut::<Flags>().set("open", false);
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(reserved(&world, shrine, "pray"), 0, "its place is dropped");
+    assert_eq!(
+        (mind(&world, tobin).behaviour(), counts(&world).aborted()),
+        (None, 1),
+        "its `when` failed and its place dropped: the machine behaviour aborts"
+    );
+}
+
+#[test]
+#[ignore = "known issue: a switch leaves the walk to the released place running"]
+fn a_switch_to_a_behaviour_without_a_go_stops_the_walk_to_the_released_place() {
+    let (mut world, mut schedule) = rig();
+    insert_behaviour(
+        &mut world,
+        "stroll",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "pulled",
+        json!({ "considerations": [
+            { "input": { "stat": "pull_a" }, "with": { "any": ["advert.a"] } },
+            { "input": { "stat": "pull_b" }, "with": { "any": ["advert.b"] } }
+        ], "recheck": { "near": 60, "far": 60 } }),
+    );
+    let post = object(
+        &mut world,
+        Vec2::new(300.0, 0.0),
+        vec![Advert::new("go", "stroll").with_tags(["advert.a"])],
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(0.0, 200.0),
+        vec![Advert::new("sit", "loiter").with_tags(["advert.b"])],
+    );
+    let tobin = walker(&mut world, Vec2::ZERO, "pulled");
+    world.insert(tobin, Stats::new().with("pull_a", 0.5).with("pull_b", 0.2));
+    steps(&mut world, &mut schedule, 20);
+    assert_eq!(mind(&world, tobin).object(), Some(post));
+    assert!(position(&world, tobin).x > 20.0, "on its way to the post");
+    // The bench pulls harder: its recheck switches to `loiter`, which has
+    // no `go`.
+    world
+        .get_mut::<Stats>(tobin)
+        .unwrap()
+        .set_base("pull_b", 0.9);
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(bench));
+    assert_eq!(mind(&world, tobin).behaviour(), Some("loiter"));
+    assert_eq!(reserved(&world, post, "go"), 0, "the post's place released");
+    let switched = position(&world, tobin);
+    steps(&mut world, &mut schedule, 60);
+    let walked = position(&world, tobin).distance(switched);
+    assert!(
+        walked <= 4.0,
+        "its walk to the released place stops at the switch: {walked} px on, at {}",
+        position(&world, tobin)
+    );
+}
+
+// Redo 8.4: `go` on a walker with no navigator.
+
+/// The platform rig with the `near` mind, a `stroll` of a `go` and a wait,
+/// ground from 0 to 800 and a post at x 400 offering it.
+fn platform_stroll() -> (World, Schedule, Entity) {
+    let (mut world, schedule) = rig_platform();
+    world.insert_resource(KitTrace::new(64));
+    near_mind(&mut world);
+    insert_behaviour(
+        &mut world,
+        "stroll",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    ground(&mut world, 0.0, 800.0, 300.0);
+    let post = object(
+        &mut world,
+        Vec2::new(400.0, 288.0),
+        vec![Advert::new("visit", "stroll")],
+    );
+    (world, schedule, post)
+}
+
+#[test]
+fn go_walks_a_walker_to_the_spot_and_stands_it_on_arrival() {
+    let (mut world, mut schedule, post) = platform_stroll();
+    let tobin = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "near");
+    step(&mut world, &mut schedule);
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert_eq!(
+        walker.goal(),
+        Some(Vec2::new(400.0, 288.0)),
+        "its goal the spot"
+    );
+    assert!(walker.is_on());
+    let mut arrived = false;
+    for _ in 0..300 {
+        step(&mut world, &mut schedule);
+        if mind(&world, tobin).step() == Some(1) {
+            arrived = true;
+            break;
+        }
+    }
+    assert!(arrived, "done on its arrival: {}", position(&world, tobin));
+    assert!((position(&world, tobin).x - 400.0).abs() <= 16.0);
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert!(walker.goal().is_none() && !walker.is_on(), "it stands");
+    assert_eq!(reservation_of(&world, tobin).unwrap().object(), post);
+    assert!(failures(&world, tobin).is_empty());
+}
+
+#[test]
+fn go_on_a_walker_fails_blocked_at_an_end_before_the_spot() {
+    // A wall it cannot hop stands between it and the post.
+    let (mut world, mut schedule, _) = platform_stroll();
+    world.spawn_with(tungsten_core::physics::RigidBodyBundle::r#static(
+        Position(Vec2::new(260.0, 250.0)),
+        tungsten_core::physics::Collider::aabb(Vec2::new(10.0, 50.0)),
+    ));
+    let tobin = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "near");
+    for _ in 0..300 {
+        step(&mut world, &mut schedule);
+        if !failures(&world, tobin).is_empty() {
+            break;
+        }
+    }
+    assert_eq!(failures(&world, tobin).first(), Some(&("go", "blocked")));
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert!(walker.goal().is_none() && !walker.is_on(), "it stands");
+    assert!(position(&world, tobin).x < 250.0, "short of the wall");
+}
+
+#[test]
+fn stand_turns_a_walker_off_and_clears_its_goal() {
+    let (mut world, _) = rig_platform();
+    let tobin = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "near");
+    let walker = world.get_mut::<Walker>(tobin).unwrap();
+    walker.set_on(true);
+    walker.set_goal(Some(Vec2::new(400.0, 288.0)));
+    stand(&mut world, tobin);
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert!(walker.goal().is_none() && !walker.is_on());
+}
+
+#[test]
+fn a_hold_stands_a_walker_and_its_end_walks_it_on_to_the_spot() {
+    let (mut world, mut schedule) = rig_platform();
+    insert_behaviour(
+        &mut world,
+        "stroll",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "jammable",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+                "hold": { "any": ["status.jammed"] } }),
+    );
+    ground(&mut world, 0.0, 800.0, 300.0);
+    object(
+        &mut world,
+        Vec2::new(400.0, 288.0),
+        vec![Advert::new("visit", "stroll")],
+    );
+    let tobin = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "jammable");
+    world.insert(tobin, Tags::new(["team.player"]));
+    steps(&mut world, &mut schedule, 20);
+    assert!(position(&world, tobin).x > 120.0, "on its way");
+    world
+        .get_mut::<Tags>(tobin)
+        .unwrap()
+        .insert("status.jammed");
+    step(&mut world, &mut schedule);
+    assert!(mind(&world, tobin).is_held());
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert!(
+        walker.goal().is_none() && !walker.is_on(),
+        "the hold stands it"
+    );
+    steps(&mut world, &mut schedule, 10);
+    let stopped = position(&world, tobin);
+    steps(&mut world, &mut schedule, 20);
+    assert_eq!(position(&world, tobin), stopped, "it stands");
+    world
+        .get_mut::<Tags>(tobin)
+        .unwrap()
+        .remove("status.jammed");
+    steps(&mut world, &mut schedule, 10);
+    assert!(!mind(&world, tobin).is_held());
+    let walker = world.get::<Walker>(tobin).unwrap();
+    assert!(walker.is_on(), "back on at the hold's end");
+    assert_eq!(
+        walker.goal(),
+        Some(Vec2::new(400.0, 288.0)),
+        "its goal set again"
+    );
+    assert!(position(&world, tobin).x > stopped.x, "on its way again");
 }

@@ -105,7 +105,7 @@ if run_case "all pass" 0; then
     "Square passed: 1/1" "Squads passed: 1/1" "Range passed: 1/1" "Cores passed: 1/1" "Herd passed: 1/1" "Market passed: 1/1" \
     "Colony passed: 1/1" "Town passed: 1/1" "Town iso passed: 1/1" "Sanctum passed: 1/1" "Barrow passed: 1/1" \
     "Crypt passed: 1/1" "House passed: 1/1" \
-    "Benchmarks passed: 62/62" \
+    "Benchmarks passed: 65/65" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -213,6 +213,7 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encou
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=work
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=loot preset=min
@@ -222,6 +223,8 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso p
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=stress
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=fray preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=fray preset=default
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
   if ! diff -u "$expected_runs" "$work/runs.txt"; then
@@ -269,7 +272,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 62/62"
+  expect_output "frame cap ignored" "Benchmarks passed: 65/65"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 

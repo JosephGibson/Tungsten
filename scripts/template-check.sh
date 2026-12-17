@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # The outside-copy check (D-123, D-183), behind `just template-check`, one of
 # the release checks: `tungsten new` makes a game in a fresh folder outside
-# the repository, as a game starts out, and the command line checks it, it
+# the repository, as a game starts out, and the command line checks it and
+# names its engine, this checkout, through `tungsten engine` (8.5); it
 # builds, tests, smoke-runs, describes itself and runs a script there against
-# this checkout's engine, and `tungsten package` archives it; the archive's
+# that engine, and `tungsten package` archives it; the archive's
 # binary smoke-runs too. Then two entries that leave their manifest's folder
 # must fail, a room must be made, applied to, queried, mapped, described,
 # checked, undone and redone through `tungsten level` (redo 7.12), a drawn
 # sheet and an Aseprite file must enter it through `tungsten asset add` and
 # draw through `tungsten render` (redo 8.3), a family must go from a brief to
 # placeholders, a builder, a review page, a lock and an unlock through
-# `tungsten asset` (redo 8.16), and two seeded room errors and seven seeded
-# errors must fail as they should (RC-A7).
+# `tungsten asset` (redo 8.16), `tungsten new feature`, `new enemy` and
+# `new status` must each write a part whose test passes in a game that still
+# lints, formats and checks clean (8.5), and two seeded room errors and seven
+# seeded errors must fail as they should (RC-A7).
 #
 # The copy builds into this checkout's target folder with the workspace's
 # profiles (which `new` writes) and .cargo/config.toml, offline, so most
@@ -111,6 +114,15 @@ if ! in_copy "$tungsten" check >"$out" 2>&1 || [ "$(tail -1 "$out")" != "tungste
   exit 1
 fi
 echo "Clean check: OK"
+
+# `tungsten engine` (8.5) prints where the engine's files are: with the pins
+# at this checkout, the checkout, whose guide a game's reader opens.
+if ! engine_root="$(in_copy "$tungsten" engine)" || [ ! "$engine_root" -ef "$repo" ] ||
+  [ ! -f "$engine_root/docs/getting-started.md" ]; then
+  echo "error: tungsten engine in the copy printed '${engine_root:-}', not $repo with its guide" >&2
+  exit 1
+fi
+echo "Engine (tungsten engine: $engine_root, with docs/getting-started.md): OK"
 
 if ! in_copy cargo build --quiet; then
   echo "error: the copy does not build" >&2
@@ -729,6 +741,63 @@ rm "$copy/tools/families/crate.json" "$copy/tools/crate.py" "$copy/tools/locks.j
   "$copy/assets/sprites/crate.png" "$copy/assets/sprites/crate_open.png" "$copy/assets/sounds/crate_hit.wav"
 rm -rf "$copy/target/tungsten"
 
+# The three scaffolds (8.5): a feature, an enemy and a status in the copy,
+# then its tests, with each scaffold's own listed `ok`, its lint, its format
+# and its check. `new`'s rename of the crate moves imports in the copy's
+# files, so the copy is formatted first: the format check reads what the
+# scaffolds wrote. The game's files go back as they were afterwards.
+in_copy cargo fmt
+scaffold_saved="$copy_root/before-scaffolds"
+scaffold_edits=(src/lib.rs src/game.rs tests/game/main.rs tests/game/sample.rs
+  assets/manifest.json assets/data/tags.json tools/outputs.json)
+for file in "${scaffold_edits[@]}"; do
+  mkdir -p "$scaffold_saved/$(dirname "$file")"
+  cp "$copy/$file" "$scaffold_saved/$file"
+done
+for part in "feature beacon" "enemy grunt" "status burning"; do
+  # shellcheck disable=SC2086 # the part's word and its name
+  if ! in_copy "$tungsten" new $part >"$out" 2>&1; then
+    echo "error: tungsten new $part failed:" >&2
+    cat "$out" >&2
+    exit 1
+  fi
+  cat "$out"
+done
+if ! in_copy cargo test >"$out" 2>&1; then
+  echo "error: the copy's tests failed after the scaffolds:" >&2
+  grep -E '^test .* FAILED$|panicked|^error' "$out" >&2 || tail -40 "$out" >&2
+  exit 1
+fi
+for test in beacon::beacon_counts_the_game_clock grunt::grunt_takes_three_hits \
+  burning::burning_grants_its_tag_for_three_seconds; do
+  if ! grep -qxF "test $test ... ok" "$out"; then
+    echo "error: the copy's tests list no 'test $test ... ok'" >&2
+    exit 1
+  fi
+  echo "test $test ... ok"
+done
+if ! in_copy cargo clippy --quiet --all-targets -- -D warnings; then
+  echo "error: clippy failed on the copy after the scaffolds" >&2
+  exit 1
+fi
+if ! in_copy cargo fmt --check; then
+  echo "error: the scaffolds left the copy unformatted" >&2
+  exit 1
+fi
+if ! in_copy "$tungsten" check >"$out" 2>&1 || [ "$(tail -1 "$out")" != "tungsten check: no errors" ]; then
+  echo "error: tungsten check failed after the scaffolds:" >&2
+  tail -20 "$out" >&2
+  exit 1
+fi
+echo "Scaffolds (new feature beacon, new enemy grunt, new status burning: their three tests ok; clippy, fmt and check clean): OK"
+for file in "${scaffold_edits[@]}"; do
+  cp "$scaffold_saved/$file" "$copy/$file"
+done
+rm -rf "$copy/src/features" "$copy/target/tungsten"
+rm "$copy/tests/game/beacon.rs" "$copy/tests/game/grunt.rs" "$copy/tests/game/burning.rs" \
+  "$copy/assets/prefabs/grunt.json" "$copy/tools/families/grunt.json" \
+  "$copy/assets/sprites/grunt.png" "$copy/assets/data/effects/burning.json"
+
 # Five content errors, one file each.
 edit <<'EOF'
 import json, sys, pathlib
@@ -784,4 +853,4 @@ if [ "$(grep -c '^tungsten.json: \|^input.json: ' "$out")" != 2 ] ||
   exit 1
 fi
 echo "Two seeded config errors: OK"
-echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, takes a family from brief to lock through tungsten asset, and check, level check and package fail where they should."
+echo "Template check passed: tungsten new's game checks, names its engine through tungsten engine, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, takes a family from brief to lock through tungsten asset, takes a feature, an enemy and a status through tungsten new's scaffolds, and check, level check and package fail where they should."

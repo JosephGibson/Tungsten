@@ -1,5 +1,6 @@
 //! The `tungsten` binary end to end.
 
+use std::path::Path;
 use std::process::Command;
 
 fn tungsten() -> Command {
@@ -78,6 +79,104 @@ fn new_makes_a_game_once() {
         .unwrap();
     assert_eq!(refused.status.code(), Some(1));
     assert!(!root.join("Bad").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn new_adds_a_part_to_the_game_here() {
+    let lone = tungsten().args(["new", "enemy"]).output().unwrap();
+    assert_eq!(lone.status.code(), Some(2));
+    let stderr = String::from_utf8(lone.stderr).unwrap();
+    assert!(
+        stderr.starts_with("tungsten: `new enemy` needs a name: "),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("`tungsten new ./enemy` makes a game in the folder enemy"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("\n    new enemy <name>\n"), "{stderr}");
+
+    let root = std::env::temp_dir().join(format!("tungsten_cli_part_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    // Outside a game nothing is written, not even the asset verbs' lock.
+    let outside = tungsten()
+        .args(["new", "feature", "beacon"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(outside.status.code(), Some(1));
+    let stderr = String::from_utf8(outside.stderr).unwrap();
+    assert!(
+        stderr.starts_with("tungsten new: no tungsten.json here: "),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    // A feature needs no build: in a new game it is written whole.
+    let game = root.join("my-game");
+    let made = tungsten().arg("new").arg(&game).output().unwrap();
+    assert_eq!(made.status.code(), Some(0), "{made:?}");
+    let feature = tungsten()
+        .args(["new", "feature", "beacon"])
+        .current_dir(&game)
+        .output()
+        .unwrap();
+    assert_eq!(feature.status.code(), Some(0), "{feature:?}");
+    let stdout = String::from_utf8(feature.stdout).unwrap();
+    assert!(
+        stdout.starts_with("tungsten new feature beacon:\n  made   src/features/beacon/mod.rs\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("Next: cargo test --test game beacon\n"),
+        "{stdout}"
+    );
+    assert!(game.join("tests/game/beacon.rs").is_file());
+    let again = tungsten()
+        .args(["new", "feature", "beacon"])
+        .current_dir(&game)
+        .output()
+        .unwrap();
+    assert_eq!(again.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&again.stderr).ends_with("; nothing written\n"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn engine_prints_the_engines_root() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    // Example 01 is a game in the workspace, so its engine is this repository.
+    let engine = tungsten()
+        .arg("engine")
+        .current_dir(repository.join("examples/01_platformer"))
+        .output()
+        .unwrap();
+    assert_eq!(engine.status.code(), Some(0), "{engine:?}");
+    let stdout = String::from_utf8(engine.stdout).unwrap();
+    assert_eq!(Path::new(stdout.trim_end()), repository);
+    assert!(
+        Path::new(stdout.trim_end())
+            .join("docs/getting-started.md")
+            .is_file()
+    );
+    // An empty folder is no game.
+    let root = std::env::temp_dir().join(format!("tungsten_cli_engine_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let outside = tungsten()
+        .arg("engine")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(outside.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(outside.stderr).unwrap(),
+        "tungsten engine: no tungsten.json here: run `tungsten engine` in the game's folder\n"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

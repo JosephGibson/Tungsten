@@ -1,9 +1,9 @@
 {
-  "allocated_bytes": 102331507,
-  "allocations": 823630,
-  "archetype_moves": 11987,
-  "despawned": 11504,
-  "events_sent": 2022,
+  "allocated_bytes": 102662690,
+  "allocations": 769579,
+  "archetype_moves": 11986,
+  "despawned": 11505,
+  "events_sent": 2025,
   "max_sprite_batches": 0,
   "max_sprite_instances": 0,
   "spawned": 11747

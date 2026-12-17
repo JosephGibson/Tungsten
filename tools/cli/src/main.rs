@@ -19,6 +19,7 @@ mod check;
 mod checks;
 mod describe;
 mod elf;
+mod engine;
 mod family;
 mod generate;
 mod level;
@@ -33,6 +34,7 @@ mod render;
 mod review;
 mod review_page;
 mod run;
+mod scaffold;
 mod schema;
 mod serial;
 mod serve;
@@ -98,6 +100,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::New(path) => finish("new", new::run(&path)),
+        // It takes the asset verbs' lock itself, once the folder is a game's.
+        Command::Scaffold(part, name) => finish(
+            "new",
+            current_dir().and_then(|dir| scaffold::run(&dir, part, &name)),
+        ),
         Command::Check(seeds) => finish(
             "check",
             current_dir().and_then(|dir| check::run(&dir, seeds)),
@@ -113,6 +120,7 @@ fn main() -> ExitCode {
             current_dir().and_then(|dir| describe::run(&dir, &args)),
         ),
         Command::Schema(args) => finish("schema", schema::run(&args)),
+        Command::Engine => finish("engine", current_dir().and_then(|dir| engine::run(&dir))),
         Command::Level(args) => finish(
             "level",
             current_dir().and_then(|dir| level::run(&dir, &args)),
@@ -135,7 +143,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// The current folder, the game's for every command but `new`.
+/// The current folder, the game's for every command but `new <path>`.
 fn current_dir() -> anyhow::Result<std::path::PathBuf> {
     std::env::current_dir().map_err(|e| anyhow::anyhow!("no current folder: {e}"))
 }
