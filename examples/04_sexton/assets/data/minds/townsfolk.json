@@ -5,6 +5,7 @@
     { "input": { "stat": "food" }, "curve": [[0.3, 0], [0.45, 1]], "with": { "none": ["advert.need"] } },
     { "input": { "stat": "rest" }, "curve": [[0.25, 0], [0.4, 1]], "with": { "none": ["advert.need"] } },
     { "input": "schedule" },
+    { "input": "schedule", "curve": [[0.5, 0], [1, 1]], "with": { "all": ["activity.rite"] } },
     { "input": "distance", "curve": [[0, 1], [640, 0.5]] }
   ],
   "search": 1600

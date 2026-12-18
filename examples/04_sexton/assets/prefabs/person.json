@@ -13,6 +13,7 @@
       "rest_rate": -0.035,
       "mood": 0.5,
       "mood_target": 0.5,
+      "heard": 0,
       "diligence": 0.5,
       "weight": 1
     },

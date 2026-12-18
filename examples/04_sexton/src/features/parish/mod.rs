@@ -4,6 +4,8 @@
 //! `parish` runs the sim at 288 world seconds a game second, a day in five
 //! minutes, from the first day's 06:00, and gives no `ambient`:
 //! [`light::follow`] writes the ambient and the lamps by its hour (SX49).
+//! The chapel's [`engine`] burns tallow, and its lamps burn with it: while
+//! it is [`silent`] they are dark (SX16).
 //!
 //! [`begin_run`] starts every run's clock again. The kit's sim clock steps
 //! on the title and between runs, and nothing in the kit resets it, so a
@@ -18,8 +20,8 @@ use tungsten::Plugin;
 use tungsten::core::{
     AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
 };
-use tungsten::kit::sim::{SimClock, Space};
-use tungsten::kit::{Effect, KitRng};
+use tungsten::kit::sim::{BandCrossed, SimClock, Space};
+use tungsten::kit::{Effect, KitRng, Tags};
 
 pub use components::{HourLight, Names, Parish, Traits};
 
@@ -36,6 +38,12 @@ pub const LIGHT: &str = "parish_light";
 /// The tag a lamp's prefab carries.
 pub const LAMP: &str = "lamp";
 
+/// The tag the chapel's engine carries.
+pub const MACHINE: &str = "machine";
+
+/// The tag the engine's empty tallow grants: it has stopped.
+pub const SILENT: &str = "engine.silent";
+
 /// Registers the `parish` kind with its load check, before the manifest
 /// loads its entry, and adds [`light::follow`] to the frame's update and
 /// the [`PROBE`] probe.
@@ -44,10 +52,12 @@ pub struct ParishPlugin;
 impl Plugin for ParishPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         world.register_data_kind_with_assets(KIND, check);
+        // The bands' crossings, for the tests now and the notebook later.
+        world.register_event::<BandCrossed>();
         schedule.add(Stage::Update, system(LIGHT, light::follow));
         world.add_script_probe(
             PROBE,
-            "The parish's hour and light: `{hour, ambient: [r, g, b], lamps_lit}`, the hour of the day by the run's clock, the ambient written for it and the lamps with an intensity above 0.",
+            "The parish's hour, light and engine: `{hour, ambient: [r, g, b], lamps_lit, engine: {tallow, silent}}`, the hour of the day by the run's clock, the ambient written for it, the lamps with an intensity above 0, and the engine's tallow and whether it has stopped (`null` with no engine).",
             light::probe,
         );
     }
@@ -75,6 +85,24 @@ pub fn data(world: &World) -> Option<&Parish> {
     world
         .get_resource::<DataRegistry>()
         .and_then(|data| data.get::<Parish>(ENTRY))
+}
+
+/// The town's engine, alive: the first holder of [`MACHINE`].
+#[must_use]
+pub fn engine(world: &World) -> Option<Entity> {
+    world
+        .query::<(Entity, &Tags)>()
+        .find(|(_, tags)| tags.has(MACHINE))
+        .map(|(engine, _)| engine)
+}
+
+/// Whether the engine has stopped: it holds [`SILENT`]. A town with no
+/// engine has none to stop.
+#[must_use]
+pub fn silent(world: &World) -> bool {
+    engine(world)
+        .and_then(|engine| world.get::<Tags>(engine))
+        .is_some_and(|tags| tags.has(SILENT))
 }
 
 /// Starts a run's clock, first in gameplay's entry: a sim clock not yet

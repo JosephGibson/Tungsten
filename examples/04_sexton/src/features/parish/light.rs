@@ -6,9 +6,9 @@
 use tungsten::core::save::Value;
 use tungsten::core::{AmbientLight, Entity, Light, World};
 use tungsten::kit::Tags;
-use tungsten::kit::sim::SimClock;
+use tungsten::kit::sim::{SimClock, SimState};
 
-use super::{LAMP, data};
+use super::{LAMP, data, engine, silent};
 use crate::features::sexton;
 
 /// The hour of the day by the run's clock, once its first step has set it
@@ -30,8 +30,9 @@ fn lamps(world: &World) -> Vec<Entity> {
 
 /// `parish_light`, each frame of a live run: the ambient eased between
 /// the parish's night and day colours by the hour's daylight, and each
-/// lamp lit as the daylight goes. Nothing before the clock's first step,
-/// and nothing on the title, whose clock no run owns.
+/// lamp lit as the daylight goes, unless the engine has stopped. Nothing
+/// before the clock's first step, and nothing on the title, whose clock
+/// no run owns.
 pub fn follow(world: &mut World) {
     if sexton::entity(world).is_none() {
         return;
@@ -44,7 +45,12 @@ pub fn follow(world: &mut World) {
     };
     let daylight = light.daylight(hour);
     world.insert_resource(AmbientLight(light.ambient(daylight).into()));
-    let lit = light.lamp_at(daylight);
+    // The engine feeds the lamps: stopped, they are dark at any hour.
+    let lit = if silent(world) {
+        0.0
+    } else {
+        light.lamp_at(daylight)
+    };
     for lamp in lamps(world) {
         if let Some(light) = world.get_mut::<Light>(lamp) {
             light.intensity = lit;
@@ -52,7 +58,25 @@ pub fn follow(world: &mut World) {
     }
 }
 
-/// The [`super::PROBE`] probe's value: `{hour, ambient, lamps_lit}`.
+/// The engine's `{tallow, silent}`, `null` in a town with none.
+fn engine_value(world: &World) -> Value {
+    let Some(engine) = engine(world) else {
+        return Value::Null;
+    };
+    let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+    let tallow = world
+        .get::<SimState>(engine)
+        .and_then(|state| state.value("tallow", now));
+    [
+        ("tallow", tallow.map_or(Value::Null, Value::from)),
+        ("silent", Value::from(silent(world))),
+    ]
+    .into_iter()
+    .collect()
+}
+
+/// The [`super::PROBE`] probe's value: `{hour, ambient, lamps_lit,
+/// engine}`.
 ///
 /// # Errors
 ///
@@ -74,6 +98,7 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         ("hour", Value::from(hour)),
         ("ambient", Value::from(ambient.to_vec())),
         ("lamps_lit", Value::from(lit)),
+        ("engine", engine_value(world)),
     ]
     .into_iter()
     .collect())

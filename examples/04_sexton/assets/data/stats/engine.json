@@ -1,0 +1,25 @@
+{
+  "tallow": {
+    "min": 0,
+    "max": 10,
+    "rate": "burn",
+    "bands": [{ "below": 0, "gap": 0.25, "grant": ["engine.silent"] }]
+  },
+  "burn": { "min": -100, "max": 100 },
+  "condition": {
+    "min": 0,
+    "max": 1,
+    "rate": "wear",
+    "bands": [
+      {
+        "below": 0.3,
+        "gap": 0.05,
+        "grant": ["engine.worn"],
+        "lines": [{ "stat": "burn", "modifier": { "add": -0.3 } }]
+      }
+    ]
+  },
+  "wear": { "min": -100, "max": 100 },
+  "hymn": { "min": 0, "max": 1 },
+  "heard": { "min": 0, "max": 1, "from": { "space": "hymn" } }
+}

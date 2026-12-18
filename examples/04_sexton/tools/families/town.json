@@ -3,8 +3,9 @@
     "sprites": {
       "lamp": { "path": "sprites/lamp.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [8, 31], "expect": { "size": [16, 32] } },
       "cot": { "path": "sprites/cot.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 8], "expect": { "size": [32, 16] } },
-      "board": { "path": "sprites/board.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [32, 12], "expect": { "size": [64, 24] } }
+      "board": { "path": "sprites/board.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [32, 12], "expect": { "size": [64, 24] } },
+      "engine": { "path": "sprites/engine.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [24, 55], "expect": { "size": [48, 64] } }
     }
   },
-  "notes": "The town's placeholders, until the art steps draw them: a lamp stands 32 px tall on its post, its foot at the anchor; a cot and a refectory board lie flat, each anchored at its middle. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."
+  "notes": "The town's placeholders, until the art steps draw them: a lamp stands 32 px tall on its post, its foot at the anchor; a cot and a refectory board lie flat, each anchored at its middle; the chapel's engine stands 64 px tall, its foot at the anchor. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."
 }

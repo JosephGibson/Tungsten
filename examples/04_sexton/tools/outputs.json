@@ -52,12 +52,14 @@
     "entries": [
       "sprites.board",
       "sprites.cot",
+      "sprites.engine",
       "sprites.lamp"
     ],
     "files": [],
     "placeholders": [
       "assets/sprites/board.png",
       "assets/sprites/cot.png",
+      "assets/sprites/engine.png",
       "assets/sprites/lamp.png"
     ]
   }

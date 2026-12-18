@@ -18,8 +18,8 @@ use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Facing, Hold, Mind, Navigator, SmartObject, carried_by, carry, meeting_of};
 
 use super::{
-    app, at, centre, harness, harness_of, home, live, player_entity, room, skip_to, start,
-    step_until, to_site,
+    app, at, centre, harness, harness_of, home, live, player_entity, room, start, step_until,
+    time_at, to_site,
 };
 
 /// The hold the carry probes use: beside him and a little up the ground,
@@ -247,9 +247,13 @@ fn the_dead_he_carries_from_the_site_reach_town() {
 fn a_townsperson_chooses_the_sextons_meet_advert() {
     let mut harness = harness();
     start(&mut harness);
-    skip_to(&mut harness, 1, 20.5);
+    // A skip ends every activity, so the person's next choice is a fresh
+    // one, made where the probe stands the two.
+    let until = time_at(&harness, 1, 20.5);
+    tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
     let sexton = player_entity(&harness);
     let person = named(harness.world(), &format!("{TOWN}.person_1"));
+    assert_eq!(choice(harness.world(), person), (None, None));
     // Its needs full, so no board and no cot calls it.
     for need in ["food", "rest"] {
         assert!(add_delta(harness.world_mut(), person, need, 1.0));

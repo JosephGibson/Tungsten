@@ -1,0 +1,5 @@
+{
+  "components": {
+    "space": { "shape": { "place": "town.chapel" }, "stats": { "hymn": 0 } }
+  }
+}

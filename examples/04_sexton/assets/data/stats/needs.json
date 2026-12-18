@@ -39,7 +39,11 @@
   },
   "rest_rate": { "min": -5, "max": 5 },
   "mood": { "min": 0, "max": 1, "toward": { "target": "mood_target", "up": 0.1, "down": 0.05 } },
-  "mood_target": { "min": 0, "max": 1 },
+  "mood_target": {
+    "min": 0,
+    "max": 1,
+    "lines": [{ "modifier": { "add": { "from": "heard", "curve": [[0, 0], [1, 0.3]] } } }]
+  },
   "diligence": { "min": 0, "max": 1 },
   "weight": { "min": 0 },
   "meals": { "min": 0, "max": 60, "rate": "meal_rate" },

@@ -1,7 +1,7 @@
 //! The town's people: the roster's roll, the same people every run and
 //! through a save, the posts' counts and their vacancies, and a day,
-//! ticked whole, in which every person's needs are met while the Sexton,
-//! who eats and sleeps nothing, goes hungry.
+//! ticked whole, in which every person's needs are met and the engine
+//! never stops, while the Sexton, who eats and sleeps nothing, goes hungry.
 
 use std::collections::BTreeMap;
 
@@ -165,6 +165,7 @@ fn a_day_passes_with_every_persons_needs_met() {
         .collect();
     assert_eq!(town.len(), 15);
     let sexton = player_entity(&harness);
+    let engine = parish::engine(harness.world()).expect("the town's engine");
     let until = time_at(&harness, 2, 6.0);
     let mut slept = vec![false; town.len()];
     let mut ate = vec![false; town.len()];
@@ -174,6 +175,11 @@ fn a_day_passes_with_every_persons_needs_met() {
         harness.step(1);
         frames += 1;
         assert!(frames < 4_000, "the day never ended");
+        assert!(
+            !tagged(&harness, engine, parish::SILENT),
+            "the engine stops at {:?}",
+            sim_clock(&harness).calendar()
+        );
         for (i, &person) in town.iter().enumerate() {
             for need in ["need.starving", "need.spent"] {
                 assert!(

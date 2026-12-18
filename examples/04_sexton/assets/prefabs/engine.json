@@ -1,0 +1,49 @@
+{
+  "sprite": { "asset_id": "engine" },
+  "components": {
+    "tags": ["machine"],
+    "depth_sort": {},
+    "sim": {},
+    "stats": { "tallow": 4, "burn": -0.5, "condition": 1, "wear": -0.02 },
+    "contributes": {
+      "lines": [{ "stat": "hymn", "modifier": { "add": 1 }, "while": { "none": ["engine.silent"] } }]
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "feed",
+          "tags": ["advert.work", "activity.work", "job.stoker"],
+          "behaviour": "use",
+          "capacity": 2,
+          "hours": 2,
+          "work": { "stat": "tallow", "rate": 1.5 },
+          "when": { "stat": { "name": "tallow", "max": 8 } },
+          "spot": [[-28, 14], [28, 14]]
+        },
+        {
+          "id": "mend",
+          "tags": ["advert.work", "activity.work", "job.mender"],
+          "behaviour": "use",
+          "capacity": 2,
+          "hours": 2,
+          "work": { "stat": "condition", "rate": 0.25 },
+          "when": { "stat": { "name": "condition", "max": 0.9 } },
+          "spot": [[-44, -6], [44, -6]]
+        },
+        {
+          "id": "pray",
+          "tags": ["activity.rite"],
+          "behaviour": "use",
+          "capacity": 16,
+          "hours": 1,
+          "spot": [
+            [-36, 40], [-12, 40], [12, 40], [36, 40],
+            [-36, 64], [-12, 64], [12, 64], [36, 64],
+            [-36, 88], [-12, 88], [12, 88], [36, 88],
+            [-36, 112], [-12, 112], [12, 112], [36, 112]
+          ]
+        }
+      ]
+    }
+  }
+}

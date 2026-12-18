@@ -83,7 +83,9 @@ fn the_manifest_loads_every_data_file() {
     ] {
         assert!(*section, "the manifest lists {id}");
     }
-    for prefab in ["sexton", "person", "bench", "lamp", "cot", "board"] {
+    for prefab in [
+        "sexton", "person", "bench", "lamp", "cot", "board", "engine", "chapel",
+    ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
     let kinds: &[(&str, &[&str])] = &[
@@ -91,7 +93,7 @@ fn the_manifest_loads_every_data_file() {
         ("body_plans", &["humanoid"]),
         ("calendar", &["parish"]),
         ("parish", &["parish"]),
-        ("stats", &["needs"]),
+        ("stats", &["needs", "engine"]),
         ("curves", &["hunger", "tiredness"]),
         (
             "effects",

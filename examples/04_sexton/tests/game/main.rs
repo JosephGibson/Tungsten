@@ -8,6 +8,7 @@
 
 mod boot;
 mod clock;
+mod engine;
 mod fit;
 mod people;
 mod probes;

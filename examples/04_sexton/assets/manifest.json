@@ -140,6 +140,23 @@
         "derive": "bevel"
       },
       "path": "sprites/cot.png"
+    },
+    "engine": {
+      "anchor": [
+        24,
+        55
+      ],
+      "expect": {
+        "size": [
+          48,
+          64
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/engine.png"
     }
   },
   "fonts": {
@@ -275,6 +292,12 @@
     },
     "board": {
       "path": "prefabs/board.json"
+    },
+    "engine": {
+      "path": "prefabs/engine.json"
+    },
+    "chapel": {
+      "path": "prefabs/chapel.json"
     }
   },
   "tilesets": {
@@ -321,6 +344,9 @@
     "stats": {
       "needs": {
         "path": "data/stats/needs.json"
+      },
+      "engine": {
+        "path": "data/stats/engine.json"
       }
     },
     "curves": {
