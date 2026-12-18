@@ -1,13 +1,14 @@
 //! The seam between the shell and the game: the names the shell calls,
 //! which point at the town's gameplay, and `register`, which adds the kit,
-//! the sim, the shell, the areas driver and the game. `save.rs` holds the
-//! rest of it.
+//! the sim, the shell, the areas driver and the game's features. `save.rs`
+//! holds the rest of it.
 
 use tungsten::areas::AreasPlugin;
 use tungsten::kit::KitPlugins;
 use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
+use crate::features::parish::ParishPlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
@@ -46,6 +47,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(ShellPlugin::new(info));
     let scene = (SceneEntity { state_id: GAMEPLAY },);
     app.add_plugin(AreasPlugin::new(scene).origin(SITES_AT));
+    app.add_plugin(ParishPlugin);
     app.add_plugin(SextonPlugin);
     app.add_plugin(TripPlugin);
     app.set_boot_view(boot::view);

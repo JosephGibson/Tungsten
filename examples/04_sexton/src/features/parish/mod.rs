@@ -1,0 +1,94 @@
+//! The parish: the town's own data, the run's clock and the hour's light.
+//! The game's `parish` kind holds one entry, [`ENTRY`], the numbers and
+//! words a rename or a retune edits ([`Parish`]). The `calendar` entry
+//! `parish` runs the sim at 288 world seconds a game second, a day in five
+//! minutes, from the first day's 06:00, and gives no `ambient`:
+//! [`light::follow`] writes the ambient and the lamps by its hour (SX49).
+//!
+//! [`begin_run`] starts every run's clock again. The kit's sim clock steps
+//! on the title and between runs, and nothing in the kit resets it, so a
+//! run would start at whatever world time the title or the last run
+//! reached: a gap worked around here, in the roadmap's forced-change log.
+//! [`end_run`] puts the ambient back as the run leaves.
+
+pub mod components;
+pub mod light;
+
+use tungsten::Plugin;
+use tungsten::core::{AmbientLight, DataRegistry, Entity, Schedule, Stage, World, system};
+use tungsten::kit::KitRng;
+use tungsten::kit::sim::{SimClock, Space};
+
+pub use components::{HourLight, Parish};
+
+/// The game's data kind and its one entry's ID.
+pub const KIND: &str = "parish";
+pub const ENTRY: &str = "parish";
+
+/// The script probe that reads the hour and its light.
+pub const PROBE: &str = "parish";
+
+/// [`light::follow`]'s name in the schedule.
+pub const LIGHT: &str = "parish_light";
+
+/// The tag a lamp's prefab carries.
+pub const LAMP: &str = "lamp";
+
+/// Registers the `parish` kind, before the manifest loads its entry, and
+/// adds [`light::follow`] to the frame's update and the [`PROBE`] probe.
+pub struct ParishPlugin;
+
+impl Plugin for ParishPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        world.register_data_kind::<Parish>(KIND);
+        schedule.add(Stage::Update, system(LIGHT, light::follow));
+        world.add_script_probe(
+            PROBE,
+            "The parish's hour and light: `{hour, ambient: [r, g, b], lamps_lit}`, the hour of the day by the run's clock, the ambient written for it and the lamps with an intensity above 0.",
+            light::probe,
+        );
+    }
+}
+
+/// The parish's entry, once the manifest has loaded.
+#[must_use]
+pub fn data(world: &World) -> Option<&Parish> {
+    world
+        .get_resource::<DataRegistry>()
+        .and_then(|data| data.get::<Parish>(ENTRY))
+}
+
+/// Starts a run's clock, first in gameplay's entry: a sim clock not yet
+/// started, which its first step sets to the calendar's start, and the
+/// kit's random stream, both on the parish's seed. A continue's restore
+/// then puts the save's clock and stream over them; a save that does not
+/// load leaves these. The kit's outdoors holder, which no run owns, goes
+/// too: its events are stamped at the world time the title or the last run
+/// reached, and the sim's next pass makes a fresh one on this clock.
+/// Nothing may settle a sim holder between this and the clock's first
+/// step: an unstarted clock reads world time 0, and the holder would age
+/// by the hours to the calendar's start.
+pub fn begin_run(world: &mut World) {
+    let seed = data(world).map_or(0, |parish| parish.seed);
+    let mut clock = SimClock::new();
+    clock.reseed(seed);
+    world.insert_resource(clock);
+    if let Some(rng) = world.get_resource_mut::<KitRng>() {
+        rng.reseed(seed);
+    }
+    let outdoors: Vec<Entity> = world
+        .query::<(Entity, &Space)>()
+        .filter(|(_, space)| space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in outdoors {
+        world.despawn(entity);
+    }
+}
+
+/// Ends a run's light, in gameplay's exit: the ambient back at the
+/// engine's default, since [`light::follow`] writes it only while a run is
+/// live.
+pub fn end_run(world: &mut World) {
+    world.insert_resource(AmbientLight::default());
+}

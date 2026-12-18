@@ -1,0 +1,8 @@
+{
+  "assets": {
+    "sprites": {
+      "lamp": { "path": "sprites/lamp.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [8, 31], "expect": { "size": [16, 32] } }
+    }
+  },
+  "notes": "The town's placeholders, until the art steps draw them: a lamp stands 32 px tall on its post, its foot at the anchor. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."
+}

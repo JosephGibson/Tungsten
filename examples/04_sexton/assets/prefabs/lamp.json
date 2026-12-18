@@ -1,0 +1,8 @@
+{
+  "sprite": { "asset_id": "lamp" },
+  "components": {
+    "tags": ["lamp"],
+    "depth_sort": {},
+    "light": { "kind": "point", "radius": 160, "color": [1.0, 0.78, 0.5], "intensity": 0 }
+  }
+}

@@ -16,7 +16,10 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/person.png"
+      "path": "sprites/person.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
     },
     "sexton": {
       "anchor": [
@@ -30,7 +33,10 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/sexton.png"
+      "path": "sprites/sexton.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
     },
     "site_ground": {
       "expect": {
@@ -40,7 +46,10 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/site_ground.png"
+      "path": "sprites/site_ground.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
     },
     "site_wall": {
       "expect": {
@@ -50,7 +59,10 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/site_wall.png"
+      "path": "sprites/site_wall.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
     },
     "town_ground": {
       "expect": {
@@ -60,7 +72,10 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/town_ground.png"
+      "path": "sprites/town_ground.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
     },
     "town_wall": {
       "expect": {
@@ -70,7 +85,27 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/town_wall.png"
+      "path": "sprites/town_wall.png",
+      "normal_map": {
+        "derive": "bevel"
+      }
+    },
+    "lamp": {
+      "anchor": [
+        8,
+        31
+      ],
+      "expect": {
+        "size": [
+          16,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/lamp.png"
     }
   },
   "fonts": {
@@ -197,6 +232,9 @@
     },
     "remains": {
       "path": "prefabs/remains.json"
+    },
+    "lamp": {
+      "path": "prefabs/lamp.json"
     }
   },
   "tilesets": {
@@ -223,6 +261,16 @@
     "tags": {
       "game": {
         "path": "data/tags.json"
+      }
+    },
+    "calendar": {
+      "parish": {
+        "path": "data/calendar/parish.json"
+      }
+    },
+    "parish": {
+      "parish": {
+        "path": "data/parish/parish.json"
       }
     },
     "body_plans": {

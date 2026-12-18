@@ -47,5 +47,14 @@
       "assets/sounds/ui_select.wav"
     ],
     "placeholders": []
+  },
+  "town": {
+    "entries": [
+      "sprites.lamp"
+    ],
+    "files": [],
+    "placeholders": [
+      "assets/sprites/lamp.png"
+    ]
   }
 }

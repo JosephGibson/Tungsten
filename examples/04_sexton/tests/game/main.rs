@@ -2,10 +2,12 @@
 //! window or renderer, the frames stepped one call at a time. `skeleton`
 //! holds the town, the Sexton and his movement, `trip` the way to the site
 //! and back with its saves, `probes` the roadmap's premises on the game's
-//! own data, `fit` every screen at six windows and the scale extremes,
-//! `screens` the shell's screen files and `boot` the boot splash.
+//! own data, `clock` the run's clock and the hour's light, `fit` every
+//! screen at six windows and the scale extremes, `screens` the shell's
+//! screen files and `boot` the boot splash.
 
 mod boot;
+mod clock;
 mod fit;
 mod probes;
 mod screens;
@@ -24,6 +26,7 @@ use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::save::Value;
 use tungsten::core::script::ScriptHooks;
 use tungsten::core::{Config, Entity, Position, UserFolder, Vec2, World};
+use tungsten::kit::sim::{SimClock, SkipReason};
 use tungsten::testing::UiHarness;
 use tungsten::{App, StateId};
 
@@ -227,4 +230,33 @@ pub fn step_until(
         }
     }
     panic!("{what}: not within {frames} frames");
+}
+
+/// The run's clock.
+pub fn sim_clock(harness: &UiHarness) -> &SimClock {
+    harness.world().resource::<SimClock>()
+}
+
+/// The world time of `hour` on `day`, by the calendar the clock runs on,
+/// counted from its own start, so no test spells a world millisecond.
+pub fn time_at(harness: &UiHarness, day: u32, hour: f64) -> u64 {
+    let calendar = sim_clock(harness).calendar_in_use();
+    let start = calendar.read(calendar.start_ms());
+    let day_ms = calendar.day_ms() as f64;
+    let days = f64::from(day) - f64::from(start.day);
+    let hours = (hour - start.hour) / f64::from(calendar.hours_per_day());
+    (calendar.start_ms() as f64 + (days + hours) * day_ms).round() as u64
+}
+
+/// Skips the run's world time to `hour` on `day`, watching no one, as the
+/// game's own skip does, then steps a frame, so the frame's systems have
+/// read the hour.
+pub fn skip_to(harness: &mut UiHarness, day: u32, hour: f64) {
+    let until = time_at(harness, day, hour);
+    let skipped = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+    assert_eq!(
+        (skipped.reached, skipped.reason),
+        (until, SkipReason::Until)
+    );
+    harness.step(1);
 }

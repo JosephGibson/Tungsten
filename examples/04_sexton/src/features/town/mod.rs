@@ -3,7 +3,8 @@
 //! out, its 15 people standing as its objects, owned by it and saved with
 //! it, and the floors table the game's World keeps, which no other room
 //! gives ([`floors_check`]). Its gameplay state, [`GameplayState`], spawns
-//! the town and the Sexton for a run, fresh or from a save, holds the game
+//! the town and the Sexton for a run, fresh or from a save, on a clock the
+//! parish starts again for each ([`parish::begin_run`]), holds the game
 //! clock while a screen covers it and opens game over when he dies.
 
 pub mod components;
@@ -13,10 +14,12 @@ use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveState, Saved, restore_world};
 use tungsten::core::{CameraController, Entity, Position, Vec2, With, World};
 use tungsten::kit::Health;
+use tungsten::kit::sim::SimState;
 use tungsten::{GameState, SceneEntity, StateContext, StateId, StateStack};
 
 pub use components::Town;
 
+use crate::features::parish;
 use crate::features::sexton::{self, Sexton};
 use crate::features::trip::{self, Trip};
 use crate::game::GAMEPLAY;
@@ -152,6 +155,8 @@ impl GameState for GameplayState {
         if let Err(problem) = floors_check(world) {
             log::warn!("The rooms break the floors rule: {problem}");
         }
+        // Before anything spawns: the run's clock, not the title's.
+        parish::begin_run(world);
         world.insert_resource(Trip::default());
         let town = spawn(world);
         let sexton = sexton::spawn(world, town.start, start.difficulty);
@@ -172,12 +177,25 @@ impl GameState for GameplayState {
     fn on_exit(&mut self, ctx: &mut StateContext) {
         // The next run spawns its own rooms, which a live one would refuse.
         trip::despawn_rooms(ctx.world);
+        parish::end_run(ctx.world);
         // Its entities, despawned at the frame's flush after the next run
         // has entered, hold no save identity meanwhile: the global Sexton's
         // would meet the next run's.
         let saved: Vec<Entity> = ctx.world.query_filtered::<Entity, With<Saved>>().collect();
         for entity in saved {
             ctx.world.remove_component::<Saved>(entity);
+        }
+        // Nor a sim state: that frame's step is the next run's clock's
+        // first, at a world time before theirs. The kit's own holders, the
+        // outdoors, are not gameplay's and stay.
+        let holders: Vec<Entity> = ctx
+            .world
+            .query_filtered::<(Entity, &SceneEntity), With<SimState>>()
+            .filter(|(_, owner)| owner.state_id == GAMEPLAY)
+            .map(|(entity, _)| entity)
+            .collect();
+        for entity in holders {
+            ctx.world.remove_component::<SimState>(entity);
         }
     }
 

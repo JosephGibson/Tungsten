@@ -1,0 +1,11 @@
+{
+  "ratio": 288,
+  "start": { "day": 1, "hour": 6 },
+  "seasons": [{ "name": "ashfall", "days": 30, "daylight": [6, 19] }],
+  "phases": [
+    { "name": "dawn", "at": 5 },
+    { "name": "day", "at": 7 },
+    { "name": "dusk", "at": 18 },
+    { "name": "night", "at": 20 }
+  ]
+}
