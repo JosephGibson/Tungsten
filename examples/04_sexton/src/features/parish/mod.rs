@@ -23,7 +23,7 @@ use tungsten::core::{
 use tungsten::kit::sim::{BandCrossed, SimClock, Space};
 use tungsten::kit::{Effect, KitRng, Tags};
 
-pub use components::{HourLight, Names, Parish, Sleep, Traits};
+pub use components::{HourLight, HudRow, HudWords, Names, Parish, Sleep, Traits};
 
 /// The game's data kind and its one entry's ID.
 pub const KIND: &str = "parish";

@@ -24,5 +24,26 @@
     "exclusive": [["diligent", "idle"], ["devout", "sour"]]
   },
   "posts": { "stoker": 5, "mender": 4, "cook": 6 },
-  "sleep": { "from": 20, "to": 5, "wake": 6 }
+  "sleep": { "from": 20, "to": 5, "wake": 6 },
+  "hud": {
+    "food": { "label": "Hunger", "max": 1 },
+    "rest": { "label": "Rest", "max": 1 },
+    "mood": { "label": "Spirit", "max": 1 },
+    "words": {
+      "at": "at",
+      "until": "until",
+      "rising": "rising to",
+      "falling": "falling to",
+      "steady": "steady",
+      "food.0": "hungry",
+      "food.1": "starving",
+      "rest.0": "tired",
+      "rest.1": "spent",
+      "eating": "eating",
+      "sleeping": "sleeping",
+      "band:food:below": "hunger",
+      "band:rest:below": "weariness",
+      "line:mood_target": "the hymn"
+    }
+  }
 }

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "frames": 920,
+  "resolution": [1280, 720],
+  "steps": [
+    { "frame": 2, "action": "start_run" },
+    { "frame": 60, "assert": { "probe": "sim_time", "path": "/day", "op": "==", "value": 1 } },
+    { "frame": 60, "assert": { "probe": "sim_time", "path": "/hour", "op": "~=", "value": 6.0, "tolerance": 0.2 } },
+    { "frame": 60, "cursor": { "world": [444, 390] } },
+    { "frame": 61, "press": "move_to" },
+    { "frame": 62, "release": "move_to" },
+    { "frame": 330, "assert": { "probe": "sexton", "path": "/position", "op": "~=", "value": [444, 390], "tolerance": 8 } },
+    { "frame": 330, "press": "interact" },
+    { "frame": 331, "release": "interact" },
+    { "frame": 340, "assert": { "probe": "sexton", "path": "/using", "op": "==", "value": "feed" } },
+    { "frame": 350, "action": "sim_skip", "args": { "until": 63000000 } },
+    { "frame": 352, "assert": { "probe": "sim_time", "path": "/hour", "op": "~=", "value": 17.5, "tolerance": 0.1 } },
+    { "frame": 353, "action": "sim_speed", "args": { "speed": 8 } },
+    { "frame": 610, "action": "sim_speed", "args": { "speed": 1 } },
+    { "frame": 620, "assert": { "probe": "sim_time", "path": "/phase", "op": "==", "value": "night" } },
+    { "frame": 620, "assert": { "probe": "sim_time", "path": "/hour", "op": "~=", "value": 20.25, "tolerance": 0.15 } },
+    { "frame": 620, "assert": { "probe": "parish", "path": "/lamps_lit", "op": "==", "value": 6 } },
+    { "frame": 620, "cursor": { "world": [488, 884] } },
+    { "frame": 621, "press": "move_to" },
+    { "frame": 622, "release": "move_to" },
+    { "frame": 890, "assert": { "probe": "sexton", "path": "/position", "op": "~=", "value": [488, 884], "tolerance": 8 } },
+    { "frame": 890, "press": "interact" },
+    { "frame": 891, "release": "interact" },
+    { "frame": 910, "assert": { "probe": "sim_time", "path": "/day", "op": "==", "value": 2 } },
+    { "frame": 910, "assert": { "probe": "sim_time", "path": "/hour", "op": "~=", "value": 6.0, "tolerance": 0.1 } },
+    { "frame": 910, "assert": { "probe": "sexton", "path": "/using", "op": "==", "value": null } }
+  ]
+}

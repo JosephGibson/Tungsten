@@ -4,7 +4,8 @@
 //! and back with its saves, `probes` the roadmap's premises on the game's
 //! own data, `clock` the run's clock and the hour's light, `people` the
 //! roster and its day, `engine` the chapel's engine and his press on it,
-//! `night` his sleep as a skip and a slept night beside a ticked one, `fit` every
+//! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
+//! the HUD of his needs, `fit` every
 //! screen at six windows and the scale extremes, `screens` the shell's
 //! screen files and `boot` the boot splash.
 
@@ -12,6 +13,7 @@ mod boot;
 mod clock;
 mod engine;
 mod fit;
+mod hud;
 mod night;
 mod people;
 mod probes;

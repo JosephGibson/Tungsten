@@ -23,6 +23,39 @@ pub struct Parish {
     pub posts: BTreeMap<String, u32>,
     /// The Sexton's night.
     pub sleep: Sleep,
+    /// The HUD's labels and words.
+    pub hud: HudWords,
+}
+
+/// The HUD's words: a row for each of his needs, and the words its lines
+/// use, by what they name: `at`, `until`, `rising`, `falling` and
+/// `steady`; a band as `<stat>.<index>`; a cause by its effect's ID, its
+/// line's source, or `line:<stat>` for a line the stat declares. A name
+/// with no word shows as itself.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HudWords {
+    pub food: HudRow,
+    pub rest: HudRow,
+    pub mood: HudRow,
+    pub words: BTreeMap<String, String>,
+}
+
+impl HudWords {
+    /// The word for `name`, or `name` itself.
+    #[must_use]
+    pub fn word<'a>(&'a self, name: &'a str) -> &'a str {
+        self.words.get(name).map_or(name, String::as_str)
+    }
+}
+
+/// One of the HUD's rows: its label, and the value its meter is full at,
+/// the stat's own maximum, which the kit gives a game no read of.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HudRow {
+    pub label: String,
+    pub max: f64,
 }
 
 /// The Sexton's night: the hours of the day, `from` to `to` past
