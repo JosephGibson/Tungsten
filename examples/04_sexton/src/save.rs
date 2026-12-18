@@ -1,73 +1,60 @@
 //! What a save holds, part of the seam the shell calls: [`SaveGame`], how
 //! a live run becomes one ([`capture`]) and the slot row's one line
-//! ([`summary`]). The run is a `WorldSave`: the entities gameplay names,
-//! their changes and the spawns they made, with the resources, captured and
-//! restored in one call each. A new game names its entities, registers its
-//! own components (`App::register_saved`), bumps the schema and writes
-//! `migrate_step` over `tungsten::core::save::Value` (`serde_json`'s,
-//! re-exported); count on from the sample's schema 5, so a save the
-//! sample wrote while you tried it reads as an older version's, never as
-//! a newer version's.
+//! ([`summary`]). The run is a `WorldSave`: the entities gameplay names
+//! (the Sexton globally, each room's objects in its room's area), their
+//! changes and the spawns they made, with the resources, captured and
+//! restored in one call each, and `room`, the room the Sexton stood in,
+//! which a continue starts. A change of shape bumps the schema and
+//! writes `migrate_step` over `tungsten::core::save::Value` (`serde_json`'s,
+//! re-exported).
 
 use serde::{Deserialize, Serialize};
 use tungsten::core::save::{WorldSave, capture_world};
-use tungsten::core::{SaveData, World};
-use tungsten::kit::{Counters, Health};
+use tungsten::core::{Position, SaveData, World};
+use tungsten::kit::Health;
 
-use crate::sample::{GEM_STARTS, SampleRun};
+use crate::features::sexton;
+use crate::features::town::TOWN;
+use crate::features::trip::Trip;
 use crate::shell::{self, RunMeta};
 
-/// A save: the shell's run data, the slot row's numbers and the run's
-/// World, whose spawners keep how long each fallen enemy has been down.
+/// A save: the shell's run data, the run's World and the room the Sexton
+/// was in.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveGame {
     pub meta: RunMeta,
-    pub health: Health,
-    /// The game's `gems` count.
-    pub gems: i64,
     pub world: WorldSave,
+    /// The room he stood in, `None` in town: a continue starts it.
+    pub room: Option<String>,
 }
 
 impl SaveData for SaveGame {
     /// Bump it when `SaveGame` changes shape, and add the step from the old
-    /// schema to `migrate_step`. The sample's schemas 1 to 3 held no World,
-    /// and 4 its own timers for the fallen enemies, which the kit's spawners
-    /// keep since; the default step refuses them, so they read as an older
+    /// schema to `migrate_step`. The template's sample wrote schemas 1 to 5,
+    /// so a save it wrote while the copy still ran it reads as an older
     /// version's.
-    const SCHEMA: u32 = 5;
+    const SCHEMA: u32 = 6;
 }
 
-/// The live run as a save; `None` with no run, no player or a dead one.
+/// The live run as a save; `None` with no run, no Sexton or a dead one.
+/// A room change in flight saves too: the room is the one he stands in.
 #[must_use]
 pub fn capture(world: &World) -> Option<SaveGame> {
     let meta = shell::run_meta(world)?;
-    let run = world.get_resource::<SampleRun>()?;
-    let health = world.get::<Health>(run.player)?.clone();
-    if health.is_dead() {
+    let sexton = sexton::entity(world)?;
+    if world.get::<Health>(sexton).is_none_or(Health::is_dead) {
         return None;
     }
-    let gems = world
-        .get_resource::<Counters>()
-        .map_or(0, |counters| counters.get("gems"));
+    let at = world.get::<Position>(sexton)?.0;
+    let room = world.get_resource::<Trip>()?.saved_room(at);
     let world = capture_world(world)
         .inspect_err(|err| log::warn!("The run was not saved: {err}"))
         .ok()?;
-    Some(SaveGame {
-        meta,
-        health,
-        gems,
-        world,
-    })
+    Some(SaveGame { meta, world, room })
 }
 
-/// A save's line on its slot row.
+/// A save's line on its slot row: where the Sexton was, by the room's ID.
 #[must_use]
 pub fn summary(save: &SaveGame) -> String {
-    format!(
-        "Gems {} / {} · Health {} / {}",
-        save.gems,
-        GEM_STARTS.len(),
-        save.health.current(),
-        save.health.max()
-    )
+    format!("In the {}", save.room.as_deref().unwrap_or(TOWN))
 }

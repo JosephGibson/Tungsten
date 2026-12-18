@@ -1,0 +1,12 @@
+{
+  "sites": {
+    "head": { "cover": 0.1 },
+    "torso": { "cover": 0.4 },
+    "arm.left": { "cover": 0.1 },
+    "arm.right": { "cover": 0.1 },
+    "leg.left": { "cover": 0.1 },
+    "leg.right": { "cover": 0.1 },
+    "foot.left": { "cover": 0.05 },
+    "foot.right": { "cover": 0.05 }
+  }
+}

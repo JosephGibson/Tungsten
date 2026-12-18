@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "cell": [32, 32],
+  "size": [48, 48],
+  "orientation": "isometric",
+  "tileset": "skeleton",
+  "floors": {
+    "above": "cut",
+    "base": ["world"],
+    "levels": [
+      { "floor": -1, "layers": ["world_b1"] },
+      { "floor": 1, "layers": ["world_1"] },
+      { "floor": 2, "layers": ["world_2"] },
+      { "floor": 3, "layers": ["world_3"] }
+    ]
+  },
+  "layers": [
+    { "name": "ground" },
+    { "name": "marks", "tint": [255, 255, 0, 255] },
+    { "name": "walls", "z": 0 },
+    { "name": "solid", "kind": "collision" }
+  ],
+  "shapes": [
+    { "id": "ground", "rect": [0, 0, 48, 48], "tile": "town_ground", "layers": ["ground"] },
+    { "id": "gate_ground", "rect": [45, 22, 2, 4], "tile": "town_ground", "layers": ["marks"] },
+    { "id": "north", "rect": [0, 0, 48, 1], "tile": "town_wall", "layers": ["walls", "solid"] },
+    { "id": "west", "rect": [0, 1, 1, 47], "tile": "town_wall", "layers": ["walls", "solid"] },
+    { "id": "east", "rect": [47, 1, 1, 47], "tile": "town_wall", "layers": ["walls", "solid"] },
+    { "id": "south", "rect": [1, 47, 46, 1], "tile": "town_wall", "layers": ["walls", "solid"] }
+  ],
+  "objects": [
+    { "id": "person_1", "prefab": "person", "at": [8.5, 8.5] },
+    { "id": "person_2", "prefab": "person", "at": [16.5, 8.5] },
+    { "id": "person_3", "prefab": "person", "at": [24.5, 8.5] },
+    { "id": "person_4", "prefab": "person", "at": [32.5, 8.5] },
+    { "id": "person_5", "prefab": "person", "at": [40.5, 8.5] },
+    { "id": "person_6", "prefab": "person", "at": [8.5, 16.5] },
+    { "id": "person_7", "prefab": "person", "at": [16.5, 16.5] },
+    { "id": "person_8", "prefab": "person", "at": [32.5, 16.5] },
+    { "id": "person_9", "prefab": "person", "at": [40.5, 16.5] },
+    { "id": "person_10", "prefab": "person", "at": [8.5, 32.5] },
+    { "id": "person_11", "prefab": "person", "at": [16.5, 32.5] },
+    { "id": "person_12", "prefab": "person", "at": [32.5, 32.5] },
+    { "id": "person_13", "prefab": "person", "at": [40.5, 32.5] },
+    { "id": "person_14", "prefab": "person", "at": [16.5, 40.5] },
+    { "id": "person_15", "prefab": "person", "at": [32.5, 40.5] }
+  ],
+  "places": [
+    { "id": "start", "point": [24, 24] },
+    { "id": "gate", "rect": [45, 22, 2, 4] },
+    { "id": "gate_return", "point": [43.5, 24] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tiles": [
+    { "sprite": "town_ground" },
+    { "sprite": "town_wall" },
+    { "sprite": "site_ground" },
+    { "sprite": "site_wall" }
+  ]
+}

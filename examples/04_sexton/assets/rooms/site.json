@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "cell": [32, 32],
+  "size": [24, 24],
+  "orientation": "isometric",
+  "tileset": "skeleton",
+  "layers": [
+    { "name": "ground" },
+    { "name": "marks", "tint": [255, 255, 0, 255] },
+    { "name": "walls", "z": 0 },
+    { "name": "solid", "kind": "collision" }
+  ],
+  "shapes": [
+    { "id": "ground", "rect": [0, 0, 24, 24], "tile": "site_ground", "layers": ["ground"] },
+    { "id": "exit_ground", "rect": [1, 10, 2, 4], "tile": "site_ground", "layers": ["marks"] },
+    { "id": "north", "rect": [0, 0, 24, 1], "tile": "site_wall", "layers": ["walls", "solid"] },
+    { "id": "west", "rect": [0, 1, 1, 23], "tile": "site_wall", "layers": ["walls", "solid"] },
+    { "id": "east", "rect": [23, 1, 1, 23], "tile": "site_wall", "layers": ["walls", "solid"] },
+    { "id": "south", "rect": [1, 23, 22, 1], "tile": "site_wall", "layers": ["walls", "solid"] }
+  ],
+  "places": [
+    { "id": "entry", "point": [5.5, 12] },
+    { "id": "exit", "rect": [1, 10, 2, 4] }
+  ]
+}

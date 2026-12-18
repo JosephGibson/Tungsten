@@ -1,0 +1,7 @@
+{
+  "sprite": { "asset_id": "person" },
+  "components": {
+    "tags": ["team.town"],
+    "depth_sort": {}
+  }
+}

@@ -1,5 +1,0 @@
-{
-  "components": {
-    "spawner": { "prefab": "enemy_patrol", "interval": 4, "alive": 1, "first": 0 }
-  }
-}

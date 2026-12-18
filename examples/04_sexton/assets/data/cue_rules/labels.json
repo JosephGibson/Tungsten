@@ -1,7 +1,0 @@
-[
-  {
-    "on": "damaged",
-    "flags": { "all": ["show.damage_numbers"] },
-    "do": [{ "label": { "font": "engine_mono" } }]
-  }
-]

@@ -1,27 +1,24 @@
 //! The game on the engine's headless harness, laid out after each frame: no
-//! window or renderer, the frames stepped one call at a time. `sample` holds
-//! the sample's gameplay, `shell` the shell's screens and run, `saves` the
-//! save seam and its screen, `settings` the tabbed settings, `keys` the
-//! keybindings, `fit` every screen at six windows and the scale extremes,
-//! `screens` the shell's screen files and `boot` the boot splash.
+//! window or renderer, the frames stepped one call at a time. `skeleton`
+//! holds the town, the Sexton and his movement, `trip` the way to the site
+//! and back with its saves, `fit` every screen at six windows and the scale
+//! extremes, `screens` the shell's screen files and `boot` the boot splash.
 
 mod boot;
 mod fit;
-mod keys;
-mod sample;
-mod saves;
 mod screens;
-mod script;
-mod settings;
-mod shell;
+mod skeleton;
+mod trip;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use example_04_sexton::features::sexton::{self, MOVE_TO};
+use example_04_sexton::features::trip::Trip;
 use example_04_sexton::game;
-use example_04_sexton::sample::SampleRun;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
-use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Velocity};
-use tungsten::kit::{Health, Source, Tags};
+use tungsten::core::save::Value;
+use tungsten::core::script::ScriptHooks;
+use tungsten::core::{Config, Entity, Position, UserFolder, Vec2};
 use tungsten::testing::UiHarness;
 use tungsten::{App, StateId};
 
@@ -80,11 +77,6 @@ pub fn user_folder(tag: &str) -> PathBuf {
     dir
 }
 
-/// A slot's file in `dir`'s saves.
-pub fn slot_file(dir: &Path, slot: &str) -> PathBuf {
-    dir.join("saves").join(format!("{slot}.json"))
-}
-
 /// The state on top.
 pub fn top(harness: &UiHarness) -> Option<StateId> {
     game_shell::top(harness.world())
@@ -109,16 +101,6 @@ pub fn tap(harness: &mut UiHarness, action: &str) {
     settle(harness);
 }
 
-/// Clicks the control named `name` on the front-most shown screen and steps
-/// the frame that routes the click.
-pub fn click(harness: &mut UiHarness, name: &str) {
-    let id = harness
-        .find(name)
-        .unwrap_or_else(|| panic!("no enabled control '{name}'"));
-    harness.click(id);
-    harness.step(1);
-}
-
 /// Focuses the control named `name` and activates it with `ui_accept`.
 pub fn press(harness: &mut UiHarness, name: &str) {
     let id = harness
@@ -128,79 +110,74 @@ pub fn press(harness: &mut UiHarness, name: &str) {
     tap(harness, "ui_accept");
 }
 
-/// Starts a run at `difficulty` as the title's New Game does, and steps
-/// into it through the curtain, returning once the curtain has lifted: the
-/// game clock has run through its fade out, about 0.14 s into the run.
-pub fn start_at(harness: &mut UiHarness, difficulty: Difficulty) {
-    game_shell::start_run(
-        harness.world_mut(),
-        RunStart {
-            difficulty,
-            save: None,
-        },
-        None,
-    );
+/// Starts a run as the shell's New Game, Continue, Load and Retry do, and
+/// steps into it through the curtain, returning once the curtain has
+/// lifted: the game clock has run through its fade out, about 0.14 s into
+/// the run.
+pub fn start_with(harness: &mut UiHarness, start: RunStart) {
+    game_shell::start_run(harness.world_mut(), start, None);
     settle(harness);
     assert_eq!(top(harness), Some(game::GAMEPLAY));
+}
+
+/// Starts a fresh run at `difficulty` as the title's New Game does.
+pub fn start_at(harness: &mut UiHarness, difficulty: Difficulty) {
+    let save = None;
+    start_with(harness, RunStart { difficulty, save });
 }
 
 pub fn start(harness: &mut UiHarness) {
     start_at(harness, Difficulty::Normal);
 }
 
-/// The player's drawn position.
-pub fn player(harness: &UiHarness) -> Option<[f32; 2]> {
+/// The run's Sexton, the player.
+pub fn player_entity(harness: &UiHarness) -> Entity {
+    sexton::entity(harness.world()).expect("a run is live")
+}
+
+/// His body's ground point: where the mover left it.
+pub fn at(harness: &UiHarness) -> Vec2 {
+    let sexton = player_entity(harness);
     harness
         .world()
-        .query::<(&Transform, &Tags)>()
-        .find(|(_, tags)| tags.has("team.player"))
-        .map(|(transform, _)| [transform.position.x, transform.position.y])
+        .get::<Position>(sexton)
+        .expect("the Sexton has a body")
+        .0
 }
 
-/// The player's body position: where the mover left it, which the drawn
-/// `Transform` trails by up to a step.
-pub fn player_position(harness: &UiHarness) -> Option<[f32; 2]> {
-    let player = harness.world().get_resource::<SampleRun>()?.player;
-    let at = harness.world().get::<Position>(player)?.0;
-    Some([at.x, at.y])
+/// The room the trip has him in, `None` in town.
+pub fn room(harness: &UiHarness) -> Option<String> {
+    harness.world().resource::<Trip>().room.clone()
 }
 
-/// Releases `action` and steps until the player's body stands still: the
-/// mover slows to a stop over a few steps.
-pub fn release_and_settle(harness: &mut UiHarness, action: &str) {
-    harness.harness_mut().release_action(action);
-    let player = player_entity(harness);
-    for _ in 0..30 {
+/// Reads the probe `name` with `args`, as a script's step does.
+pub fn probe(harness: &UiHarness, name: &str, args: Value) -> Value {
+    ScriptHooks::read_probe(harness.world(), name, &args)
+        .unwrap_or_else(|err| panic!("the `{name}` probe: {err}"))
+}
+
+/// Puts the cursor on the ground point `ground`, where core's `view` probe
+/// draws it through the game's camera, and taps [`MOVE_TO`]: a click.
+pub fn click_ground(harness: &mut UiHarness, ground: Vec2) {
+    let args = Value::from_iter([("at", vec![ground.x, ground.y])]);
+    let read = probe(harness, "view", args);
+    let axis = |i: usize| read["screen"][i].as_f64().expect("a screen point") as f32;
+    harness.harness_mut().set_cursor(axis(0), axis(1));
+    harness.tap_action(MOVE_TO);
+}
+
+/// Steps until `done` holds, at most `frames`; the frames it took.
+pub fn step_until(
+    harness: &mut UiHarness,
+    frames: u32,
+    what: &str,
+    mut done: impl FnMut(&UiHarness) -> bool,
+) -> u32 {
+    for frame in 1..=frames {
         harness.step(1);
-        let still = harness.world().get::<Velocity>(player);
-        if still.is_none_or(|velocity| velocity.0.length_squared() == 0.0) {
-            return;
+        if done(harness) {
+            return frame;
         }
     }
-    panic!("the player never stopped");
-}
-
-/// The run's player.
-pub fn player_entity(harness: &UiHarness) -> Entity {
-    harness
-        .world()
-        .get_resource::<SampleRun>()
-        .expect("a run is live")
-        .player
-}
-
-pub fn health(harness: &UiHarness, entity: Entity) -> (f32, f32) {
-    let health = harness.world().get::<Health>(entity).expect("a health");
-    (health.current(), health.max())
-}
-
-/// The standing enemy the spawner at `slot` of the sample's `ENEMIES`
-/// keeps: the one whose kit `Source` is that spawner.
-pub fn enemy(harness: &UiHarness, slot: usize) -> Option<Entity> {
-    let world = harness.world();
-    let spawner = world.get_resource::<SampleRun>()?.spawners[slot].1;
-    world
-        .query::<(Entity, &Source, &Health)>()
-        .find(|(_, source, health)| source.entity() == spawner && !health.is_dead())
-        .map(|(entity, ..)| entity)
+    panic!("{what}: not within {frames} frames");
 }

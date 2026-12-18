@@ -520,5 +520,6 @@ The concept left the first four to this plan.
 
 | # | Change | Forced by | Crate | Commit |
 | --- | --- | --- | --- | --- |
+| 1 | `worked around` (51 lines): the areas driver's `Areas::current` outlives a run, since only `leave` clears it and nothing resets it, so a run ended in the site leaves the next run's driver naming it. The game keeps where the Sexton is in its own `Trip`, owned by the gameplay state, set by `AreaChanged`'s `to` and a continue's `start`, and reads the save's room from it, by the side of `SITES_AT` he stands on while a landing's `AreaChanged` waits for the clock to run. The umbrella's smallest change: `areas` resets its `current` when the run's state goes, or a `reset` call | SX21 and SX44: a New Game, Retry or town load after a run left in the site | tungsten (`areas`) | `feat(sexton): a walking skeleton in an isometric town` |
 
 ## Follow-ups

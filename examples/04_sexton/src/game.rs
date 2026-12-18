@@ -1,24 +1,27 @@
 //! The seam between the shell and the game: the names the shell calls,
-//! which a new game edits to point at its own gameplay, and `register`, which
-//! adds the kit, the shell and the game. `save.rs` holds the rest of it.
+//! which point at the town's gameplay, and `register`, which adds the kit,
+//! the sim, the shell, the areas driver and the game. `save.rs` holds the
+//! rest of it.
 
+use tungsten::areas::AreasPlugin;
 use tungsten::kit::KitPlugins;
-use tungsten::{App, GameState, StateId};
+use tungsten::kit::sim::SimPlugins;
+use tungsten::{App, GameState, SceneEntity, StateId};
 
-use crate::sample::{GameplayState, SamplePlugin, max_health};
+use crate::features::sexton::{SextonPlugin, max_health};
+use crate::features::town::GameplayState;
+use crate::features::trip::{SITES_AT, TripPlugin};
 use crate::shell::{Difficulty, GameInfo, RunStart, ShellPlugin, boot};
 
 /// The game's manifest, relative to its folder.
 pub const MANIFEST: &str = "assets/manifest.json";
-/// The manifest's font for the game's text.
-pub const FONT: &str = "sans";
 
 /// The gameplay state's ID: pause opens over it, and losing focus pauses
 /// it.
 pub const GAMEPLAY: StateId = "gameplay";
 
 /// The state the shell puts on the stack for New Game, Continue, Load and
-/// Retry.
+/// Retry: the town's.
 #[must_use]
 pub fn gameplay(start: RunStart) -> impl GameState {
     GameplayState::new(start)
@@ -26,22 +29,24 @@ pub fn gameplay(start: RunStart) -> impl GameState {
 
 /// What `difficulty` changes, on its card in the New Game picker: short
 /// facts joined by " · ", each a line of its own under the difficulty's
-/// name and rank, as short as the sample's `8 health`, since three cards
-/// share a row, which `tests/game/fit.rs` checks at text 200 %.
+/// name and rank, as short as `8 health`, since three cards share a row,
+/// which `tests/game/fit.rs` checks at text 200 %.
 #[must_use]
 pub fn difficulty_note(difficulty: Difficulty) -> String {
     format!("{} health", max_health(difficulty))
 }
 
-/// Registers the game with `app`: the kit's plugins, the shell, then the
-/// sample, and the shell's boot splash. The kit runs everything the
-/// sample's prefabs compose: the player's eased movement, aim and shot,
-/// health, hit flash, knockback and camera, the bolt's flight and hit, the
-/// hazard's patrol, touch and slow, the dummy's mend, the gems' drift and
-/// count, and the pickups' heal and speed.
+/// Registers the game with `app`: the kit's plugins and the sim's, which
+/// the Sexton's `sim` and `body` need, the shell, the areas driver, whose
+/// rooms spawn at [`SITES_AT`] owned by gameplay, then the game's features,
+/// and the shell's boot splash.
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(KitPlugins::set());
+    app.add_plugins(SimPlugins::set());
     app.add_plugin(ShellPlugin::new(info));
-    app.add_plugin(SamplePlugin);
+    let scene = (SceneEntity { state_id: GAMEPLAY },);
+    app.add_plugin(AreasPlugin::new(scene).origin(SITES_AT));
+    app.add_plugin(SextonPlugin);
+    app.add_plugin(TripPlugin);
     app.set_boot_view(boot::view);
 }

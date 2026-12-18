@@ -1,4 +1,0 @@
-{
-  "duration": 4,
-  "modifiers": [{ "stat": "move_speed", "modifier": { "pct": 0.5 } }]
-}

@@ -3,7 +3,7 @@
 Everything is built from the toolkit's `synth` primitives, xorshift noise,
 one-pole filters and the loop renderer, with pulse, triangle and sine
 oscillators and exponential envelopes, so regeneration is byte-identical.
-Each sound is normalized to a -2 dBFS peak. The four music loops render one
+Each sound is normalized to a -2 dBFS peak. The three music loops render one
 bar past their end and fold that tail onto their start, so each repeats at
 its bar line without a click, and a loop whose seam jumps further than it
 does inside fails the run. It is the `sounds` family's builder
@@ -67,60 +67,6 @@ def ui_back():
     return finish(first + second, fade_in=0.001)
 
 
-def shoot():
-    """A zap: a pulse diving from 1.6 kHz to 220 Hz over a hiss."""
-    duration = 0.16
-    noise, low, high = Noise(0x2A99), LowPass(), LowPass()
-    samples, phase = [], 0.0
-    for i in range(int(duration * RATE)):
-        t = i / RATE
-        p = t / duration
-        phase += glide(1600, 220, p ** 0.6) / RATE
-        n = noise()
-        hiss = (low(n, 6000) - high(n, 1500)) * math.exp(-t / 0.03)
-        samples.append((pulse(phase, 0.3) * 0.7 + 0.6 * hiss) * math.exp(-t / 0.07))
-    return finish(samples, fade_in=0.001)
-
-
-def hit():
-    """A knock: a short pitch-dropping thump under a crack of noise."""
-    duration = 0.18
-    noise, low, high = Noise(0x417C), LowPass(), LowPass()
-    samples, phase = [], 0.0
-    for i in range(int(duration * RATE)):
-        t = i / RATE
-        n = noise()
-        crack = (low(n, 5200) - high(n, 1200)) * math.exp(-t / 0.018)
-        phase += glide(240, 70, min(1.0, t / 0.09)) / RATE
-        thump = math.sin(math.tau * phase) * min(1.0, t / 0.002) * math.exp(-t / 0.05)
-        samples.append(math.tanh(1.4 * (1.3 * crack + thump)))
-    return finish(samples, fade_in=0.0005)
-
-
-def pickup():
-    """A rising arpeggio, C6, E6, G6, C7, each a bright pulse."""
-    samples = []
-    for name in ('C6', 'E6', 'G6', 'C7'):
-        samples += blip(0.055, note(name), note(name), 0.125, 0.05, 0x9E70)
-    return finish(samples, fade_in=0.001, fade_out=0.03)
-
-
-def hurt():
-    """The player hurt: a dull crunch over a pulse grunt dropping from 330 to
-    90 Hz, lower and longer than `hit`."""
-    duration = 0.26
-    noise, low, high = Noise(0x4E27), LowPass(), LowPass()
-    samples, phase = [], 0.0
-    for i in range(int(duration * RATE)):
-        t = i / RATE
-        n = noise()
-        crunch = (low(n, 2200) - high(n, 300)) * math.exp(-t / 0.035)
-        phase += glide(330, 90, min(1.0, t / 0.16)) / RATE
-        grunt = (pulse(phase, 0.35) + math.sin(math.tau * phase)) * 0.5 * math.exp(-t / 0.09)
-        samples.append(math.tanh(1.8 * (1.1 * crunch + grunt)))
-    return finish(samples, fade_in=0.0005, fade_out=0.03)
-
-
 def game_over():
     """The game-over sting: a pulse line falling A4, F4, D4, G#3, then a low
     boom under an A minor chord in triangles that fades over a second."""
@@ -182,45 +128,6 @@ def hat(seed, level, decay, length=0.25):
         n = noise()
         out.append(level * (n - low(n, 7500)) * math.exp(-t / decay))
     return out
-
-
-def music_run():
-    """An original four-bar chiptune at 140 BPM in A minor: a pulse lead, a
-    pulse arpeggio, a triangle bass and noise drums over Am, F, C and G."""
-    beat = RATE * 60 // 140  # 9,450 samples
-    eighth = beat // 2
-    chords = [('A', 'C', 'E'), ('F', 'A', 'C'), ('C', 'E', 'G'), ('G', 'B', 'D')]
-    # The lead in eighths; '-' holds the note before, '.' rests.
-    lead = ('E5 - A5 G5 E5 - D5 E5 '
-            'C5 - F5 E5 C5 - A4 C5 '
-            'E5 - G5 E5 C5 - D5 E5 '
-            'D5 - B4 G4 B4 - D5 .')
-    events = melody(lead, eighth, lambda freq, held: tone(
-        freq, held * eighth / RATE - 0.02, lambda p: pulse(p, 0.25), 0.6, 0.32))
-    for bar, (root, third, fifth) in enumerate(chords):
-        bar_start = bar * 4 * beat
-        # The bass: root, root, octave, root, fifth, root, octave, fifth.
-        pattern = [root + '2', root + '2', root + '3', root + '2',
-                   fifth + '2', root + '2', root + '3', fifth + '2']
-        for step, name in enumerate(pattern):
-            voice = tone(note(name), eighth / RATE - 0.015, triangle, 0.5, 0.55)
-            events.append((bar_start + step * eighth, voice))
-        # The arpeggio in sixteenths, an octave over the bass's top.
-        arp = [root + '4', third + '4', fifth + '4', third + '4'] * 4
-        for step, name in enumerate(arp):
-            voice = tone(note(name), eighth / 2 / RATE - 0.01,
-                         lambda p: pulse(p, 0.5), 0.08, 0.11)
-            events.append((bar_start + step * eighth // 2, voice))
-        # The drums: kicks on one and three, snares on two and four, hats on
-        # every off-beat eighth.
-        for quarter in range(4):
-            start = bar_start + quarter * beat
-            if quarter in (0, 2):
-                events.append((start, kick(0x7E01 + quarter, 0.8)))
-            else:
-                events.append((start, snare(0x5A01 + quarter, 0.45, 0.07)))
-            events.append((start + eighth, hat(0x4A71 + quarter, 0.22, 0.02, 0.06)))
-    return render_loop(4, beat, events)
 
 
 def music_pause():
@@ -314,7 +221,6 @@ def music_over():
 
 LOOPS = {
     'music_title.wav': 16 * (RATE * 60 // 112),
-    'music_run.wav': 16 * (RATE * 60 // 140),
     'music_pause.wav': 8 * (RATE * 60 // 105),
     'music_over.wav': 8 * (RATE * 60 // 72),
 }
@@ -326,13 +232,8 @@ def build_sounds():
         'ui_move.wav': ui_move(),
         'ui_select.wav': ui_select(),
         'ui_back.wav': ui_back(),
-        'shoot.wav': shoot(),
-        'hit.wav': hit(),
-        'pickup.wav': pickup(),
-        'hurt.wav': hurt(),
         'game_over.wav': game_over(),
         'music_title.wav': encode(music_title()),
-        'music_run.wav': encode(music_run()),
         'music_pause.wav': encode(music_pause()),
         'music_over.wav': encode(music_over()),
     }
