@@ -23,11 +23,15 @@
 //! space downstairs and then in the attic's alone; a save mid-climb loads
 //! and finishes the climb. Sexton's grey-box kit: a colonist at the keys
 //! eats at the larder by `use_advert` as a mind's use does, until its
-//! place is released.
+//! place is released; a sleeper's hunger is one `BandCrossed`, its time
+//! and lines the same ticked or skipped, read once by a cursor.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
-use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, TilemapRegistry};
+use tungsten_core::{
+    CameraController, CameraRig, DataRef, Entity, EventCursor, EventQueue, FixedRig, Plugin,
+    Schedule, TilemapRegistry, World, system,
+};
 use tungsten_render::SpriteInstance;
 
 use super::{
@@ -35,13 +39,13 @@ use super::{
     teleport,
 };
 use crate::kit::sim::{
-    Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, explain_rate, set_priority,
-    skip, start_storyteller,
+    BandCrossed, CrossedBand, Hauling, Priority, SimClock, SimState, SkipReason, Storyteller,
+    explain_rate, set_priority, skip, start_storyteller,
 };
 use crate::kit::{
-    ActionInput, Counters, EffectInstance, Effects, GroundItem, Intent, Inventory, KitPlugins,
-    Mind, Modifier, NavGoal, Navigator, Stats, Tags, TopDownMover, freshness, give, release_place,
-    reservation_of, rethink, use_advert, use_item,
+    ActionInput, Counters, EffectInstance, EffectRequest, Effects, GroundItem, Intent, Inventory,
+    KitPlugins, Mind, Modifier, NavGoal, Navigator, Phase, Stats, Tags, TopDownMover, freshness,
+    give, release_place, reservation_of, rethink, use_advert, use_item,
 };
 use crate::testing::Harness;
 
@@ -324,6 +328,115 @@ fn a_colonist_at_the_keys_eats_at_the_larder_as_a_mind_does() {
         assert_eq!(meals(&harness, larder), 4.0, "dt {dt}: not put back");
         harness.step(1);
         assert_eq!(eating(&harness, keyed), (Vec::new(), Vec::new()), "dt {dt}");
+    }
+}
+
+/// A recipe's reader of band crossings: the game's opt-in, and a system
+/// after the pass whose cursor keeps each crossing it reads.
+struct HearCrossings;
+
+/// The crossings [`HearCrossings`]' cursor read, in the order it read them.
+#[derive(Debug, Default)]
+struct Heard(Vec<BandCrossed>);
+
+impl Plugin for HearCrossings {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        world.register_event::<BandCrossed>();
+        world.insert_resource(Heard::default());
+        let mut cursor = EventCursor::<BandCrossed>::new();
+        let hear = system("recipe_crossings", move |world: &mut World| {
+            let read: Vec<BandCrossed> = cursor
+                .read(world.resource::<EventQueue<BandCrossed>>())
+                .cloned()
+                .collect();
+            world.resource_mut::<Heard>().0.extend(read);
+        });
+        schedule.add(tungsten_core::Stage::FixedUpdate, Phase::React.join(hear));
+    }
+}
+
+/// Sexton's grey-box kit: a colonist asleep, its food falling at half its
+/// rate, in two colonies from one seed, one ticked eight world hours and
+/// one skipping them with nobody watched. Its hunger is the same
+/// `BandCrossed` in both, its time, band and lines, and the reader's cursor
+/// reads the skip's once over the frames after it, at one fixed step a
+/// frame and at two.
+#[test]
+fn a_hunger_crossing_reads_once_alike_ticked_or_skipped() {
+    for dt in DTS {
+        let run = |skipped: bool| {
+            let mut harness = recipe(GENRE, KitPlugins::set().with(HearCrossings), dt);
+            let sleeper = colonist(&mut harness, [80.0, 120.0], 0.45);
+            harness.step(1);
+            EffectRequest::new(sleeper, DataRef::by_id("sleeping")).apply(harness.world_mut());
+            let serial = harness
+                .world()
+                .get::<Effects>(sleeper)
+                .unwrap()
+                .instances()
+                .find(|instance| instance.effect().id() == Some("sleeping"))
+                .map(EffectInstance::serial)
+                .unwrap();
+            let start = sim_now(&harness);
+            let food = sim_value(&harness, sleeper, "food");
+            if skipped {
+                skip(harness.world_mut(), start + 8 * HOUR, &[]).unwrap();
+                assert!(
+                    harness.world().resource::<Heard>().0.is_empty(),
+                    "dt {dt}: a skip sends none itself"
+                );
+            }
+            // To the same world time, and a few frames past it.
+            while sim_now(&harness) < start + 8 * HOUR {
+                harness.step(1);
+            }
+            harness.step(4);
+            let heard = harness.world().resource::<Heard>().0.clone();
+            (sleeper, serial, start, food, heard)
+        };
+        let (sleeper, serial, start, food, ticked) = run(false);
+        let (.., skipped) = run(true);
+        assert_eq!(ticked.len(), 1, "dt {dt}: {ticked:?}");
+        assert_eq!(skipped, ticked, "dt {dt}: read once, the same crossing");
+        let crossed = &ticked[0];
+        assert_eq!(
+            (
+                crossed.holder,
+                crossed.entered,
+                crossed.delta,
+                crossed.source
+            ),
+            (sleeper, true, None, None),
+            "dt {dt}"
+        );
+        assert!(
+            matches!(&crossed.band, CrossedBand::Stat { stat, index: 0 } if stat == "food"),
+            "dt {dt}: {:?}",
+            crossed.band
+        );
+        // Falling 0.03335 a world hour asleep, half its rate, from the
+        // 0.45 less a frame awake it lay down at: 0.3 some four and a half
+        // hours on, at its own world time whatever the frame's length.
+        let after = (crossed.at - start) as f64 / HOUR as f64;
+        let due = (food - 0.3) / 0.03335;
+        assert!(
+            (after - due).abs() < 0.01 && (4.4..4.5).contains(&after),
+            "dt {dt}: {after} hours against {due}"
+        );
+        let lines: Vec<(&str, &str, Modifier)> = crossed
+            .lines
+            .iter()
+            .map(|line| (line.stat.as_str(), line.source.as_str(), line.modifier))
+            .collect();
+        assert_eq!(
+            lines,
+            [(
+                "food_rate",
+                format!("effect#{serial}").as_str(),
+                Modifier::Pct(-0.5)
+            )],
+            "dt {dt}: sleeping's line on its rate"
+        );
     }
 }
 

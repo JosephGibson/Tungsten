@@ -3,7 +3,7 @@
 //! set's code makes around a holder's inputs: [`settle`] before it changes
 //! them, a mark after, [`add_delta`] for a write to a base the sim owns.
 
-use tungsten_core::{DataRef, Entity, Saved, World};
+use tungsten_core::{DataRef, Entity, EventQueue, Saved, World};
 
 use crate::chemistry::Output;
 use crate::damage::effects::{
@@ -14,13 +14,13 @@ use tungsten_core::DataRegistry;
 use tungsten_core::assets::data::DataStamp;
 
 use crate::foundation::curve::Curve;
-use crate::foundation::lines::{Line, Read, Scope};
+use crate::foundation::lines::{Line, Reach, Read, Scope};
 use crate::foundation::rng::keyed_unit;
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::{GrantRow, HeldSpan, Motion, NEVER, SimState, Span, StatusSpan};
 use crate::foundation::stats::{
-    Amount, Dynamic, Interrupt, LineAmount, LineKind, Source, StatBand, StatDecl, StatId, Stats,
-    declarations, value_f64,
+    Amount, Dynamic, Interrupt, LineAmount, LineKind, Modifier, Source, StatBand, StatDecl, StatId,
+    Stats, declarations, value_f64,
 };
 use crate::foundation::tags::Tags;
 use crate::sim::SimSettings;
@@ -177,6 +177,17 @@ pub(crate) struct SimRuntime {
     /// The round's world, which its events read in place of the weather's
     /// own (redo 9.2, KP6b).
     pub(crate) memo: RoundMemo,
+    /// The band crossings built since a pass last sent them
+    /// ([`BandCrossed`]), oldest first: unsaved, and empty while no game
+    /// registered the event.
+    pub(crate) crossings: Vec<BandCrossed>,
+    /// Each amount [`add_delta`] added to a stat at an event in process,
+    /// summed a stat, kept while the crossings are heard: what the stat's
+    /// next flip at that event names, which takes it out. The event in
+    /// process holds the ones from `delta_base` on, an event it nests in
+    /// those before; an event's leave with it.
+    pub(crate) deltas: Vec<(StatId, f64)>,
+    pub(crate) delta_base: usize,
 }
 
 /// A round's world (redo 9.2, KP6b): the world's tags at the round's time,
@@ -540,6 +551,15 @@ fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
     }
 }
 
+/// Whether the sim runs a part of `decl`: a dynamic, a source, a declared
+/// line or a band.
+fn runs(decl: &StatDecl) -> bool {
+    decl.dynamic.is_some()
+        || decl.from.is_some()
+        || !decl.lines.is_empty()
+        || !decl.bands.is_empty()
+}
+
 /// Builds the table again when the declarations changed since it was
 /// built. A table built under the registry's stamp is current, since the
 /// registry has not changed since; any other reads the fingerprint, and a
@@ -570,12 +590,8 @@ pub(crate) fn ensure_table(world: &mut World) {
     }
     let mut stats: Vec<Compiled> = Vec::new();
     for (name, decl) in declarations(world) {
-        let runs = decl.dynamic.is_some()
-            || decl.from.is_some()
-            || !decl.lines.is_empty()
-            || !decl.bands.is_empty();
         let id = StatId::of(name);
-        if !runs || stats.iter().any(|held| held.id == id) {
+        if !runs(decl) || stats.iter().any(|held| held.id == id) {
             continue;
         }
         stats.push(compile(world, name, decl));
@@ -915,6 +931,9 @@ fn run_event_into(
             held.span.x0 = (held.span.x0 + amount).clamp(held.span.min, held.span.max);
         }
     }
+    if let Some((id, amount)) = delta {
+        note_delta(world, id, amount);
+    }
     reconcile_statuses(world, entity, t);
     derive(world, entity, t);
     event_rest(world, entity, t, keeps, previous, batch);
@@ -929,7 +948,7 @@ pub(crate) fn event_rest(
     entity: Entity,
     t: u64,
     keeps: bool,
-    previous: Option<(Entity, u64)>,
+    previous: Entered,
     batch: Option<&mut Batch>,
 ) {
     // Only a declared line or a sim status's own can move a value after the
@@ -953,8 +972,12 @@ pub(crate) fn event_rest(
                 waits = true;
                 break;
             }
-            run_work(world, entity, &work);
-            run_flips(world, entity, t, &flips);
+            // The flips' crossings, read as the round found them: before
+            // the statuses' work and the flips' own move a line or land a
+            // delta.
+            let crossed = stat_crossings(world, entity, t, &flips);
+            run_work(world, entity, t, &work);
+            run_flips(world, entity, t, &flips, crossed);
             reconcile_statuses(world, entity, t);
             derive(world, entity, t);
             rounds += 1;
@@ -1109,23 +1132,44 @@ pub(crate) fn mark_at(world: &mut World, entity: Entity, t: u64) {
     }
 }
 
-/// Puts `entity` in process at `t`; the holder in process before, with its
-/// time.
-pub(crate) fn enter(world: &mut World, entity: Entity, t: u64) -> Option<(Entity, u64)> {
-    let runtime = world.get_resource_mut::<SimRuntime>()?;
-    let previous = runtime.in_process.map(|held| (held, runtime.at));
-    runtime.in_process = Some(entity);
-    runtime.at = t;
-    previous
+/// What [`enter`] took the place of, for [`event_rest`] to put back: the
+/// holder in process before, with its time, and where its event's deltas
+/// begin.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Entered {
+    before: Option<(Entity, u64)>,
+    deltas: usize,
 }
 
-/// Puts back the holder in process before.
-fn leave(world: &mut World, previous: Option<(Entity, u64)>) {
+/// Puts `entity` in process at `t`, its event's deltas beginning after the
+/// ones kept so far; what was in process before.
+pub(crate) fn enter(world: &mut World, entity: Entity, t: u64) -> Entered {
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return Entered {
+            before: None,
+            deltas: 0,
+        };
+    };
+    let entered = Entered {
+        before: runtime.in_process.map(|held| (held, runtime.at)),
+        deltas: runtime.delta_base,
+    };
+    runtime.in_process = Some(entity);
+    runtime.at = t;
+    runtime.delta_base = runtime.deltas.len();
+    entered
+}
+
+/// Puts back what was in process before an event, whose own deltas leave
+/// with it.
+fn leave(world: &mut World, entered: Entered) {
     if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
-        runtime.in_process = previous.map(|(entity, _)| entity);
-        if let Some((_, at)) = previous {
+        runtime.in_process = entered.before.map(|(entity, _)| entity);
+        if let Some((_, at)) = entered.before {
             runtime.at = at;
         }
+        runtime.deltas.truncate(runtime.delta_base);
+        runtime.delta_base = entered.deltas;
     }
 }
 
@@ -1253,10 +1297,10 @@ pub(crate) fn status_work_of(
     work
 }
 
-/// Runs `work` on `entity`: each end with its outputs, each band change
-/// with its exits (the highest first) and its enters (the lowest first),
-/// as sim outputs.
-fn run_work(world: &mut World, entity: Entity, work: &[Work]) {
+/// Runs `work` on `entity` at `t`: each end with its outputs, each band
+/// change with its exits (the highest first) and its enters (the lowest
+/// first), as sim outputs.
+fn run_work(world: &mut World, entity: Entity, t: u64, work: &[Work]) {
     for item in work {
         match *item {
             Work::End(serial) => {
@@ -1267,7 +1311,7 @@ fn run_work(world: &mut World, entity: Entity, work: &[Work]) {
                     .get::<Effects>(entity)
                     .and_then(|effects| effects.instances().find(|i| i.serial() == serial))
                     .map(|instance| instance.effect().clone());
-                let (left, entered) = sim_reach(world, entity, serial, reached);
+                let (left, entered) = sim_reach(world, entity, serial, reached, t);
                 let Some(effect) = effect else {
                     continue;
                 };
@@ -2023,8 +2067,15 @@ fn chain_source(name: &str, below: bool) -> String {
 
 /// Runs `flips` on `entity` at `t`: each band's membership, its tags, its
 /// chain's lines (the deepest held band's), its outputs as sim outputs and
-/// a `wake`'s record.
-fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) {
+/// a `wake`'s record; `crossed`, their crossings, kept for the pass to
+/// send.
+fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip], crossed: Vec<BandCrossed>) {
+    if !crossed.is_empty()
+        && world.has::<SimState>(entity)
+        && let Some(runtime) = world.get_resource_mut::<SimRuntime>()
+    {
+        runtime.crossings.extend(crossed);
+    }
     for flip in flips {
         let Some((name, bands)) = world
             .get_resource::<SimTable>()
@@ -2109,6 +2160,330 @@ fn drain_interrupts(world: &mut World) {
         && runtime.interrupts.is_empty()
     {
         runtime.interrupts = raised;
+    }
+}
+
+/// A holder entered or left a band: a dynamic or derived stat's, or a sim
+/// status's. An event a game opts into by registering it,
+/// `world.register_event::<BandCrossed>()`: [`SimPlugin`](super::SimPlugin)
+/// does not, and a World without its queue builds none.
+///
+/// Live play, a [`skip`](super::skip) and an area's catch-up build the same
+/// crossings, each at its own world time. [`SIM_PASS`] sends them at its
+/// end, oldest first: its own, and before them those a skip, a catch-up, a
+/// [`settle`], an [`add_delta`] or a status's end built since the pass
+/// before, which wait for it unsaved, however long no pass runs. A step's
+/// crossings come in the order the sim met them, a holder's in time order
+/// and a skip's in time order across holders; each carries its time, for a
+/// reader that needs another order. One is sent whether or not its holder
+/// still lives by then.
+///
+/// A restore drops the ones not yet sent, and a status it or a holder's
+/// leaving play ends quietly leaves its bands with none: a reader that
+/// keeps what each holder holds reads the World again after a restore.
+///
+/// A reader keeps an [`EventCursor`](tungsten_core::EventCursor) and reads
+/// each crossing once, wherever it runs; a reader without one, after the
+/// pass in the fixed step, reads a crossing again in the next frame's
+/// first fixed step.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{EventCursor, EventQueue, World};
+/// use tungsten_kit::sim::{BandCrossed, CrossedBand};
+///
+/// let mut world = World::new();
+/// world.register_event::<BandCrossed>();
+/// let mut cursor = EventCursor::<BandCrossed>::new();
+/// // In a system of the game's, each step:
+/// for crossed in cursor.read(world.resource::<EventQueue<BandCrossed>>()) {
+///     if let CrossedBand::Stat { stat, index } = &crossed.band {
+///         let way = if crossed.entered { "entered" } else { "left" };
+///         println!("{:?} {way} {stat}'s band {index} at {}", crossed.holder, crossed.at);
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct BandCrossed {
+    /// The holder.
+    pub holder: Entity,
+    /// The world time of the holder's event that found the crossing: the
+    /// time its value reached the level, or the time of the change that
+    /// took it there.
+    pub at: u64,
+    /// The band.
+    pub band: CrossedBand,
+    /// Whether the holder entered it; `false` when it left.
+    pub entered: bool,
+    /// The amount [`add_delta`] added to the stat at that event since the
+    /// stat's crossings before this one there, before its clamp, the sum
+    /// where several landed; `None` when the stat's motion carried it
+    /// across, and for a status's band.
+    pub delta: Option<f64>,
+    /// Each line in force at the crossing on the inputs of the motion that
+    /// carried the value: a dynamic stat's rate, target and step stats, a
+    /// derived stat's source stat, a status's `status_rate` on its holder,
+    /// read as the sim reads them there. The band's own lines, which the
+    /// crossing places or takes away, are among them only when it leaves.
+    pub lines: Vec<CrossingLine>,
+    /// A status's source entity, while it lives; `None` for a stat's band.
+    pub source: Option<Entity>,
+}
+
+/// The band of a [`BandCrossed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CrossedBand {
+    /// A stat's band.
+    Stat {
+        /// The stat (`food`).
+        stat: String,
+        /// The band's index among the stat's `bands`.
+        index: usize,
+    },
+    /// A sim status's band.
+    Status {
+        /// The status's `effects` entry ID; `None` for one written in
+        /// place.
+        effect: Option<String>,
+        /// Its instance's number on the holder.
+        serial: u64,
+        /// The band's index among the effect's `bands`.
+        index: usize,
+    },
+}
+
+/// A line in force at a [`BandCrossed`]: the input stat it is on, the
+/// source that placed it and its modifier.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct CrossingLine {
+    /// The input stat it is on (`food_rate`; `status_rate` for a status's).
+    pub stat: String,
+    /// The source key that placed it (`effect#3`, `band:rest:below`, or
+    /// `stat` for a declared line).
+    pub source: String,
+    /// Its kind and value, a line counted per a primary scaled as the read
+    /// took it.
+    pub modifier: Modifier,
+}
+
+/// Whether a game registered [`BandCrossed`]: while none has, no crossing
+/// is built and no delta kept.
+pub(crate) fn hears_crossings(world: &World) -> bool {
+    world.has_resource::<EventQueue<BandCrossed>>()
+}
+
+/// Keeps `amount` as added to the stat `id` of the holder in process at
+/// its event, summed with the ones the stat's next flip has yet to name,
+/// while the crossings are heard.
+fn note_delta(world: &mut World, id: StatId, amount: f64) {
+    if !hears_crossings(world) {
+        return;
+    }
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return;
+    };
+    let base = runtime.delta_base.min(runtime.deltas.len());
+    match runtime.deltas[base..]
+        .iter_mut()
+        .find(|(stat, _)| *stat == id)
+    {
+        Some((_, sum)) => *sum += amount,
+        None => runtime.deltas.push((id, amount)),
+    }
+}
+
+/// The stats `decl`'s motion reads, or a derived stat's source stat: the
+/// inputs a crossing lists the lines of.
+fn input_stats(decl: &StatDecl) -> [Option<&str>; 3] {
+    match (&decl.dynamic, &decl.from) {
+        (Some(Dynamic::Rate(rate)), _) => [Some(rate.as_str()), None, None],
+        (Some(Dynamic::Toward { target, up, down }), _) => {
+            [Some(target.as_str()), up.stat(), down.stat()]
+        }
+        (Some(Dynamic::Approach { target, rate }), _) => [Some(target.as_str()), rate.stat(), None],
+        (None, Some(source)) => [source.stat(), None, None],
+        (None, None) => [None; 3],
+    }
+}
+
+/// Pushes each line on `stat` that `read` takes, as a crossing lists it.
+pub(crate) fn lines_in_force(
+    stats: &Stats,
+    read: &Read<'_>,
+    stat: &str,
+    out: &mut Vec<CrossingLine>,
+) {
+    for line in stats.lines_on(stat) {
+        let taken = read.takes_source(line.source())
+            && line
+                .line()
+                .is_none_or(|kept| read.reach(kept) == Reach::Applies);
+        if taken {
+            out.push(CrossingLine {
+                stat: stat.to_owned(),
+                source: line.source().to_owned(),
+                modifier: line.modifier(),
+            });
+        }
+    }
+}
+
+/// The crossings of `flips` on `entity`, in process at `t`: each with the
+/// lines the sim's read of its inputs takes there and the delta that
+/// landed on its stat at this event since the stat's last flip, which the
+/// flip takes out. None while no game hears them.
+fn stat_crossings(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) -> Vec<BandCrossed> {
+    if flips.is_empty() || !hears_crossings(world) {
+        return Vec::new();
+    }
+    let crossed = read_crossings(world, entity, t, flips);
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+        // An event this one nests in keeps its own, before the base.
+        let base = runtime.delta_base;
+        let mut index = 0;
+        runtime.deltas.retain(|&(id, _)| {
+            let outer = index < base;
+            index += 1;
+            outer || !flips.iter().any(|flip| flip.id == id)
+        });
+    }
+    crossed
+}
+
+/// [`stat_crossings`]' read.
+fn read_crossings(world: &World, entity: Entity, t: u64, flips: &[Flip]) -> Vec<BandCrossed> {
+    let (Some(table), Some(stats)) = (world.get_resource::<SimTable>(), world.get::<Stats>(entity))
+    else {
+        return Vec::new();
+    };
+    // A sim read takes the holder's tags and the world's at its time.
+    let world_tags = crate::sim::weather::world_tags(world, t);
+    let context = crate::sim::weather::context_of(&world_tags);
+    let read = Read::new(&context).holder(world.get::<Tags>(entity));
+    let deltas = world
+        .get_resource::<SimRuntime>()
+        .map_or(&[][..], |runtime| {
+            &runtime.deltas[runtime.delta_base.min(runtime.deltas.len())..]
+        });
+    flips
+        .iter()
+        .filter_map(|flip| {
+            let compiled = table.find(flip.id)?;
+            // The declaration the table compiled: the first the sim runs.
+            let decl = declarations(world)
+                .find(|(name, decl)| *name == &*compiled.name && runs(decl))
+                .map(|(_, decl)| decl);
+            let mut lines = Vec::new();
+            for input in decl.map(input_stats).into_iter().flatten().flatten() {
+                lines_in_force(stats, &read, input, &mut lines);
+            }
+            Some(BandCrossed {
+                holder: entity,
+                at: t,
+                band: CrossedBand::Stat {
+                    stat: compiled.name.to_string(),
+                    index: flip.band,
+                },
+                entered: flip.enter,
+                delta: deltas
+                    .iter()
+                    .find(|&&(id, _)| id == flip.id)
+                    .map(|&(_, amount)| amount),
+                lines,
+                source: None,
+            })
+        })
+        .collect()
+}
+
+/// What moves a sim status, read before its bands move: its entry's ID,
+/// its source while it lives and the lines in force on its holder's
+/// `status_rate`.
+#[derive(Debug)]
+pub(crate) struct StatusCause {
+    pub(crate) effect: Option<String>,
+    pub(crate) source: Option<Entity>,
+    pub(crate) lines: Vec<CrossingLine>,
+}
+
+/// Keeps the crossings of `entity`'s sim status numbered `serial` for the
+/// next pass to send: each band of `left`, then each of `entered`, at
+/// `at`, or without one at the sim's time for the holder: its event's
+/// while it is in process and else now, never before its own last event,
+/// which abstract mode's stamp may be.
+pub(crate) fn status_crossed(
+    world: &mut World,
+    entity: Entity,
+    serial: u64,
+    at: Option<u64>,
+    cause: &StatusCause,
+    left: &[usize],
+    entered: &[usize],
+) {
+    let landed = || {
+        let at = time_for(world, entity)?;
+        let last = world.get::<SimState>(entity).map_or(0, last_event);
+        Some(at.max(last))
+    };
+    let Some(at) = at.or_else(landed) else {
+        return;
+    };
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return;
+    };
+    let bands = left
+        .iter()
+        .map(|&index| (index, false))
+        .chain(entered.iter().map(|&index| (index, true)));
+    for (index, entered) in bands {
+        runtime.crossings.push(BandCrossed {
+            holder: entity,
+            at,
+            band: CrossedBand::Status {
+                effect: cause.effect.clone(),
+                serial,
+                index,
+            },
+            entered,
+            delta: None,
+            lines: cause.lines.clone(),
+            source: cause.source,
+        });
+    }
+}
+
+/// Sends the crossings built since a pass last did, oldest first, the
+/// buffer's room kept.
+fn send_crossings(world: &mut World) {
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return;
+    };
+    if runtime.crossings.is_empty() {
+        return;
+    }
+    let mut crossings = std::mem::take(&mut runtime.crossings);
+    if let Some(queue) = world.get_resource_mut::<EventQueue<BandCrossed>>() {
+        queue.append(&mut crossings);
+    }
+    crossings.clear();
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>()
+        && runtime.crossings.is_empty()
+    {
+        runtime.crossings = crossings;
+    }
+}
+
+/// Drops the crossings not yet sent and the deltas kept: a restore's,
+/// whose World they belonged to is replaced.
+pub(crate) fn drop_crossings(world: &mut World) {
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+        runtime.crossings.clear();
+        runtime.deltas.clear();
+        runtime.delta_base = 0;
     }
 }
 
@@ -2662,6 +3037,7 @@ pub fn add_delta(world: &mut World, entity: Entity, stat: &str, amount: f64) -> 
             return false;
         };
         held.span.x0 = (held.span.x0 + amount).clamp(held.span.min, held.span.max);
+        note_delta(world, id, amount);
         return true;
     }
     let Some(now) = now_of(world) else {
@@ -2902,12 +3278,20 @@ pub(crate) const ROUND_CHUNK: usize = 16;
 pub(crate) const ROUND_MIN: usize = 64;
 
 impl Pass {
+    /// The step's pass: the holders due by now processed, then the band
+    /// crossings built since the pass before sent, oldest first, this
+    /// pass's own last ([`BandCrossed`]).
+    pub(crate) fn run(&mut self, world: &mut World) {
+        self.run_due(world);
+        send_crossings(world);
+    }
+
     /// Processes the holders due by now (§5.4): at most the budget a step,
     /// the oldest due first by due time and save order, and every holder
     /// due for longer than the horizon whatever the budget; in rounds, each
     /// round one event of each chosen holder in save order, until none is
     /// due. A World without a holder returns at once.
-    pub(crate) fn run(&mut self, world: &mut World) {
+    fn run_due(&mut self, world: &mut World) {
         if !world.has_any::<SimState>() {
             return;
         }

@@ -6,8 +6,8 @@ use tungsten_core::physics::{
     PhysicsConfig, PhysicsPlugin, Position, PrevPosition, RigidBodyBundle,
 };
 use tungsten_core::{
-    Bundle, Collider, CommandBuffer, DataRef, DataRegistry, EventQueue, Plugin, PrefabData,
-    PrefabRegistry, Schedule, Stage, TilemapRegistry, Time, Transform, Vec2,
+    Bundle, Collider, CommandBuffer, DataRef, DataRegistry, EventCursor, EventQueue, Plugin,
+    PrefabData, PrefabRegistry, Schedule, Stage, TilemapRegistry, Time, Transform, Vec2,
 };
 
 use crate::damage::effects::{
@@ -2172,5 +2172,467 @@ fn event_scratch_a_partition_at_the_budget_alone_fails_on_more_overdue_than_the_
     assert!(
         kinds.contains(&3),
         "a larger backlog passed first: {kinds:?}"
+    );
+}
+
+/// The crossings the queue holds, as a reader without a cursor meets them:
+/// those of the step just run, until the next step's flush.
+fn crossings(world: &World) -> Vec<BandCrossed> {
+    world
+        .resource::<EventQueue<BandCrossed>>()
+        .iter()
+        .cloned()
+        .collect()
+}
+
+/// A crossing's line on `stat` from `source`.
+fn line(stat: &str, source: &str, modifier: Modifier) -> CrossingLine {
+    CrossingLine {
+        stat: stat.to_owned(),
+        source: source.to_owned(),
+        modifier,
+    }
+}
+
+/// `stat`'s band `index`.
+fn stat_band(stat: &str, index: usize) -> CrossedBand {
+    CrossedBand::Stat {
+        stat: stat.to_owned(),
+        index,
+    }
+}
+
+/// Food with a band below 0.3, held to 0.4, whose line is on its own rate,
+/// and whose entry gives 0.75 mana; mana with a band at 0.9.
+fn declare_banded(world: &mut World) {
+    declare_more(
+        world,
+        "banded",
+        json!({
+            "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+                { "below": 0.3, "gap": 0.1, "grant": ["status.cold"],
+                  "lines": [{ "stat": "food_rate", "modifier": { "add": -1 } }],
+                  "enter": [{ "delta": { "stat": "mana", "amount": 0.75 } }] }
+            ] },
+            "mana": { "min": 0, "max": 1, "rate": "mana_rate", "bands": [{ "above": 0.9 }] }
+        }),
+    );
+}
+
+#[test]
+fn a_stat_bands_crossing_sends_one_event_with_its_time_and_lines() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    declare_banded(&mut world);
+    let asleep = TagFilter::new().all(["status.asleep"]);
+    let mut needs = stats(&[("food", 1.0), ("food_rate", -0.25)]);
+    needs.add_modifier("food_rate", "trait:glutton", Modifier::Add(-0.25));
+    needs.add_line(
+        "food_rate",
+        "trait:sleeper",
+        Line::new(Modifier::Pct(-0.5)).while_holder(asleep),
+    );
+    let entity = world.spawn_with((needs, SimState::new()));
+    step(&mut world, &mut schedule);
+    // 0.3 at 1.4 h, at 0.5 an hour: nothing before the crossing's time.
+    let enter = state(&world, entity).next_event().unwrap();
+    assert!(enter.abs_diff(14 * HOUR / 10) <= 1, "{enter}");
+    until(&mut world, &mut schedule, enter - 1_000);
+    assert_eq!(crossings(&world), []);
+    // One event at the crossing's own time, its motion's: the lines in
+    // force on its rate, without the line its filter kept out and without
+    // the band's own, which the crossing placed.
+    until(&mut world, &mut schedule, enter);
+    assert_eq!(
+        crossings(&world),
+        [BandCrossed {
+            holder: entity,
+            at: enter,
+            band: stat_band("food", 0),
+            entered: true,
+            delta: None,
+            lines: vec![line("food_rate", "trait:glutton", Modifier::Add(-0.25))],
+            source: None,
+        }]
+    );
+    assert_eq!(
+        world.get::<Stats>(entity).unwrap().get("food_rate"),
+        Some(-1.5),
+        "the band's line holds"
+    );
+    // The queue's window moves on: nothing is sent again.
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(crossings(&world), []);
+    // Fed, it rises and leaves past its gap: the band's line was in force
+    // at that crossing, which took it away.
+    world
+        .get_mut::<Stats>(entity)
+        .unwrap()
+        .add_modifier("food_rate", "meal", Modifier::Add(2.0));
+    changed(&mut world, entity);
+    step(&mut world, &mut schedule);
+    let leave = state(&world, entity).next_event().unwrap();
+    until(&mut world, &mut schedule, leave);
+    assert_eq!(
+        crossings(&world),
+        [BandCrossed {
+            holder: entity,
+            at: leave,
+            band: stat_band("food", 0),
+            entered: false,
+            delta: None,
+            lines: vec![
+                line("food_rate", "trait:glutton", Modifier::Add(-0.25)),
+                line("food_rate", "band:food:below", Modifier::Add(-1.0)),
+                line("food_rate", "meal", Modifier::Add(2.0)),
+            ],
+            source: None,
+        }]
+    );
+}
+
+#[test]
+fn a_sim_statuss_band_crossing_names_its_effect_and_serial() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    effect(
+        &mut world,
+        "glow",
+        json!({ "intensity": { "max": 1, "rate": 0.6 }, "bands": [
+            { "at": 0.5, "grant": ["status.cold"],
+              "lines": [{ "stat": "status_rate", "modifier": { "pct": -0.5 } }] },
+            { "at": 0.8, "grant": ["status.asleep"] }
+        ] }),
+    );
+    let lamp = world.spawn_with((Transform::default(),));
+    let mut needs = stats(&[("food", 1.0), ("food_rate", 0.0), ("status_rate", 1.0)]);
+    needs.add_modifier("status_rate", "trait:feverish", Modifier::Pct(1.0));
+    let entity = world.spawn_with((needs, SimState::new()));
+    step(&mut world, &mut schedule);
+    EffectRequest::new(entity, DataRef::by_id("glow"))
+        .with_amount(0.2)
+        .with_source(lamp)
+        .apply(&mut world);
+    let serial = serial_of(&world, entity, "glow").unwrap();
+    let applied = now(&world);
+    step(&mut world, &mut schedule);
+    assert_eq!(crossings(&world), [], "under its first band");
+    let band = |index: usize| CrossedBand::Status {
+        effect: Some("glow".to_owned()),
+        serial,
+        index,
+    };
+    // 0.2 rising 1.2 an hour, its rate doubled by its holder's
+    // `status_rate`: 0.5 a quarter hour on. Its lines are that stat's, the
+    // band's own not among them.
+    let first = state(&world, entity).next_event().unwrap();
+    assert!(first.abs_diff(applied + HOUR / 4) <= 1, "{first}");
+    until(&mut world, &mut schedule, first);
+    let feverish = line("status_rate", "trait:feverish", Modifier::Pct(1.0));
+    assert_eq!(
+        crossings(&world),
+        [BandCrossed {
+            holder: entity,
+            at: first,
+            band: band(0),
+            entered: true,
+            delta: None,
+            lines: vec![feverish.clone()],
+            source: Some(lamp),
+        }]
+    );
+    // The second band, the first's line now among those in force.
+    let second = state(&world, entity).next_event().unwrap();
+    until(&mut world, &mut schedule, second);
+    let sent = crossings(&world);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(
+        (sent[0].at, &sent[0].band, sent[0].entered),
+        (second, &band(1), true)
+    );
+    let banded = line(
+        "status_rate",
+        &format!("effect#{serial}.band"),
+        Modifier::Pct(-0.5),
+    );
+    assert_eq!(sent[0].lines, [feverish.clone(), banded]);
+    // Its source gone and its intensity taken under both: each band left,
+    // the highest first, at the change's time, no source on them. The
+    // second band holds no line, and its entry took the first's away.
+    world.despawn(lamp);
+    steps(&mut world, &mut schedule, 2);
+    let taken = now(&world);
+    crate::damage::effects::consume(&mut world, entity, &DataRef::by_id("glow"), 0.5, 0);
+    assert_eq!(crossings(&world), [], "sent by the next pass");
+    step(&mut world, &mut schedule);
+    let left: Vec<BandCrossed> = [1, 0]
+        .into_iter()
+        .map(|index| BandCrossed {
+            holder: entity,
+            at: taken,
+            band: band(index),
+            entered: false,
+            delta: None,
+            lines: vec![feverish.clone()],
+            source: None,
+        })
+        .collect();
+    assert_eq!(crossings(&world), left);
+}
+
+#[test]
+fn a_crossing_at_a_delta_names_its_amount() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    declare_banded(&mut world);
+    let entity = holder(
+        &mut world,
+        &[
+            ("food", 0.5),
+            ("food_rate", 0.0),
+            ("mana", 0.25),
+            ("mana_rate", 0.0),
+        ],
+    );
+    step(&mut world, &mut schedule);
+    // A delta from outside the pass takes food under 0.3, and the band's
+    // entry gives mana 0.75, past 0.9: each crossing names the amount that
+    // landed on its own stat at that event. They wait for the next pass.
+    let taken = now(&world);
+    assert!(add_delta(&mut world, entity, "food", -0.375));
+    assert_eq!(crossings(&world), [], "sent by the next pass");
+    assert_eq!(world.resource::<SimRuntime>().crossings.len(), 2);
+    step(&mut world, &mut schedule);
+    let sent = crossings(&world);
+    let read: Vec<_> = sent
+        .iter()
+        .map(|crossed| (crossed.at, &crossed.band, crossed.entered, crossed.delta))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (taken, &stat_band("food", 0), true, Some(-0.375)),
+            (taken, &stat_band("mana", 0), true, Some(0.75)),
+        ]
+    );
+    assert!(sent.iter().all(|crossed| crossed.lines.is_empty()));
+    assert!(world.resource::<SimRuntime>().deltas.is_empty());
+    // One delta takes mana back under its band; food stays where it is.
+    let spent = now(&world);
+    assert!(add_delta(&mut world, entity, "mana", -0.5));
+    step(&mut world, &mut schedule);
+    let sent = crossings(&world);
+    let read: Vec<_> = sent
+        .iter()
+        .map(|crossed| (crossed.at, &crossed.band, crossed.entered, crossed.delta))
+        .collect();
+    assert_eq!(read, [(spent, &stat_band("mana", 0), false, Some(-0.5))]);
+    // A band whose entry takes its own stat back out, in one event: each
+    // crossing names the delta since the one before it, not their sum.
+    declare_more(
+        &mut world,
+        "bounce",
+        json!({ "grit": { "min": 10, "max": 100, "rate": "grit_rate", "bands": [
+            { "above": 50, "enter": [{ "delta": { "stat": "grit", "amount": -30 } }] }
+        ] } }),
+    );
+    let bouncer = holder(&mut world, &[("grit", 20.0), ("grit_rate", 0.0)]);
+    step(&mut world, &mut schedule);
+    let raised = now(&world);
+    assert!(add_delta(&mut world, bouncer, "grit", 40.0));
+    step(&mut world, &mut schedule);
+    let sent = crossings(&world);
+    let read: Vec<_> = sent
+        .iter()
+        .map(|crossed| (crossed.at, &crossed.band, crossed.entered, crossed.delta))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (raised, &stat_band("grit", 0), true, Some(40.0)),
+            (raised, &stat_band("grit", 0), false, Some(-30.0)),
+        ]
+    );
+    assert_eq!(value(&world, bouncer, "grit"), 30.0);
+    let runtime = world.resource::<SimRuntime>();
+    assert!(runtime.deltas.is_empty() && runtime.delta_base == 0);
+}
+
+#[test]
+fn an_ending_sim_status_leaves_its_held_bands_with_events() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    effect(
+        &mut world,
+        "glow",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 1,
+                "bands": [{ "at": 0.5 }, { "at": 0.8 }] }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0), ("food_rate", 0.0)]);
+    step(&mut world, &mut schedule);
+    let read = |world: &World| -> Vec<(u64, CrossedBand, bool)> {
+        crossings(world)
+            .into_iter()
+            .map(|crossed| (crossed.at, crossed.band, crossed.entered))
+            .collect()
+    };
+    let band = |serial: u64, index: usize| CrossedBand::Status {
+        effect: Some("glow".to_owned()),
+        serial,
+        index,
+    };
+    // Applied past both levels: both entered at its application's event.
+    let first = apply(&mut world, entity, "glow", 0.9);
+    let applied = now(&world);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        read(&world),
+        [
+            (applied, band(first, 0), true),
+            (applied, band(first, 1), true)
+        ]
+    );
+    // Its hour passes in the pass: each band it held is left at the end's
+    // world time, the highest first.
+    until(&mut world, &mut schedule, applied + HOUR);
+    assert!(serial_of(&world, entity, "glow").is_none());
+    assert_eq!(
+        read(&world),
+        [
+            (applied + HOUR, band(first, 1), false),
+            (applied + HOUR, band(first, 0), false)
+        ]
+    );
+    // Ended from outside the pass: its band left at that time, sent by the
+    // next pass.
+    let second = apply(&mut world, entity, "glow", 0.6);
+    step(&mut world, &mut schedule);
+    steps(&mut world, &mut schedule, 3);
+    let ended = now(&world);
+    assert!(crate::damage::effects::end_effect_serial(
+        &mut world, entity, second
+    ));
+    assert_eq!(read(&world), [], "sent by the next pass");
+    step(&mut world, &mut schedule);
+    assert_eq!(read(&world), [(ended, band(second, 0), false)]);
+    // Ended under abstract mode's stamp, earlier than the holder's last
+    // event: left at that event, so its crossings stay in time order.
+    let third = apply(&mut world, entity, "glow", 0.6);
+    let last = now(&world);
+    step(&mut world, &mut schedule);
+    steps(&mut world, &mut schedule, 3);
+    stamped(&mut world, last - 5_000, |world| {
+        crate::damage::effects::end_effect_serial(world, entity, third)
+    });
+    step(&mut world, &mut schedule);
+    assert_eq!(read(&world), [(last, band(third, 0), false)]);
+}
+
+#[test]
+fn nothing_is_built_without_the_event_registered() {
+    let (mut world, mut schedule) = rig();
+    declare_banded(&mut world);
+    effect(
+        &mut world,
+        "glow",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 1, "bands": [{ "at": 0.5 }] }),
+    );
+    let entity = holder(
+        &mut world,
+        &[
+            ("food", 0.5),
+            ("food_rate", -0.5),
+            ("mana", 0.25),
+            ("mana_rate", 0.0),
+        ],
+    );
+    step(&mut world, &mut schedule);
+    // A stat's band by its motion and by a delta, a status's band entered
+    // and left with its end: the bands flip, and nothing is built or kept.
+    apply(&mut world, entity, "glow", 0.9);
+    until(&mut world, &mut schedule, HOUR / 2);
+    assert!(state(&world, entity).holds_band("food", 0));
+    assert!(state(&world, entity).holds_band("mana", 0));
+    assert!(add_delta(&mut world, entity, "mana", -0.5));
+    until(&mut world, &mut schedule, HOUR + 2_000);
+    assert!(serial_of(&world, entity, "glow").is_none());
+    let runtime = world.resource::<SimRuntime>();
+    assert_eq!(
+        (runtime.crossings.capacity(), runtime.deltas.capacity()),
+        (0, 0),
+        "no crossing and no delta kept"
+    );
+    assert!(!world.has_resource::<EventQueue<BandCrossed>>());
+}
+
+#[test]
+fn a_restore_clears_unsent_crossings() {
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Marker;
+
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    declare_banded(&mut world);
+    let entity = holder(&mut world, &[("food", 0.5), ("food_rate", 0.0)]);
+    save::name(&mut world, entity, None, "eater").unwrap();
+    step(&mut world, &mut schedule);
+    // A crossing built between passes waits for the next one.
+    assert!(add_delta(&mut world, entity, "food", -0.375));
+    assert_eq!(world.resource::<SimRuntime>().crossings.len(), 1);
+    // A restore replaces the World it belonged to: it is dropped, and the
+    // restored holder, its band held in its save, crosses nothing.
+    let saved = capture_world(&world).unwrap();
+    restore_world(&mut world, &saved, &(Marker,)).unwrap();
+    assert!(world.resource::<SimRuntime>().crossings.is_empty());
+    assert!(state(&world, entity).holds_band("food", 0));
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(crossings(&world), []);
+}
+
+#[test]
+fn a_cursor_reads_each_crossing_once_across_frames() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    declare_banded(&mut world);
+    // Three holders whose food reaches 0.3 at 1 h, 1.25 h and 1.4 h.
+    let holders: Vec<Entity> = [-0.7, -0.56, -0.5]
+        .into_iter()
+        .map(|rate| holder(&mut world, &[("food", 1.0), ("food_rate", rate)]))
+        .collect();
+    // Frames of two fixed steps, as the app runs them: the queues' step
+    // view on for the steps, each step ended, the frame's flush last. A
+    // reader after the pass in each step, one with a cursor and one
+    // without.
+    let mut cursor = EventCursor::<BandCrossed>::new();
+    let mut by_cursor: Vec<(Entity, u64)> = Vec::new();
+    let mut without = 0;
+    while now(&world) < 3 * HOUR / 2 {
+        world.set_fixed_event_view(true);
+        for _ in 0..2 {
+            world.resource_mut::<Time>().advance_frame(STEP);
+            schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+            let queue = world.resource::<EventQueue<BandCrossed>>();
+            by_cursor.extend(
+                cursor
+                    .read(queue)
+                    .map(|crossed| (crossed.holder, crossed.at)),
+            );
+            without += queue.iter().count();
+            world.end_fixed_step_events();
+        }
+        world.set_fixed_event_view(false);
+        let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+        world.flush_reusing(&mut commands);
+        world.insert_resource(commands);
+        world.flush_events();
+    }
+    let read: Vec<Entity> = by_cursor.iter().map(|&(holder, _)| holder).collect();
+    assert_eq!(read, holders, "each once, in the order they were sent");
+    assert!(by_cursor.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    assert_eq!(
+        without, 6,
+        "a reader without a cursor reads each again in the next frame's first step"
     );
 }

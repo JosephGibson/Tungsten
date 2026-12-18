@@ -96,7 +96,9 @@ impl std::error::Error for SkipError {}
 /// holding [`KitExplain`] keeps an [`ExplainRecord::Skip`] of each watched
 /// holder's events. No step runs: nothing else moves or chooses, and the
 /// sim's world cues play nothing; a fired check's cue is queued, so it
-/// plays at the next step.
+/// plays at the next step. The band crossings its events find, every
+/// holder's, wait for that step's pass, which sends them in the skip's
+/// time order ([`BandCrossed`](super::BandCrossed)).
 ///
 /// # Errors
 ///

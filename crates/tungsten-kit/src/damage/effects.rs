@@ -3712,7 +3712,9 @@ pub(crate) fn sim_take(world: &mut World, entity: Entity, serial: u64) -> Option
 /// [`EffectExpired`] goes out (`ended` unless it `expired`), and its
 /// `on_expire` (when it expired: ran out or its hours passed) and its
 /// `on_end` run as sim outputs at once, not queued for chemistry; a
-/// `quiet` end sends and runs nothing. Whether there was one.
+/// `quiet` end sends and runs nothing. Each band it held is left with it,
+/// a crossing for the next pass to send while a game hears them, but for
+/// a quiet end. Whether there was one.
 pub(crate) fn end_sim_status(
     world: &mut World,
     entity: Entity,
@@ -3722,12 +3724,25 @@ pub(crate) fn end_sim_status(
 ) -> bool {
     // Its outputs land at its site, which outlives it (redo 8.9).
     let site = crate::sim::body::instance_site_index(world, entity, serial);
+    // Each band it holds is left with it: the crossings' cause, read while
+    // it stands.
+    let cause = if quiet {
+        None
+    } else {
+        crossing_cause(world, entity, serial)
+    };
     let Some(instance) = sim_take(world, entity, serial) else {
         return false;
     };
     crate::sim::pass::status_gone(world, entity, serial);
     if quiet {
         return true;
+    }
+    if let Some(cause) = cause
+        && !instance.bands.is_empty()
+    {
+        let left: Vec<usize> = (0..instance.bands.len()).rev().collect();
+        crate::sim::pass::status_crossed(world, entity, serial, None, &cause, &left, &[]);
     }
     send_expired(
         world,
@@ -3855,15 +3870,17 @@ pub(crate) fn mirror_write(effects: &mut Effects, i: usize, mirror: f32, factor:
 }
 
 /// Brings `entity`'s sim status instance numbered `serial` to `reached`
-/// bands (redo 8.9): a band left gives back its tags, the highest first; a
-/// band entered grants its own, the lowest first; the highest band held
-/// puts its lines on the holder under its own source. The bands left and
-/// the bands entered, in that order each.
+/// bands at its event's world time `t` (redo 8.9): a band left gives back
+/// its tags, the highest first; a band entered grants its own, the lowest
+/// first; the highest band held puts its lines on the holder under its own
+/// source. The bands left and the bands entered, in that order each, and
+/// each a crossing for the next pass to send while a game hears them.
 pub(crate) fn sim_reach(
     world: &mut World,
     entity: Entity,
     serial: u64,
     reached: usize,
+    t: u64,
 ) -> (Vec<usize>, Vec<usize>) {
     let Some(effects) = world.get::<Effects>(entity) else {
         return (Vec::new(), Vec::new());
@@ -3881,6 +3898,8 @@ pub(crate) fn sim_reach(
     let Some(effect) = definition(world, &effects.instances[i].effect).cloned() else {
         return (Vec::new(), Vec::new());
     };
+    // The crossings' cause, read before the bands' own tags and lines move.
+    let cause = crossing_cause(world, entity, serial);
     let slot = world.get_mut::<Effects>(entity).unwrap();
     let mut effects = std::mem::take(slot);
     let Effects {
@@ -3916,7 +3935,49 @@ pub(crate) fn sim_reach(
         }
     }
     put_back(world, entity, effects);
+    if let Some(cause) = cause {
+        crate::sim::pass::status_crossed(world, entity, serial, Some(t), &cause, &left, &entered);
+    }
     (left, entered)
+}
+
+/// What moves `entity`'s sim status numbered `serial`, for its bands'
+/// crossings: its entry's ID, its source while it lives, and each line in
+/// force on the holder's `status_rate` as the instance's rate reads it.
+/// `None` while no game hears the crossings, or without the instance.
+fn crossing_cause(
+    world: &World,
+    entity: Entity,
+    serial: u64,
+) -> Option<crate::sim::pass::StatusCause> {
+    if !crate::sim::pass::hears_crossings(world) {
+        return None;
+    }
+    let instance = world
+        .get::<Effects>(entity)?
+        .instances
+        .iter()
+        .find(|instance| instance.serial == serial)?;
+    let mut lines = Vec::new();
+    if let Some(stats) = world.get::<Stats>(entity) {
+        let site = crate::sim::body::instance_site(world, entity, serial);
+        let site_tags = site.map_or(&[][..], |site| {
+            crate::sim::body::site_tags(world, entity, site)
+        });
+        with_factor_read(
+            world.get::<Tags>(entity),
+            instance.effect.id(),
+            &instance.granted,
+            site,
+            site_tags,
+            |read| crate::sim::pass::lines_in_force(stats, read, Stats::STATUS_RATE, &mut lines),
+        );
+    }
+    Some(crate::sim::pass::StatusCause {
+        effect: instance.effect.id().map(str::to_owned),
+        source: instance.source.filter(|&source| world.is_alive(source)),
+        lines,
+    })
 }
 
 /// Tests' [`consume_at`] at no site.
@@ -4593,6 +4654,22 @@ fn holder_factor_rows(
         .map_or((0.0, f64::INFINITY), |(lo, hi)| {
             (f64::from(lo), f64::from(hi))
         });
+    with_factor_read(tags, id, granted, site, site_tags, |read| {
+        value_f64(&stats.sums_id_or(factor, read, 1.0), min, max)
+    })
+}
+
+/// Calls `with` on the read a holder-side factor of a status takes: the
+/// status's name, its `granted` tags and its site's tags in the context,
+/// the holder's `tags` for its `while` lines, at `site`.
+fn with_factor_read<R>(
+    tags: Option<&Tags>,
+    id: Option<&str>,
+    granted: &[String],
+    site: Option<&str>,
+    site_tags: &[String],
+    with: impl FnOnce(&Read<'_>) -> R,
+) -> R {
     with_status_name(id, |name| {
         let none: &[String] = &[];
         let context = [
@@ -4605,7 +4682,7 @@ fn holder_factor_rows(
             Some(site) => read.at_site(site),
             None => read,
         };
-        value_f64(&stats.sums_id_or(factor, &read, 1.0), min, max)
+        with(&read)
     })
 }
 

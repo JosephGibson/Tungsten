@@ -3,14 +3,17 @@
 use super::*;
 use serde_json::{Value, json};
 use tungsten_core::{
-    CommandBuffer, DataRef, DataRegistry, Plugin, Schedule, Stage, Time, Transform, Vec2,
+    CommandBuffer, DataRef, DataRegistry, EventCursor, Plugin, Schedule, Stage, Time, Transform,
+    Vec2,
 };
 
 use crate::damage::effects::{Effect, EffectRequest, EffectsPlugin};
 use crate::foundation::spans::Motion;
-use crate::foundation::stats::{StatBoundsList, StatId, Stats, StatsPlugin};
+use crate::foundation::stats::{Modifier, StatBoundsList, StatId, Stats, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
-use crate::sim::{Calendar, SimPlugin, Space, SpaceShape, SpacesPlugin};
+use crate::sim::{
+    BandCrossed, Calendar, CrossedBand, CrossingLine, SimPlugin, Space, SpaceShape, SpacesPlugin,
+};
 
 const STEP: f32 = 1.0 / 60.0;
 const HOUR: u64 = 3_600_000;
@@ -424,5 +427,113 @@ fn a_skip_never_ends_before_the_time_it_began_at() {
         far.reason,
         near.reached,
         near.reason
+    );
+}
+
+/// The crossings the queue holds: those of the step just run.
+fn crossings(world: &World) -> Vec<BandCrossed> {
+    world
+        .resource::<EventQueue<BandCrossed>>()
+        .iter()
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_skips_crossings_wait_in_time_order_for_the_next_pass() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<BandCrossed>();
+    // In save order against their crossings': hungry at 7 h, at 2 h, and
+    // rested at 4 h.
+    let slow = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    let fast = holder(&mut world, &[("food", 1.0), ("food_rate", -0.35)]);
+    let sleeper = holder(&mut world, &[("rest", 0.0), ("rest_rate", 0.25)]);
+    step(&mut world, &mut schedule);
+    let start = now(&world);
+    skip(&mut world, start + 8 * HOUR, &[]).unwrap();
+    // A skip runs no pass: its crossings wait, in its events' time order
+    // across holders, each with the time the skip found it at.
+    assert_eq!(crossings(&world), []);
+    step(&mut world, &mut schedule);
+    let sent = crossings(&world);
+    let read: Vec<(Entity, CrossedBand, bool)> = sent
+        .iter()
+        .map(|crossed| (crossed.holder, crossed.band.clone(), crossed.entered))
+        .collect();
+    let band = |stat: &str| CrossedBand::Stat {
+        stat: stat.to_owned(),
+        index: 0,
+    };
+    assert_eq!(
+        read,
+        [
+            (fast, band("food"), true),
+            (sleeper, band("rest"), true),
+            (slow, band("food"), true)
+        ]
+    );
+    for (crossed, hours) in sent.iter().zip([2, 4, 7]) {
+        // The rates are `f32`'s: a few world milliseconds off the hour.
+        assert!(
+            crossed.at.abs_diff(start + hours * HOUR) < 200,
+            "{crossed:?}"
+        );
+    }
+    // Sent once: the queue's window moves on.
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(crossings(&world), []);
+}
+
+#[test]
+fn an_unwatched_holders_crossing_is_the_same_ticked_or_skipped() {
+    // Two Worlds alike, one ticked eight hours and one skipping them with
+    // nobody watched: a cursor reads the same crossings from both, each
+    // time, band and line.
+    let run = |skipped: bool| -> Vec<BandCrossed> {
+        let (mut world, mut schedule) = rig();
+        world.register_event::<BandCrossed>();
+        let eater = holder(&mut world, &[("food", 0.5), ("food_rate", -0.1)]);
+        world.get_mut::<Stats>(eater).unwrap().add_modifier(
+            "food_rate",
+            "trait:glutton",
+            Modifier::Add(-0.05),
+        );
+        holder(&mut world, &[("rest", 0.0), ("rest_rate", 0.2)]);
+        let mut cursor = EventCursor::<BandCrossed>::new();
+        let mut read = Vec::new();
+        step(&mut world, &mut schedule);
+        let start = now(&world);
+        if skipped {
+            skip(&mut world, start + 8 * HOUR, &[]).unwrap();
+            assert!(
+                crate::sim::explain_skip(&world).is_none(),
+                "no record without the explain resource"
+            );
+        }
+        while now(&world) <= start + 8 * HOUR {
+            step(&mut world, &mut schedule);
+            read.extend(
+                cursor
+                    .read(world.resource::<EventQueue<BandCrossed>>())
+                    .cloned(),
+            );
+        }
+        read
+    };
+    let (ticked, skipped) = (run(false), run(true));
+    assert_eq!(ticked.len(), 2, "{ticked:?}");
+    assert_eq!(ticked, skipped);
+    let lines: Vec<&[CrossingLine]> = ticked.iter().map(|crossed| &*crossed.lines).collect();
+    assert_eq!(
+        lines,
+        [
+            &[CrossingLine {
+                stat: "food_rate".to_owned(),
+                source: "trait:glutton".to_owned(),
+                modifier: Modifier::Add(-0.05),
+            }][..],
+            &[][..]
+        ]
     );
 }

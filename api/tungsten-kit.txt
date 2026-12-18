@@ -5466,6 +5466,29 @@ pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, t
 pub fn tungsten_kit::prelude::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
+#[non_exhaustive] pub enum tungsten_kit::sim::CrossedBand
+pub tungsten_kit::sim::CrossedBand::Stat
+pub tungsten_kit::sim::CrossedBand::Stat::index: usize
+pub tungsten_kit::sim::CrossedBand::Stat::stat: alloc::string::String
+pub tungsten_kit::sim::CrossedBand::Status
+pub tungsten_kit::sim::CrossedBand::Status::effect: core::option::Option<alloc::string::String>
+pub tungsten_kit::sim::CrossedBand::Status::index: usize
+pub tungsten_kit::sim::CrossedBand::Status::serial: u64
+impl core::clone::Clone for tungsten_kit::sim::CrossedBand
+pub fn tungsten_kit::sim::CrossedBand::clone(&self) -> tungsten_kit::sim::CrossedBand
+impl core::cmp::Eq for tungsten_kit::sim::CrossedBand
+impl core::cmp::PartialEq for tungsten_kit::sim::CrossedBand
+pub fn tungsten_kit::sim::CrossedBand::eq(&self, &tungsten_kit::sim::CrossedBand) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::CrossedBand
+pub fn tungsten_kit::sim::CrossedBand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::CrossedBand
+impl core::marker::Freeze for tungsten_kit::sim::CrossedBand
+impl core::marker::Send for tungsten_kit::sim::CrossedBand
+impl core::marker::Sync for tungsten_kit::sim::CrossedBand
+impl core::marker::Unpin for tungsten_kit::sim::CrossedBand
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::CrossedBand
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::CrossedBand
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::CrossedBand
 pub enum tungsten_kit::sim::Priority
 pub tungsten_kit::sim::Priority::High
 pub tungsten_kit::sim::Priority::Low
@@ -5601,6 +5624,28 @@ impl core::marker::Unpin for tungsten_kit::sim::BandAhead
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::BandAhead
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::BandAhead
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::BandAhead
+#[non_exhaustive] pub struct tungsten_kit::sim::BandCrossed
+pub tungsten_kit::sim::BandCrossed::at: u64
+pub tungsten_kit::sim::BandCrossed::band: tungsten_kit::sim::CrossedBand
+pub tungsten_kit::sim::BandCrossed::delta: core::option::Option<f64>
+pub tungsten_kit::sim::BandCrossed::entered: bool
+pub tungsten_kit::sim::BandCrossed::holder: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::sim::BandCrossed::lines: alloc::vec::Vec<tungsten_kit::sim::CrossingLine>
+pub tungsten_kit::sim::BandCrossed::source: core::option::Option<tungsten_core::ecs::entity::Entity>
+impl core::clone::Clone for tungsten_kit::sim::BandCrossed
+pub fn tungsten_kit::sim::BandCrossed::clone(&self) -> tungsten_kit::sim::BandCrossed
+impl core::cmp::PartialEq for tungsten_kit::sim::BandCrossed
+pub fn tungsten_kit::sim::BandCrossed::eq(&self, &tungsten_kit::sim::BandCrossed) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::BandCrossed
+pub fn tungsten_kit::sim::BandCrossed::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::BandCrossed
+impl core::marker::Freeze for tungsten_kit::sim::BandCrossed
+impl core::marker::Send for tungsten_kit::sim::BandCrossed
+impl core::marker::Sync for tungsten_kit::sim::BandCrossed
+impl core::marker::Unpin for tungsten_kit::sim::BandCrossed
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::BandCrossed
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::BandCrossed
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::BandCrossed
 pub struct tungsten_kit::sim::Belongs
 pub tungsten_kit::sim::Belongs::activity: alloc::string::String
 pub tungsten_kit::sim::Belongs::place: alloc::string::String
@@ -5810,6 +5855,24 @@ impl core::marker::Unpin for tungsten_kit::sim::Contributes
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::Contributes
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Contributes
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Contributes
+#[non_exhaustive] pub struct tungsten_kit::sim::CrossingLine
+pub tungsten_kit::sim::CrossingLine::modifier: tungsten_kit::Modifier
+pub tungsten_kit::sim::CrossingLine::source: alloc::string::String
+pub tungsten_kit::sim::CrossingLine::stat: alloc::string::String
+impl core::clone::Clone for tungsten_kit::sim::CrossingLine
+pub fn tungsten_kit::sim::CrossingLine::clone(&self) -> tungsten_kit::sim::CrossingLine
+impl core::cmp::PartialEq for tungsten_kit::sim::CrossingLine
+pub fn tungsten_kit::sim::CrossingLine::eq(&self, &tungsten_kit::sim::CrossingLine) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::CrossingLine
+pub fn tungsten_kit::sim::CrossingLine::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::CrossingLine
+impl core::marker::Freeze for tungsten_kit::sim::CrossingLine
+impl core::marker::Send for tungsten_kit::sim::CrossingLine
+impl core::marker::Sync for tungsten_kit::sim::CrossingLine
+impl core::marker::Unpin for tungsten_kit::sim::CrossingLine
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::CrossingLine
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::CrossingLine
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::CrossingLine
 pub struct tungsten_kit::sim::DaySchedule
 impl tungsten_kit::sim::DaySchedule
 pub fn tungsten_kit::sim::DaySchedule::block_at(&self, u64, u64) -> core::option::Option<&tungsten_kit::sim::ScheduleBlock>

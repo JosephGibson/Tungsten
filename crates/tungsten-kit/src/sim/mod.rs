@@ -47,7 +47,9 @@ pub use explain::{
     explain_skip,
 };
 pub use hauling::{HAULING, Hauling, HaulingPlugin, Priority, Stockpile, set_priority};
-pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use pass::{
+    BandCrossed, CrossedBand, CrossingLine, SIM_PASS, add_delta, changed, settle, settle_all,
+};
 pub use population::{Member, Population, PopulationEntry, PopulationPlugin};
 pub use residents::{
     Belongs, DaySchedule, RESIDENTS_TICK, Resident, ResidentDecl, ResidentError, ResidentList,
@@ -67,8 +69,16 @@ pub use weather::Weather;
 /// The scene component a holder carries, and its save's name.
 const SIM: &str = "sim";
 
-/// The restore hook that gives a loaded clock its calendar again.
+/// The restore hook that gives a loaded clock its calendar again and drops
+/// the band crossings not yet sent.
 const RESTORE_HOOK: &str = "kit.sim_clock";
+
+/// After a restore: the loaded clock's calendar, and no crossing of the
+/// World it replaced left to send.
+fn on_restored(world: &mut World) {
+    clock::reattach_calendar(world);
+    pass::drop_crossings(world);
+}
 
 /// The reference key a saved holder's space goes under.
 const SPACE_REF: &str = "space";
@@ -290,7 +300,7 @@ impl Plugin for SimPlugin {
         crate::foundation::curve::register_curves(world);
         weather::register_weather(world);
         clock::register_calendar(world);
-        tungsten_core::save::on_restore(world, RESTORE_HOOK, clock::reattach_calendar);
+        tungsten_core::save::on_restore(world, RESTORE_HOOK, on_restored);
         world.register_event::<Skipped>();
         world.register_event::<PhaseBegan>();
         clock::register_hooks(world);

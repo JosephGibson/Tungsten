@@ -50,6 +50,8 @@
 //! 8.14's second plan: a herald that hails a traveller, and a greeter the
 //! traveller's use meets; jackals worrying a bullock, one darting at a time.
 //! 8.9's second part: a salvager hauling salvage into its cache's cells.
+//! Sexton's grey-box kit: the sheltered scavenger's night by a skip is one
+//! `BandCrossed` at the next step, with the line that moved its rest.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -63,7 +65,9 @@ use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
     teleport, traced_steps,
 };
-use crate::kit::sim::{Body, SimClock, SimState, SkipReason, skip, space_of};
+use crate::kit::sim::{
+    BandCrossed, Body, CrossedBand, SimClock, SimState, SkipReason, skip, space_of,
+};
 use crate::kit::{
     Abilities, Aim, CharacterAnimator, ContactDamage, ContactTouch, Conversation, Conversion,
     CooldownElapsed, Counters, DamagePart, DamageRequest, Damaged, DamagedPart, Dialogue,
@@ -3997,6 +4001,76 @@ fn a_scavenger_sleeps_out_a_cold_night_by_a_skip() {
         assert!(world.get::<Tags>(sheltered).unwrap().has("rested"));
         assert!(!world.get::<Tags>(exposed).unwrap().has("rested"));
         assert!((sim_value(&harness, exposed, "rest") - 0.2).abs() < 1e-6);
+    }
+}
+
+/// Sexton's grey-box kit: the sheltered scavenger's night by a skip is one
+/// `BandCrossed` at the next step, its `wake` band entered at the time the
+/// skip ended at, with the line that moved its rest: `resting`'s on its
+/// `rest_rate`, in force under the lean-to.
+#[test]
+fn a_scavengers_wake_is_one_crossing_with_its_rest_lines() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().register_event::<BandCrossed>();
+        let lean_to = spawn(&mut harness, "lean_to", [0.0, 0.0]);
+        spawn(&mut harness, "ember_stove", [80.0, 32.0]);
+        let scavenger = spawn(&mut harness, "scavenger", [40.0, 32.0]);
+        harness.step(2);
+        assert_eq!(
+            space_of(harness.world(), scavenger),
+            Some(lean_to),
+            "dt {dt}"
+        );
+        let rested_from = sim_now(&harness);
+        EffectRequest::new(scavenger, DataRef::by_id("resting")).apply(harness.world_mut());
+        let serial = harness
+            .world()
+            .get::<Effects>(scavenger)
+            .unwrap()
+            .instances()
+            .find(|instance| instance.effect().id() == Some("resting"))
+            .map(EffectInstance::serial)
+            .unwrap();
+        harness.step(2);
+        let skipped = skip(harness.world_mut(), rested_from + 12 * HOUR, &[scavenger]).unwrap();
+        assert_eq!(skipped.reason, SkipReason::Wake(scavenger), "dt {dt}");
+        assert_eq!(
+            harness.events::<BandCrossed>().count(),
+            0,
+            "dt {dt}: a skip sends none itself"
+        );
+        harness.step(1);
+        let crossed: Vec<&BandCrossed> = harness.events::<BandCrossed>().collect();
+        assert_eq!(crossed.len(), 1, "dt {dt}: {crossed:?}");
+        let woke = crossed[0];
+        assert_eq!(
+            (woke.holder, woke.at, woke.entered, woke.delta),
+            (scavenger, skipped.reached, true, None),
+            "dt {dt}"
+        );
+        assert!(
+            matches!(&woke.band, CrossedBand::Stat { stat, index: 0 } if stat == "rest"),
+            "dt {dt}: {:?}",
+            woke.band
+        );
+        let lines: Vec<(&str, &str, Modifier)> = woke
+            .lines
+            .iter()
+            .map(|line| (line.stat.as_str(), line.source.as_str(), line.modifier))
+            .collect();
+        assert_eq!(
+            lines,
+            [(
+                "rest_rate",
+                format!("effect#{serial}").as_str(),
+                Modifier::Add(0.2)
+            )],
+            "dt {dt}: resting's line, in force while sheltered"
+        );
+        // The frames after it send nothing more.
+        harness.step(2);
+        assert_eq!(harness.events::<BandCrossed>().count(), 0, "dt {dt}");
     }
 }
 
