@@ -205,6 +205,13 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- greybox-kit's follow-ups (Sexton's step 2, 0.124, `D-353`):
+  - **A storyteller's check time.** A storyteller's check tests an event's `when` at the clock's now (`kit/sim/storyteller.rs`'s `run_check`), not at the check's own world time: up to a step late in live play, the same now for each check of a catch-up, and the skip's start for each check inside a skip, so a skip fires no event gated on `phase`, `day`, `hour`, `world` or `space` as the live clock would (a probe: one skip across 52 hours fired none of the `watch` storyteller's twelve). The fix: a `Condition::holds_at(world, subject, other, t)` the five forms read, and `run_check` passing its `at`. Sexton's director (SX24) needs it before a night is slept through.
+  - **A status band's applied amount.** A sim status's band crossed by an amount applied to the status carries `delta: None`: `BandCrossed` names a stat's `add_delta` amounts alone.
+  - **An act's world time in the probe.** `AgentAct`, `describe_agent`'s record of an act, carries no world time, where the act's record and `Witnessed` do (`kit/ai/agent.rs`).
+  - **A replaced record told again.** A witness whose record of an act its four-record cap replaced is told the act again once it has room: a second record, opinion move and `Witnessed`.
+  - **A space's own space.** A `space` condition whose target is itself a space reads that space's own `SimState` space, not its parent as a `from: { "space" }` read does.
+  - **A list queued as its room unloads.** A tile status's band-entry or `on_end` list queued in the step its room unloads is dropped with its cell (`kit/chemistry/mod.rs`'s `react` passes a cell no placement shows), so the kept status comes back without that list's effect.
 - home's follow-ups (Sexton's step 1, 0.124, `D-352`):
   - **The sample's sounds in getting-started.** `docs/getting-started.md`'s list of the sample's sounds names `music_pause`, which the shell's pause plays (`theme::PAUSE_MUSIC`): a game that follows the list removes its pause music.
   - **Brace paths in the LLM index.** The index's path check skips a token with braces (`scripts/check-agent-context.py:88`), so a path merged into braces, as six of the index's rows now are, is not checked to exist: `check_index_paths` expanding braces and checking each path.
