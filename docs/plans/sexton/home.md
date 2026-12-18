@@ -1,6 +1,6 @@
-# Sexton's home and walking skeleton (`sexton` step 1) — draft
+# Sexton's home and walking skeleton (`sexton` step 1) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give Sexton its home and a walking skeleton (the roadmap's Step 1): `examples/04_sexton` copied from the template by `tungsten new` and made a workspace member the repository's lists know; the game's own rules in its `AGENTS.md`; the sample replaced by one isometric town spawned as the game's own room under a fixed floors table, the Sexton as a `sim`, `stats` and `body` holder under `action_input` with no mind, WASD and click-to-move, 15 placeholder people, one site room through the areas driver and back; and the roadmap's four probes, kept as five tests (the carry probe split: under the view, and home from the site).
 - **non-goals:**
   - Any engine, kit, template or tool change: no file under `crates/`, `templates/`, `tools/` or `api/` moves. A probe that finds a gap records it for the step its row names (§2.6); it is not fixed here.
@@ -208,5 +208,6 @@ Every code step's done-when also holds `cargo fmt --all -- --check` → exit 0, 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-17 | done | `cargo test --locked -p example-04-sexton` → exit 0 (188 passed, 4 suites); `CLI check` → exit 0 (`tungsten check: no errors`); `rg -q 'git = \|\[profile' …; test $? -eq 1` → exit 0; `test ! -e …Cargo.lock -a ! -e …rust-toolchain.toml -a ! -e …visual.rs` → exit 0; the lock check → exit 0 (one record added, `example-04-sexton` 0.123.0 on `anyhow`, `log`, `serde`, `tungsten`); `python3 -B scripts/test-release.py` → exit 0 (55 OK); `cargo fmt --all -- --check` → exit 0; `just check` → exit 0 (nextest 7,446 run, 7,446 passed, 75 skipped); `just repo-check` → exit 0 (0 errors, 34 notes). Preflight: no pin or rule fired. `/code-review medium`: four nits; fixed the copied `AGENTS.md`'s `visual` line and the tests' temp prefix (`tungsten-sexton-`, as 01's `tungsten-platformer-`); stand: the template's `README.md` (Step 4 rewrites it) and the workspace `version` (§2.1, as 01's). Moves: `Cargo.lock` +1 package; `NOT_SHIPPED` and the workflow's `--exclude` gain `example-04-sexton` | `examples/04_sexton/`, `Cargo.toml`, `Cargo.lock`, `scripts/release.py`, `.github/workflows/release.yml` |
 
 ## Follow-ups

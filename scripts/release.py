@@ -131,8 +131,9 @@ TITLES = {
 LEVELS = ("x86-64-v4", "x86-64-v3", "x86-64-v2", "x86-64")
 BASELINE = "x86-64"
 LAUNCHER = "tungsten-launcher"
-# Workspace examples no archive ships: the fixtures crate is test-only (D-193).
-NOT_SHIPPED = frozenset({"example-03-fixtures"})
+# Workspace examples no archive ships: the fixtures crate is test-only (D-193), and Sexton waits
+# on the owner's acceptance of its Must playthrough (D-352).
+NOT_SHIPPED = frozenset({"example-03-fixtures", "example-04-sexton"})
 
 # Third-party license notices (D-122): the build jobs' license data, the files each archive
 # gains, and the repository's clarifications for what crate packages lack or misstate.

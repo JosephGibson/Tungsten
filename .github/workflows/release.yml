@@ -131,15 +131,17 @@ jobs:
           cache: false
 
       # Binary targets are the examples, the template, which the archive ships
-      # beside them (D-186), and the launcher. The test-only fixtures crate is
-      # left out, so the example-* upload never sees its binary (D-193). The
+      # beside them (D-186), and the launcher. The test-only fixtures crate and
+      # Sexton, unshipped until its Must playthrough (D-352), are left out, so
+      # the example-* upload never sees their binaries (D-193). The
       # tuned profile's line tables stay in; packaging strips the Linux copies
       # and the PDBs stay behind (D-196). A set RUSTFLAGS replaces
       # target-cpu=native from .cargo/config.toml.
       - name: Build release binaries at ${{ matrix.level }}
         run: |
           RUSTFLAGS="-C target-cpu=$LEVEL $EXTRA_RUSTFLAGS" cargo build --release --locked \
-            --workspace --exclude tungsten-crash-probe --exclude example-03-fixtures --bins \
+            --workspace --exclude tungsten-crash-probe --exclude example-03-fixtures \
+            --exclude example-04-sexton --bins \
             --target "$TARGET" --target-dir "target/$LEVEL"
 
       # The crates the shipped binaries link, with their license files, and the

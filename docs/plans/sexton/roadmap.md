@@ -1,6 +1,6 @@
-# Sexton's roadmap (`sexton`) — draft
+# Sexton's roadmap (`sexton`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Build the game of [the concept](README.md) in `examples/04_sexton`, a step at a time, as the engine's proof before Phase 9 (`D-352`): the grey box and its go/no-go on the concept's riskiest question first, then its Must list, its Should list, and the concept's five proof measures, each engine or kit gap landing ahead of the game step that needs it.
 - **non-goals:**
   - The concept's pillars, hook, scope and cut list, which are settled; a finding against one is an open question in §4, not a change.

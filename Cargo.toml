@@ -14,6 +14,7 @@ members = [
     "examples/01_platformer",
     "examples/02_bench",
     "examples/03_fixtures",
+    "examples/04_sexton",
     "templates/basic",
     "tools/cli",
     "tools/crash-probe",

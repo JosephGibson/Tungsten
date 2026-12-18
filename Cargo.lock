@@ -825,6 +825,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-04-sexton"
+version = "0.123.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "serde",
+ "tungsten",
+]
+
+[[package]]
 name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
