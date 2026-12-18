@@ -75,12 +75,13 @@ Run with `cargo run -p example-NN-name`, 01 from its folder (`D-197`).
 
 | Task | Open |
 | --- | --- |
-| Platformer, a game on the template run from its folder | `examples/01_platformer/README.md` (each mechanic's kit item), `examples/01_platformer/src/{game,save}.rs` (the seam), `examples/01_platformer/src/features/`, `examples/01_platformer/src/shell/` (the template's, copied), `examples/01_platformer/tests/game/` (`saves`, `playthrough`) |
+| Platformer, a game on the template run from its folder | `examples/01_platformer/README.md` (each mechanic's kit item), `examples/01_platformer/src/{game,save}.rs` (the seam), `examples/01_platformer/src/{features,shell}/` (its shell copied from the template), `examples/01_platformer/tests/game/` (`saves`, `playthrough`) |
 | Platformer art, level and layout regeneration; the actors' bodies as data | `examples/01_platformer/tools/{README.md,generate.py,level.py,level.json,content/,families/,actors.py}` (`D-339`, the bodies `BODIES`), `examples/01_platformer/src/shared.rs` (`Body`) |
-| Benchmarks: workloads, knobs, guards, `boot`'s seeded assets | `examples/02_bench/src/<bench>.rs`, `examples/02_bench/src/knobs.rs`, `examples/02_bench/src/tests/guards.rs`, `docs/perf/benchmarks.md` |
-| Fixtures crate (`D-193`): scenes by `TUNGSTEN_FIXTURE`, pixel tests, UI sprite generator | `examples/03_fixtures/src/`, `examples/03_fixtures/tests/`, `examples/03_fixtures/tools/README.md` |
+| Benchmarks: workloads, knobs, guards, `boot`'s seeded assets | `examples/02_bench/src/{<bench>,knobs,tests/guards}.rs`, `docs/perf/benchmarks.md` |
+| Fixtures crate (`D-193`): scenes by `TUNGSTEN_FIXTURE`, pixel tests, UI sprite generator | `examples/03_fixtures/{src/,tests/,tools/README.md}` |
+| Sexton, the second game (`D-352`), from its folder | `examples/04_sexton/AGENTS.md`, `examples/04_sexton/src/{game,save}.rs` (the seam), `examples/04_sexton/tests/game/` |
 | Template: shell, sample, seam; `tungsten` CLI, asset families, checks, look (`D-181`–`D-183`, `D-187`, `D-199`, `D-339`, `D-340`) | `templates/basic/`, `templates/basic/AGENTS.md`, `tools/cli/src/`, `tungsten/asset_loader/check.rs`, `tungsten/describe.rs`, `scripts/template-check.sh`, `docs/getting-started.md`, `docs/art-rubric.md` |
-| GPU smoke run, fixture matrices (`just smoke`) | `scripts/smoke-examples.sh`, `scripts/test-smoke-examples.sh` |
+| GPU smoke run, fixture matrices (`just smoke`) | `scripts/{smoke-examples,test-smoke-examples}.sh` |
 | Documentation maintenance | `docs/README.md`, `docs/plans/README.md` |
 | Open findings, unchecked platforms and follow-ups | `docs/known-issues.md` |
 | Validation selection (`just checks`), repository QA | `docs/validation.md`, `scripts/check-repo.py`, `scripts/test-check-repo.py`, `justfile`; client setup: `docs/agent-setup.md` |
@@ -89,7 +90,7 @@ Run with `cargo run -p example-NN-name`, 01 from its folder (`D-197`).
 | Public-API snapshots (`just api`, `D-107`), a free diff of the surface (`D-215`) | `scripts/public-api.sh`, `api/` |
 | Writing or running a large plan | `.claude/skills/tungsten-plan/SKILL.md`, `docs/operating-rules.md`, `scripts/preflight.py` |
 | Status, what's next; commit, plan, decision, tier, release rules (`D-215`) | `ROADMAP.md`, `scripts/status.py`, `docs/operating-rules.md`, `docs/plans/roadmap-redo.md`, `.claude/skills/tungsten-next/SKILL.md`, `.githooks/commit-msg` |
-| Releases: checks, hand-off, recovery, player archives, licenses, crash symbols (`D-071`, `D-074`, `D-120`, `D-122`, `D-196`, `D-227`, `D-232`) | `.github/workflows/release.yml`, `scripts/release.py`, `scripts/test-release.py`, `licenses/`, `scripts/crash-report.py`, `scripts/test-crash-report.py`, `tools/launcher/src/main.rs`, `.claude/skills/tungsten-release/SKILL.md`, `docs/releases.md`, `scripts/release-preflight.py`, `scripts/test-release-preflight.py` |
+| Releases: checks, hand-off, recovery, player archives, licenses, crash symbols (`D-071`, `D-074`, `D-120`, `D-122`, `D-196`, `D-227`, `D-232`) | `.github/workflows/release.yml`, `scripts/{release,test-release,crash-report,test-crash-report}.py`, `licenses/`, `tools/launcher/src/main.rs`, `.claude/skills/tungsten-release/SKILL.md`, `docs/releases.md`, `scripts/{release-preflight,test-release-preflight}.py` |
 | CI jobs, the Windows test job (`D-070`, `D-121`) | `.github/workflows/ci.yml` |
 | New dependency or design change | `docs/DECISION_INDEX.md`, then `DECISIONS.md` by ID; to write an entry, `.claude/skills/tungsten-decision/SKILL.md` |
 

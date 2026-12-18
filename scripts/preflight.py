@@ -7,7 +7,7 @@ or an item defined at a line range it cites in a file it touches); when it holds
 from a source the step's list touches (a size, count, hash or snapshot: PINS below, keyed by
 the crates and folders that feed it); or when a category rule ties it to what the step does
 (RULES). Each pin and rule names the stops it came from. The hits print in groups: guard pins,
-coverage counts, describe and genre tests, 01's names, the template, the rest. A list entry the
+coverage counts, describe and genre tests, 01's names, 04's names, the template, the rest. A list entry the
 plan conditions excludes nothing (its files stay listed, marked), and one that resolves to no
 path is reported.
 
@@ -47,7 +47,8 @@ MAX_WORD_FILES = 3
 # Lines a file shows in the text report, rule lines first; --json holds every line.
 SHOWN = 4
 
-GROUPS = ("guard pins", "coverage counts", "describe and genre tests", "01's names", "the template", "the rest")
+GROUPS = ("guard pins", "coverage counts", "describe and genre tests", "01's names", "04's names", "the template",
+          "the rest")
 # A file's group: the first whose path globs or line pattern (on a listed line) match it.
 GROUP_PATHS = {
     "guard pins": ("**/guards/*.json", "**/guards.rs", "crates/tungsten/src/tests/kit_recipes/determinism.rs"),
@@ -56,6 +57,7 @@ GROUP_PATHS = {
     "describe and genre tests": ("crates/tungsten-kit/src/tests/describe.rs", "crates/tungsten-kit/src/foundation/describe.rs",
                                  "crates/tungsten/src/tests/plugins.rs", "crates/tungsten/tests/fixtures/kit/**"),
     "01's names": ("examples/01_platformer/**",),
+    "04's names": ("examples/04_sexton/**",),
     "the template": ("templates/basic/**",),
 }
 GROUP_LINES = {
@@ -79,6 +81,7 @@ FEEDS = {
     "umbrella": r"crates/tungsten/src/(?!tests/).+",
     "render": r"crates/tungsten-render/src/(?!tests/).+",
     "01": r"examples/01_platformer/src/.+",
+    "04": r"examples/04_sexton/src/.+",
     "02": r"examples/02_bench/src/(?!tests/).+",
     "template": r"templates/basic/src/.+",
     "kit fixtures": r"crates/tungsten/tests/fixtures/kit/.+",
@@ -208,7 +211,7 @@ RULES = (
     {"id": "R20", "name": "cue-events-01",
      "when": ({"touch": r"crates/tungsten-kit/src/react/cues\.rs"}, {"phrase": r"\bcue events?\b"}),
      "files": ({"computed": "quoted_in_01"},),
-     "reason": "01 registers its own event and cue names as strings, which a kit name cannot take",
+     "reason": "01 and 04 register their own event and cue names as strings, which a kit name cannot take",
      "stop": "looks-and-cues step 2: examples/01_platformer/src/features/audio/components.rs:379 \"air_jumped\""},
 )
 
@@ -238,12 +241,13 @@ AMBIGUOUS = frozenset({"AGENTS.md", "CLAUDE.md", "README.md", "Cargo.toml", "tun
 CRATES = {"core": "crates/tungsten-core/src/", "kit": "crates/tungsten-kit/src/", "umbrella": "crates/tungsten/src/",
           "render": "crates/tungsten-render/src/"}
 GAMES = {"01": "examples/01_platformer/", "02": "examples/02_bench/", "03": "examples/03_fixtures/",
-         "template": "templates/basic/", "01 shell": "examples/01_platformer/src/shell/",
-         "template shell": "templates/basic/src/shell/"}
+         "04": "examples/04_sexton/", "template": "templates/basic/", "01 shell": "examples/01_platformer/src/shell/",
+         "04 shell": "examples/04_sexton/src/shell/", "template shell": "templates/basic/src/shell/"}
 RECIPES = "crates/tungsten/src/tests/kit_recipes/"
 FIXTURES = "crates/tungsten/tests/fixtures/kit/"
 QUALIFIER = re.compile(
     r"\b(core tests?|core|kit tests?|kit|umbrella tests?|umbrella|render tests?|render|01's shell|01's|02's|03's"
+    r"|04's shell|04's"
     r"|template's shell|template's|recipes?'?|fixtures?'?|tests?)(?![\w-])")
 
 # A list entry the plan conditions: "any `x/*.rs` the rule in §6 admits", "only as §5 allows".
@@ -900,8 +904,8 @@ class Resolver:
             return crate + " tests"
         if word.endswith(" test"):
             word += "s"
-        word = {"01's": "01", "02's": "02", "03's": "03", "template's": "template", "01's shell": "01 shell",
-                "template's shell": "template shell"}.get(word, word)
+        word = {"01's": "01", "02's": "02", "03's": "03", "04's": "04", "template's": "template",
+                "01's shell": "01 shell", "04's shell": "04 shell", "template's shell": "template shell"}.get(word, word)
         return word if word in self.bases else None
 
     def genres(self):
@@ -1456,7 +1460,8 @@ def c_quoted_in_01(view, ctx):
     if not names:
         return
     regex = re.compile(r'"(' + "|".join(map(re.escape, names)) + r')"')
-    for pattern in ("examples/01_platformer/src/**/*.rs", "examples/01_platformer/assets/data/**/*.json"):
+    for pattern in ("examples/01_platformer/src/**/*.rs", "examples/01_platformer/assets/data/**/*.json",
+                    "examples/04_sexton/src/**/*.rs", "examples/04_sexton/assets/data/**/*.json"):
         for rel in ctx.corpus.match(pattern):
             for n, line in enumerate(ctx.corpus.lines(rel) or [], 1):
                 match = regex.search(line)

@@ -94,6 +94,7 @@ script-test: perf-test
     python3 -B -m unittest discover -s templates/basic/tools -p 'test_*.py'
     python3 -B examples/03_fixtures/tools/generate.py --check
     cd templates/basic && cargo run --quiet --locked -p tungsten-cli -- asset build --check
+    cd examples/04_sexton && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     python3 -B templates/basic/tools/icon.py --check
 
 # Dependency policy: advisories, licenses, bans, sources.
@@ -117,6 +118,13 @@ level-check:
     cd examples/01_platformer && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     cd examples/01_platformer && cargo run --quiet --locked -p tungsten-cli -- check
     python3 -B -m unittest discover -s examples/01_platformer/tools -p 'test_*.py'
+
+# Sexton (D-352): its families' `asset build --check`, then `tungsten check` on the game, then its toolkit's
+# unittests, as level-check does 01's.
+sexton-check:
+    cd examples/04_sexton && cargo run --quiet --locked -p tungsten-cli -- asset build --check
+    cd examples/04_sexton && cargo run --quiet --locked -p tungsten-cli -- check
+    python3 -B -m unittest discover -s examples/04_sexton/tools -p 'test_*.py'
 
 # Agent instruction budgets, links, skill symlinks and repo-byte totals.
 ctx:

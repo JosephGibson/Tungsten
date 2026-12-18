@@ -296,6 +296,17 @@ class Preflight(unittest.TestCase):
         self.assertEqual(step2["files"], ["crates/tungsten-kit/src/lib.rs", "crates/tungsten-kit/src/widgets/gadget.rs"])
         self.assertEqual(step2["new"], ["crates/tungsten-kit/src/fresh/mod.rs", "crates/tungsten-kit/src/fresh/queue.rs"])
 
+    def test_04s_paths_resolve_under_its_folder_and_its_names_group_there(self):
+        for rel, text in {"examples/04_sexton/src/game.rs": "pub fn register() {}\n",
+                          "examples/04_sexton/src/shell/mod.rs": "pub fn start_run() {}\n",
+                          "examples/04_sexton/src/save.rs": "use tungsten::kit::GadgetState;\n"}.items():
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text(text)
+        resolver = preflight.Resolver(preflight.Plan("docs/plans/x.md", PLAN), preflight.Corpus(self.root))
+        touch = resolver.resolve_list("04's `src/game.rs`; 04's shell `mod.rs`")
+        self.assertEqual(touch.summary()["files"], ["examples/04_sexton/src/game.rs", "examples/04_sexton/src/shell/mod.rs"])
+        self.assertEqual(self.files(self.report())["examples/04_sexton/src/save.rs"]["group"], "04's names")
+
 
 if __name__ == "__main__":
     unittest.main()

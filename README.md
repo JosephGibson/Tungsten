@@ -22,6 +22,7 @@ just script-test                        # script regressions, ShellCheck and act
 cargo test --workspace                  # raw equivalent of the test step
 cargo build --workspace
 cd examples/01_platformer && cargo run   # a platformer sandbox on the template
+cd examples/04_sexton && cargo run      # Sexton, the second game, as it is built (D-352)
 cargo run -p example-02-bench           # benchmark suite; TUNGSTEN_BENCH selects one
 ```
 

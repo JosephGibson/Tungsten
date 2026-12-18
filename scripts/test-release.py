@@ -882,6 +882,22 @@ The MIT License (MIT)
         self.assertEqual(len(set(map(str.lower, shown))), len(shown), "titles differ, ignoring case")
         self.assertFalse(set(map(str.lower, shown)) & {rel.DATA, "readme", "license"})
 
+    def test_the_workflow_excludes_every_unshipped_member(self):
+        """The release workflow's build of the shipped binaries leaves out each `NOT_SHIPPED` member, whose binary
+        would ship otherwise."""
+        repo = Path(__file__).resolve().parent.parent
+        workflow = (repo / ".github/workflows/release.yml").read_text()
+
+        def built(text):
+            build = re.search(r"cargo build --release(?:[^\n]*\\\n)*[^\n]*", text)
+            self.assertIn("--bins", build[0])
+            return rel.NOT_SHIPPED - set(re.findall(r"--exclude\s+([\w-]+)", build[0]))
+
+        self.assertEqual(built(workflow), set())
+        for name in sorted(rel.NOT_SHIPPED):
+            dropped = re.sub(rf"--exclude\s+{re.escape(name)}(?![\w-])", "", workflow)
+            self.assertEqual(built(dropped), {name}, "the check fails on a workflow without the exclude")
+
     def test_levels_match_the_launcher(self):
         source = (Path(__file__).resolve().parent.parent / "tools/launcher/src/main.rs").read_text()
         levels = re.search(r"const LEVELS: \[&str; \d+\] = \[([^\]]*)\]", source)
