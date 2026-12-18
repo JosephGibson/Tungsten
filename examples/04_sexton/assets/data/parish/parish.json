@@ -23,5 +23,6 @@
     "max": 2,
     "exclusive": [["diligent", "idle"], ["devout", "sour"]]
   },
-  "posts": { "stoker": 5, "mender": 4, "cook": 6 }
+  "posts": { "stoker": 5, "mender": 4, "cook": 6 },
+  "sleep": { "from": 20, "to": 5, "wake": 6 }
 }

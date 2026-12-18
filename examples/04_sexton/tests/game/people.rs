@@ -10,29 +10,14 @@ use example_04_sexton::features::people::{self, Townsperson};
 use example_04_sexton::save;
 use example_04_sexton::shell::{RunStart, start_run};
 use tungsten::core::Entity;
-use tungsten::kit::sim::{Priority, SimClock, SimState};
-use tungsten::kit::{Effects, Modifier, Stats, Tags, reservation_of};
+use tungsten::kit::sim::{Priority, SimClock};
+use tungsten::kit::{Effects, Modifier, Stats, reservation_of};
 use tungsten::testing::UiHarness;
 
-use super::{harness, player_entity, settle, sim_clock, start, start_with, step_until, time_at};
-
-/// `holder`'s simulated `stat` now.
-fn value(harness: &UiHarness, holder: Entity, stat: &str) -> f64 {
-    let now = sim_clock(harness).now();
-    harness
-        .world()
-        .get::<SimState>(holder)
-        .and_then(|state| state.value(stat, now))
-        .unwrap_or_else(|| panic!("{holder:?} simulates `{stat}`"))
-}
-
-/// Whether `holder` carries `tag`.
-fn tagged(harness: &UiHarness, holder: Entity, tag: &str) -> bool {
-    harness
-        .world()
-        .get::<Tags>(holder)
-        .is_some_and(|tags| tags.has(tag))
-}
+use super::{
+    harness, player_entity, settle, sim_clock, start, start_with, step_until, tagged, time_at,
+    value,
+};
 
 /// The roster by save ID.
 fn roster(harness: &UiHarness) -> BTreeMap<u64, Townsperson> {

@@ -2,7 +2,9 @@
 //! window or renderer, the frames stepped one call at a time. `skeleton`
 //! holds the town, the Sexton and his movement, `trip` the way to the site
 //! and back with its saves, `probes` the roadmap's premises on the game's
-//! own data, `clock` the run's clock and the hour's light, `fit` every
+//! own data, `clock` the run's clock and the hour's light, `people` the
+//! roster and its day, `engine` the chapel's engine and his press on it,
+//! `night` his sleep as a skip and a slept night beside a ticked one, `fit` every
 //! screen at six windows and the scale extremes, `screens` the shell's
 //! screen files and `boot` the boot splash.
 
@@ -10,6 +12,7 @@ mod boot;
 mod clock;
 mod engine;
 mod fit;
+mod night;
 mod people;
 mod probes;
 mod screens;
@@ -18,17 +21,19 @@ mod trip;
 
 use std::path::PathBuf;
 
-use example_04_sexton::features::sexton::{self, MOVE_TO};
+use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
 use example_04_sexton::features::town::Town;
 use example_04_sexton::features::trip::{EXIT, SITE, Trip, live_place};
 use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
 use tungsten::areas;
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
+use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
 use tungsten::core::script::ScriptHooks;
-use tungsten::core::{Config, Entity, Position, UserFolder, Vec2, World};
-use tungsten::kit::sim::{SimClock, SkipReason};
+use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Vec2, World};
+use tungsten::kit::sim::{SimClock, SimState, SkipReason};
+use tungsten::kit::{SmartObject, Tags, reservation_of};
 use tungsten::testing::UiHarness;
 use tungsten::{App, StateId};
 
@@ -261,4 +266,45 @@ pub fn skip_to(harness: &mut UiHarness, day: u32, hour: f64) {
         (until, SkipReason::Until)
     );
     harness.step(1);
+}
+
+/// Puts him at `object`'s advert `advert`'s first place, in his reach of
+/// it, and presses: the object's first advert that has room, stock and
+/// its `when`.
+pub fn press_at(harness: &mut UiHarness, object: Entity, advert: &str) {
+    let world = harness.world();
+    let spot = world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.advert(advert))
+        .expect("the advert")
+        .spot(0);
+    let at = world.get::<Transform>(object).expect("placed").position + spot;
+    let sexton = player_entity(harness);
+    teleport(harness.world_mut(), sexton, at);
+    harness.step(2);
+    harness.tap_action(INTERACT);
+    harness.step(3);
+}
+
+/// The advert whose place he holds.
+pub fn using(harness: &UiHarness) -> Option<String> {
+    reservation_of(harness.world(), player_entity(harness)).map(|place| place.advert().to_owned())
+}
+
+/// `holder`'s simulated `stat` now.
+pub fn value(harness: &UiHarness, holder: Entity, stat: &str) -> f64 {
+    let now = sim_clock(harness).now();
+    harness
+        .world()
+        .get::<SimState>(holder)
+        .and_then(|state| state.value(stat, now))
+        .unwrap_or_else(|| panic!("{holder:?} simulates `{stat}`"))
+}
+
+/// Whether `holder` carries `tag`.
+pub fn tagged(harness: &UiHarness, holder: Entity, tag: &str) -> bool {
+    harness
+        .world()
+        .get::<Tags>(holder)
+        .is_some_and(|tags| tags.has(tag))
 }

@@ -4,13 +4,16 @@
 
 use example_04_sexton::features::parish::{self, LAMP, SILENT};
 use example_04_sexton::features::people::{self, Townsperson};
+use tungsten::core::physics::teleport;
 use tungsten::core::save::Saved;
-use tungsten::core::{Entity, EventQueue, Light};
-use tungsten::kit::sim::{BandCrossed, CrossedBand, SkipReason, explain_rate, space_of};
-use tungsten::kit::{Stats, Tags};
+use tungsten::core::{Entity, EventQueue, Light, Vec2};
+use tungsten::kit::sim::{
+    BandCrossed, CrossedBand, SimState, SkipReason, add_delta, explain_rate, space_of,
+};
+use tungsten::kit::{Modifier, Stats, Tags};
 use tungsten::testing::UiHarness;
 
-use super::{harness, sim_clock, skip_to, start, time_at};
+use super::{at, harness, player_entity, press_at, sim_clock, skip_to, start, time_at, using};
 
 /// The run's engine.
 fn engine(harness: &UiHarness) -> Entity {
@@ -136,4 +139,77 @@ fn the_engine_unfed_stops_and_the_chapels_lines_change() {
     skip_to(&mut harness, 1, 21.0);
     let lit = lamps(&harness);
     assert!(lit.iter().all(|&lamp| lamp > 0.0), "{lit:?}");
+}
+
+/// The engine's `stat` now.
+fn level(harness: &UiHarness, stat: &str) -> f64 {
+    let now = sim_clock(harness).now();
+    harness
+        .world()
+        .get::<SimState>(engine(harness))
+        .and_then(|state| state.value(stat, now))
+        .unwrap_or_else(|| panic!("the engine simulates `{stat}`"))
+}
+
+/// Sets the engine's `stat` to `to` by the sim's delta.
+fn set_level(harness: &mut UiHarness, stat: &str, to: f64) {
+    let delta = to - level(harness, stat);
+    let engine = engine(harness);
+    assert!(add_delta(harness.world_mut(), engine, stat, delta));
+}
+
+/// The lines on the tallow's rate, by source and modifier.
+fn tallow_lines(harness: &UiHarness) -> Vec<(String, Modifier)> {
+    let record = explain_rate(harness.world(), engine(harness), "tallow").expect("its rate");
+    let lines = record.inputs.iter().flat_map(|input| &input.lines);
+    lines
+        .map(|line| (line.source.clone(), line.modifier))
+        .collect()
+}
+
+/// Walks him off whatever he uses: out of its reach, his place goes.
+fn walk_off(harness: &mut UiHarness) {
+    let sexton = player_entity(harness);
+    let away = at(harness) + Vec2::new(200.0, 0.0);
+    teleport(harness.world_mut(), sexton, away);
+    harness.step(3);
+    assert_eq!(using(harness), None, "out of reach, the place goes");
+}
+
+#[test]
+fn the_sexton_feeds_the_engine_by_a_press() {
+    let mut harness = harness();
+    start(&mut harness);
+    // 06:30: the rite, every stoker at prayer.
+    skip_to(&mut harness, 1, 6.5);
+    let engine = engine(&harness);
+    set_level(&mut harness, "tallow", 2.0);
+    assert_eq!(tallow_lines(&harness), []);
+    press_at(&mut harness, engine, "feed");
+    assert_eq!(using(&harness).as_deref(), Some("feed"));
+    let lines = tallow_lines(&harness);
+    assert_eq!(lines.len(), 1, "his work alone: {lines:?}");
+    assert!(lines[0].0.starts_with("work:"), "{lines:?}");
+    assert_eq!(lines[0].1, Modifier::Add(1.5));
+    // 0.4 world hours on: up by his rate less the burn.
+    let hour = (time_at(&harness, 1, 8.0) - time_at(&harness, 1, 7.0)) as f64;
+    let (from, was) = (sim_clock(&harness).now(), level(&harness, "tallow"));
+    harness.step(300);
+    let hours = (sim_clock(&harness).now() - from) as f64 / hour;
+    assert!((hours - 0.4).abs() < 0.01, "{hours} hours");
+    let gained = level(&harness, "tallow") - was;
+    assert!((gained - (1.5 - 0.5) * hours).abs() < 0.01, "up {gained}");
+    assert_eq!(tallow_lines(&harness).len(), 1, "no stoker beside him");
+    walk_off(&mut harness);
+    assert_eq!(tallow_lines(&harness), [], "his line ends with his place");
+
+    // Fed past its line and worn, a press mends it; sound, it is a prayer.
+    set_level(&mut harness, "tallow", 9.0);
+    set_level(&mut harness, "condition", 0.8);
+    press_at(&mut harness, engine, "feed");
+    assert_eq!(using(&harness).as_deref(), Some("mend"));
+    walk_off(&mut harness);
+    set_level(&mut harness, "condition", 1.0);
+    press_at(&mut harness, engine, "feed");
+    assert_eq!(using(&harness).as_deref(), Some("pray"));
 }

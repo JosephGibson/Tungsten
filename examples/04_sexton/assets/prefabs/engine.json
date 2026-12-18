@@ -8,6 +8,7 @@
     "contributes": {
       "lines": [{ "stat": "hymn", "modifier": { "add": 1 }, "while": { "none": ["engine.silent"] } }]
     },
+    "interactable": { "verb": "Tend" },
     "smart_object": {
       "adverts": [
         {

@@ -2,6 +2,7 @@
   "sprite": { "asset_id": "cot" },
   "components": {
     "depth_sort": {},
+    "interactable": { "verb": "Sleep" },
     "smart_object": {
       "adverts": [
         {
@@ -9,7 +10,7 @@
           "tags": ["advert.need", "activity.sleep"],
           "satisfies": { "rest": 1 },
           "behaviour": "use",
-          "hours": 8,
+          "hours": 10,
           "using": "sleeping",
           "spot": [0, 12]
         }

@@ -4,6 +4,15 @@
     "depth_sort": {},
     "sim": {},
     "stats": { "meals": 40, "meal_rate": 0 },
+    "interactable": {
+      "verb": "Eat",
+      "when": {
+        "any": [
+          { "stat": { "name": "meals", "min": 1 } },
+          { "tags": { "none": ["team.player"], "target": "other" } }
+        ]
+      }
+    },
     "smart_object": {
       "adverts": [
         {
@@ -24,7 +33,12 @@
           "capacity": 3,
           "hours": 2,
           "work": { "stat": "meals", "rate": 2 },
-          "when": { "stat": { "name": "meals", "max": 30 } },
+          "when": {
+            "all": [
+              { "stat": { "name": "meals", "max": 30 } },
+              { "tags": { "none": ["team.player"], "target": "other" } }
+            ]
+          },
           "spot": [[-44, 0], [44, 0], [0, 40]]
         }
       ]

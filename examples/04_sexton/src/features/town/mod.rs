@@ -178,6 +178,7 @@ impl GameState for GameplayState {
         // The next run spawns its own rooms, which a live one would refuse.
         trip::despawn_rooms(ctx.world);
         parish::end_run(ctx.world);
+        sexton::end_run(ctx.world);
         // Its entities, despawned at the frame's flush after the next run
         // has entered, hold no save identity meanwhile: the global Sexton's
         // would meet the next run's.

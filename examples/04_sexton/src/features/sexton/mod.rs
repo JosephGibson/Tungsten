@@ -5,10 +5,14 @@
 //! walks him to the ground point under the cursor ([`MOVE_TO`]), as
 //! example 03's crypt does, by his navigator, which goes off at a WASD
 //! movement, at his arrival and at a room change, since an on navigator's
-//! steering outruns his `Intent`. The [`PROBE`] probe reads him for
-//! scripts.
+//! steering outruns his `Intent`. A press of [`INTERACT`] uses what stands
+//! in his reach, by his prefab's `interactor`: an object's first advert
+//! with room and stock, held while he stays by it; a cot's by night is
+//! his sleep, a skip to the morning ([`sleep`]). The [`PROBE`] probe reads
+//! him for scripts.
 
 pub mod components;
+pub mod sleep;
 pub mod systems;
 
 use tungsten::core::save;
@@ -19,6 +23,7 @@ use tungsten::kit::{
 use tungsten::{Plugin, SceneEntity};
 
 pub use components::Sexton;
+pub use sleep::LastSleep;
 
 use crate::game::GAMEPLAY;
 use crate::shell::Difficulty;
@@ -38,6 +43,12 @@ pub const PROBE: &str = "sexton";
 pub const STEER: &str = "sexton_steer";
 pub const CLICK: &str = "sexton_click";
 
+/// [`sleep::sleep`]'s name in the schedule.
+pub const SLEEP: &str = "sexton_sleep";
+
+/// The press's action, E and the pad's south button in `input.json`.
+pub const INTERACT: &str = "interact";
+
 /// His full health at `difficulty`: his `max_health` stat's base, which the
 /// New Game picker's note gives.
 #[must_use]
@@ -50,7 +61,8 @@ pub const fn max_health(difficulty: Difficulty) -> f32 {
 }
 
 /// Adds [`systems::steer`] to the intent phase, between `action_input`
-/// and the navigator, [`systems::click`] to the frame's update and the
+/// and the navigator, [`systems::click`] and [`sleep::sleep`] to the
+/// frame's update, after the fixed steps the kit's press runs in, and the
 /// [`PROBE`] probe.
 pub struct SextonPlugin;
 
@@ -63,9 +75,10 @@ impl Plugin for SextonPlugin {
             .before(NAVIGATE);
         schedule.add(Phase::Intent.stage(), steer);
         schedule.add(Stage::Update, system(CLICK, systems::click));
+        schedule.add(Stage::Update, system(SLEEP, sleep::sleep));
         world.add_script_probe(
             PROBE,
-            "The Sexton: `{position: [x, y], room, floor}`, his body's ground point, the room the trip has him in (null in town) and his floor.",
+            "The Sexton: `{position: [x, y], room, floor, using}`, his body's ground point, the room the trip has him in (null in town), his floor and the advert whose place he holds (null with none).",
             systems::probe,
         );
     }
@@ -89,6 +102,12 @@ pub fn spawn(world: &mut World, at: Vec2, difficulty: Difficulty) -> Entity {
     }
     world.insert_resource(Sexton { entity: sexton });
     sexton
+}
+
+/// Ends a run's Sexton, in gameplay's exit: the last night's record
+/// goes with the run.
+pub fn end_run(world: &mut World) {
+    world.remove_resource::<LastSleep>();
 }
 
 /// The run's Sexton, while a run is live.

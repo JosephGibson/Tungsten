@@ -1,5 +1,6 @@
 {
   "components": {
+    "interactable": { "verb": "Sit" },
     "smart_object": {
       "adverts": [
         {

@@ -21,6 +21,32 @@ pub struct Parish {
     /// The posts and how many people each takes: a post's name is its
     /// job's, the `job.<name>` tag its adverts carry.
     pub posts: BTreeMap<String, u32>,
+    /// The Sexton's night.
+    pub sleep: Sleep,
+}
+
+/// The Sexton's night: the hours of the day, `from` to `to` past
+/// midnight, in which a cot's sleep is a skip, and the hour it wakes him
+/// at.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sleep {
+    pub from: f64,
+    pub to: f64,
+    pub wake: f64,
+}
+
+impl Sleep {
+    /// Whether `hour` of the day is in the night: `from` up to `to`,
+    /// which may wrap past midnight.
+    #[must_use]
+    pub fn holds(&self, hour: f64) -> bool {
+        if self.from <= self.to {
+            (self.from..self.to).contains(&hour)
+        } else {
+            hour >= self.from || hour < self.to
+        }
+    }
 }
 
 /// The names a townsperson's roll draws from, each list holding one at

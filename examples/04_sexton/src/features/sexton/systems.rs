@@ -3,7 +3,7 @@
 
 use tungsten::core::save::Value;
 use tungsten::core::{ActionMap, InputState, Position, RoutedInput, World, floor_of};
-use tungsten::kit::{Intent, Navigator, cursor_to_world};
+use tungsten::kit::{Intent, Navigator, cursor_to_world, reservation_of};
 
 use super::{MOVE_TO, entity, stop, walk_to};
 use crate::features::trip::Trip;
@@ -49,7 +49,7 @@ pub fn click(world: &mut World) {
     }
 }
 
-/// The [`super::PROBE`] probe's value: `{position, room, floor}`.
+/// The [`super::PROBE`] probe's value: `{position, room, floor, using}`.
 ///
 /// # Errors
 ///
@@ -63,10 +63,12 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
     let room = world
         .get_resource::<Trip>()
         .and_then(|trip| trip.room.clone());
+    let using = reservation_of(world, sexton).map(|place| place.advert().to_owned());
     Ok([
         ("position", Value::from(vec![at.x, at.y])),
         ("room", room.map_or(Value::Null, Value::from)),
         ("floor", Value::from(floor_of(world, sexton))),
+        ("using", using.map_or(Value::Null, Value::from)),
     ]
     .into_iter()
     .collect())
