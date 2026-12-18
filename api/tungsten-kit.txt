@@ -14811,10 +14811,31 @@ impl<'a> core::marker::Unpin for tungsten_kit::TileCell<'a>
 impl<'a> core::marker::UnsafeUnpin for tungsten_kit::TileCell<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TileCell<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TileCell<'a>
+#[non_exhaustive] pub struct tungsten_kit::TileStatusView<'a>
+pub tungsten_kit::TileStatusView::cell: tungsten_kit::TileCell<'a>
+pub tungsten_kit::TileStatusView::intensity: core::option::Option<f32>
+pub tungsten_kit::TileStatusView::status: core::option::Option<&'a str>
+impl<'a> core::clone::Clone for tungsten_kit::TileStatusView<'a>
+pub fn tungsten_kit::TileStatusView<'a>::clone(&self) -> tungsten_kit::TileStatusView<'a>
+impl<'a> core::cmp::PartialEq for tungsten_kit::TileStatusView<'a>
+pub fn tungsten_kit::TileStatusView<'a>::eq(&self, &tungsten_kit::TileStatusView<'a>) -> bool
+impl<'a> core::fmt::Debug for tungsten_kit::TileStatusView<'a>
+pub fn tungsten_kit::TileStatusView<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::StructuralPartialEq for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::Freeze for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::Send for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::Sync for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::Unpin for tungsten_kit::TileStatusView<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_kit::TileStatusView<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TileStatusView<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TileStatusView<'a>
 pub struct tungsten_kit::TileStatuses
 impl tungsten_kit::TileStatuses
 pub fn tungsten_kit::TileStatuses::carries(&self, tungsten_kit::TileCell<'_>, &str) -> bool
 pub fn tungsten_kit::TileStatuses::intensity(&self, tungsten_kit::TileCell<'_>, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::TileStatuses::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = tungsten_kit::TileStatusView<'_>> + '_
+pub fn tungsten_kit::TileStatuses::kept(&self, &str) -> impl core::iter::traits::iterator::Iterator<Item = tungsten_kit::TileStatusView<'_>> + '_
 impl core::default::Default for tungsten_kit::TileStatuses
 pub fn tungsten_kit::TileStatuses::default() -> tungsten_kit::TileStatuses
 impl core::fmt::Debug for tungsten_kit::TileStatuses
@@ -15615,6 +15636,7 @@ pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl co
 pub fn tungsten_kit::add_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
 pub fn tungsten_kit::admit_spawn(&mut tungsten_core::ecs::world::World, tungsten_core::assets::prefab::PreparedPrefab, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::Admission>
 pub fn tungsten_kit::ai_band(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AiBand
+pub fn tungsten_kit::apply_tile_status(&mut tungsten_core::ecs::world::World, tungsten_kit::TileCell<'_>, &str, f32) -> bool
 pub fn tungsten_kit::behaviour_done(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::blast(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, &tungsten_kit::Blast, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::built(&tungsten_core::ecs::world::World, &tungsten_kit::Item) -> core::option::Option<tungsten_kit::BuiltItem>
@@ -15640,6 +15662,7 @@ pub fn tungsten_kit::drop_item(&mut tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::end_effect(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> bool
 pub fn tungsten_kit::end_effect_serial(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, u64) -> bool
 pub fn tungsten_kit::end_shop(&mut tungsten_core::ecs::world::World) -> bool
+pub fn tungsten_kit::end_tile_status(&mut tungsten_core::ecs::world::World, tungsten_kit::TileCell<'_>, &str) -> bool
 pub fn tungsten_kit::ensure_phases(&mut tungsten_core::schedule::Schedule)
 pub fn tungsten_kit::explain_choice(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::ChoiceRecord>
 pub fn tungsten_kit::explain_steer(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::SteerRecord>

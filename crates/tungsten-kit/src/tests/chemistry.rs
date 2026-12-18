@@ -4597,7 +4597,6 @@ fn change_rooms(world: &mut World, from: &str, to: &str) {
 }
 
 #[test]
-#[ignore = "known issue: a tile revert waiting at its room's unload is lost"]
 fn a_tile_revert_waiting_at_its_rooms_unload_still_brings_the_old_tile_back() {
     let (mut world, mut schedule) = rig();
     field_and_barn(&mut world);
@@ -4623,7 +4622,6 @@ fn a_tile_revert_waiting_at_its_rooms_unload_still_brings_the_old_tile_back() {
 }
 
 #[test]
-#[ignore = "known issue: a tile status on an unloaded room is dropped at the next chemistry step"]
 fn a_tile_status_outlasts_its_rooms_unload_and_next_entry() {
     let (mut world, mut schedule) = rig();
     field_and_barn(&mut world);
@@ -4649,4 +4647,437 @@ fn a_tile_status_outlasts_its_rooms_unload_and_next_entry() {
         tile_has(&world, &target, "soaked"),
         "the status is still on its tile, as the room's record keeps the tile"
     );
+}
+
+/// The cell at `col` of the `field` placed at `origin`, as a game names it.
+fn field_cell(origin: Vec2, col: u32) -> TileCell<'static> {
+    TileCell {
+        map: "field",
+        origin,
+        layer: 0,
+        col,
+        row: 0,
+    }
+}
+
+/// The `field` spawned at the origin with `burning` at 2 on its second
+/// cell and `ash` written on its third for five seconds, a second in.
+fn burning_field(world: &mut World, schedule: &mut Schedule) {
+    field_and_barn(world);
+    world.spawn_room("field", [0.0, 0.0], &(Restored,)).unwrap();
+    assert!(apply_tile_status(
+        world,
+        field_cell(Vec2::ZERO, 1),
+        "burning",
+        2.0
+    ));
+    tiles::set_tile(world, &cell("field", Vec2::ZERO, 2), "ash", Some(5.0)).unwrap();
+    for _ in 0..60 {
+        step(world, schedule);
+    }
+}
+
+/// `spawn_room` and its entry: `room` at `origin`.
+fn enter_at(world: &mut World, room: &str, origin: [f32; 2]) {
+    world.spawn_room(room, origin, &(Restored,)).unwrap();
+    tungsten_core::save::enter_area(world, room, &(Restored,)).unwrap();
+}
+
+/// What `views` give: each cell's origin and column, its status and its
+/// intensity.
+fn seen<'a>(
+    views: impl Iterator<Item = TileStatusView<'a>>,
+) -> Vec<(Vec2, u32, Option<&'static str>, Option<f32>)> {
+    views
+        .map(|view| {
+            assert_eq!(
+                (view.cell.map, view.cell.layer, view.cell.row),
+                ("field", 0, 0)
+            );
+            let status = view.status.map(|status| match status {
+                "burning" => "burning",
+                "soaked" => "soaked",
+                other => panic!("an unexpected status `{other}`"),
+            });
+            (view.cell.origin, view.cell.col, status, view.intensity)
+        })
+        .collect()
+}
+
+/// The revert on the field's third cell had four seconds left when its
+/// room left: `ash` for that long after the entry, then `grass`.
+fn the_revert_takes_its_four_seconds(world: &mut World, schedule: &mut Schedule) {
+    assert_eq!(
+        sprite_at(world, "field", 2),
+        "ash",
+        "the kept record's edit"
+    );
+    for _ in 0..230 {
+        step(world, schedule);
+    }
+    assert_eq!(sprite_at(world, "field", 2), "ash", "3.8 s on");
+    for _ in 0..15 {
+        step(world, schedule);
+    }
+    assert_eq!(
+        sprite_at(world, "field", 2),
+        "grass",
+        "its old tile, 4 s on"
+    );
+}
+
+#[test]
+fn kept_statuses_follow_their_room_to_a_new_origin() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    world.unload_room("field").unwrap();
+    {
+        let statuses = world.resource::<TileStatuses>();
+        assert_eq!(statuses.iter().count(), 0, "none on a loaded cell");
+        assert_eq!(
+            seen(statuses.kept("field")),
+            [(Vec2::ZERO, 1, Some("burning"), Some(2.0))],
+            "at the origin it left from"
+        );
+    }
+    // Two seconds in the barn: a kept status and a kept revert wait.
+    enter_at(&mut world, "barn", [0.0, 0.0]);
+    for _ in 0..120 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(world.resource::<TileStatuses>().kept("field").count(), 1);
+    world.unload_room("barn").unwrap();
+    let there = Vec2::new(320.0, 64.0);
+    enter_at(&mut world, "field", [320.0, 64.0]);
+    let statuses = world.resource::<TileStatuses>();
+    assert_eq!(statuses.kept("field").count(), 0, "put back");
+    assert_eq!(
+        seen(statuses.iter()),
+        [(there, 1, Some("burning"), Some(2.0))],
+        "keyed to where the room stands now"
+    );
+    assert!(!statuses.carries(field_cell(Vec2::ZERO, 1), "burning"));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        world
+            .resource::<TileStatuses>()
+            .intensity(field_cell(there, 1), "burning"),
+        Some(2.0),
+        "the step keeps what its placement shows"
+    );
+    assert_eq!(sprite_at(&world, "field", 2), "ash");
+    for _ in 0..229 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(sprite_at(&world, "field", 2), "ash", "3.8 s on");
+    for _ in 0..15 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(
+        sprite_at(&world, "field", 2),
+        "grass",
+        "the revert waited too"
+    );
+}
+
+#[test]
+fn a_removed_rooms_kept_statuses_are_dropped() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    change_rooms(&mut world, "field", "barn");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        world.resource::<TileStatuses>().kept("field").count(),
+        1,
+        "kept while core keeps its record"
+    );
+    assert!(!world.resource::<TileStatuses>().is_empty());
+    world.remove_room("field").unwrap();
+    step(&mut world, &mut schedule);
+    let statuses = world.resource::<TileStatuses>();
+    assert_eq!(statuses.kept("field").count(), 0);
+    assert!(statuses.is_empty(), "its waiting revert too");
+}
+
+#[test]
+fn kept_statuses_round_trip_a_save_while_their_room_is_away() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    change_rooms(&mut world, "field", "barn");
+    step(&mut world, &mut schedule);
+    let saved = capture_world(&world).unwrap();
+    let statuses = |save: &tungsten_core::save::WorldSave| {
+        let written = serde_json::to_value(save).unwrap();
+        assert_eq!(
+            written["versions"]["resources"][tiles::TILE_STATUSES],
+            json!(2)
+        );
+        written["resources"][tiles::TILE_STATUSES].clone()
+    };
+    let written = statuses(&saved);
+    assert_eq!(
+        written["kept"].as_array().map(Vec::len),
+        Some(1),
+        "{written}"
+    );
+    assert_eq!(written["kept"][0]["area"], json!("field"), "{written}");
+    assert_eq!(written.get("cells"), Some(&json!([])), "{written}");
+    // Into a fresh World standing in the barn.
+    let (mut loaded, mut loaded_schedule) = rig();
+    field_and_barn(&mut loaded);
+    enter_at(&mut loaded, "barn", [0.0, 0.0]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    step(&mut loaded, &mut loaded_schedule);
+    assert_eq!(
+        seen(loaded.resource::<TileStatuses>().kept("field")),
+        [(Vec2::ZERO, 1, Some("burning"), Some(2.0))]
+    );
+    assert_eq!(
+        statuses(&capture_world(&loaded).unwrap()),
+        written,
+        "saved again the same"
+    );
+    change_rooms(&mut loaded, "barn", "field");
+    assert_eq!(
+        seen(loaded.resource::<TileStatuses>().iter()),
+        [(Vec2::ZERO, 1, Some("burning"), Some(2.0))]
+    );
+    the_revert_takes_its_four_seconds(&mut loaded, &mut loaded_schedule);
+    // Into a World that stands in the field, elsewhere: the restore
+    // applies the field's record there, and what the save kept goes back.
+    let (mut inside, mut inside_schedule) = rig();
+    field_and_barn(&mut inside);
+    let there = Vec2::new(320.0, 64.0);
+    enter_at(&mut inside, "field", [320.0, 64.0]);
+    restore_world(&mut inside, &saved, &(Restored,)).unwrap();
+    let statuses = inside.resource::<TileStatuses>();
+    assert_eq!(statuses.kept("field").count(), 0);
+    assert_eq!(
+        seen(statuses.iter()),
+        [(there, 1, Some("burning"), Some(2.0))]
+    );
+    the_revert_takes_its_four_seconds(&mut inside, &mut inside_schedule);
+}
+
+/// An unload hook that queues a command, which fails the unload after the
+/// hooks before it ran.
+fn queue_a_command(world: &mut World, _area: &str) {
+    world.resource_mut::<CommandBuffer>().spawn();
+}
+
+#[test]
+fn an_unload_that_fails_after_its_hooks_puts_its_statuses_back() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    tungsten_core::save::on_area_unload(&mut world, "test.queue", queue_a_command);
+    assert!(world.unload_room("field").is_err(), "the room stays loaded");
+    {
+        let statuses = world.resource::<TileStatuses>();
+        assert_eq!(statuses.iter().count(), 0, "chemistry's hook ran first");
+        assert_eq!(statuses.kept("field").count(), 1);
+    }
+    step(&mut world, &mut schedule);
+    let statuses = world.resource::<TileStatuses>();
+    assert_eq!(statuses.kept("field").count(), 0);
+    assert_eq!(
+        seen(statuses.iter()),
+        [(Vec2::ZERO, 1, Some("burning"), Some(2.0))],
+        "back on its placement at the next step"
+    );
+}
+
+#[test]
+fn a_save_taken_in_the_room_and_loaded_away_keeps_it_for_the_entry() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    let saved = capture_world(&world).unwrap();
+    // A World standing in the barn: the field is the save's, kept.
+    let (mut loaded, mut loaded_schedule) = rig();
+    field_and_barn(&mut loaded);
+    enter_at(&mut loaded, "barn", [0.0, 0.0]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    for _ in 0..3 {
+        let statuses = loaded.resource::<TileStatuses>();
+        assert_eq!(statuses.iter().count(), 0, "no placement shows the field");
+        assert_eq!(
+            seen(statuses.kept("field")),
+            [(Vec2::ZERO, 1, Some("burning"), Some(2.0))],
+            "kept for its entry, not dropped at the step"
+        );
+        step(&mut loaded, &mut loaded_schedule);
+    }
+    change_rooms(&mut loaded, "barn", "field");
+    assert_eq!(
+        seen(loaded.resource::<TileStatuses>().iter()),
+        [(Vec2::ZERO, 1, Some("burning"), Some(2.0))]
+    );
+    the_revert_takes_its_four_seconds(&mut loaded, &mut loaded_schedule);
+}
+
+#[test]
+fn a_restore_with_the_room_at_another_origin_moves_its_statuses_there() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, mut loaded_schedule) = rig();
+    field_and_barn(&mut loaded);
+    let there = Vec2::new(320.0, 64.0);
+    enter_at(&mut loaded, "field", [320.0, 64.0]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    for _ in 0..3 {
+        let statuses = loaded.resource::<TileStatuses>();
+        assert_eq!(
+            seen(statuses.iter()),
+            [(there, 1, Some("burning"), Some(2.0))],
+            "where the field stands in this World"
+        );
+        assert_eq!(statuses.kept("field").count(), 0);
+        step(&mut loaded, &mut loaded_schedule);
+    }
+    // A map saved at two origins and placed at one of them here keeps
+    // that origin's cells alone: the other's are not laid over them.
+    let (mut world, mut schedule) = rig();
+    strip_map(&mut world, "strip", 2, "grass", LayerKind::Render, false);
+    let far = Vec2::new(500.0, 0.0);
+    for (origin, col) in [(Vec2::ZERO, 0), (far, 1)] {
+        place(&mut world, "strip", origin);
+        assert!(tiles::apply(
+            &mut world,
+            &cell("strip", origin, col),
+            &DataRef::by_id("burning"),
+            1.0,
+            1.0,
+            None,
+            0
+        ));
+    }
+    step(&mut world, &mut schedule);
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, mut loaded_schedule) = rig();
+    strip_map(&mut loaded, "strip", 2, "grass", LayerKind::Render, false);
+    place(&mut loaded, "strip", Vec2::ZERO);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert!(tile_has(&loaded, &cell("strip", Vec2::ZERO, 0), "burning"));
+    assert!(
+        !tile_has(&loaded, &cell("strip", Vec2::ZERO, 1), "burning"),
+        "the far placement's cell is not this one's"
+    );
+    step(&mut loaded, &mut loaded_schedule);
+    assert!(
+        !tile_has(&loaded, &cell("strip", far, 1), "burning"),
+        "dropped"
+    );
+}
+
+#[test]
+fn a_version_1_save_loads_with_nothing_kept() {
+    let (mut world, mut schedule) = rig();
+    burning_field(&mut world, &mut schedule);
+    let saved = capture_world(&world).unwrap();
+    let mut old = serde_json::to_value(&saved).unwrap();
+    assert_eq!(
+        old["resources"][tiles::TILE_STATUSES].get("kept"),
+        None,
+        "nothing kept writes no field: version 1's text"
+    );
+    old["versions"]["resources"][tiles::TILE_STATUSES] = json!(1);
+    let old: tungsten_core::save::WorldSave = serde_json::from_value(old).unwrap();
+    let (mut loaded, mut loaded_schedule) = rig();
+    field_and_barn(&mut loaded);
+    enter_at(&mut loaded, "field", [0.0, 0.0]);
+    restore_world(&mut loaded, &old, &(Restored,)).unwrap();
+    step(&mut loaded, &mut loaded_schedule);
+    let statuses = loaded.resource::<TileStatuses>();
+    assert_eq!(
+        seen(statuses.iter()),
+        [(Vec2::ZERO, 1, Some("burning"), Some(2.0))]
+    );
+    assert_eq!(statuses.kept("field").count(), 0);
+    // A later version is a newer build's: refused.
+    let mut newer = serde_json::to_value(&saved).unwrap();
+    newer["versions"]["resources"][tiles::TILE_STATUSES] = json!(3);
+    let newer: tungsten_core::save::WorldSave = serde_json::from_value(newer).unwrap();
+    assert!(restore_world(&mut loaded, &newer, &(Restored,)).is_err());
+}
+
+#[test]
+fn apply_and_end_tile_status_and_iter_walk_each_cell() {
+    let (mut world, mut schedule) = rig();
+    field_and_barn(&mut world);
+    enter_at(&mut world, "field", [0.0, 0.0]);
+    for (refused, why) in [
+        (field_cell(Vec2::ZERO, 9), "outside the map"),
+        (field_cell(Vec2::new(64.0, 0.0), 1), "no placement there"),
+        (
+            TileCell {
+                map: "barn",
+                ..field_cell(Vec2::ZERO, 1)
+            },
+            "a map not placed",
+        ),
+    ] {
+        assert!(
+            !apply_tile_status(&mut world, refused, "burning", 1.0),
+            "{why}"
+        );
+    }
+    assert!(
+        !apply_tile_status(&mut world, field_cell(Vec2::ZERO, 1), "no_such", 1.0),
+        "an unknown status"
+    );
+    for amount in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        assert!(
+            !apply_tile_status(&mut world, field_cell(Vec2::ZERO, 1), "burning", amount),
+            "{amount}: an amount an output could not hold"
+        );
+    }
+    assert_eq!(world.resource::<TileStatuses>().iter().count(), 0);
+    for (col, status, amount) in [(2, "burning", 3.0), (0, "burning", 1.0), (2, "soaked", 1.0)] {
+        assert!(apply_tile_status(
+            &mut world,
+            field_cell(Vec2::ZERO, col),
+            status,
+            amount
+        ));
+    }
+    // By cell, then in the order a cell took them.
+    assert_eq!(
+        seen(world.resource::<TileStatuses>().iter()),
+        [
+            (Vec2::ZERO, 0, Some("burning"), Some(1.0)),
+            (Vec2::ZERO, 2, Some("burning"), Some(3.0)),
+            (Vec2::ZERO, 2, Some("soaked"), None),
+        ]
+    );
+    // A second amount builds, as a request on an entity does.
+    assert!(apply_tile_status(
+        &mut world,
+        field_cell(Vec2::ZERO, 0),
+        "burning",
+        1.0
+    ));
+    assert!(end_tile_status(
+        &mut world,
+        field_cell(Vec2::ZERO, 2),
+        "burning"
+    ));
+    assert!(
+        !end_tile_status(&mut world, field_cell(Vec2::ZERO, 2), "burning"),
+        "none left to end"
+    );
+    step(&mut world, &mut schedule);
+    let live = seen(world.resource::<TileStatuses>().iter());
+    assert_eq!(
+        live,
+        [
+            (Vec2::ZERO, 0, Some("burning"), Some(2.0)),
+            (Vec2::ZERO, 2, Some("soaked"), None),
+        ]
+    );
+    // Away, `kept` gives what `iter` gave, and `iter` none.
+    world.unload_room("field").unwrap();
+    let statuses = world.resource::<TileStatuses>();
+    assert_eq!(seen(statuses.kept("field")), live);
+    assert_eq!(statuses.iter().count(), 0);
+    assert_eq!(statuses.kept("barn").count(), 0);
 }

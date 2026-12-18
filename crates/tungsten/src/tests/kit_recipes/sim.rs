@@ -868,6 +868,99 @@ fn the_watch_storyteller_fires_by_hour_day_and_the_mess_halls_stat() {
 #[derive(Debug, Clone, Copy)]
 struct InRoom;
 
+/// Sexton's grey-box kit: a tile status waits with its room. The yard's
+/// `blight`, a status with no duration that a game's Rust lays on three
+/// cells at 1, 2 and 3, leaves the loaded cells when a walk to the lane
+/// unloads the yard, `kept` giving there what `iter` gave; a second in the
+/// lane on, the way back puts the same three on the same cells.
+#[test]
+fn the_yards_blight_waits_out_a_walk_down_the_lane() {
+    use crate::areas::{AreasPlugin, changing, start, travel};
+    use crate::kit::{TileCell, TileStatuses, apply_tile_status};
+
+    let settle = |harness: &mut Harness| {
+        for _ in 0..60 {
+            harness.step(1);
+            if !changing(harness.world()) {
+                return;
+            }
+        }
+        panic!("the change never ended");
+    };
+    // Each status's column, row, effect and intensity: the loaded cells',
+    // or those kept for `away`.
+    let rows = |harness: &Harness, away: Option<&str>| {
+        let statuses = harness.world().resource::<TileStatuses>();
+        let views: Vec<_> = match away {
+            Some(area) => statuses.kept(area).collect(),
+            None => statuses.iter().collect(),
+        };
+        views
+            .into_iter()
+            .map(|view| {
+                assert_eq!((view.cell.map, view.cell.origin), ("yard", Vec2::ZERO));
+                (
+                    view.cell.col,
+                    view.cell.row,
+                    view.status.map(str::to_owned),
+                    view.intensity,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    for dt in DTS {
+        let areas = AreasPlugin::new((InRoom,)).fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0]);
+        let mut harness = recipe(GENRE, KitPlugins::set().with(areas), dt);
+        harness.step(1);
+        start(harness.world_mut(), "yard").unwrap();
+        for (col, amount) in [(5, 1.0), (6, 2.0), (7, 3.0)] {
+            let cell = TileCell {
+                map: "yard",
+                origin: Vec2::ZERO,
+                layer: 0,
+                col,
+                row: 4,
+            };
+            assert!(
+                apply_tile_status(harness.world_mut(), cell, "blight", amount),
+                "dt {dt}"
+            );
+        }
+        harness.step(frames_for(1.0, dt));
+        let blighted = rows(&harness, None);
+        let blight = Some("blight".to_owned());
+        assert_eq!(
+            blighted,
+            [
+                (5, 4, blight.clone(), Some(1.0)),
+                (6, 4, blight.clone(), Some(2.0)),
+                (7, 4, blight, Some(3.0))
+            ],
+            "dt {dt}"
+        );
+        let walker = harness
+            .world_mut()
+            .spawn_with((tungsten_core::Transform::from_position(Vec2::new(
+                56.0, 120.0,
+            )),));
+        travel(harness.world_mut(), walker, "lane.post").unwrap();
+        settle(&mut harness);
+        assert_eq!(rows(&harness, None), [], "dt {dt}: none on a loaded cell");
+        assert_eq!(rows(&harness, Some("yard")), blighted, "dt {dt}: kept");
+        harness.step(frames_for(1.0, dt));
+        assert_eq!(
+            rows(&harness, Some("yard")),
+            blighted,
+            "dt {dt}: a second in the lane"
+        );
+        travel(harness.world_mut(), walker, "yard.bench").unwrap();
+        settle(&mut harness);
+        harness.step(1);
+        assert_eq!(rows(&harness, None), blighted, "dt {dt}: back on its cells");
+        assert_eq!(rows(&harness, Some("yard")), [], "dt {dt}");
+    }
+}
+
 /// Population rows (§2.8): the hamlet's six colonists made at the green's
 /// first entry, at home at its cottages; a travel to the lane takes them
 /// out into rows, the green's departure time kept; two world hours on, the

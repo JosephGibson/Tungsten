@@ -4168,6 +4168,72 @@ fn a_hatch_drops_the_scout_into_the_bunker() {
     }
 }
 
+/// Sexton's grey-box kit: a kept tile status's clock stops while its room
+/// is away. The ridge's `smoke` lasts four seconds; laid by a game's Rust
+/// on two cells, it has three left after a second there, still has them
+/// after ten seconds in the bunker, and ends three seconds after the way
+/// back.
+#[test]
+fn the_ridges_smoke_waits_out_ten_seconds_in_the_bunker() {
+    use crate::areas::{AreasPlugin, changing, start, travel};
+    use crate::kit::{TileCell, TileStatuses, apply_tile_status};
+
+    let settle = |harness: &mut Harness| {
+        for _ in 0..60 {
+            harness.step(1);
+            if !changing(harness.world()) {
+                return;
+            }
+        }
+        panic!("the change never ended");
+    };
+    let cell = |col: u32| TileCell {
+        map: "ridge",
+        origin: Vec2::ZERO,
+        layer: 0,
+        col,
+        row: 1,
+    };
+    // How many of the two cells carry the smoke, and how many wait kept.
+    let smoke = |harness: &Harness| {
+        let statuses = harness.world().resource::<TileStatuses>();
+        let carried = [6, 7]
+            .into_iter()
+            .filter(|&col| statuses.carries(cell(col), "smoke"))
+            .count();
+        (carried, statuses.kept("ridge").count())
+    };
+    for dt in DTS {
+        let areas = AreasPlugin::new((InRoom,)).fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0]);
+        let mut harness = recipe(GENRE, KitPlugins::set().with(areas), dt);
+        harness.step(1);
+        start(harness.world_mut(), "ridge").unwrap();
+        for col in [6, 7] {
+            assert!(
+                apply_tile_status(harness.world_mut(), cell(col), "smoke", 1.0),
+                "dt {dt}"
+            );
+        }
+        harness.step(frames_for(1.0, dt));
+        assert_eq!(smoke(&harness), (2, 0), "dt {dt}: a second of its four");
+        let walker = harness
+            .world_mut()
+            .spawn_with((Transform::from_position(Vec2::new(24.0, 24.0)),));
+        travel(harness.world_mut(), walker, "bunker.landing").unwrap();
+        settle(&mut harness);
+        assert_eq!(smoke(&harness), (0, 2), "dt {dt}: kept with the ridge");
+        harness.step(frames_for(10.0, dt));
+        assert_eq!(smoke(&harness), (0, 2), "dt {dt}: ten seconds below");
+        travel(harness.world_mut(), walker, "ridge.hatch_top").unwrap();
+        settle(&mut harness);
+        assert_eq!(smoke(&harness), (2, 0), "dt {dt}: its clock stopped");
+        harness.step(frames_for(2.0, dt));
+        assert_eq!(smoke(&harness), (2, 0), "dt {dt}: two of its three left");
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(smoke(&harness), (0, 0), "dt {dt}: ended on the ridge");
+    }
+}
+
 /// 8.1's third plan: dawn in the wastes, a phase whose world cue clears
 /// the game's `night` flag, a skip to the morning landing in it.
 #[test]

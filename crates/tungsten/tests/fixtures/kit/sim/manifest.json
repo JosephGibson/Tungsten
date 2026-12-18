@@ -14,7 +14,8 @@
       "eating": { "path": "data/effects/eating.json" },
       "sleeping": { "path": "data/effects/sleeping.json" },
       "working": { "path": "data/effects/working.json" },
-      "queasy": { "path": "data/effects/queasy.json" }
+      "queasy": { "path": "data/effects/queasy.json" },
+      "blight": { "path": "data/effects/blight.json" }
     },
     "behaviours": {
       "eat": { "path": "data/behaviours/eat.json" },

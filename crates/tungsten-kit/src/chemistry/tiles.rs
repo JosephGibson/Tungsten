@@ -2,15 +2,17 @@
 //! `material` receive stimuli, their tags the material read as a tag and
 //! their statuses' grants and reached bands; the statuses are held per cell
 //! in a saved resource; and two outputs write a cell: `damage` through
-//! `damage_tile`, and `set_tile` with a revert kept per map cell.
+//! `damage_tile`, and `set_tile` with a revert kept per map cell. An
+//! unloaded area's statuses and reverts wait in the resource, by area, for
+//! its entry (Sexton's grey-box kit).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::TileHit;
-use tungsten_core::save::SaveOptions;
+use tungsten_core::save::{SaveOptions, SaveState};
 use tungsten_core::{
     DataRef, EMPTY_TILE, Entity, TileIndex, TilemapData, TilemapInstance, TilemapRegistry, World,
 };
@@ -393,6 +395,19 @@ pub(crate) struct Revert {
 /// `material` takes statuses from chemistry's outputs; their intensity,
 /// decay, bands, duration, emission and `on_end` apply there.
 ///
+/// An area's statuses and reverts wait with it (Sexton's grey-box kit): at
+/// its unload (`World::unload_room`) those of the map its name places move
+/// out of the loaded cells, their clocks stopped, and its next entry
+/// (`enter_area`) puts them back at the origin the room stands at then. A
+/// save holds them while their room is away; a restore into a World that
+/// stands elsewhere keeps the saved room's for its entry, and into one
+/// with the room at another origin moves them there. An area removed
+/// (`World::remove_room`), or one a restore dropped, loses its own at the
+/// next chemistry step; a room of its ID spawned before that step takes
+/// them, as a loaded cell's statuses outlive a placement spawned again
+/// within a step. [`iter`](Self::iter) walks the loaded cells' statuses
+/// and [`kept`](Self::kept) an unloaded area's.
+///
 /// # Examples
 ///
 /// ```
@@ -412,6 +427,49 @@ pub(crate) struct Revert {
 pub struct TileStatuses {
     pub(crate) cells: BTreeMap<Cell, Vec<TileInstance>>,
     reverts: BTreeMap<MapCell, Revert>,
+    /// Each unloaded area's, by area.
+    kept: BTreeMap<String, Kept>,
+}
+
+/// An unloaded area's statuses, each at the cell and origin it left from,
+/// and its waiting reverts; neither counts time while kept.
+#[derive(Debug, Default)]
+struct Kept {
+    cells: BTreeMap<Cell, Vec<TileInstance>>,
+    reverts: BTreeMap<MapCell, Revert>,
+}
+
+/// A tile status as [`TileStatuses::iter`] and [`TileStatuses::kept`] give
+/// it: what a game reads to seed, spread or save a room's cells.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct TileStatusView<'a> {
+    /// Its cell; a kept one's at the origin its room left from.
+    pub cell: TileCell<'a>,
+    /// Its `effects` entry's ID; `None` for an effect written in place.
+    pub status: Option<&'a str>,
+    /// Its intensity, when its effect has one.
+    pub intensity: Option<f32>,
+}
+
+/// `cells`' statuses as views, by cell and then in the order a cell took
+/// them.
+fn views(
+    cells: &BTreeMap<Cell, Vec<TileInstance>>,
+) -> impl Iterator<Item = TileStatusView<'_>> + '_ {
+    cells.iter().flat_map(|(cell, instances)| {
+        instances.iter().map(move |instance| TileStatusView {
+            cell: TileCell {
+                map: &cell.map,
+                origin: cell.origin(),
+                layer: cell.layer as usize,
+                col: cell.col,
+                row: cell.row,
+            },
+            status: instance.effect.id(),
+            intensity: instance.intensity,
+        })
+    })
 }
 
 impl TileStatuses {
@@ -429,27 +487,89 @@ impl TileStatuses {
     }
 
     fn instance(&self, cell: TileCell<'_>, status: &str) -> Option<&TileInstance> {
-        let key = Cell::new(
-            Rc::from(cell.map),
-            cell.origin,
-            cell.layer,
-            cell.col,
-            cell.row,
-        );
-        self.on(&key)
+        self.on(&key_of(cell))
             .iter()
             .find(|instance| instance.effect.id() == Some(status))
     }
 
-    /// Whether it holds no status and no revert.
+    /// Each status on a loaded cell: by map, origin, layer, row and column,
+    /// then in the order its cell took them. An unloaded area's are
+    /// [`kept`](Self::kept)'s.
+    ///
+    /// ```
+    /// use glam::Vec2;
+    /// use tungsten_core::{Plugin, Schedule, World};
+    /// use tungsten_kit::{ChemistryPlugin, TileCell, TileStatuses, apply_tile_status};
+    ///
+    /// let mut world = World::new();
+    /// let mut schedule = Schedule::new();
+    /// ChemistryPlugin::new().build(&mut schedule, &mut world);
+    /// // No placement shows the cell, so it takes nothing.
+    /// let cell = TileCell { map: "meadow", origin: Vec2::ZERO, layer: 0, col: 3, row: 0 };
+    /// assert!(!apply_tile_status(&mut world, cell, "blight", 1.0));
+    /// let statuses = world.resource::<TileStatuses>();
+    /// assert_eq!(statuses.iter().count(), 0);
+    /// assert_eq!(statuses.kept("meadow").count(), 0);
+    /// ```
+    pub fn iter(&self) -> impl Iterator<Item = TileStatusView<'_>> + '_ {
+        views(&self.cells)
+    }
+
+    /// Each status waiting for the unloaded area `area`'s entry, its cell
+    /// at the origin its room left from, in [`iter`](Self::iter)'s order;
+    /// none for an area that is loaded or holds none.
+    pub fn kept(&self, area: &str) -> impl Iterator<Item = TileStatusView<'_>> + '_ {
+        self.kept
+            .get(area)
+            .into_iter()
+            .flat_map(|kept| views(&kept.cells))
+    }
+
+    /// Whether it holds no status and no revert, loaded or kept.
     pub(crate) fn is_empty(&self) -> bool {
-        self.cells.is_empty() && self.reverts.is_empty()
+        self.cells.is_empty() && self.reverts.is_empty() && self.kept.is_empty()
     }
 
     /// The statuses on `cell`.
     pub(crate) fn on(&self, cell: &Cell) -> &[TileInstance] {
         self.cells.get(cell).map_or(&[], Vec::as_slice)
     }
+}
+
+/// The crate's key of `cell`.
+fn key_of(cell: TileCell<'_>) -> Cell {
+    Cell::new(
+        Rc::from(cell.map),
+        cell.origin,
+        cell.layer,
+        cell.col,
+        cell.row,
+    )
+}
+
+/// Applies the status `status`, an `effects` entry ID, to `cell` from a
+/// game's Rust (Sexton's grey-box kit), as a chemistry output's `apply` or
+/// `build` does with no credit: a status with an intensity builds by
+/// `amount` to its max, another is placed or refreshed by its stacking,
+/// and its band entries and an end queue for chemistry's next run. The
+/// cell's tile needs no `material`. False, changing nothing, for a cell no
+/// live placement shows or outside its map, an unknown status, or an
+/// amount that is not finite and above 0, as an output's is.
+pub fn apply_tile_status(world: &mut World, cell: TileCell<'_>, status: &str, amount: f32) -> bool {
+    let cell = key_of(cell);
+    let takes =
+        amount.is_finite() && amount > 0.0 && placed(world, &cell) && cell.tile(world).is_some();
+    if !takes {
+        return false;
+    }
+    apply(world, &cell, &DataRef::by_id(status), amount, 1.0, None, 0)
+}
+
+/// Ends the status `status` on `cell` from a game's Rust (Sexton's
+/// grey-box kit), as a chemistry output's `remove` does: its `on_end`
+/// queues for chemistry's next run. Whether the cell carried one.
+pub fn end_tile_status(world: &mut World, cell: TileCell<'_>, status: &str) -> bool {
+    remove(world, &key_of(cell), &DataRef::by_id(status), 0)
 }
 
 /// The World's tile statuses, inserted when missing.
@@ -666,7 +786,233 @@ pub(crate) fn consume(
     true
 }
 
-/// [`chemistry_tick`](crate::CHEMISTRY_TICK)'s work on tiles: the statuses
+/// Each live placement: its map's ID and its origin's bits.
+fn placements_of(world: &World) -> Vec<(String, [u32; 2])> {
+    world
+        .query::<&TilemapInstance>()
+        .map(|instance| (instance.id.clone(), bits(instance.origin)))
+        .collect()
+}
+
+/// `instances` joined to `cell`'s: one of an effect the cell already
+/// carries is dropped, so the status there wins; a source that is no
+/// longer alive is forgotten.
+fn join(
+    world: &World,
+    cells: &mut BTreeMap<Cell, Vec<TileInstance>>,
+    cell: Cell,
+    instances: Vec<TileInstance>,
+) {
+    let live = cells.entry(cell).or_default();
+    for mut instance in instances {
+        if live.iter().any(|held| held.effect == instance.effect) {
+            continue;
+        }
+        instance.source = instance.source.filter(|&source| world.is_alive(source));
+        live.push(instance);
+    }
+}
+
+/// Puts `area`'s kept statuses back on the placement at `origin`, each
+/// keyed there, and its reverts back in wait: a status or a revert already
+/// there wins over the kept one.
+fn put_back(world: &World, statuses: &mut TileStatuses, area: &str, origin: [u32; 2]) {
+    let Some(kept) = statuses.kept.remove(area) else {
+        return;
+    };
+    for (mut cell, instances) in kept.cells {
+        cell.origin = origin;
+        join(world, &mut statuses.cells, cell, instances);
+    }
+    for (map_cell, revert) in kept.reverts {
+        statuses.reverts.entry(map_cell).or_insert(revert);
+    }
+}
+
+/// The kept entries no hook settles: one whose area stands placed with no
+/// record waiting for its entry (an unload that failed after its hooks, a
+/// restore into its room) goes back to its placement; one whose area core
+/// neither keeps nor has loaded (`World::remove_room`, a restore that
+/// dropped it) is dropped. One whose record waits, or whose load is open,
+/// waits for its entry's hook.
+fn settle_kept(world: &World, statuses: &mut TileStatuses, placements: &[(String, [u32; 2])]) {
+    if statuses.kept.is_empty() {
+        return;
+    }
+    let state = world.get_resource::<SaveState>();
+    let areas: Vec<String> = statuses.kept.keys().cloned().collect();
+    for area in areas {
+        if state.is_some_and(|state| state.is_kept(&area) || state.is_loading(&area)) {
+            continue;
+        }
+        match placements.iter().find(|(id, _)| *id == area) {
+            Some(&(_, origin)) => put_back(world, statuses, &area, origin),
+            None if state.is_some_and(|state| state.is_loaded(&area)) => {}
+            None => {
+                statuses.kept.remove(&area);
+            }
+        }
+    }
+}
+
+/// The area unload hook (`kit.chemistry`), before the area's record is
+/// captured: the statuses of the map `area` places, at its live
+/// placements' origins, and the map's waiting reverts move into the
+/// area's kept entry, where no step counts their time.
+pub(crate) fn on_area_unload(world: &mut World, area: &str) {
+    let holds = world
+        .get_resource::<TileStatuses>()
+        .is_some_and(|statuses| {
+            statuses.cells.keys().any(|cell| *cell.map == *area)
+                || statuses.reverts.keys().any(|cell| *cell.map == *area)
+        });
+    if !holds {
+        return;
+    }
+    let origins: Vec<[u32; 2]> = world
+        .query::<&TilemapInstance>()
+        .filter(|instance| instance.id == area)
+        .map(|instance| bits(instance.origin))
+        .collect();
+    let statuses = world.resource_mut::<TileStatuses>();
+    let cells: Vec<Cell> = statuses
+        .cells
+        .keys()
+        .filter(|cell| *cell.map == *area && origins.contains(&cell.origin))
+        .cloned()
+        .collect();
+    let reverts: Vec<MapCell> = statuses
+        .reverts
+        .keys()
+        .filter(|cell| *cell.map == *area)
+        .cloned()
+        .collect();
+    if cells.is_empty() && reverts.is_empty() {
+        return;
+    }
+    let mut kept = statuses.kept.remove(area).unwrap_or_default();
+    for cell in cells {
+        if let Some(instances) = statuses.cells.remove(&cell) {
+            kept.cells.insert(cell, instances);
+        }
+    }
+    for cell in reverts {
+        if let Some(revert) = statuses.reverts.remove(&cell) {
+            kept.reverts.insert(cell, revert);
+        }
+    }
+    statuses.kept.insert(area.to_owned(), kept);
+}
+
+/// The area load hook (`kit.chemistry`), at the end of an entry: the
+/// area's kept statuses and reverts go back to its live placement, at the
+/// origin it stands at now. The entry has applied the area's record by
+/// then, so a kept revert finds the tile it wrote.
+pub(crate) fn on_area_load(world: &mut World, area: &str) {
+    let waits = world
+        .get_resource::<TileStatuses>()
+        .is_some_and(|statuses| statuses.kept.contains_key(area));
+    if !waits {
+        return;
+    }
+    let origin = world
+        .query::<&TilemapInstance>()
+        .find(|instance| instance.id == area)
+        .map(|instance| bits(instance.origin));
+    let Some(origin) = origin else {
+        return;
+    };
+    let mut statuses = world
+        .remove_resource::<TileStatuses>()
+        .expect("checked above");
+    put_back(world, &mut statuses, area, origin);
+    world.insert_resource(statuses);
+}
+
+/// The restore hook (`kit.chemistry`). A save writes the loaded cells at
+/// the origins they stood at, and a restore lays them over whatever the
+/// World has loaded: the statuses and reverts of a map no placement shows
+/// whose area the restore kept move into its kept entry, for its entry;
+/// the statuses of a map placed once and saved at one other origin move to
+/// it; a map placed more than once, or saved at several origins, keeps
+/// those that match a placement, the next step dropping the rest. The
+/// kept entries the save held then settle as a step settles them.
+pub(crate) fn on_restored(world: &mut World) {
+    let Some(mut statuses) = world.remove_resource::<TileStatuses>() else {
+        return;
+    };
+    if statuses.is_empty() {
+        world.insert_resource(statuses);
+        return;
+    }
+    let placements = placements_of(world);
+    let origins_of = |map: &str| -> Vec<[u32; 2]> {
+        placements
+            .iter()
+            .filter(|(id, _)| id == map)
+            .map(|&(_, origin)| origin)
+            .collect()
+    };
+    let away = |map: &str| {
+        world
+            .get_resource::<SaveState>()
+            .is_some_and(|state| state.is_kept(map))
+    };
+    let maps: BTreeSet<Rc<str>> = statuses
+        .cells
+        .keys()
+        .map(|cell| Rc::clone(&cell.map))
+        .collect();
+    for map in maps {
+        let origins = origins_of(&map);
+        let elsewhere: Vec<Cell> = statuses
+            .cells
+            .keys()
+            .filter(|cell| cell.map == map && !origins.contains(&cell.origin))
+            .cloned()
+            .collect();
+        match origins.as_slice() {
+            [] if away(&map) => {
+                let kept = statuses.kept.entry(map.to_string()).or_default();
+                for cell in elsewhere {
+                    if let Some(instances) = statuses.cells.remove(&cell) {
+                        join(world, &mut kept.cells, cell, instances);
+                    }
+                }
+            }
+            // One room that stands elsewhere now: saved at one origin.
+            &[origin]
+                if elsewhere.len() == statuses.cells.keys().filter(|c| c.map == map).count()
+                    && elsewhere.iter().all(|c| c.origin == elsewhere[0].origin) =>
+            {
+                for cell in elsewhere {
+                    if let Some(instances) = statuses.cells.remove(&cell) {
+                        let there = Cell { origin, ..cell };
+                        join(world, &mut statuses.cells, there, instances);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let waiting: Vec<MapCell> = statuses
+        .reverts
+        .keys()
+        .filter(|cell| origins_of(&cell.map).is_empty() && away(&cell.map))
+        .cloned()
+        .collect();
+    for cell in waiting {
+        if let Some(revert) = statuses.reverts.remove(&cell) {
+            let kept = statuses.kept.entry(cell.map.to_string()).or_default();
+            kept.reverts.entry(cell).or_insert(revert);
+        }
+    }
+    settle_kept(world, &mut statuses, &placements);
+    world.insert_resource(statuses);
+}
+
+/// [`chemistry_tick`](crate::CHEMISTRY_TICK)'s work on tiles: the kept
+/// entries no hook settles go back or drop ([`settle_kept`]); the statuses
 /// of a placement no `TilemapInstance` holds, gone or moved, and the
 /// reverts of a map no placement shows drop; each status counts its time,
 /// its intensity's decay and its emission's clock by `dt`, an end queueing
@@ -680,13 +1026,11 @@ pub(crate) fn tick(world: &mut World, dt: f32) {
     {
         return;
     }
-    let placements: Vec<(String, [u32; 2])> = world
-        .query::<&TilemapInstance>()
-        .map(|instance| (instance.id.clone(), bits(instance.origin)))
-        .collect();
+    let placements = placements_of(world);
     let mut statuses = world
         .remove_resource::<TileStatuses>()
         .expect("checked above");
+    settle_kept(world, &mut statuses, &placements);
     statuses.cells.retain(|cell, _| {
         placements
             .iter()
@@ -1002,12 +1346,119 @@ struct RevertSave {
     left: f32,
 }
 
-/// The tile statuses as a save writes them.
+/// An unloaded area's kept statuses and reverts as a save writes them.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeptSave {
+    area: String,
+    #[serde(default)]
+    cells: Vec<CellStatusesSave>,
+    #[serde(default)]
+    reverts: Vec<RevertSave>,
+}
+
+/// The tile statuses as a save writes them: version 2, whose `kept` a save
+/// with every status on a loaded cell leaves out, as version 1 had none.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct TileStatusesSave {
     cells: Vec<CellStatusesSave>,
     reverts: Vec<RevertSave>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    kept: Vec<KeptSave>,
+}
+
+/// `cells` as a save writes them.
+fn cells_saved(cells: &BTreeMap<Cell, Vec<TileInstance>>) -> Vec<CellStatusesSave> {
+    cells
+        .iter()
+        .map(|(cell, instances)| CellStatusesSave {
+            cell: cell.save(),
+            statuses: instances
+                .iter()
+                .map(|instance| TileInstanceSave {
+                    effect: instance.effect.clone(),
+                    left: instance.left,
+                    intensity: instance.intensity,
+                    factor: instance.factor,
+                    bands: instance.bands,
+                    emit_left: instance.emit_left,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// `reverts` as a save writes them.
+fn reverts_saved(reverts: &BTreeMap<MapCell, Revert>) -> Vec<RevertSave> {
+    reverts
+        .iter()
+        .map(|(key, revert)| RevertSave {
+            map: key.map.to_string(),
+            layer: key.layer,
+            col: key.col,
+            row: key.row,
+            old: revert.old.clone(),
+            auto: revert.auto,
+            wrote: revert.wrote.clone(),
+            left: revert.left,
+        })
+        .collect()
+}
+
+/// A save's cells as the statuses hold them, their map IDs shared through
+/// `names`; a cell left with no status is none.
+fn cells_loaded(
+    saved: Vec<CellStatusesSave>,
+    names: &mut MapNames,
+) -> BTreeMap<Cell, Vec<TileInstance>> {
+    let mut cells = BTreeMap::new();
+    for entry in saved {
+        let mut cell = entry.cell.cell();
+        cell.map = names.of(&cell.map);
+        let instances: Vec<TileInstance> = entry
+            .statuses
+            .into_iter()
+            .map(|saved| TileInstance {
+                effect: saved.effect,
+                source: None,
+                left: saved.left.map(clock),
+                intensity: saved
+                    .intensity
+                    .filter(|intensity| intensity.is_finite() && *intensity > 0.0),
+                factor: clock(saved.factor),
+                bands: saved.bands,
+                emit_left: saved.emit_left.map(clock),
+            })
+            .collect();
+        if !instances.is_empty() {
+            cells.insert(cell, instances);
+        }
+    }
+    cells
+}
+
+/// A save's reverts as the statuses hold them.
+fn reverts_loaded(saved: Vec<RevertSave>, names: &mut MapNames) -> BTreeMap<MapCell, Revert> {
+    saved
+        .into_iter()
+        .map(|revert| {
+            (
+                MapCell {
+                    map: names.of(&revert.map),
+                    layer: revert.layer,
+                    row: revert.row,
+                    col: revert.col,
+                },
+                Revert {
+                    old: revert.old,
+                    auto: revert.auto,
+                    wrote: revert.wrote,
+                    left: clock(revert.left),
+                },
+            )
+        })
+        .collect()
 }
 
 /// A saved number as a clock: finite, at least 0.
@@ -1022,36 +1473,15 @@ fn clock(value: f32) -> f32 {
 impl From<&TileStatuses> for TileStatusesSave {
     fn from(statuses: &TileStatuses) -> Self {
         Self {
-            cells: statuses
-                .cells
+            cells: cells_saved(&statuses.cells),
+            reverts: reverts_saved(&statuses.reverts),
+            kept: statuses
+                .kept
                 .iter()
-                .map(|(cell, instances)| CellStatusesSave {
-                    cell: cell.save(),
-                    statuses: instances
-                        .iter()
-                        .map(|instance| TileInstanceSave {
-                            effect: instance.effect.clone(),
-                            left: instance.left,
-                            intensity: instance.intensity,
-                            factor: instance.factor,
-                            bands: instance.bands,
-                            emit_left: instance.emit_left,
-                        })
-                        .collect(),
-                })
-                .collect(),
-            reverts: statuses
-                .reverts
-                .iter()
-                .map(|(key, revert)| RevertSave {
-                    map: key.map.to_string(),
-                    layer: key.layer,
-                    col: key.col,
-                    row: key.row,
-                    old: revert.old.clone(),
-                    auto: revert.auto,
-                    wrote: revert.wrote.clone(),
-                    left: revert.left,
+                .map(|(area, kept)| KeptSave {
+                    area: area.clone(),
+                    cells: cells_saved(&kept.cells),
+                    reverts: reverts_saved(&kept.reverts),
                 })
                 .collect(),
         }
@@ -1061,50 +1491,29 @@ impl From<&TileStatuses> for TileStatusesSave {
 impl From<TileStatusesSave> for TileStatuses {
     fn from(saved: TileStatusesSave) -> Self {
         let mut names = MapNames::default();
-        let mut statuses = TileStatuses::default();
-        for entry in saved.cells {
-            let mut cell = entry.cell.cell();
-            cell.map = names.of(&cell.map);
-            let instances: Vec<TileInstance> = entry
-                .statuses
-                .into_iter()
-                .map(|saved| TileInstance {
-                    effect: saved.effect,
-                    source: None,
-                    left: saved.left.map(clock),
-                    intensity: saved
-                        .intensity
-                        .filter(|intensity| intensity.is_finite() && *intensity > 0.0),
-                    factor: clock(saved.factor),
-                    bands: saved.bands,
-                    emit_left: saved.emit_left.map(clock),
-                })
-                .collect();
-            if !instances.is_empty() {
-                statuses.cells.insert(cell, instances);
+        let mut statuses = TileStatuses {
+            cells: cells_loaded(saved.cells, &mut names),
+            reverts: reverts_loaded(saved.reverts, &mut names),
+            kept: BTreeMap::new(),
+        };
+        for entry in saved.kept {
+            let kept = Kept {
+                cells: cells_loaded(entry.cells, &mut names),
+                reverts: reverts_loaded(entry.reverts, &mut names),
+            };
+            if !(kept.cells.is_empty() && kept.reverts.is_empty()) {
+                statuses.kept.insert(entry.area, kept);
             }
-        }
-        for revert in saved.reverts {
-            statuses.reverts.insert(
-                MapCell {
-                    map: names.of(&revert.map),
-                    layer: revert.layer,
-                    row: revert.row,
-                    col: revert.col,
-                },
-                Revert {
-                    old: revert.old,
-                    auto: revert.auto,
-                    wrote: revert.wrote,
-                    left: clock(revert.left),
-                },
-            );
         }
         statuses
     }
 }
 
-/// The tile statuses' save options: a plain form, no references.
+/// The tile statuses' save options: a plain form at version 2, no
+/// references. Version 1 held no kept area and version 2 reads a missing
+/// `kept` as none, so its step passes the value on.
 pub(crate) fn tile_saved() -> SaveOptions<TileStatuses> {
     SaveOptions::<TileStatuses>::form::<TileStatusesSave>()
+        .version(2)
+        .step(1, Ok)
 }

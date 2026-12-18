@@ -38,7 +38,7 @@ pub use outputs::{Output, Reaction, TileCell};
 pub use queue::Chemistry;
 pub use rules::Interaction;
 pub use stats::ChemistryStats;
-pub use tiles::TileStatuses;
+pub use tiles::{TileStatusView, TileStatuses, apply_tile_status, end_tile_status};
 
 use becoming::{BECAME, Became};
 use outputs::{Handler, Handlers, run_outputs};
@@ -66,6 +66,8 @@ pub const CHEMISTRY: &str = "chemistry";
 pub const CHEMISTRY_TICK: &str = "chemistry_tick";
 
 /// Why an entry did nothing, for the trace.
+/// The name chemistry's area and restore hooks are registered under.
+const AREA_HOOK: &str = "kit.chemistry";
 const GONE: &str = "the receiver is gone or despawning";
 const NO_RULE: &str = "no rule passes";
 
@@ -361,6 +363,10 @@ impl Plugin for ChemistryPlugin {
             world.insert_resource(TileStatuses::default());
         }
         world.register_saved_resource_with(TILE_STATUSES, tile_saved());
+        // An unloaded area's tile statuses and reverts wait for its entry.
+        tungsten_core::save::on_area_unload(world, AREA_HOOK, tiles::on_area_unload);
+        tungsten_core::save::on_area_load(world, AREA_HOOK, tiles::on_area_load);
+        tungsten_core::save::on_restore(world, AREA_HOOK, tiles::on_restored);
         world.register_saved::<Became>(BECAME);
         if !world.has_resource::<blast::Blasts>() {
             world.insert_resource(blast::Blasts::default());
