@@ -4,7 +4,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 
 ## Now
 
-- `sexton`: Sexton, the second game, built as the engine's proof before Phase 9 (`D-352`) in `examples/04_sexton`, a step at a time on one track in [its roadmap](docs/plans/sexton/roadmap.md)'s §3 order, from [its concept](docs/plans/sexton/README.md): the grey box (steps 1–5) and the owner's go/no-go (6) before any content or art, then Must (7–22), Should (23–27), the proof (28) and the close (29), each engine or kit gap of its build sheet a step ahead of the game step that needs it and each step's prompt in the roadmap's §2.7; `home`, step 1's plan (home and walking skeleton), is planned and runs next.
+- `sexton`: Sexton, the second game, built as the engine's proof before Phase 9 (`D-352`) in `examples/04_sexton`, a step at a time on one track in [its roadmap](docs/plans/sexton/roadmap.md)'s §3 order, from [its concept](docs/plans/sexton/README.md): the grey box (steps 1–5) and the owner's go/no-go (6) before any content or art, then Must (7–22), Should (23–27), the proof (28) and the close (29), each engine or kit gap of its build sheet a step ahead of the game step that needs it and each step's prompt in the roadmap's §2.7; `home`, step 1's plan (home and walking skeleton), landed on 2026-12-18 (of its four probes three premises hold, and the dead carried home from a site, which a leave unloads with the site, is `open` in the forced-change log for step 4); step 2's plan (kit: causes, the player's use, tiles that persist) is next.
 
 ## Next
 
@@ -184,7 +184,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - An area step inside a cutscene; travel is refused while one runs (`D-320`).
 - A skipped cutscene that keeps its closing talk, or a `cutscene_ended` occurrence a rule hears, since a skip drops the talk steps; a follow pan or a blended re-target, since a blend runs only on a winner change; a public read of the running cutscene's lock and an end without its steps, which 01 reads from its entry and its skip today (`D-320`, `D-343`).
 - Rooms loaded side by side, each at its own origin, and rooms streamed (`D-320`).
-- The areas driver forgetting `Areas::current` and cancelling a change in flight at a run's end, where a run ended in a room leaves `current` naming it until the next travel (`D-320`, `D-343`).
+- The areas driver forgetting `Areas::current` and cancelling a change in flight at a run's end, where a run ended in a room leaves `current` naming it until the next travel (`D-320`, `D-343`): Sexton keeps its own `Trip` around it (its forced-change row 1, 51 lines), and the umbrella's smallest change is `areas` clearing `current` when the run's state goes, or a `reset` call (`D-352`).
 - Schedules by weekday (`D-320`).
 - A light a holder carries apart from its sprite, where `facing`'s `turn` rotates the whole `Transform` today (`D-320`'s `harbour` sketch).
 - The `cutscene` row's `system.cutscene_tick` reads 0.000 ms at p50 and p95 under the `systems:` line's 0.01 ms (`perf-runs/20261130T022424Z-cutscene/`): a heavier loop or a finer timing, before a release sitting judges it (`D-320`).
