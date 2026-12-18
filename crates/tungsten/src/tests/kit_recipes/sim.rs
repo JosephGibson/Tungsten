@@ -800,6 +800,70 @@ fn sixty_days_replay_from_the_seed() {
     }
 }
 
+/// Sexton's grey-box kit: the `watch` storyteller's events gate on the
+/// clock and a space. Its checks come every three world hours from 06:00 of
+/// day 0, each run live as world time reaches it: `night_alarm` from 21:00
+/// to 04:00, across midnight; `second_morning` at day 1's 06:00 alone;
+/// `hall_trade` from 08:00 to 19:00 once the mess hall, the space tagged
+/// `space.mess`, is nine tenths built. The hall is given its `progress`
+/// and `build_rate` at its spawn: 0.04 a world hour, read at the check's
+/// time by its span, so the trade opens at day 1's 09:00. One gate at most
+/// holds at a check, so the seed draws nothing.
+#[test]
+fn the_watch_storyteller_fires_by_hour_day_and_the_mess_halls_stat() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hall = spawn(&mut harness, "mess_hall", [0.0, 0.0]);
+        harness.world_mut().insert(
+            hall,
+            Stats::new()
+                .with("progress", 0.0)
+                .with_bounds("progress", 0.0, 1.0)
+                .with("build_rate", 0.04)
+                .with_bounds("build_rate", 0.0, 100.0),
+        );
+        harness.step(1);
+        assert!(start_storyteller(harness.world_mut(), "watch", 7));
+        let start = harness.world().resource::<Storyteller>().start();
+        assert_eq!(start / HOUR, 6, "dt {dt}: 06:00 of day 0");
+        // Fifty-two world hours, a game second each: to day 2's 10:00.
+        while sim_now(&harness) < start + 52 * HOUR {
+            harness.step(1);
+        }
+        let fired = story(&harness);
+        let expected: Vec<(u64, String)> = [
+            (15, "night_alarm"),
+            (18, "night_alarm"),
+            (21, "night_alarm"),
+            (24, "second_morning"),
+            (27, "hall_trade"),
+            (30, "hall_trade"),
+            (33, "hall_trade"),
+            (36, "hall_trade"),
+            (39, "night_alarm"),
+            (42, "night_alarm"),
+            (45, "night_alarm"),
+            (51, "hall_trade"),
+        ]
+        .map(|(hours, event)| (hours, event.to_owned()))
+        .into();
+        assert_eq!(fired, expected, "dt {dt}");
+        // Day 0's daytime checks fired nothing: the hall was unbuilt, and
+        // day 2's 06:00 is no second morning.
+        assert_eq!(
+            ["alarms", "cold_snaps", "traders"].map(|name| game_count(&harness, name)),
+            [6, 1, 5],
+            "dt {dt}: each firing's cue played"
+        );
+        assert_eq!(tagged(&harness, "log_pile").len(), 5, "dt {dt}");
+        assert!(
+            has_tag(&harness, hall, "construction.built"),
+            "dt {dt}: the hall's own band, crossed at day 1's 07:00"
+        );
+        assert_eq!(sim_value(&harness, hall, "progress"), 1.0, "dt {dt}");
+    }
+}
+
 /// What a room's spawn gives its entities in the hamlet's recipe.
 #[derive(Debug, Clone, Copy)]
 struct InRoom;

@@ -1,0 +1,13 @@
+{
+  "name": "The Night Stall",
+  "stock": [
+    { "item": "oil_flask", "when": { "phase": ["dusk", "night"] } },
+    {
+      "item": "oilskin_hood",
+      "count": 2,
+      "when": {
+        "all": [{ "phase": "night" }, { "world": { "stat": "temperature", "max": 6.5 } }]
+      }
+    }
+  ]
+}

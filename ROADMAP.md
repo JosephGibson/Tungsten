@@ -18,9 +18,8 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - `tungsten new status <name> --seconds <s>`, the effect's `duration` and its test's doc, name and steps from it, so a status other than three seconds needs no hand edit (8.5's EV-75).
 - `tungsten new feature <name> --no-plugin`: the folder, its `mod.rs` and its test, for a feature with nothing to register (8.5's EV-68; pass 4's pa3).
 - A hit's delivery state in its records: `HitRecord` and `Struck` carrying `delivery.pierced`, `delivery.forked`, `delivery.chained` and `delivery.repeated`, beside the record's count of pierces, so an explanation or a test names a fork or a chain without tracking rounds (8.6's pass 4, EV-83).
-- A condition on the sim's clock, a `phase` form (`{ "phase": "evening" }`) and day or hour bounds, so talk, a shop's stock or a quest gates on the calendar without mirroring each phase into a flag through its world cue, which the clock's first phase never plays (8.6's pass 4, EV-84).
 - An advert queue: a mind that picks a full advert waits at its spot and takes the next free place in order, woken when one frees rather than at its recheck (8.6's pass 4, EV-85).
-- The world's state in a mind's reads and a game's: a mind's context taking the world's tags as a sim read does (`D-319`), beside the known issue's factor reads, and public `world_stat` and `world_tags` (8.6's pass 4, EV-86).
+- The world's state in a mind's reads: a mind's context taking the world's tags as a sim read does (`D-319`), beside the known issue's factor reads (8.6's pass 4, EV-86).
 - A sited sim condition from game code: a public site on `EffectRequest` and a sim status whose rate a signed stat sets, so frostbite builds at a bare site in the cold and heals after (8.6's pass 4, EV-98).
 - A public affix pool: each affix's chance on a base at an item level, from the kit's own `pool_by`, for a game's test or tooltip (8.6's pass 4, EV-99).
 - Weather by the hour of day: a weather state's hours, or a daily weather of blocks as a schedule's, beside the chain of equal periods (8.6's pass 4, EV-100).

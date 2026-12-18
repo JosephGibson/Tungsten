@@ -1900,6 +1900,61 @@ fn the_chandler_sells_the_hood_from_day_four_at_the_trusted_price() {
     }
 }
 
+/// Sexton's grey-box kit: the night stall's stock gates on the clock's
+/// phase and the world. Its flask shows in the `dusk` and `night` phases;
+/// its hood in the night while the vale is at most 6.5 degrees, which its
+/// drizzle's 8 at 18:00 falls to at 21:00 and rises past at 04:00. Each
+/// read is the clock's now, a skip's landing included.
+#[test]
+fn the_night_stall_sells_after_dusk_while_it_is_cold() {
+    use crate::kit::sim::{skip, world_stat};
+    use crate::kit::{open_shop, price_of};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let keeper = spawn(&mut harness, "chandler", [96.0, 64.0]);
+        harness.step(1);
+        assert!(open_shop(
+            harness.world_mut(),
+            "night_stall",
+            keeper,
+            warden
+        ));
+        // The stall's two prices and the vale's temperature at `hours`
+        // world hours from world time 0.
+        let mut stall = |hours: f64| {
+            let until = (hours * HOUR as f64) as u64;
+            skip(harness.world_mut(), until, &[]).unwrap();
+            harness.step(1);
+            let world = harness.world();
+            (
+                price_of(world, "oil_flask"),
+                price_of(world, "oilskin_hood"),
+                (world_stat(world, "temperature").unwrap() * 100.0).round() / 100.0,
+            )
+        };
+        assert_eq!(stall(17.5), (None, None, 8.67), "dt {dt}: by day, shut");
+        assert_eq!(stall(18.5), (Some(3), None, 8.0), "dt {dt}: at dusk");
+        assert_eq!(
+            stall(20.5),
+            (Some(3), None, 6.67),
+            "dt {dt}: the night, not yet cold"
+        );
+        assert_eq!(
+            stall(21.5),
+            (Some(3), Some(12), 6.0),
+            "dt {dt}: the cold night"
+        );
+        assert_eq!(
+            stall(28.5),
+            (Some(3), None, 6.67),
+            "dt {dt}: 04:30, the night warming"
+        );
+        assert_eq!(stall(29.5), (None, None, 7.33), "dt {dt}: at dawn, shut");
+    }
+}
+
 // 8.1's third plan: the sim set's recipes (redo 8.9's first part).
 
 /// World milliseconds in a world hour.

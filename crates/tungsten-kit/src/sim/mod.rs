@@ -66,6 +66,44 @@ pub use storyteller::{
 pub use tiers::{TIERS, Tier, TiersPlugin};
 pub use weather::Weather;
 
+/// The world's stat `name` at the sim clock's now (redo 8.9's world):
+/// `temperature`, the season's mean and its swing on its day curve at the
+/// whole hour; `light`, 1 inside the season's daylight and 0 outside;
+/// `wind`, the weather period's; any other, 0; each then moved by the
+/// lines the period's weather state holds on it. It steps at each world
+/// hour and weather period, and is what a holder outdoors reads through
+/// `from: { "space": .. }` and what the condition form `world` tests.
+/// `None` without a [`SimClock`], before its first step and where the
+/// calendar in use gives no world ([`Calendar::has_world`]).
+///
+/// ```
+/// use tungsten_core::World;
+/// use tungsten_kit::sim::{world_stat, world_tags};
+///
+/// let world = World::new();
+/// assert_eq!(world_stat(&world, "temperature"), None, "no clock, no world");
+/// assert_eq!(world_tags(&world), [None; 3]);
+/// ```
+#[must_use]
+pub fn world_stat(world: &World, name: &str) -> Option<f64> {
+    let now = world.get_resource::<SimClock>()?.now();
+    weather::world_stat(world, name, now)
+}
+
+/// The world's tags at the sim clock's now (redo 8.9's world), which join
+/// every sim read's context: the hour's part, `time.day` or `time.night`
+/// by the season's daylight; the season, `season.<name>`; and the weather,
+/// `weather.<state>`; each `None` where the world gives none, and all
+/// three without a [`SimClock`] or where the calendar in use gives no
+/// world.
+#[must_use]
+pub fn world_tags(world: &World) -> [Option<&str>; 3] {
+    match world.get_resource::<SimClock>() {
+        Some(clock) => weather::world_tags(world, clock.now()),
+        None => [None; 3],
+    }
+}
+
 /// The scene component a holder carries, and its save's name.
 const SIM: &str = "sim";
 

@@ -1070,7 +1070,13 @@ pub(crate) fn prune_kept(world: &World, state: &mut SimState) {
 /// `space`'s stat `id` at world time `t` (redo 8.9): its span then, from
 /// the spans it keeps when it has moved on; a stat it does not simulate
 /// read from its [`Stats`]; `None` without the stat.
-fn space_value(world: &World, space: Entity, id: StatId, stat: &str, t: u64) -> Option<f64> {
+pub(crate) fn space_value(
+    world: &World,
+    space: Entity,
+    id: StatId,
+    stat: &str,
+    t: u64,
+) -> Option<f64> {
     if let Some(state) = world.get::<SimState>(space)
         && let Some(span) = state.span_of(id)
     {

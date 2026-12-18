@@ -718,3 +718,39 @@ fn round_memo_a_world_kept_past_its_round_fails_the_check() {
     assert!(message.contains("is stale at 7200000"), "{message}");
     assert!(memo_reads(&world) > 0, "the first round's reads passed");
 }
+
+/// Sexton's grey-box kit: the public reads are the crate's at the clock's
+/// now.
+#[test]
+fn world_stat_and_world_tags_read_the_clocks_now() {
+    let (mut world, mut schedule) = rig();
+    // Before the clock's first step no calendar gives a world.
+    assert_eq!(crate::sim::world_stat(&world, "temperature"), None);
+    assert_eq!(crate::sim::world_tags(&world), [None; 3]);
+    for t in [HOUR, 14 * HOUR, 30 * HOUR, 3 * 24 * HOUR + 2 * HOUR] {
+        until(&mut world, &mut schedule, t);
+        for stat in ["temperature", "light", "wind", "rain"] {
+            let read = crate::sim::world_stat(&world, stat);
+            assert!(read.is_some(), "{stat} at {t}");
+            assert_eq!(read, world_stat(&world, stat, t), "{stat} at {t}");
+        }
+        assert_eq!(
+            crate::sim::world_tags(&world),
+            world_tags(&world, t),
+            "at {t}"
+        );
+    }
+    // The fourth day's small hours: the frost's night, 02:00 on its curve.
+    let tags = crate::sim::world_tags(&world);
+    assert_eq!(tags[..2], [Some("time.night"), Some("season.frost")]);
+    assert_eq!(tags[2].map(|tag| tag.starts_with("weather.")), Some(true));
+    assert_ne!(
+        crate::sim::world_stat(&world, "temperature"),
+        world_stat(&world, "temperature", 14 * HOUR),
+        "now's, not an earlier hour's"
+    );
+    // A World with no clock reads nothing.
+    let bare = World::new();
+    assert_eq!(crate::sim::world_stat(&bare, "temperature"), None);
+    assert_eq!(crate::sim::world_tags(&bare), [None; 3]);
+}

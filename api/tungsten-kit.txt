@@ -6715,6 +6715,8 @@ pub fn tungsten_kit::sim::skip(&mut tungsten_core::ecs::world::World, u64, &[tun
 pub fn tungsten_kit::sim::space_at(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::sim::space_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::sim::start_storyteller(&mut tungsten_core::ecs::world::World, &str, u64) -> bool
+pub fn tungsten_kit::sim::world_stat(&tungsten_core::ecs::world::World, &str) -> core::option::Option<f64>
+pub fn tungsten_kit::sim::world_tags(&tungsten_core::ecs::world::World) -> [core::option::Option<&str>; 3]
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
 pub tungsten_kit::AbilityTarget::Aim
 pub tungsten_kit::AbilityTarget::Itself

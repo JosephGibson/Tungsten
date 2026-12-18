@@ -427,6 +427,9 @@
     "shops": {
       "chandlery": {
         "path": "data/shops/chandlery.json"
+      },
+      "night_stall": {
+        "path": "data/shops/night_stall.json"
       }
     },
     "stats": {

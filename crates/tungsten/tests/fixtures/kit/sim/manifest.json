@@ -29,7 +29,10 @@
       "log": { "path": "data/item_bases/log.json" },
       "bread": { "path": "data/item_bases/bread.json" }
     },
-    "storytellers": { "steady": { "path": "data/storytellers/steady.json" } },
+    "storytellers": {
+      "steady": { "path": "data/storytellers/steady.json" },
+      "watch": { "path": "data/storytellers/watch.json" }
+    },
     "populations": { "hamlet": { "path": "data/populations/hamlet.json" } },
     "world_cues": {
       "trader_arrives": { "path": "data/world_cues/trader_arrives.json" },

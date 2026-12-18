@@ -9,11 +9,15 @@ use crate::ai::relations::{OPINION_LIMIT, STANCE_NAMES, Stance, Stances, opinion
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
-use crate::foundation::stats::{Stats, check_stat};
-use crate::foundation::tags::{TagFilter, Tags, valid_tag};
+use crate::foundation::stats::{StatId, Stats, check_stat, valid_stat};
+use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::items::inventory::{check_base_ref, count_of};
 use crate::react::counters::{Counters, Flags};
 use crate::react::cues::Target;
+use crate::sim::SimClock;
+use crate::sim::pass::space_value;
+use crate::sim::spaces::{Space, space_of};
+use crate::sim::weather::{is_world_stat, world_stat};
 use crate::story::quests::{QuestStatus, check_quest_ref, quests_of};
 
 /// How deep conditions nest, the outermost counting as one.
@@ -36,18 +40,37 @@ pub(crate) const MAX_LIST: usize = 32;
 /// | item | `{ "item": { "id": "net", "min": 3, "max": 9 } }`, none, one or both, inclusive | the target holds that many of the base, bag and worn; with neither bound, at least 1 |
 /// | stance | `{ "stance": { "is": "hostile", "from": "self" } }`, `is` a name or a list | the `from` side's [`stance`](crate::stance) toward the other side is one of `is`; false without both |
 /// | opinion | `{ "opinion": { "min": 20, "max": 60, "from": "self" } }`, one or both bounds, inclusive, -100 to 100 | the `from` side's [`opinion`](crate::opinion) of the other side, 0 when it holds none, lies in them; false without both |
+/// | phase | `{ "phase": "night" }`, or `{ "phase": ["dusk", "night"] }` | the phase of the day the calendar in use is in now is one of them |
+/// | day | `{ "day": { "min": 3, "max": 9 } }`, one or both bounds, inclusive, from 0 | the clock's day, counted from 0 at world time 0 as [`PhaseBegan`](crate::sim::PhaseBegan) counts it, lies in them |
+/// | hour | `{ "hour": { "min": 22, "max": 5 } }`, one or both bounds, inclusive, from 0 | the clock's hour of the day, minutes its fraction, lies in them; a `min` above its `max` wraps past midnight: from `min` on, or up to `max` |
+/// | world | `{ "world": { "stat": "temperature", "min": -5 } }`, none, one or both, inclusive | the world gives its stats and this one, as [`world_stat`](crate::sim::world_stat) reads it now, lies in them |
+/// | space | `{ "space": { "stat": "corruption", "min": 0.4, "target": "self" } }`, or `"tag": "space.district"` in place of the target; none, one or both bounds, inclusive | the space the target is in has the stat and its value now, by its span and not its `Stats`' last event, lies in them; with `tag`, one of the spaces carrying the tag does |
 ///
-/// Each form but the lists, `stance` and `opinion` takes a `target`:
-/// `self` (the default), `other` or `game`, the words of the cue actions
-/// beside it; `game` reads the World's own counters and flags, so a
-/// `stat`, `tags` or `item` form refuses it. A `stance` or `opinion` form
-/// reads both sides, `from` the one whose stance or opinion it reads,
-/// `self` (the default) or `other`.
+/// Each form but the lists, `stance`, `opinion` and the clock's and the
+/// world's takes a `target`: `self` (the default), `other` or `game`, the
+/// words of the cue actions beside it; `game` reads the World's own
+/// counters and flags, so a `stat`, `tags`, `item` or `space` form refuses
+/// it. A `stance` or `opinion` form reads both sides, `from` the one whose
+/// stance or opinion it reads, `self` (the default) or `other`.
 /// A target that is absent or dead holds no form, so a `not` of it holds.
+/// The `phase`, `day`, `hour`, `world` and `space` forms read the
+/// [`SimClock`]'s now: each holds none without the clock or before its
+/// first step, a `phase` under a calendar with no phase so named, a
+/// `world` where the calendar gives no world, and a `space` for a target
+/// in no space. A `space` form takes a `target` or a `tag`, never both; a
+/// target no space holds is in the outdoors, a space with stats of its own
+/// and none of the world's, which the `world` form reads.
+/// A storyteller's check tests its events at the clock's now, not at the
+/// check's own time: up to a step past it live, so a bound on a check's
+/// own hour wants a margin; the same now for each check a catch-up runs;
+/// and, a [`skip`](crate::sim::skip) moving the clock at its end, the
+/// world time the skip began for each check inside one.
 /// Conditions nest at most 8 deep and a list holds at most 32, refused at
-/// parse past either. The load checks a `stat` form's stat and a `tags`
-/// form's tags are declared; flag and counter names stay undeclared, as
-/// the cue actions' are.
+/// parse past either. The load checks a `stat` or `space` form's stat and
+/// a `tags` form's tags and a `space` form's tag are declared, and a
+/// `world` form's stat is one the world gives; flag and counter names stay
+/// undeclared, as the cue actions' are, and a phase name is checked
+/// against no calendar, since a run chooses its calendar.
 ///
 /// # Examples
 ///
@@ -121,6 +144,39 @@ enum Form {
         max: Option<i64>,
         from: Target,
     },
+    /// The phase of the day the calendar in use is in now is one of these
+    /// names (Sexton's grey-box kit).
+    Phase(Vec<String>),
+    /// The clock's day, from 0 at world time 0, within inclusive bounds.
+    Day {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
+    /// The clock's hour of the day within inclusive bounds; a `min` above
+    /// its `max` wraps past midnight.
+    Hour {
+        min: Option<f32>,
+        max: Option<f32>,
+    },
+    /// A world stat now within bounds: boxed, as the quest form is.
+    World(Box<WorldConditionDef>),
+    /// A stat of the target's space, or of a tagged one, now: boxed.
+    Space(Box<SpaceConditionDef>),
+}
+
+/// The sim clock once it runs: before its first step it has no calendar
+/// from the World's data and no time to read.
+fn clock_of(world: &World) -> Option<&SimClock> {
+    world
+        .get_resource::<SimClock>()
+        .filter(|clock| clock.started())
+}
+
+/// Whether `value` lies in the inclusive bounds given, compared at the
+/// bounds' precision as the stat form's are: a value on a bound holds it.
+fn within(value: f64, min: Option<f32>, max: Option<f32>) -> bool {
+    let value = value as f32;
+    min.is_none_or(|min| value >= min) && max.is_none_or(|max| value <= max)
 }
 
 impl Condition {
@@ -336,6 +392,7 @@ impl Condition {
             }
             Form::Quest(quest) => quest.target = to,
             Form::Item(item) if to == Target::Other => item.target = to,
+            Form::Space(space) if to == Target::Other && space.tag.is_none() => space.target = to,
             form => panic!(
                 "Condition::{method}: a `{}` condition takes no such target",
                 form.name()
@@ -464,18 +521,78 @@ impl Condition {
                     _ => false,
                 }
             }
+            Form::Phase(names) => clock_of(world).is_some_and(|clock| {
+                let calendar = clock.calendar_in_use();
+                calendar
+                    .phase_at(clock.now())
+                    .and_then(|(phase, _)| calendar.phase_name(phase))
+                    .is_some_and(|phase| names.iter().any(|name| name == phase))
+            }),
+            Form::Day { min, max } => clock_of(world).is_some_and(|clock| {
+                let day = clock.now() / clock.calendar_in_use().day_ms().max(1);
+                let day = i64::try_from(day).unwrap_or(i64::MAX);
+                min.is_none_or(|min| day >= min) && max.is_none_or(|max| day <= max)
+            }),
+            Form::Hour { min, max } => clock_of(world).is_some_and(|clock| {
+                let hour = clock.calendar().hour as f32;
+                let from = min.is_none_or(|min| hour >= min);
+                let to = max.is_none_or(|max| hour <= max);
+                match (min, max) {
+                    // Past midnight: the evening's part or the morning's.
+                    (Some(min), Some(max)) if min > max => from || to,
+                    _ => from && to,
+                }
+            }),
+            Form::World(read) => clock_of(world)
+                .and_then(|clock| world_stat(world, &read.stat, clock.now()))
+                .is_some_and(|value| within(value, read.min, read.max)),
+            Form::Space(read) => clock_of(world).is_some_and(|clock| {
+                let (now, id) = (clock.now(), StatId::of(&read.stat));
+                let holds = |space: Entity| {
+                    space_value(world, space, id, &read.stat, now)
+                        .is_some_and(|value| within(value, read.min, read.max))
+                };
+                match &read.tag {
+                    Some(tag) => {
+                        world.has_any::<Space>()
+                            && world
+                                .query::<(Entity, &Space, &Tags)>()
+                                .any(|(space, _, tags)| tags.has(tag) && holds(space))
+                    }
+                    None => entity(read.target)
+                        .and_then(|entity| space_of(world, entity))
+                        .is_some_and(holds),
+                }
+            }),
         }
     }
 
     /// The load's check, its errors naming `field` and the path inside it
-    /// (`when.all.1.stat.name`): a `stat` form's stat and a `tags` form's
-    /// tags declared.
+    /// (`when.all.1.stat.name`): a `stat` form's stat, a `tags` form's
+    /// tags and a `space` form's stat and tag declared, a `world` form's
+    /// stat one the world gives.
     pub(crate) fn check(&self, world: &World, field: &str) -> Result<(), MissingAsset> {
         match &self.form {
             Form::Flag { .. }
             | Form::Counter { .. }
             | Form::Stance { .. }
-            | Form::Opinion { .. } => Ok(()),
+            | Form::Opinion { .. }
+            | Form::Phase(_)
+            | Form::Day { .. }
+            | Form::Hour { .. } => Ok(()),
+            Form::World(read) if is_world_stat(world, &read.stat) => Ok(()),
+            Form::World(read) => Err(MissingAsset::new(
+                format!("{field}.world.stat"),
+                "world stat (`temperature`, `rain`, `wind`, `light` or one a weather line names)",
+                read.stat.as_str(),
+            )),
+            Form::Space(space) => {
+                check_stat(world, &format!("{field}.space.stat"), &space.stat)?;
+                match &space.tag {
+                    Some(tag) => check_declared(world, &format!("{field}.space.tag"), tag),
+                    None => Ok(()),
+                }
+            }
             Form::Stat { name, .. } => check_stat(world, &format!("{field}.stat.name"), name),
             Form::Tags { filter, .. } => filter.check(world, &format!("{field}.tags")),
             Form::All(list) | Form::Any(list) => {
@@ -507,6 +624,8 @@ impl Condition {
             Form::Quest(quest) => quest.target == Target::Other,
             Form::Item(item) => item.target == Target::Other,
             Form::Stance { .. } | Form::Opinion { .. } => true,
+            Form::Space(space) => space.tag.is_none() && space.target == Target::Other,
+            Form::Phase(_) | Form::Day { .. } | Form::Hour { .. } | Form::World(_) => false,
             Form::All(list) | Form::Any(list) => list.iter().any(Condition::reads_other),
             Form::Not(inner) => inner.reads_other(),
         }
@@ -577,7 +696,72 @@ impl Form {
             Form::Item(_) => "item",
             Form::Stance { .. } => "stance",
             Form::Opinion { .. } => "opinion",
+            Form::Phase(_) => "phase",
+            Form::Day { .. } => "day",
+            Form::Hour { .. } => "hour",
+            Form::World(_) => "world",
+            Form::Space(_) => "space",
         }
+    }
+}
+
+/// A phase form's names: 1 to 32, each a name as a calendar's phase is.
+fn phase_names(names: &[String]) -> Result<(), String> {
+    if names.is_empty() {
+        return Err("phase: lists at least one name".into());
+    }
+    if names.len() > MAX_LIST {
+        return Err(format!(
+            "phase: lists at most {MAX_LIST} names, not {}",
+            names.len()
+        ));
+    }
+    match names.iter().find(|name| !valid_stat(name)) {
+        Some(name) => Err(format!(
+            "phase: `{name}` is not a phase name (`[a-z][a-z0-9_]*`)"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A day form's bounds: one or both, each at least 0, `min` no more than
+/// `max`.
+fn day_bounds(min: Option<i64>, max: Option<i64>) -> Result<(), String> {
+    for (field, bound) in [("min", min), ("max", max)] {
+        if bound.is_some_and(|bound| bound < 0) {
+            return Err(format!("`{field}` must be at least 0"));
+        }
+    }
+    match (min, max) {
+        (None, None) => Err("a day condition takes `min`, `max` or both".into()),
+        (Some(min), Some(max)) if min > max => Err(format!("`min` {min} exceeds `max` {max}")),
+        _ => Ok(()),
+    }
+}
+
+/// An hour form's bounds: one or both, each finite and at least 0. A
+/// `min` above its `max` wraps past midnight, and a day's length is its
+/// calendar's, so neither is refused here.
+fn hour_bounds(min: Option<f32>, max: Option<f32>) -> Result<(), String> {
+    for (field, bound) in [("min", min), ("max", max)] {
+        if bound.is_some_and(|bound| !(bound.is_finite() && bound >= 0.0)) {
+            return Err(format!("`{field}` must be finite and at least 0"));
+        }
+    }
+    if min.is_none() && max.is_none() {
+        return Err("an hour condition takes `min`, `max` or both".into());
+    }
+    Ok(())
+}
+
+/// A world or space form's stat: a name as a stat's is.
+fn read_stat(form: &str, stat: &str) -> Result<(), String> {
+    if valid_stat(stat) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{form}: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+        ))
     }
 }
 
@@ -634,6 +818,190 @@ pub(crate) enum ConditionDef {
     Item(ItemConditionDef),
     Stance(StanceConditionDef),
     Opinion(OpinionConditionDef),
+    Phase(PhaseConditionDef),
+    Day(DayConditionDef),
+    Hour(HourConditionDef),
+    World(WorldConditionDef),
+    Space(SpaceConditionDef),
+}
+
+/// A phase form: a phase's name alone, or a list of names.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, expecting = "a phase's name or a list of names")]
+pub(crate) enum PhaseConditionDef {
+    Name(String),
+    Names(Vec<String>),
+}
+
+/// A day form's object: inclusive bounds, one or both.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "DayConditionFields")]
+pub(crate) struct DayConditionDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DayConditionFields {
+    #[serde(default)]
+    min: Option<i64>,
+    #[serde(default)]
+    max: Option<i64>,
+}
+
+impl TryFrom<DayConditionFields> for DayConditionDef {
+    type Error = String;
+
+    fn try_from(fields: DayConditionFields) -> Result<Self, Self::Error> {
+        day_bounds(fields.min, fields.max)?;
+        Ok(Self {
+            min: fields.min,
+            max: fields.max,
+        })
+    }
+}
+
+/// An hour form's object: inclusive bounds, one or both, which may wrap.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "HourConditionFields")]
+pub(crate) struct HourConditionDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<f32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HourConditionFields {
+    #[serde(default)]
+    min: Option<f32>,
+    #[serde(default)]
+    max: Option<f32>,
+}
+
+impl TryFrom<HourConditionFields> for HourConditionDef {
+    type Error = String;
+
+    fn try_from(fields: HourConditionFields) -> Result<Self, Self::Error> {
+        hour_bounds(fields.min, fields.max)?;
+        Ok(Self {
+            min: fields.min,
+            max: fields.max,
+        })
+    }
+}
+
+/// A world form's object: a world stat and inclusive bounds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "WorldConditionFields", into = "WorldConditionFields")]
+pub(crate) struct WorldConditionDef {
+    stat: String,
+    min: Option<f32>,
+    max: Option<f32>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldConditionFields {
+    stat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max: Option<f32>,
+}
+
+impl TryFrom<WorldConditionFields> for WorldConditionDef {
+    type Error = String;
+
+    fn try_from(fields: WorldConditionFields) -> Result<Self, Self::Error> {
+        read_stat("world", &fields.stat)?;
+        stat_bounds(fields.min, fields.max).map_err(|error| format!("world: {error}"))?;
+        Ok(Self {
+            stat: fields.stat,
+            min: fields.min,
+            max: fields.max,
+        })
+    }
+}
+
+impl From<WorldConditionDef> for WorldConditionFields {
+    fn from(def: WorldConditionDef) -> Self {
+        Self {
+            stat: def.stat,
+            min: def.min,
+            max: def.max,
+        }
+    }
+}
+
+/// A space form's object: a stat, inclusive bounds, and whose space it
+/// reads, the target's or, with `tag`, any carrying the tag.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SpaceConditionFields", into = "SpaceConditionFields")]
+pub(crate) struct SpaceConditionDef {
+    stat: String,
+    min: Option<f32>,
+    max: Option<f32>,
+    target: Target,
+    tag: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpaceConditionFields {
+    stat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<EntityTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tag: Option<String>,
+}
+
+impl TryFrom<SpaceConditionFields> for SpaceConditionDef {
+    type Error = String;
+
+    fn try_from(fields: SpaceConditionFields) -> Result<Self, Self::Error> {
+        read_stat("space", &fields.stat)?;
+        stat_bounds(fields.min, fields.max).map_err(|error| format!("space: {error}"))?;
+        if fields.target.is_some() && fields.tag.is_some() {
+            return Err("space: takes one of `target` and `tag`, not both".into());
+        }
+        if let Some(tag) = &fields.tag
+            && !valid_tag(tag)
+        {
+            return Err(format!(
+                "space: `{tag}` is not a tag name (`[a-z][a-z0-9_]*` segments joined by dots)"
+            ));
+        }
+        Ok(Self {
+            stat: fields.stat,
+            min: fields.min,
+            max: fields.max,
+            target: fields.target.unwrap_or_default().into(),
+            tag: fields.tag,
+        })
+    }
+}
+
+impl From<SpaceConditionDef> for SpaceConditionFields {
+    fn from(def: SpaceConditionDef) -> Self {
+        Self {
+            stat: def.stat,
+            min: def.min,
+            max: def.max,
+            // A tagged space is no target's: the target is written only
+            // where it is read.
+            target: def.tag.is_none().then(|| def.target.into()),
+            tag: def.tag,
+        }
+    }
 }
 
 /// An opinion form's object: inclusive bounds, one or both, and whose
@@ -978,6 +1346,24 @@ impl TryFrom<ConditionDef> for Condition {
                 max: def.max,
                 from: def.from.into(),
             },
+            ConditionDef::Phase(def) => {
+                let names = match def {
+                    PhaseConditionDef::Name(name) => vec![name],
+                    PhaseConditionDef::Names(names) => names,
+                };
+                phase_names(&names)?;
+                Form::Phase(names)
+            }
+            ConditionDef::Day(def) => Form::Day {
+                min: def.min,
+                max: def.max,
+            },
+            ConditionDef::Hour(def) => Form::Hour {
+                min: def.min,
+                max: def.max,
+            },
+            ConditionDef::World(def) => Form::World(Box::new(def)),
+            ConditionDef::Space(def) => Form::Space(Box::new(def)),
         };
         if let Form::Flag { name, .. } | Form::Counter { name, .. } = &form
             && !valid_tag(name)
@@ -1047,6 +1433,15 @@ impl From<Condition> for ConditionDef {
                 max,
                 from: from.into(),
             }),
+            Form::Phase(mut names) => ConditionDef::Phase(if names.len() == 1 {
+                PhaseConditionDef::Name(names.remove(0))
+            } else {
+                PhaseConditionDef::Names(names)
+            }),
+            Form::Day { min, max } => ConditionDef::Day(DayConditionDef { min, max }),
+            Form::Hour { min, max } => ConditionDef::Hour(HourConditionDef { min, max }),
+            Form::World(world) => ConditionDef::World(*world),
+            Form::Space(space) => ConditionDef::Space(*space),
         }
     }
 }
@@ -1118,6 +1513,31 @@ pub(crate) fn describe_conditions(world: &mut World) {
             "opinion",
             FieldType::Shape("opinion_condition"),
             "one side's opinion of the other lies in the bounds; false without both",
+        ))
+        .field(FieldDescription::new(
+            "phase",
+            FieldType::List(Box::new(FieldType::Text)),
+            "the phase of the day the calendar in use is in now is one of these names, a name alone reading as a list of one; false without a running sim clock or a phase so named",
+        ))
+        .field(FieldDescription::new(
+            "day",
+            FieldType::Shape("day_condition"),
+            "the sim clock's day, from 0 at world time 0, lies in the bounds",
+        ))
+        .field(FieldDescription::new(
+            "hour",
+            FieldType::Shape("hour_condition"),
+            "the sim clock's hour of the day lies in the bounds, which may wrap past midnight",
+        ))
+        .field(FieldDescription::new(
+            "world",
+            FieldType::Shape("world_condition"),
+            "a stat of the world now lies in the bounds; false where the calendar in use gives no world",
+        ))
+        .field(FieldDescription::new(
+            "space",
+            FieldType::Shape("space_condition"),
+            "a stat of the target's space, or of a tagged one, lies in the bounds now; the load checks the stat and the tag",
         ))
         .sample(r#"{ "flag": "door.open" }"#)
         .roundtrip(round_trip::<Condition>),
@@ -1293,6 +1713,140 @@ pub(crate) fn describe_conditions(world: &mut World) {
         )
         .sample(r#"{ "min": 20 }"#)
         .roundtrip(round_trip::<OpinionConditionDef>),
+        ComponentDescription::new(
+            "day_condition",
+            "The sim clock's day, counted from 0 at world time 0, within inclusive bounds: `min`, `max` or both; false without a running clock.",
+        )
+        .field(
+            FieldDescription::new(
+                "min",
+                FieldType::I64 {
+                    min: Some(0),
+                    max: None,
+                },
+                "the first day that holds",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::I64 {
+                    min: Some(0),
+                    max: None,
+                },
+                "the last day that holds",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "min": 3 }"#)
+        .roundtrip(round_trip::<DayConditionDef>),
+        ComponentDescription::new(
+            "hour_condition",
+            "The sim clock's hour of the day, minutes its fraction, within inclusive bounds: `min`, `max` or both, a `min` above its `max` wrapping past midnight; false without a running clock.",
+        )
+        .field(
+            FieldDescription::new(
+                "min",
+                FieldType::F32 {
+                    min: crate::Bound::Inclusive(0.0),
+                    max: crate::Bound::Open,
+                },
+                "the hour it holds from",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::F32 {
+                    min: crate::Bound::Inclusive(0.0),
+                    max: crate::Bound::Open,
+                },
+                "the hour it holds to",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "min": 22, "max": 5 }"#)
+        .roundtrip(round_trip::<HourConditionDef>),
+        ComponentDescription::new(
+            "world_condition",
+            "A stat of the world now, within inclusive finite bounds when given: `temperature`, `rain`, `wind`, `light` or one a weather line names, which the load checks; false where the calendar in use gives no world.",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the world's stat; the load checks it",
+        ))
+        .field(
+            FieldDescription::new(
+                "min",
+                FieldType::F32 {
+                    min: crate::Bound::Open,
+                    max: crate::Bound::Open,
+                },
+                "the least value that holds",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::F32 {
+                    min: crate::Bound::Open,
+                    max: crate::Bound::Open,
+                },
+                "the greatest value that holds",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "stat": "temperature" }"#)
+        .roundtrip(round_trip::<WorldConditionDef>),
+        ComponentDescription::new(
+            "space_condition",
+            "A stat of a space now, by its span, within inclusive finite bounds when given: the space the target is in, the outdoors for one no space holds, or, with `tag`, any space carrying it; false where no such space has the stat.",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the space's stat: well known or declared; the load checks it",
+        ))
+        .field(
+            FieldDescription::new(
+                "min",
+                FieldType::F32 {
+                    min: crate::Bound::Open,
+                    max: crate::Bound::Open,
+                },
+                "the least value that holds",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::F32 {
+                    min: crate::Bound::Open,
+                    max: crate::Bound::Open,
+                },
+                "the greatest value that holds",
+            )
+            .default("null"),
+        )
+        .field(target_field(
+            &["self", "other"],
+            "whose space: the subject's or the other entity's; not beside `tag`",
+        ))
+        .field(
+            FieldDescription::new(
+                "tag",
+                FieldType::Tag,
+                "a tag a space carries, in place of `target`: it holds when one of those spaces does; the load checks it",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "stat": "temperature" }"#)
+        .roundtrip(round_trip::<SpaceConditionDef>),
     ];
     for shape in shapes {
         describe_shape(world, shape);

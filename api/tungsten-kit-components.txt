@@ -868,6 +868,11 @@ shape condition: A test of the World: one form, no expressions; a target absent 
   field item: shape item_condition — the target holds that many of the base, bag and worn; the load checks the base
   field stance: shape stance_condition — one side's stance toward the other is one of these; false without both
   field opinion: shape opinion_condition — one side's opinion of the other lies in the bounds; false without both
+  field phase: list of text — the phase of the day the calendar in use is in now is one of these names, a name alone reading as a list of one; false without a running sim clock or a phase so named
+  field day: shape day_condition — the sim clock's day, from 0 at world time 0, lies in the bounds
+  field hour: shape hour_condition — the sim clock's hour of the day lies in the bounds, which may wrap past midnight
+  field world: shape world_condition — a stat of the world now lies in the bounds; false where the calendar in use gives no world
+  field space: shape space_condition — a stat of the target's space, or of a tagged one, lies in the bounds now; the load checks the stat and the tag
   sample: { "flag": "door.open" }
 shape conduct_payload: A strike on the use's target that jumps on, one receiver a step, from its last receiver to the nearest live receiver within reach, not yet struck, weaker each jump, each jump sending `Conducted`; an immune or stopping receiver ends it unstruck, or struck with `stop_struck`; each strike a blast's hit, in its context, its preparation run before its crit.
   field damage: f32 (>= 0) — the first strike's damage, a request from the user at the receiver's centre, on a receiver with live health alone
@@ -1070,6 +1075,10 @@ shape cutscene_step: One step of a cutscene.
 shape damage_type: A game's damage type: each field inherited from its nearest declared ancestor that sets it.
   field label_style: shape label_style = null — how a `damaged_part` cue's `{ "label": {} }` floats a part of the type
   sample: {}
+shape day_condition: The sim clock's day, counted from 0 at world time 0, within inclusive bounds: `min`, `max` or both; false without a running clock.
+  field min: i64 (>= 0) = null — the first day that holds
+  field max: i64 (>= 0) = null — the last day that holds
+  sample: { "min": 3 }
 shape delta_output: An amount added at once to a dynamic stat the receiver simulates, within its clamp (redo 8.9).
   field stat: text — the stat, well-known or declared
   field amount: f32 — added to its value now, signed
@@ -1224,6 +1233,10 @@ shape hit_stop_action: An entity's own time stopped from the next step for whole
   field seconds: f32 (> 0) — game seconds, rounded up to whole fixed steps
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "seconds": 0.06 }
+shape hour_condition: The sim clock's hour of the day, minutes its fraction, within inclusive bounds: `min`, `max` or both, a `min` above its `max` wrapping past midnight; false without a running clock.
+  field min: f32 (>= 0) = null — the hour it holds from
+  field max: f32 (>= 0) = null — the hour it holds to
+  sample: { "min": 22, "max": 5 }
 shape impact_extra: Parts an impact adds while its hitter's tags pass a filter.
   field when: tag filter = {} — the hitter's tags it needs
   field damage: f32 (>= 0), or damage type → f32 (>= 0) with one above 0 — the parts, a number or declared damage types to amounts
@@ -1778,6 +1791,13 @@ shape sound_action: A manifest sound played at its volume, never looping.
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out
   sample: { "id": "blip" }
+shape space_condition: A stat of a space now, by its span, within inclusive finite bounds when given: the space the target is in, the outdoors for one no space holds, or, with `tag`, any space carrying it; false where no such space has the stat.
+  field stat: text — the space's stat: well known or declared; the load checks it
+  field min: f32 = null — the least value that holds
+  field max: f32 = null — the greatest value that holds
+  field target: one of self | other = "self" — whose space: the subject's or the other entity's; not beside `tag`
+  field tag: tag = null — a tag a space carries, in place of `target`: it holds when one of those spaces does; the load checks it
+  sample: { "stat": "temperature" }
 shape space_shape: A space's shape: one of a spawned room's place, a rect and a polygon.
   exactly one of its fields
   field place: text — `room.place`: the place's rect, moved to where the room spawned
@@ -2045,6 +2065,11 @@ shape who: A tag filter with an optional stance: the other's tags pass `all`, `a
   field none: list of tag = [] — tags it carries none of
   field stance: one of hostile | neutral | friendly = null — the viewer's stance toward it, or a list of stances; any stance when left out
   sample: { "any": ["team.player"], "stance": "hostile" }
+shape world_condition: A stat of the world now, within inclusive finite bounds when given: `temperature`, `rain`, `wind`, `light` or one a weather line names, which the load checks; false where the calendar in use gives no world.
+  field stat: text — the world's stat; the load checks it
+  field min: f32 = null — the least value that holds
+  field max: f32 = null — the greatest value that holds
+  sample: { "stat": "temperature" }
 kind abilities: An `ability`: what an entity's `abilities` list owns, a trigger or the `ability` cue action uses.
 kind acts: An `act`: what its witnesses come to think of its actor, by its tags, and how a rated actor's reputation moves.
 kind affixes: An `affix`: a prefix or suffix, its weights by base tag, its tiers of ranges and its lines.
