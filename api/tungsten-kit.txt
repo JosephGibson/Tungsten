@@ -7571,6 +7571,27 @@ impl core::marker::Unpin for tungsten_kit::Trigger
 impl core::marker::UnsafeUnpin for tungsten_kit::Trigger
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Trigger
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Trigger
+#[non_exhaustive] pub enum tungsten_kit::UseRefused
+pub tungsten_kit::UseRefused::Full
+pub tungsten_kit::UseRefused::Minded
+pub tungsten_kit::UseRefused::NoAdvert
+pub tungsten_kit::UseRefused::OutOfStock
+impl core::clone::Clone for tungsten_kit::UseRefused
+pub fn tungsten_kit::UseRefused::clone(&self) -> tungsten_kit::UseRefused
+impl core::cmp::Eq for tungsten_kit::UseRefused
+impl core::cmp::PartialEq for tungsten_kit::UseRefused
+pub fn tungsten_kit::UseRefused::eq(&self, &tungsten_kit::UseRefused) -> bool
+impl core::fmt::Debug for tungsten_kit::UseRefused
+pub fn tungsten_kit::UseRefused::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::UseRefused
+impl core::marker::StructuralPartialEq for tungsten_kit::UseRefused
+impl core::marker::Freeze for tungsten_kit::UseRefused
+impl core::marker::Send for tungsten_kit::UseRefused
+impl core::marker::Sync for tungsten_kit::UseRefused
+impl core::marker::Unpin for tungsten_kit::UseRefused
+impl core::marker::UnsafeUnpin for tungsten_kit::UseRefused
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::UseRefused
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::UseRefused
 #[non_exhaustive] pub enum tungsten_kit::Used
 pub tungsten_kit::Used::Capped
 pub tungsten_kit::Used::NoAbility
@@ -15589,6 +15610,7 @@ pub fn tungsten_kit::take(&mut tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::take_link(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::LinkError>
 pub fn tungsten_kit::talk(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
+pub fn tungsten_kit::use_advert(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, tungsten_core::ecs::entity::Entity) -> core::result::Result<u16, tungsten_kit::UseRefused>
 pub fn tungsten_kit::use_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> bool
 pub fn tungsten_kit::use_item_at(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize, tungsten_core::ecs::entity::Entity, &str) -> bool
 pub fn tungsten_kit::use_item_on(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize, tungsten_core::ecs::entity::Entity) -> bool

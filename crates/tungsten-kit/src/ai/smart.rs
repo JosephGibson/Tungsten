@@ -1,7 +1,8 @@
 //! Smart objects (redo 8.2's second plan, §2.3, PS-14): what an object
 //! offers, as adverts that name the needs a use satisfies, the behaviour
 //! that runs it and how many may use it at once, and the reservations that
-//! hold those places, a player's use among them.
+//! hold those places, a player's use among them: a press's or
+//! [`use_advert`]'s, run as a mind's is and ended with its place.
 
 use std::collections::BTreeMap;
 
@@ -367,8 +368,10 @@ impl Advert {
     /// The advert, its user holding status `effect` while it holds the
     /// place (redo 8.9's second part): applied when its behaviour's `use`
     /// step completes, ended by its `release`, its behaviour's end or a
-    /// restore, and a sim status at the advert's hours at the latest. An
-    /// object refuses it on an advert of no hours.
+    /// restore, and a sim status at the advert's hours at the latest; for
+    /// a player's use (a press, [`use_advert`]), applied as it begins and
+    /// ended with its place. An object refuses it on an advert of no
+    /// hours.
     #[must_use]
     pub fn with_using(mut self, effect: DataRef<Effect>) -> Self {
         self.uses.get_or_insert_with(Box::default).using = Some(effect);
@@ -382,8 +385,8 @@ impl Advert {
         self
     }
 
-    /// The advert, each use doing `work` on its object while its behaviour
-    /// holds the place (redo 8.9's second part, §2.6).
+    /// The advert, each use doing `work` on its object while its behaviour,
+    /// or a player's use, holds the place (redo 8.9's second part, §2.6).
     #[must_use]
     pub fn with_work(mut self, work: Work) -> Self {
         self.uses.get_or_insert_with(Box::default).work = Some(work);
@@ -790,9 +793,11 @@ impl From<Advert> for AdvertDef {
 /// [`Advert`]s, each a use with the places it holds, anchored at the
 /// object's centre ([`centre_of`]) or, for a space with none, its shape's
 /// centre; an object with no anchor offers nothing. A mind
-/// [`reserve`]s a place before its behaviour starts; a player's use of an
-/// interactable holding one reserves the first advert with room while the
-/// player's focus stays on it, and a full object refuses no use.
+/// [`reserve`]s a place before its behaviour starts; a player's press on
+/// an interactable holding one reserves the first advert with room and
+/// stock while the player's focus stays on it and runs it as a mind's use
+/// does, as [`use_advert`] runs the one it names, and a full object
+/// refuses no press.
 ///
 /// Scene name `smart_object`: `{ "adverts": [{ "id": "rest", "behaviour":
 /// "rest", "tags": ["advert.rest"], "satisfies": { "rest": 0.8 },
@@ -1007,7 +1012,7 @@ pub(crate) struct Held {
     /// The advert's index on its object; [`COVER`] for a cover point.
     pub(crate) advert: u16,
     pub(crate) place: u16,
-    /// A player's use, held while its interactor's focus stays.
+    /// A press's place, held while its interactor's focus stays.
     pub(crate) by_use: bool,
     /// A cover point's square and spot.
     pub(crate) cover: Option<(Square, Vec2)>,
@@ -1017,8 +1022,10 @@ pub(crate) struct Held {
 /// [`SmartObjectsPlugin`] inserts: each holder holds at most one place, and
 /// each place one holder; and the meetings on character adverts (redo
 /// 8.14's second plan, §2.5), each character in one at most, as host or
-/// user. Not saved: a restore drops every place and meeting, and the
-/// holders choose again.
+/// user. A player's use, a press's or [`use_advert`]'s, is its place's: it
+/// ends when the place goes, however it goes. Not saved: a restore drops
+/// every place and meeting and ends every use, and the holders choose
+/// again.
 #[derive(Debug, Default)]
 pub struct Reservations {
     /// The places held, in the order held.
@@ -1027,6 +1034,31 @@ pub struct Reservations {
     index: PlaceIndex,
     /// Agreed or started, each kept while its user holds its place.
     pub(crate) meetings: Vec<Meeting>,
+    /// The players' uses that run, one a holder at most, apart from `held`,
+    /// whose entries stay a mind's size: empty unless a player uses.
+    uses: Vec<PlayerUse>,
+    /// The uses whose place went, their status and work still to end: each
+    /// path that drops or replaces a place moves its holder's use here, so
+    /// none goes unseen, and [`end_dropped_uses`] ends them.
+    ended: Vec<PlayerUse>,
+}
+
+/// A player's use that runs: what its place's end ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PlayerUse {
+    holder: Entity,
+    /// Its `using` status's serial.
+    using: Option<u64>,
+    /// Its work line's serial.
+    work: Option<u64>,
+}
+
+/// Moves `holder`'s use, if it runs one, from `uses` to `ended`: its place
+/// went.
+fn end_use_of(uses: &mut Vec<PlayerUse>, ended: &mut Vec<PlayerUse>, holder: Entity) {
+    if let Some(at) = uses.iter().position(|used| used.holder == holder) {
+        ended.push(uses.remove(at));
+    }
 }
 
 /// The reservation list's index (`D-342`'s KP2): each read answers by
@@ -1389,10 +1421,12 @@ impl Reservations {
         if let Some(at) = at {
             self.held.remove(at);
         }
+        end_use_of(&mut self.uses, &mut self.ended, holder);
         true
     }
 
-    /// Holds a place for `held.holder`, replacing its old one.
+    /// Holds a place for `held.holder`, replacing its old one, the same
+    /// place taken again included: a use the old one ran ends with it.
     fn hold(&mut self, held: Held) {
         self.drop_holder(held.holder);
         self.held.push(held);
@@ -1400,19 +1434,29 @@ impl Reservations {
         self.index.add(&held);
     }
 
-    /// Drops every place.
+    /// Drops every place, and every use with it unended: a restore's,
+    /// which ends each use's status and work itself.
     fn drop_every(&mut self) {
         self.held.clear();
         self.index.clear();
+        self.uses.clear();
+        self.ended.clear();
     }
 
     /// Drops every place held on `object`.
     fn drop_object(&mut self, object: Entity) {
-        let index = &mut self.index;
-        self.held.retain(|held| {
+        let Self {
+            held,
+            index,
+            uses,
+            ended,
+            ..
+        } = self;
+        held.retain(|held| {
             let kept = held.object != object;
             if !kept {
                 index.remove(held);
+                end_use_of(uses, ended, held.holder);
             }
             kept
         });
@@ -1421,13 +1465,20 @@ impl Reservations {
     /// Drops each place whose verdict in `keep`, by its place in the list,
     /// is false.
     fn drop_unkept(&mut self, keep: &[bool]) {
-        let index = &mut self.index;
+        let Self {
+            held,
+            index,
+            uses,
+            ended,
+            ..
+        } = self;
         let mut at = 0;
-        self.held.retain(|held| {
+        held.retain(|held| {
             at += 1;
             let kept = keep[at - 1];
             if !kept {
                 index.remove(held);
+                end_use_of(uses, ended, held.holder);
             }
             kept
         });
@@ -1533,7 +1584,9 @@ pub(crate) fn may_hold(world: &World, object: Entity, index: usize, holder: Enti
 /// or every place is held. A meeting's advert (redo 8.14's second plan) is
 /// full too while its host or `holder` is in another meeting or the host
 /// refuses (Q10). Reserving anew releases the holder's old place, as each
-/// holder holds one place at most.
+/// holder holds one place at most; a player's use that place ran, its own
+/// place taken again included, ends at the next [`SMART_OBJECTS`] step: a
+/// place held this way is no use.
 ///
 /// # Examples
 ///
@@ -1631,11 +1684,197 @@ pub(crate) fn reserve_cover(
     true
 }
 
-/// Releases `holder`'s place (redo 8.2); whether it held one.
+/// Releases `holder`'s place (redo 8.2); whether it held one. A player's
+/// use the place ran ends at once: its `using` status and its work.
 pub fn release_place(world: &mut World, holder: Entity) -> bool {
-    world
+    let Some(reservations) = world.get_resource_mut::<Reservations>() else {
+        return false;
+    };
+    let released = reservations.drop_holder(holder);
+    if !reservations.ended.is_empty() {
+        end_dropped_uses(world);
+    }
+    released
+}
+
+/// Why [`use_advert`] began no use. A refusal draws, applies and releases
+/// nothing: the place and the use the holder had stay as they were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UseRefused {
+    /// The object is no smart object, or offers no advert of that ID.
+    NoAdvert,
+    /// No place of the advert can be held: each is taken, or [`reserve`]
+    /// would refuse the holder (the advert's `when`, a side leaving play,
+    /// an object with no anchor, a meeting its host is not open to).
+    Full,
+    /// The advert's stock is short of a use's draw.
+    OutOfStock,
+    /// The holder has a [`Mind`], whose uses are its behaviour's.
+    Minded,
+}
+
+/// A player's use of `object`'s advert `advert` by `holder`, run as a
+/// mind's use is: the lowest free place held as [`reserve`] holds it, the
+/// advert's `stock` drawn, its `using` status put on the holder with the
+/// object its source and its `work` begun; a meeting's started at once, as
+/// a press starts it. Its place, or why nothing began ([`UseRefused`]).
+///
+/// The use is its place's: it runs until [`release_place`], or until the
+/// place goes any other way (the advert's `when` failing, the holder or
+/// the object leaving play or dying, another place reserved for the
+/// holder), and ends there, its status and its work line with it, at once
+/// for a release and a new use and at the next [`SMART_OBJECTS`] step
+/// otherwise. A use the holder ran before ends before this one begins. The
+/// stock drawn is not given back, and a status bounded by the advert's
+/// `hours` may end before the place does. A press on an interactable smart
+/// object runs its first advert with room and stock the same way, held
+/// while the presser's focus stays ([`SmartObjectsPlugin`]).
+///
+/// # Examples
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_core::{Plugin, Schedule, Transform, World};
+/// use tungsten_kit::{
+///     Advert, SmartObject, SmartObjectsPlugin, Stats, Stock, UseRefused, release_place,
+///     reservation_of, use_advert,
+/// };
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// SmartObjectsPlugin.build(&mut schedule, &mut world);
+/// let at = |x: f32| Transform::from_position(Vec2::new(x, 0.0));
+/// let feed = Advert::new("feed", "feed").with_stock(Stock::new("coal", 1.0));
+/// let engine = world.spawn_with((
+///     at(40.0),
+///     Stats::new().with("coal", 1.0),
+///     SmartObject::new([feed, Advert::new("repair", "repair")]),
+/// ));
+/// let sexton = world.spawn_with((at(0.0),));
+/// assert_eq!(use_advert(&mut world, engine, "feed", sexton), Ok(0));
+/// assert_eq!(world.get::<Stats>(engine).unwrap().base("coal"), Some(0.0));
+/// assert_eq!(reservation_of(&world, sexton).unwrap().advert(), "feed");
+/// assert!(release_place(&mut world, sexton));
+/// assert_eq!(
+///     use_advert(&mut world, engine, "feed", sexton),
+///     Err(UseRefused::OutOfStock)
+/// );
+/// assert_eq!(use_advert(&mut world, engine, "repair", sexton), Ok(0));
+/// ```
+///
+/// # Errors
+///
+/// [`UseRefused`], with nothing drawn, applied or released.
+pub fn use_advert(
+    world: &mut World,
+    object: Entity,
+    advert: &str,
+    holder: Entity,
+) -> Result<u16, UseRefused> {
+    if world.has::<Mind>(holder) {
+        return Err(UseRefused::Minded);
+    }
+    let index = world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.index_of(advert))
+        .ok_or(UseRefused::NoAdvert)?;
+    if !stocked_now(world, object, index) {
+        return Err(UseRefused::OutOfStock);
+    }
+    let place = reserve_at(world, object, index, holder, false).ok_or(UseRefused::Full)?;
+    if !begin_player_use(world, holder, object, index) {
+        return Err(UseRefused::OutOfStock);
+    }
+    Ok(place)
+}
+
+/// Whether `object`'s advert at `index` has its stock now, the object
+/// settled first when the advert draws one: the value a player's use's
+/// draw finds, read before its place is taken, so a use refused for its
+/// stock has replaced no place and ended no use.
+fn stocked_now(world: &mut World, object: Entity, index: usize) -> bool {
+    let draws = world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.adverts.get(index))
+        .is_some_and(|advert| advert.stock().is_some());
+    if draws {
+        crate::sim::settle(world, object);
+    }
+    advert_stocked(world, object, index)
+}
+
+/// Begins the use of the place `holder` just took on `object`'s advert at
+/// `index`, a press's or [`use_advert`]'s: the use its old place ran ended
+/// first, then the advert's stock, status and work as a mind's use begins
+/// them ([`begin_use`]), the use kept with its place, and a meeting's
+/// started at once (Q14). Its callers found the stock on the settled
+/// object ([`stocked_now`]), and ending the old use moves no stock, so the
+/// draw finds it; false, the place released, should it not.
+fn begin_player_use(world: &mut World, holder: Entity, object: Entity, index: usize) -> bool {
+    end_dropped_uses(world);
+    // The next work line's serial: this use's, if it begins one.
+    let next = world.get_resource::<Works>().map_or(0, |works| works.next);
+    let Ok(using) = begin_use(world, holder, object, index) else {
+        release_place(world, holder);
+        return false;
+    };
+    let work = world
+        .get_resource::<Works>()
+        .is_some_and(|works| works.next > next)
+        .then_some(next);
+    if using.is_some() || work.is_some() {
+        let used = PlayerUse {
+            holder,
+            using,
+            work,
+        };
+        let reservations = world.resource_mut::<Reservations>();
+        // A place its own beginning dropped ends the use with it.
+        let holds = reservations
+            .of(holder)
+            .is_some_and(|held| held.object == object);
+        if holds {
+            reservations.uses.push(used);
+        } else {
+            reservations.ended.push(used);
+        }
+    }
+    if world
+        .get::<SmartObject>(object)
+        .is_some_and(|smart| smart.adverts[index].meet.is_some())
+    {
+        meetings::start(world, holder, object);
+    }
+    true
+}
+
+/// Ends each player's use whose place went (a release, a replacement, a
+/// stale place, its object's places dropped): its `using` status, the
+/// holder settled first, and its own work line, whatever place its holder
+/// holds now.
+fn end_dropped_uses(world: &mut World) {
+    while let Some(used) = world
         .get_resource_mut::<Reservations>()
-        .is_some_and(|reservations| reservations.drop_holder(holder))
+        .and_then(|reservations| {
+            (!reservations.ended.is_empty()).then(|| reservations.ended.remove(0))
+        })
+    {
+        if let Some(serial) = used.using {
+            end_using(world, used.holder, serial);
+        }
+        let work = used.work.and_then(|serial| {
+            world
+                .get_resource::<Works>()?
+                .held
+                .iter()
+                .copied()
+                .find(|held| held.holder == used.holder && held.serial == serial)
+        });
+        if let Some(work) = work {
+            end_work_held(world, work);
+        }
+    }
 }
 
 /// How many places of `object`'s advert `advert` are held (redo 8.2).
@@ -1702,12 +1941,15 @@ pub(crate) fn spot_of(
 /// the [`Reservations`] resource, a restore hook that drops every place,
 /// and [`SMART_OBJECTS`] in the intent phase after `interact`: each step it
 /// drops the places whose holder or object left play, whose holder died
-/// or whose advert's `when` fails, and a player's use that its focus left,
-/// and ends the meetings that end (redo 8.14's second plan, §2.5); then
-/// for each `Interacted` on an object it reserves the first advert with
-/// room for the interactor, held while its focus stays, a meeting's
-/// started at once. It does nothing in a World with no smart object and
-/// no place held.
+/// or whose advert's `when` fails, and a press's place that its focus
+/// left, ends the players' uses whose place went, and ends the meetings
+/// that end (redo 8.14's second plan, §2.5); then for each `Interacted` on
+/// an object by an interactor with no mind it reserves the first advert
+/// with room and stock and runs it as [`use_advert`] does, its stock, its
+/// `using` status and its `work`, held while the focus stays, a meeting's
+/// started at once; a press on the object it uses already does nothing.
+/// It does nothing in a World with no smart object, no place held and no
+/// use to end.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SmartObjectsPlugin;
 
@@ -2161,7 +2403,11 @@ impl Runner {
     fn run(&mut self, world: &mut World) {
         let idle = world
             .get_resource::<Reservations>()
-            .is_none_or(|reservations| reservations.is_empty() && reservations.meetings.is_empty());
+            .is_none_or(|reservations| {
+                reservations.is_empty()
+                    && reservations.meetings.is_empty()
+                    && reservations.ended.is_empty()
+            });
         if idle && !world.has_any::<SmartObject>() {
             // Read past the step's uses, so a later object reads none.
             if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
@@ -2170,6 +2416,7 @@ impl Runner {
             return;
         }
         drop_stale(world, &mut self.keep);
+        end_dropped_uses(world);
         drop_idle_works(world);
         meetings::keep(world, step_dt(world));
         self.uses.clear();
@@ -2187,7 +2434,7 @@ impl Runner {
 }
 
 /// Drops the places whose holder or object left play, whose holder died,
-/// whose advert is gone or whose `when` fails, and a player's use its
+/// whose advert is gone or whose `when` fails, and a press's place its
 /// focus left; `keep` is the scratch list of verdicts.
 fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     let Some(reservations) = world.get_resource::<Reservations>() else {
@@ -2212,10 +2459,11 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     world.resource_mut::<Reservations>().drop_unkept(keep);
 }
 
-/// A player's use of `object` by `interactor`: the first advert with room
-/// reserved for it, unless it holds a place on the object already, a
-/// meeting's host agreeing and the meeting started at once (Q14); a full
-/// object reserves nothing.
+/// A press on `object` by `interactor`: the first advert with room and
+/// stock reserved for it and run as its use ([`begin_player_use`]), unless
+/// it holds a place on the object already; a meeting's host agreeing and
+/// the meeting started at once (Q14). An advert whose stock is short is
+/// passed for the next; a full object reserves nothing.
 fn player_use(world: &mut World, object: Entity, interactor: Entity) {
     let Some(count) = world
         .get::<SmartObject>(object)
@@ -2231,13 +2479,10 @@ fn player_use(world: &mut World, object: Entity, interactor: Entity) {
         return;
     }
     for index in 0..count {
-        if reserve_at(world, object, index, interactor, true).is_some() {
-            if world
-                .get::<SmartObject>(object)
-                .is_some_and(|smart| smart.adverts[index].meet.is_some())
-            {
-                meetings::start(world, interactor, object);
-            }
+        if stocked_now(world, object, index)
+            && reserve_at(world, object, index, interactor, true).is_some()
+            && begin_player_use(world, interactor, object, index)
+        {
             return;
         }
     }
@@ -2347,7 +2592,7 @@ fn describe_smart_objects(world: &mut World) {
             FieldDescription::new(
                 "using",
                 FieldType::Data("effects"),
-                "the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours",
+"the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end, or for a player's use (a press, `use_advert`) from its start to its place's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours",
             )
             .default("null"),
         )

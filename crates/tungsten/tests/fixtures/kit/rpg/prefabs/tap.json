@@ -1,0 +1,18 @@
+{
+  "tag": "tap",
+  "components": {
+    "interactable": { "verb": "Drink", "offset": [0, -12] },
+    "stats": { "ale": 3 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "drink",
+          "behaviour": "dine",
+          "hours": 1,
+          "using": "dining",
+          "stock": { "stat": "ale" }
+        }
+      ]
+    }
+  }
+}

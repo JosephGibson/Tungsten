@@ -659,7 +659,7 @@ shape advert: One use an object offers: its tags, the needs it satisfies, its be
   field when: shape condition = null — offered only while it holds, the object the subject and the user the other
   field meet: shape meet = null — a meeting with the character carrying it: one place, standing off its user, and no `spot`
   field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand; none on a meeting
-  field using: effects ID or entry = null — the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours
+  field using: effects ID or entry = null — the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end, or for a player's use (a press, `use_advert`) from its start to its place's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours
   field stock: shape advert_stock = null — the object's stat a use draws; an object it would leave under its minimum has no free place
   field work: shape advert_work = null — the work a use does: while its user holds the place, a line from the user on the rate of the object's dynamic stat, ended with the use and at a restore
   sample: { "id": "rest", "behaviour": "rest" }

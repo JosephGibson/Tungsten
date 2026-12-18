@@ -29,7 +29,9 @@
 //! 8.9's second part: a pilgrim's ration goes stale on a week's road; a
 //! warden, a simulated resident, caught up at the quay's return; a crowd's
 //! townsmen, far, drop their bodies and sensors 32 a step and take them
-//! back as the view crosses them.
+//! back as the view crosses them. Sexton's grey-box kit: a pressed tap
+//! pours, its ale drawn and `dining` on the drinker, and stops when the
+//! drinker walks off.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -43,8 +45,8 @@ use crate::kit::sim::{Body, SimClock, SimState, skip, space_of};
 use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
-    RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
-    move_item, reservation_of, reserve, reserved, use_item, use_item_at,
+    RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, UseRefused, built, count_of, damage,
+    give, move_item, reservation_of, reserve, reserved, use_advert, use_item, use_item_at,
 };
 use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
@@ -1171,6 +1173,82 @@ fn the_warden_on_the_bench_holds_its_one_place() {
             Some(0),
             "dt {dt}: free again"
         );
+    }
+}
+
+/// The statuses `tap` put on `drinker`, by effect ID.
+fn poured(harness: &Harness, drinker: Entity, tap: Entity) -> Vec<String> {
+    harness
+        .world()
+        .get::<Effects>(drinker)
+        .map(|effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.source() == Some(tap))
+                .filter_map(|instance| instance.effect().id().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Sexton's grey-box kit (SX16): a press runs its advert as a mind's use
+/// does. The night warden's press on the tap draws a measure of its ale
+/// and puts `dining` on the warden, the tap its source; a second press
+/// pours no more; the warden walking off ends the status with its place,
+/// the ale staying drawn; and a dry tap is passed by a press and refuses a
+/// use by name.
+#[test]
+fn a_pressed_tap_pours_and_stops_when_the_drinker_walks_off() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let tap = spawn(&mut harness, "tap", [84.0, 64.0]);
+        let ale = |harness: &Harness| harness.world().get::<Stats>(tap).unwrap().base("ale");
+        let dining = |harness: &Harness| {
+            harness
+                .world()
+                .get::<Tags>(warden)
+                .is_some_and(|tags| tags.has("status.dining"))
+        };
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(tap), "dt {dt}");
+        assert_eq!((ale(&harness), dining(&harness)), (Some(3.0), false));
+        harness.tap_action("interact");
+        let held = reservation_of(harness.world(), warden).expect("the press holds a place");
+        assert_eq!((held.object(), held.advert()), (tap, "drink"), "dt {dt}");
+        assert_eq!(ale(&harness), Some(2.0), "dt {dt}: a measure drawn");
+        assert_eq!(poured(&harness, warden, tap), ["dining"], "dt {dt}");
+        assert!(dining(&harness), "dt {dt}: its tag granted");
+        // Pressed again while it drinks: no second measure.
+        harness.tap_action("interact");
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(ale(&harness), Some(2.0), "dt {dt}");
+        assert_eq!(poured(&harness, warden, tap), ["dining"], "dt {dt}");
+        // It walks off: the place, and the status with it.
+        teleport(&mut harness, warden, Vec2::new(200.0, 64.0));
+        harness.step(1);
+        assert_eq!(reservation_of(harness.world(), warden), None, "dt {dt}");
+        assert!(poured(&harness, warden, tap).is_empty(), "dt {dt}: stopped");
+        assert!(!dining(&harness), "dt {dt}");
+        assert_eq!(ale(&harness), Some(2.0), "dt {dt}: not poured back");
+        // Dry, the tap's one advert is passed by a press and refused by name.
+        harness
+            .world_mut()
+            .get_mut::<Stats>(tap)
+            .unwrap()
+            .set_base("ale", 0.5);
+        teleport(&mut harness, warden, Vec2::new(64.0, 64.0));
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(tap), "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(reservation_of(harness.world(), warden), None, "dt {dt}");
+        assert_eq!(
+            use_advert(harness.world_mut(), tap, "drink", warden),
+            Err(UseRefused::OutOfStock),
+            "dt {dt}"
+        );
+        assert_eq!(ale(&harness), Some(0.5), "dt {dt}: nothing drawn");
+        assert!(poured(&harness, warden, tap).is_empty(), "dt {dt}");
     }
 }
 

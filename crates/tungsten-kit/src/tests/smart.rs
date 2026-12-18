@@ -627,6 +627,352 @@ fn a_restore_ends_every_using_status() {
     assert_eq!(held(&world), ["blessed", "dining"]);
 }
 
+/// [`rig`]'s plugins with stats, effects and the sim, for a player's uses:
+/// the plain status `dining`; `meals`, 0 to 10; and `progress`, moved by
+/// `build_rate`.
+fn use_rig() -> (World, Schedule) {
+    use crate::damage::effects::EffectsPlugin;
+    use crate::foundation::stats::{StatBoundsList, StatsPlugin};
+    use crate::sim::SimPlugin;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(Flags::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["team.player"])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    InteractPlugin.build(&mut schedule, &mut world);
+    SmartObjectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let dining: Effect = serde_json::from_value(json!({})).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("dining", dining);
+    let declared: StatBoundsList = serde_json::from_value(json!({
+        "meals": { "min": 0, "max": 10 },
+        "progress": { "min": 0, "max": 1, "rate": "build_rate" },
+        "build_rate": { "min": 0, "max": 100 }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("needs", declared);
+    (world, schedule)
+}
+
+/// A mill at `x` holding `meals` meals, in a press's reach from 40 px:
+/// `feed` draws a meal, puts `dining` on its user and works the mill's
+/// `progress` at 0.5 an hour; `look` holds a place and no more.
+fn mill(world: &mut World, x: f32, meals: f32) -> Entity {
+    let feed = Advert::new("feed", "feed")
+        .with_hours(1.0)
+        .with_using(DataRef::by_id("dining"))
+        .with_stock(Stock::new("meals", 1.0))
+        .with_work(Work::new("progress", 0.5));
+    world.spawn_with((
+        at(x, 0.0),
+        Interactable::new("Feed"),
+        Stats::new()
+            .with("meals", meals)
+            .with("progress", 0.0)
+            .with("build_rate", 0.0),
+        SmartObject::new([feed, Advert::new("look", "look")]),
+    ))
+}
+
+/// A player at `x`, as [`player`], with stats.
+fn user(world: &mut World, x: f32) -> Entity {
+    let user = player(world, x);
+    world.insert(user, Stats::new());
+    user
+}
+
+fn let_go(world: &mut World, who: Entity) {
+    world
+        .get_mut::<Intent>(who)
+        .unwrap()
+        .set_slot("interact", false, false);
+}
+
+/// What a use of `object` by `holder` shows: the meals the object holds,
+/// the statuses it put on the holder, the amounts of the work lines on it,
+/// and the holder's advert on it.
+fn used(
+    world: &World,
+    holder: Entity,
+    object: Entity,
+) -> (f32, Vec<String>, Vec<f32>, Option<String>) {
+    let stats = world.get::<Stats>(object).unwrap();
+    let statuses = world
+        .get::<Effects>(holder)
+        .map(|effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.source() == Some(object))
+                .filter_map(|instance| instance.effect().id().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let works = stats
+        .lines_on("build_rate")
+        .filter_map(|line| match line {
+            StatLine::Modifier(source, Modifier::Add(amount))
+                if source.starts_with(WORK_SOURCE) =>
+            {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect();
+    let advert = reservation_of(world, holder)
+        .filter(|held| held.object() == object)
+        .map(|held| held.advert().to_owned());
+    (stats.base("meals").unwrap(), statuses, works, advert)
+}
+
+/// [`used`] for a use of `feed` that runs with `meals` left.
+fn feeding(meals: f32) -> (f32, Vec<String>, Vec<f32>, Option<String>) {
+    (
+        meals,
+        vec!["dining".to_owned()],
+        vec![0.5],
+        Some("feed".to_owned()),
+    )
+}
+
+/// [`used`] with no use: `meals` left and `advert` held.
+fn unused(meals: f32, advert: Option<&str>) -> (f32, Vec<String>, Vec<f32>, Option<String>) {
+    (meals, Vec::new(), Vec::new(), advert.map(str::to_owned))
+}
+
+#[test]
+fn a_players_press_runs_its_adverts_stock_using_and_work() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let hero = user(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(3.0, None), "no press");
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        used(&world, hero, mill),
+        feeding(2.0),
+        "a meal drawn, the mill's status on its user and its work's line"
+    );
+    assert!(work_source_of(&world, hero).is_some());
+    // Pressed again on the object it uses: no second draw, status or line.
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    // The use runs while the focus stays.
+    let_go(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    assert_eq!(world.resource::<Reservations>().len(), 1);
+}
+
+#[test]
+fn a_players_use_ends_its_status_and_work_when_its_focus_leaves() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let hero = user(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    let_go(&mut world, hero);
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    // It walks off: the focus leaves, and the place, the status and the
+    // work with it. The meal stays drawn.
+    world.insert(hero, at(-400.0, 0.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(2.0, None));
+    assert_eq!(work_source_of(&world, hero), None);
+    assert!(world.resource::<Reservations>().is_empty());
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(2.0, None));
+}
+
+#[test]
+fn use_advert_runs_the_named_advert_until_release_place() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    // No interactor, and far off: a use by name needs no focus.
+    let hero = world.spawn_with((at(-400.0, 0.0), Stats::new()));
+    // The second advert, though the first has room.
+    assert_eq!(use_advert(&mut world, mill, "look", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), unused(3.0, Some("look")));
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    for _ in 0..3 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(used(&world, hero, mill), feeding(2.0), "held as a reserve");
+    // The release ends it at once, before any step.
+    assert!(release_place(&mut world, hero));
+    assert_eq!(used(&world, hero, mill), unused(2.0, None));
+    assert_eq!(work_source_of(&world, hero), None);
+    assert!(!release_place(&mut world, hero), "held none");
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(2.0, None));
+}
+
+#[test]
+fn use_advert_refuses_with_its_reason_and_spends_nothing() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let table = self::mill(&mut world, 80.0, 5.0);
+    let hero = world.spawn_with((at(0.0, 0.0), Stats::new()));
+    let other = world.spawn_with((at(0.0, 0.0), Stats::new()));
+    // The use a refusal must leave running.
+    assert_eq!(use_advert(&mut world, table, "feed", hero), Ok(0));
+    let untouched = |world: &World, meals: f32| {
+        assert_eq!(used(world, hero, table), feeding(4.0), "the use it runs");
+        assert_eq!(used(world, hero, mill), unused(meals, None), "the mill");
+    };
+    assert_eq!(
+        use_advert(&mut world, mill, "nap", hero),
+        Err(UseRefused::NoAdvert)
+    );
+    assert_eq!(
+        use_advert(&mut world, other, "feed", hero),
+        Err(UseRefused::NoAdvert),
+        "no smart object"
+    );
+    untouched(&world, 3.0);
+    // Its one place held by another.
+    assert_eq!(reserve(&mut world, mill, "feed", other), Some(0));
+    assert_eq!(
+        use_advert(&mut world, mill, "feed", hero),
+        Err(UseRefused::Full)
+    );
+    untouched(&world, 3.0);
+    assert!(release_place(&mut world, other));
+    // Half a meal is short of the one a use draws.
+    world.get_mut::<Stats>(mill).unwrap().set_base("meals", 0.5);
+    assert_eq!(
+        use_advert(&mut world, mill, "feed", hero),
+        Err(UseRefused::OutOfStock)
+    );
+    untouched(&world, 0.5);
+    // A mind's uses are its behaviour's.
+    world.get_mut::<Stats>(mill).unwrap().set_base("meals", 3.0);
+    let minded = world.spawn_with((at(0.0, 0.0), Stats::new(), Mind::new("near")));
+    assert_eq!(
+        use_advert(&mut world, mill, "feed", minded),
+        Err(UseRefused::Minded)
+    );
+    assert_eq!(used(&world, minded, mill), unused(3.0, None));
+    untouched(&world, 3.0);
+    step(&mut world, &mut schedule);
+    untouched(&world, 3.0);
+    assert_eq!(world.resource::<Reservations>().len(), 1);
+}
+
+#[test]
+fn a_press_passes_an_unstocked_advert_for_the_next_with_room() {
+    let (mut world, mut schedule) = use_rig();
+    // Half a meal: `feed` has room and no stock.
+    let mill = mill(&mut world, 40.0, 0.5);
+    let hero = user(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        used(&world, hero, mill),
+        unused(0.5, Some("look")),
+        "the next advert with room, nothing drawn"
+    );
+    assert_eq!(reserved(&world, mill, "feed"), 0, "its place released");
+    // Stocked, a press takes it first.
+    let_go(&mut world, hero);
+    world.insert(hero, at(-400.0, 0.0));
+    step(&mut world, &mut schedule);
+    world.get_mut::<Stats>(mill).unwrap().set_base("meals", 1.0);
+    world.insert(hero, at(0.0, 0.0));
+    step(&mut world, &mut schedule);
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), feeding(0.0));
+}
+
+#[test]
+fn a_use_replaced_by_another_advert_or_dropped_with_its_object_ends() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let table = self::mill(&mut world, 80.0, 5.0);
+    let hero = world.spawn_with((at(0.0, 0.0), Stats::new()));
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    // Another object's advert by name: the old use ends before the new
+    // one begins, at once.
+    assert_eq!(use_advert(&mut world, table, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), unused(2.0, None));
+    assert_eq!(used(&world, hero, table), feeding(4.0));
+    // The table's places dropped from Rust, as a built blueprint's are,
+    // its work's entry with them: the status ends at the next step.
+    release_object(&mut world, table);
+    assert_eq!(reservation_of(&world, hero), None);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, table).1, Vec::<String>::new());
+    // Its object gone: its status ends at the next step.
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(1.0));
+    let dining = |world: &World| {
+        world
+            .get::<Effects>(hero)
+            .map_or(0, |effects| effects.instances().count())
+    };
+    assert_eq!(dining(&world), 1);
+    world.despawn(mill);
+    step(&mut world, &mut schedule);
+    assert_eq!(dining(&world), 0);
+    assert_eq!(work_source_of(&world, hero), None);
+    assert!(world.resource::<Reservations>().is_empty());
+}
+
+#[test]
+fn a_use_replaced_on_its_own_object_ends_its_work() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let hero = world.spawn_with((at(0.0, 0.0), Stats::new()));
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    // Another advert of the mill by name: the user still holds a place on
+    // it, and the work it did for `feed` ends all the same, at once.
+    assert_eq!(use_advert(&mut world, mill, "look", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), unused(2.0, Some("look")));
+    assert_eq!(work_source_of(&world, hero), None);
+    // Replaced from Rust by a plain reserve: at the next step.
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(1.0));
+    assert_eq!(reserve(&mut world, mill, "look", hero), Some(0));
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(1.0, Some("look")));
+    assert_eq!(work_source_of(&world, hero), None);
+}
+
+#[test]
+fn a_place_taken_again_by_reserve_ends_the_use_it_replaced() {
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let hero = world.spawn_with((at(0.0, 0.0), Stats::new()));
+    assert_eq!(use_advert(&mut world, mill, "feed", hero), Ok(0));
+    assert_eq!(used(&world, hero, mill), feeding(2.0));
+    // The same place of the same advert, held anew: a place, not a use.
+    assert_eq!(reserve(&mut world, mill, "feed", hero), Some(0));
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(2.0, Some("feed")));
+    assert_eq!(work_source_of(&world, hero), None);
+    assert_eq!(world.resource::<Reservations>().len(), 1);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), unused(2.0, Some("feed")));
+}
+
 /// Cover squares the index tests hold and ask about: two that share a
 /// cell, one beside them and one apart.
 const SQUARES: [Square; 4] = [

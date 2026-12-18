@@ -299,6 +299,8 @@ rpg::a_market_town_fills_from_its_generator#0 79fe76fb5eb06dbc
 rpg::a_market_town_fills_from_its_generator#1 6ef764382a3ccdbf
 rpg::a_pilgrims_needs_fall_and_the_inns_hearth_warms_the_hall#0 8450764bae92db96
 rpg::a_pilgrims_needs_fall_and_the_inns_hearth_warms_the_hall#1 6ae1e1eb94f63d29
+rpg::a_pressed_tap_pours_and_stops_when_the_drinker_walks_off#0 ab3bfa6908df4bc6
+rpg::a_pressed_tap_pours_and_stops_when_the_drinker_walks_off#1 5c26f7014f50ab13
 rpg::a_rat_hole_spawns_at_once#0 36d30152829ea9a5
 rpg::a_rat_hole_spawns_at_once#1 4519c1f5a05206d5
 rpg::a_ration_goes_stale_on_the_road#0 f2066fd79e9a83d2
@@ -573,6 +575,8 @@ shooter::two_turrets_cycle_half_a_second_apart#0 f55f68abb8932d6c
 shooter::two_turrets_cycle_half_a_second_apart#1 f55f68abb8932d6c
 shooter::under_a_step_cap_near_troopers_choose_before_far_ones#0 0dbea81dda36fd0c
 shooter::under_a_step_cap_near_troopers_choose_before_far_ones#1 0dbea81dda36fd0c
+sim::a_colonist_at_the_keys_eats_at_the_larder_as_a_mind_does#0 4b0620fa4d67f077
+sim::a_colonist_at_the_keys_eats_at_the_larder_as_a_mind_does#1 cba2364150ab6bcd
 sim::a_colonist_builds_a_hauled_wall#0 9682ef0df98b0c8b
 sim::a_colonist_builds_a_hauled_wall#1 60221eb4bc8e671d
 sim::a_far_villager_walks_bodiless#0 1983aecf219ed30e

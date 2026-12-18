@@ -171,6 +171,9 @@
     "bench": {
       "path": "prefabs/bench.json"
     },
+    "tap": {
+      "path": "prefabs/tap.json"
+    },
     "villager": {
       "path": "prefabs/villager.json"
     },
@@ -435,6 +438,9 @@
       },
       "dining": {
         "path": "data/stats/dining.json"
+      },
+      "tap": {
+        "path": "data/stats/tap.json"
       },
       "primaries": {
         "path": "data/stats/primaries.json"

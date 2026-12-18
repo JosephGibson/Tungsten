@@ -21,7 +21,9 @@
 //! from the tenement's data: a tenant whose bed is upstairs walks to the
 //! stairs, climbs them and walks on to its bed, counted in the parlour's
 //! space downstairs and then in the attic's alone; a save mid-climb loads
-//! and finishes the climb.
+//! and finishes the climb. Sexton's grey-box kit: a colonist at the keys
+//! eats at the larder by `use_advert` as a mind's use does, until its
+//! place is released.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -33,12 +35,13 @@ use super::{
     teleport,
 };
 use crate::kit::sim::{
-    Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, set_priority, skip,
-    start_storyteller,
+    Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, explain_rate, set_priority,
+    skip, start_storyteller,
 };
 use crate::kit::{
-    Counters, Effects, GroundItem, Intent, Inventory, KitPlugins, Mind, NavGoal, Navigator, Stats,
-    Tags, TopDownMover, freshness, give, reservation_of, rethink, use_item,
+    ActionInput, Counters, EffectInstance, Effects, GroundItem, Intent, Inventory, KitPlugins,
+    Mind, Modifier, NavGoal, Navigator, Stats, Tags, TopDownMover, freshness, give, release_place,
+    reservation_of, rethink, use_advert, use_item,
 };
 use crate::testing::Harness;
 
@@ -232,6 +235,95 @@ fn a_hungry_band_breaks_the_seconds_work() {
             .filter(|instance| instance.effect().id() == Some("working"))
             .count();
         assert_eq!(left, 0, "dt {dt}");
+    }
+}
+
+/// The source of each `eating` status `entity` holds, and the lines that
+/// move its food as `explain_rate` lists them: each line's stat and
+/// modifier.
+fn eating(harness: &Harness, entity: Entity) -> (Vec<Option<Entity>>, Vec<(String, Modifier)>) {
+    let world = harness.world();
+    let statuses = world
+        .get::<Effects>(entity)
+        .map(|effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.effect().id() == Some("eating"))
+                .map(EffectInstance::source)
+                .collect()
+        })
+        .unwrap_or_default();
+    let lines = explain_rate(world, entity, "food")
+        .map(|rate| {
+            rate.inputs
+                .iter()
+                .flat_map(|input| &input.lines)
+                .map(|line| (line.stat.clone(), line.modifier))
+                .collect()
+        })
+        .unwrap_or_default();
+    (statuses, lines)
+}
+
+/// Sexton's grey-box kit (SX16): a player's use by name runs its advert as
+/// a mind's use does. A colonist whose mind is taken for `action_input`
+/// eats at the larder by `use_advert`: a meal drawn, `eating` on it with
+/// the larder its source and the line on its `food_rate` a minded
+/// colonist's use of the same advert holds; `release_place` ends the
+/// status and the line at once, the meal staying drawn.
+#[test]
+fn a_colonist_at_the_keys_eats_at_the_larder_as_a_mind_does() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let larder = spawn(&mut harness, "larder", [100.0, 40.0]);
+        // The colonist a mind runs walks to its place and eats.
+        let minded = colonist(&mut harness, [88.0, 96.0], 0.2);
+        for _ in 0..(2.0 / dt).round() as u32 {
+            harness.step(1);
+            if has_tag(&harness, minded, "status.eating") {
+                break;
+            }
+        }
+        assert_eq!(meals(&harness, larder), 5.0, "dt {dt}: the mind's meal");
+        let by_mind = eating(&harness, minded);
+        assert_eq!(by_mind.0, [Some(larder)], "dt {dt}");
+        assert_eq!(
+            by_mind.1,
+            [("food_rate".to_owned(), Modifier::Add(0.9))],
+            "dt {dt}: eating's line"
+        );
+        // The colonist at the keys: no mind, its moves an action's.
+        let keyed = colonist(&mut harness, [112.0, 56.0], 0.2);
+        let world = harness.world_mut();
+        world.remove_component::<Mind>(keyed);
+        world.insert(
+            keyed,
+            ActionInput::new("move_left", "move_right").with_vertical("move_up", "move_down"),
+        );
+        assert_eq!(eating(&harness, keyed), (Vec::new(), Vec::new()));
+        assert_eq!(
+            use_advert(harness.world_mut(), larder, "eat", keyed),
+            Ok(1),
+            "dt {dt}: the larder's second place"
+        );
+        assert_eq!(meals(&harness, larder), 4.0, "dt {dt}: its meal drawn");
+        assert_eq!(eating(&harness, keyed), by_mind, "dt {dt}: as the mind's");
+        harness.step(frames_for(0.25, dt));
+        assert!(has_tag(&harness, keyed, "status.eating"), "dt {dt}");
+        assert_eq!(
+            place(&harness, keyed),
+            Some((larder, "eat".to_owned())),
+            "dt {dt}: held with no focus"
+        );
+        let fed = sim_value(&harness, keyed, "food");
+        assert!(fed > 0.2, "dt {dt}: food rises while it eats, {fed}");
+        // The release ends the status and its line at once.
+        assert!(release_place(harness.world_mut(), keyed), "dt {dt}");
+        assert_eq!(eating(&harness, keyed), (Vec::new(), Vec::new()), "dt {dt}");
+        assert!(!has_tag(&harness, keyed, "status.eating"), "dt {dt}");
+        assert_eq!(meals(&harness, larder), 4.0, "dt {dt}: not put back");
+        harness.step(1);
+        assert_eq!(eating(&harness, keyed), (Vec::new(), Vec::new()), "dt {dt}");
     }
 }
 
