@@ -58,6 +58,7 @@ fn opinions_by_key_its_records_and_its_top_threats() {
             act: "theft".to_owned(),
             actor: others[0],
             at: 0.0,
+            world: None,
             number: 1,
             told: true,
             passed: false,

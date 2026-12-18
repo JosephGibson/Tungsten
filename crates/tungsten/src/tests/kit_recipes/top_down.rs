@@ -51,7 +51,8 @@
 //! traveller's use meets; jackals worrying a bullock, one darting at a time.
 //! 8.9's second part: a salvager hauling salvage into its cache's cells.
 //! Sexton's grey-box kit: the sheltered scavenger's night by a skip is one
-//! `BandCrossed` at the next step, with the line that moved its rest.
+//! `BandCrossed` at the next step, with the line that moved its rest; the
+//! keeper's sight of a poach is one `Witnessed` with the poach's world time.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -5623,6 +5624,67 @@ fn a_keeper_sees_a_poach_in_its_cone() {
             (1, Some("Poacher!")),
             "dt {dt}"
         );
+    }
+}
+
+/// Sexton's grey-box kit: the keeper's sight of a poach as an event. A
+/// poach behind it or past the wall sends none; the one in its cone sends
+/// one `Witnessed`, seen, naming the keeper, the act and the poacher with
+/// the game second and the world time the poach was made at, read later
+/// than that, and no second in the frames after.
+#[test]
+fn a_keepers_sight_of_a_poach_is_one_witnessed() {
+    use crate::kit::{Witnessed, make_act};
+    use tungsten_core::Time;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let keeper = spawn(&mut harness, "keeper", [100.0, 100.0]);
+        let poacher = spawn(&mut harness, "poacher", [40.0, 100.0]);
+        spawn(&mut harness, "wall", [300.0, 0.0]);
+        harness.step(1);
+        let mut cursor = EventCursor::<Witnessed>::new();
+        // A poach at `at`: the game second and the world time it was made
+        // at, and the events of the frames after, each read once.
+        let mut poach = |harness: &mut Harness, at: Vec2| -> (f64, u64, Vec<Witnessed>) {
+            teleport(harness, poacher, at);
+            let made = (
+                harness.world().resource::<Time>().elapsed(),
+                sim_now(harness),
+            );
+            assert!(make_act(harness.world_mut(), "poach", poacher, None));
+            let mut sent = Vec::new();
+            for _ in 0..frames_for(0.1, dt) {
+                harness.step(1);
+                let queue = harness.world().resource::<EventQueue<Witnessed>>();
+                sent.extend(cursor.read(queue).cloned());
+            }
+            (made.0, made.1, sent)
+        };
+        for (at, unseen) in [
+            (Vec2::new(40.0, 100.0), "behind it"),
+            (Vec2::new(330.0, 100.0), "past the wall"),
+        ] {
+            let (_, _, sent) = poach(&mut harness, at);
+            assert!(sent.is_empty(), "dt {dt}: {unseen}: {sent:?}");
+        }
+        let (second, made, sent) = poach(&mut harness, Vec2::new(200.0, 100.0));
+        assert_eq!(sent.len(), 1, "dt {dt}: in its cone: {sent:?}");
+        let seen = &sent[0];
+        assert_eq!(
+            (
+                seen.witness,
+                seen.act.as_str(),
+                seen.actor,
+                seen.told,
+                seen.at,
+                seen.world
+            ),
+            (keeper, "poach", poacher, false, second, Some(made)),
+            "dt {dt}: the poach's own times"
+        );
+        assert!(sim_now(&harness) > made, "dt {dt}: read after it was made");
+        let (_, _, sent) = poach(&mut harness, Vec2::new(40.0, 100.0));
+        assert!(sent.is_empty(), "dt {dt}: no second: {sent:?}");
     }
 }
 

@@ -31,7 +31,8 @@
 //! townsmen, far, drop their bodies and sensors 32 a step and take them
 //! back as the view crosses them. Sexton's grey-box kit: a pressed tap
 //! pours, its ale drawn and `dining` on the drinker, and stops when the
-//! drinker walks off.
+//! drinker walks off; the pilferer's theft is one `Witnessed` for each who
+//! saw it and one, told, for the gossip, each with the theft's world time.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -3003,6 +3004,99 @@ fn a_seen_theft_turns_the_constable() {
             -15,
             "dt {dt}: told once"
         );
+    }
+}
+
+/// Sexton's grey-box kit: the pilferer's theft as events. The stallholder,
+/// its victim, and the onlooker and the constable, who see it, are each
+/// sent one `Witnessed`, seen; the gossip facing away is sent one, told by
+/// the onlooker. All four name the theft and the pilferer and carry the
+/// theft's game second and world time, the told one too, though each is
+/// read later than that; and the second after sends no more.
+#[test]
+fn a_seen_theft_sends_one_witnessed_each_seen_or_told() {
+    use crate::kit::Witnessed;
+    use tungsten_core::{EventCursor, EventQueue};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let stall = spawn(&mut harness, "stallholder", [180.0, 100.0]);
+        let pilferer = spawn(&mut harness, "pilferer", [160.0, 100.0]);
+        let onlooker = spawn(&mut harness, "onlooker", [100.0, 100.0]);
+        // Facing right, the pilferer at its upper left.
+        let gossip = spawn(&mut harness, "onlooker", [200.0, 140.0]);
+        let constable = spawn(&mut harness, "constable", [100.0, 40.0]);
+        // Each event with the world time it was read at, a frame at a time,
+        // so the cursor reads each once.
+        let mut cursor = EventCursor::<Witnessed>::new();
+        let mut known: Vec<(Witnessed, u64)> = Vec::new();
+        let mut read = |harness: &Harness, known: &mut Vec<(Witnessed, u64)>| {
+            let now = sim_now(harness);
+            let queue = harness.world().resource::<EventQueue<Witnessed>>();
+            known.extend(cursor.read(queue).map(|event| (event.clone(), now)));
+        };
+        for _ in 0..frames_for(0.25, dt) {
+            harness.step(1);
+            read(&harness, &mut known);
+        }
+        assert!(known.is_empty(), "dt {dt}: no act, no event");
+        let before = sim_now(&harness);
+        // A tap is two frames, and a queue keeps an event for two: the
+        // press's frame is read before the release's.
+        harness.press_action("interact");
+        harness.step(1);
+        read(&harness, &mut known);
+        harness.release_action("interact");
+        for _ in 0..frames_for(0.25, dt) {
+            harness.step(1);
+            read(&harness, &mut known);
+        }
+        let of = |witness: Entity| -> Vec<&(Witnessed, u64)> {
+            known
+                .iter()
+                .filter(|(event, _)| event.witness == witness)
+                .collect()
+        };
+        assert_eq!(known.len(), 4, "dt {dt}: {known:?}");
+        let (seen, _) = of(constable)[0];
+        let (stolen_at, stolen) = (seen.at, seen.world.expect("under the sim clock"));
+        assert!(
+            stolen_at > 0.0 && (before..=sim_now(&harness)).contains(&stolen),
+            "dt {dt}: {seen:?}"
+        );
+        for (witness, told) in [
+            (stall, false),
+            (onlooker, false),
+            (constable, false),
+            (gossip, true),
+        ] {
+            let events = of(witness);
+            assert_eq!(events.len(), 1, "dt {dt}: one each: {events:?}");
+            let (event, read_at) = events[0];
+            assert_eq!(
+                (
+                    event.act.as_str(),
+                    event.actor,
+                    event.told,
+                    event.at,
+                    event.world
+                ),
+                ("theft", pilferer, told, stolen_at, Some(stolen)),
+                "dt {dt}: the theft's own times"
+            );
+            assert!(
+                *read_at > stolen,
+                "dt {dt}: read at {read_at}, after the theft at {stolen}"
+            );
+        }
+        assert!(
+            known.iter().position(|(event, _)| event.told) == Some(3),
+            "dt {dt}: told after the three saw it"
+        );
+        for _ in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            read(&harness, &mut known);
+        }
+        assert_eq!(known.len(), 4, "dt {dt}: each once");
     }
 }
 

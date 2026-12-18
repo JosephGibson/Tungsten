@@ -5,11 +5,14 @@
 //! whose sight test passes, and by its victim, who keep a record of it,
 //! move their opinion of its actor and, once a faction, a rated actor's
 //! reputation; a record told on once by perception's sharing; the mind
-//! input `witnessed`. Nothing here is saved.
+//! input `witnessed`; and the [`Witnessed`] event, one for each record
+//! kept, seen or told. Nothing here is saved.
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tungsten_core::{DataRegistry, Entity, Floors, MissingAsset, Time, World, floor_of};
+use tungsten_core::{
+    DataRegistry, Entity, EventQueue, Floors, MissingAsset, Time, World, floor_of,
+};
 
 use super::mind::rethink;
 use super::neighbours::Neighbours;
@@ -23,6 +26,7 @@ use crate::foundation::tags::{TagFilter, Tags, check_declared};
 use crate::motion::drive::centre_of;
 use crate::react::counters::Counters;
 use crate::react::cues::{SensedCue, WITNESSED, cue_named, push_sensed_cue};
+use crate::sim::SimClock;
 
 /// The data kind.
 pub(crate) const ACTS: &str = "acts";
@@ -116,28 +120,72 @@ impl TryFrom<ActFields> for ActEntry {
 }
 
 /// An act its holder witnessed or was told of (§2.8): the act's `acts`
-/// ID, its actor, the game second it was done, its number among the acts
-/// made, whether it was told, which is never told on, and whether its
-/// holder's sharing told it on, which happens once.
+/// ID, its actor, the game second it was done and its world time under a
+/// sim clock, its number among the acts made, whether it was told, which is
+/// never told on, and whether its holder's sharing told it on, which
+/// happens once.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ActRecord {
     pub(crate) act: String,
     pub(crate) actor: Entity,
     pub(crate) at: f64,
+    pub(crate) world: Option<u64>,
     pub(crate) number: u64,
     pub(crate) told: bool,
     pub(crate) passed: bool,
 }
 
 /// An act made and waiting: its `acts` ID, actor and victim, the game
-/// second it was made and its number.
+/// second and the world time it was made at and its number.
 #[derive(Debug)]
 struct Made {
     act: String,
     actor: Entity,
     victim: Option<Entity>,
     at: f64,
+    world: Option<u64>,
     number: u64,
+}
+
+/// A character came to know of an act (§2.8): sent once it keeps the act's
+/// record, to the act's victim and each perceiver that saw it at the
+/// [`RELATIONS`](crate::RELATIONS) system's pass, and to each listener a
+/// witness's sharing tells it to, at that witness's look. A character that
+/// keeps the act's record is sent no other for it, so it learns of an act
+/// once, seen or told, save one whose record its four-record cap replaced:
+/// told the act once it has room again, it keeps a second record and is
+/// sent a second event. An act no one keeps a record of sends none.
+/// [`RelationsPlugin`](crate::RelationsPlugin) registers the event. It
+/// names no teller, and it is apart from the cue `witnessed`, which fires
+/// for a witness that saw the act and carries no act.
+///
+/// ```
+/// use tungsten_core::{EventQueue, Plugin, Schedule, World};
+/// use tungsten_kit::{RelationsPlugin, Witnessed};
+///
+/// let (mut world, mut schedule) = (World::new(), Schedule::new());
+/// RelationsPlugin.build(&mut schedule, &mut world);
+/// let known: Vec<&Witnessed> = world.resource::<EventQueue<Witnessed>>().iter().collect();
+/// assert!(known.is_empty(), "no act made, none known of");
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Witnessed {
+    /// Who came to know of it and keeps its record.
+    pub witness: Entity,
+    /// The act's `acts` ID.
+    pub act: String,
+    /// Who did it.
+    pub actor: Entity,
+    /// Whether it was told of the act; else it saw it, or was its victim.
+    pub told: bool,
+    /// The game second the act was done, as its record keeps: a told
+    /// one's too, not its telling's.
+    pub at: f64,
+    /// The world time the act was done at, in world milliseconds
+    /// ([`SimClock::now`](crate::sim::SimClock::now)); `None` for an act
+    /// made in a World without a sim clock.
+    pub world: Option<u64>,
 }
 
 /// The acts made since the [`RELATIONS`](crate::RELATIONS) system's last
@@ -198,7 +246,9 @@ fn entry<'w>(world: &'w World, id: &str) -> Option<&'w ActEntry> {
 /// without the World's [`Acts`], for an `act` no `acts` entry defines while
 /// data is loaded, or with 256 waiting, which counts it dropped. A pass
 /// with no relations in the World drops the acts waiting, and one whose
-/// `acts` entry is gone by then drops that act, both untraced.
+/// `acts` entry is gone by then drops that act, both untraced. The act
+/// keeps the game second it was made at and, under a sim clock, its world
+/// time, which its records and their [`Witnessed`] events carry.
 ///
 /// ```
 /// use tungsten_core::World;
@@ -218,6 +268,7 @@ pub fn make_act(world: &mut World, act: &str, actor: Entity, victim: Option<Enti
         return false;
     }
     let at = now(world);
+    let world_time = world.get_resource::<SimClock>().map(SimClock::now);
     let Some(acts) = world.get_resource_mut::<Acts>() else {
         return false;
     };
@@ -232,6 +283,7 @@ pub fn make_act(world: &mut World, act: &str, actor: Entity, victim: Option<Enti
         actor,
         victim: victim.filter(|&victim| victim != actor),
         at,
+        world: world_time,
         number,
     });
     true
@@ -262,7 +314,8 @@ fn reach(world: &World) -> f32 {
 /// witness keeps a record, moves its opinion of the actor by the act's
 /// `opinion`, the victim's by `victim`, moves a rated actor's reputation
 /// with its faction once an act, falls due to choose and has `witnessed`
-/// fire with the actor its other entity.
+/// fire with the actor its other entity; its record's [`Witnessed`] is
+/// sent.
 pub(crate) fn witness(world: &mut World) {
     if world.get_resource::<Acts>().is_none_or(Acts::is_empty) {
         return;
@@ -332,6 +385,7 @@ fn witness_one(
             act: made.act.clone(),
             actor: made.actor,
             at: made.at,
+            world: made.world,
             number: made.number,
             told: false,
             passed: false,
@@ -385,7 +439,8 @@ pub(crate) fn forgotten(world: &World, record: &ActRecord, now: f64) -> bool {
 
 /// Keeps `record` among `holder`'s records (§2.8): not when it keeps that
 /// act already; the forgotten dropped first, then, with 4 kept, the oldest
-/// replaced, unless `record` is older still. Whether it was kept.
+/// replaced, unless `record` is older still. Whether it was kept: a record
+/// kept sends its holder's [`Witnessed`], where the event is registered.
 fn keep(world: &mut World, holder: Entity, record: ActRecord) -> bool {
     let Some(relations) = world.get_mut::<Relations>(holder) else {
         return false;
@@ -417,10 +472,23 @@ fn keep(world: &mut World, holder: Entity, record: ActRecord) -> bool {
     } else {
         true
     };
+    let known = (kept && world.has_event::<Witnessed>()).then(|| Witnessed {
+        witness: holder,
+        act: record.act.clone(),
+        actor: record.actor,
+        told: record.told,
+        at: record.at,
+        world: record.world,
+    });
     if kept {
         records.push(record);
     }
     world.get_mut::<Relations>(holder).expect("held").records = records;
+    if let Some(known) = known
+        && let Some(queue) = world.get_resource_mut::<EventQueue<Witnessed>>()
+    {
+        queue.send(known);
+    }
     kept
 }
 
@@ -457,9 +525,10 @@ pub(crate) fn has_untold(world: &World, teller: Entity) -> bool {
 /// Tells `teller`'s own records, not yet told on and not forgotten, to
 /// `listeners`, its sharing's at this look (§2.8, Q24), each record once: a
 /// listener with relations, not the act's actor, that keeps no record of
-/// the act keeps it, told, and moves its opinion of the actor by `opinion
-/// × told`; a told record is never told on and moves no reputation. A
-/// sharer tells at its looks, so one without sight tells none.
+/// the act keeps it, told, with the act's own times, is sent its
+/// [`Witnessed`] and moves its opinion of the actor by `opinion × told`; a
+/// told record is never told on and moves no reputation. A sharer tells at
+/// its looks, so one without sight tells none.
 pub(crate) fn tell_acts(world: &mut World, teller: Entity, listeners: &[Entity]) {
     let now = now(world);
     let mut tells: Vec<(Entity, ActRecord, i64)> = Vec::new();

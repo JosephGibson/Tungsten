@@ -15250,6 +15250,27 @@ impl core::marker::Unpin for tungsten_kit::Who
 impl core::marker::UnsafeUnpin for tungsten_kit::Who
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Who
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Who
+#[non_exhaustive] pub struct tungsten_kit::Witnessed
+pub tungsten_kit::Witnessed::act: alloc::string::String
+pub tungsten_kit::Witnessed::actor: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::Witnessed::at: f64
+pub tungsten_kit::Witnessed::told: bool
+pub tungsten_kit::Witnessed::witness: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::Witnessed::world: core::option::Option<u64>
+impl core::clone::Clone for tungsten_kit::Witnessed
+pub fn tungsten_kit::Witnessed::clone(&self) -> tungsten_kit::Witnessed
+impl core::cmp::PartialEq for tungsten_kit::Witnessed
+pub fn tungsten_kit::Witnessed::eq(&self, &tungsten_kit::Witnessed) -> bool
+impl core::fmt::Debug for tungsten_kit::Witnessed
+pub fn tungsten_kit::Witnessed::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Witnessed
+impl core::marker::Freeze for tungsten_kit::Witnessed
+impl core::marker::Send for tungsten_kit::Witnessed
+impl core::marker::Sync for tungsten_kit::Witnessed
+impl core::marker::Unpin for tungsten_kit::Witnessed
+impl core::marker::UnsafeUnpin for tungsten_kit::Witnessed
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Witnessed
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Witnessed
 pub struct tungsten_kit::Work
 impl tungsten_kit::Work
 pub fn tungsten_kit::Work::new(impl core::convert::Into<alloc::string::String>, f32) -> Self

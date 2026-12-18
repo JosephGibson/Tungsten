@@ -15,7 +15,7 @@ use tungsten_core::{
     DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
 };
 
-use super::acts::{ActRecord, Acts, register_acts, witness};
+use super::acts::{ActRecord, Acts, Witnessed, register_acts, witness};
 use super::agent::register_agent_probe;
 use super::influence::INFLUENCE;
 use super::neighbours::NEIGHBOURS;
@@ -1107,9 +1107,9 @@ fn run(world: &mut World) {
 
 /// The relations' plugin (redo 8.14's second plan): the `factions` and
 /// `acts` kinds, the `relations` scene component, saved, the
-/// [`FactionTable`], [`Acts`], the `agent` probe and [`RELATIONS`] in the
-/// tick phase after `influence` and before `perceive`, idle without a
-/// `Relations` and with no act waiting.
+/// [`FactionTable`], [`Acts`], the [`Witnessed`] event, the `agent` probe
+/// and [`RELATIONS`] in the tick phase after `influence` and before
+/// `perceive`, idle without a `Relations` and with no act waiting.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RelationsPlugin;
 
@@ -1123,6 +1123,7 @@ impl Plugin for RelationsPlugin {
         world.register_data_kind::<FactionEntry>(FACTIONS);
         describe_relations(world);
         register_acts(world);
+        world.register_event::<Witnessed>();
         register_agent_probe(world);
         world.register_component_with_assets(
             RELATIONS_COMPONENT,

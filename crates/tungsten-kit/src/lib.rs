@@ -228,7 +228,9 @@
 //!   victim and the perceivers with relations that see its actor witness,
 //!   keeping a record, moving their opinion of the actor and a rated
 //!   actor's reputation, and which sharing tells once; the cue action
-//!   `act`, the cue event `witnessed` and the mind input `witnessed`.
+//!   `act`, the cue event `witnessed` and the mind input `witnessed`;
+//!   [`Witnessed`], the event each record kept sends, seen or told, with
+//!   the act's game second and its world time.
 //!   [`describe_agent`]: one character's faction, opinions, records,
 //!   tokens, slot, meeting and threats, which the `agent` probe reads.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
@@ -471,7 +473,7 @@ pub mod cutscene {
 mod story;
 mod transform;
 
-pub use ai::acts::{Acts, make_act};
+pub use ai::acts::{Acts, Witnessed, make_act};
 pub use ai::agent::{AgentAct, AgentMeeting, AgentRecord, describe_agent};
 pub use ai::behaviour::{BEHAVE, behaviour_done};
 pub use ai::choice::{

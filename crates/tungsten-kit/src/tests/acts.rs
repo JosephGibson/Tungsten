@@ -9,6 +9,7 @@ use crate::damage::effects::{Effect, EffectsPlugin};
 use crate::foundation::phases::Phase;
 use crate::present::facing::Facing;
 use crate::react::cues::{CUES, CueAction, CueEvent, Cues, CuesOnEvent, CuesPlugin, SensedCues};
+use crate::sim::SimClock;
 use serde_json::json;
 use std::rc::Rc;
 use tungsten_core::physics::{Collider, PhysicsPlugin, Position, RigidBodyBundle, physics_step};
@@ -387,6 +388,7 @@ fn records_are_bounded_and_forgotten() {
         act: "slight".to_owned(),
         actor: actors[0],
         at: -1.0,
+        world: None,
         number: 999,
         told: true,
         passed: false,
@@ -656,5 +658,172 @@ fn news_of_a_gone_actor_evicts_no_live_opinion() {
         held(&world),
         [(pal, 10)],
         "news of an actor that is gone (the thief, {thief:?}) replaces no opinion of the living"
+    );
+}
+
+/// The [`Witnessed`] events sent so far, in order: the rig's steps flush
+/// none.
+fn sent(world: &World) -> Vec<Witnessed> {
+    world
+        .resource::<EventQueue<Witnessed>>()
+        .iter()
+        .cloned()
+        .collect()
+}
+
+/// A teller at the origin that sees 150 px and tells the `friend`s within
+/// 120, a friend 100 px behind it with no sight, told alone, and a thief
+/// 60 px ahead of the teller.
+fn teller_friend_and_thief(world: &mut World) -> (Entity, Entity, Entity) {
+    let friends = TagFilter::new().any(["friend"]);
+    let teller = witness(world, Vec2::ZERO, sight(150.0).with_share(120.0, friends));
+    let friend = witness(world, Vec2::new(-100.0, 0.0), Perception::new());
+    world.insert(friend, Tags::new(["friend"]));
+    let thief = rogue(world, Vec2::new(60.0, 0.0));
+    (teller, friend, thief)
+}
+
+#[test]
+fn a_seen_act_sends_witnessed_to_the_victim_and_each_who_sees_it() {
+    let (mut world, mut schedule) = rig();
+    map(&mut world, &["..........", ".....#....", ".........."]);
+    let thief = rogue(&mut world, Vec2::new(150.0, 24.0));
+    // The victim behind the wall with no sight, an onlooker that sees the
+    // thief, one past its range and a victim with no relations.
+    let mark = witness(&mut world, Vec2::new(24.0, 24.0), Perception::new());
+    let onlooker = witness(&mut world, Vec2::new(150.0, 60.0), sight(300.0));
+    let far = witness(&mut world, Vec2::new(150.0, 400.0), sight(100.0));
+    let bare = world.spawn_with((Position(Vec2::new(150.0, 40.0)),));
+    index(&mut world);
+    steps(&mut world, &mut schedule, 3);
+    assert!(sent(&world).is_empty(), "no act, no event");
+    let at = now(&world);
+    assert!(at > 0.0);
+    assert!(make_act(&mut world, "theft", thief, Some(mark)));
+    assert!(sent(&world).is_empty(), "sent at the pass, not at the act");
+    step(&mut world, &mut schedule);
+    let seen = |witness: Entity| Witnessed {
+        witness,
+        act: "theft".to_owned(),
+        actor: thief,
+        told: false,
+        at,
+        world: None,
+    };
+    assert_eq!(
+        sent(&world),
+        [seen(mark), seen(onlooker)],
+        "the victim, then each that sees it"
+    );
+    assert!(!kept(&world, far), "past its range: no record, no event");
+    // An act no one keeps a record of sends none, and each is sent once.
+    assert!(make_act(&mut world, "theft", thief, Some(bare)));
+    world.despawn(onlooker);
+    steps(&mut world, &mut schedule, 5);
+    assert_eq!(sent(&world).len(), 2);
+}
+
+#[test]
+fn a_told_act_sends_witnessed_told_once_to_each_new_listener() {
+    let (mut world, mut schedule) = rig();
+    let (teller, friend, thief) = teller_friend_and_thief(&mut world);
+    // A friend in the teller's reach that sees the act itself: it keeps
+    // the record already, so the telling sends it nothing.
+    let both = witness(&mut world, Vec2::new(0.0, 40.0), sight(150.0));
+    world.insert(both, Tags::new(["friend"]));
+    steps(&mut world, &mut schedule, 2);
+    let at = now(&world);
+    assert!(make_act(&mut world, "theft", thief, None));
+    steps(&mut world, &mut schedule, 30);
+    let events = sent(&world);
+    let mut saw: Vec<Entity> = events
+        .iter()
+        .filter(|event| !event.told)
+        .map(|event| event.witness)
+        .collect();
+    saw.sort_by_key(|entity| entity.id());
+    assert_eq!(saw, [teller, both], "each that saw it, once");
+    let told: Vec<&Witnessed> = events.iter().filter(|event| event.told).collect();
+    assert_eq!(
+        told,
+        [&Witnessed {
+            witness: friend,
+            act: "theft".to_owned(),
+            actor: thief,
+            told: true,
+            at,
+            world: None,
+        }],
+        "the friend alone, told once, after the ones that saw it"
+    );
+    assert!(events[2].told, "told after it was seen");
+    // Told once: a listener come into reach since hears nothing, and the
+    // friend no second time.
+    let late = witness(&mut world, Vec2::new(-50.0, 0.0), Perception::new());
+    world.insert(late, Tags::new(["friend"]));
+    steps(&mut world, &mut schedule, 30);
+    assert_eq!(sent(&world).len(), 3);
+}
+
+#[test]
+fn a_told_record_keeps_the_acts_world_time() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(SimClock::new());
+    let (teller, friend, thief) = teller_friend_and_thief(&mut world);
+    steps(&mut world, &mut schedule, 2);
+    world.resource_mut::<SimClock>().set_now(7_200_000);
+    let at = now(&world);
+    assert!(make_act(&mut world, "theft", thief, None));
+    // The pass and the telling come later in world time: the records and
+    // the events keep the act's.
+    world.resource_mut::<SimClock>().set_now(9_000_000);
+    steps(&mut world, &mut schedule, 30);
+    let event = |witness: Entity, told: bool| Witnessed {
+        witness,
+        act: "theft".to_owned(),
+        actor: thief,
+        told,
+        at,
+        world: Some(7_200_000),
+    };
+    assert_eq!(sent(&world), [event(teller, false), event(friend, true)]);
+    for (holder, told) in [(teller, false), (friend, true)] {
+        let record = &world.get::<Relations>(holder).unwrap().records[0];
+        assert_eq!(
+            (record.told, record.at, record.world),
+            (told, at, Some(7_200_000)),
+            "the act's game second and world time, not the telling's"
+        );
+    }
+}
+
+#[test]
+fn an_act_without_a_sim_clock_carries_no_world_time() {
+    let (mut world, mut schedule) = rig();
+    assert!(!world.has_resource::<SimClock>());
+    let (teller, friend, thief) = teller_friend_and_thief(&mut world);
+    assert!(make_act(&mut world, "theft", thief, None));
+    steps(&mut world, &mut schedule, 30);
+    let events = sent(&world);
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.witness, event.told, event.world))
+            .collect::<Vec<_>>(),
+        [(teller, false, None), (friend, true, None)]
+    );
+    for holder in [teller, friend] {
+        let record = &world.get::<Relations>(holder).unwrap().records[0];
+        assert_eq!(record.world, None);
+    }
+    // An act made once a clock runs carries its time.
+    world.insert_resource(SimClock::new());
+    world.resource_mut::<SimClock>().set_now(60_000);
+    assert!(make_act(&mut world, "theft", thief, None));
+    step(&mut world, &mut schedule);
+    let last = sent(&world).pop().unwrap();
+    assert_eq!(
+        (last.witness, last.told, last.world),
+        (teller, false, Some(60_000))
     );
 }
