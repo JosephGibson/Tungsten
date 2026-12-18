@@ -4,7 +4,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 
 ## Now
 
-- `sexton`: Sexton, the second game, built as the engine's proof before Phase 9 (`D-352`) in `examples/04_sexton`, a step at a time on one track in [its roadmap](docs/plans/sexton/roadmap.md)'s §3 order, from [its concept](docs/plans/sexton/README.md): the grey box (steps 1–5) and the owner's go/no-go (6) before any content or art, then Must (7–22), Should (23–27), the proof (28) and the close (29), each engine or kit gap of its build sheet a step ahead of the game step that needs it and each step's prompt in the roadmap's §2.7; step 1's plan (home and walking skeleton) is next.
+- `sexton`: Sexton, the second game, built as the engine's proof before Phase 9 (`D-352`) in `examples/04_sexton`, a step at a time on one track in [its roadmap](docs/plans/sexton/roadmap.md)'s §3 order, from [its concept](docs/plans/sexton/README.md): the grey box (steps 1–5) and the owner's go/no-go (6) before any content or art, then Must (7–22), Should (23–27), the proof (28) and the close (29), each engine or kit gap of its build sheet a step ahead of the game step that needs it and each step's prompt in the roadmap's §2.7; `home`, step 1's plan (home and walking skeleton), is planned and runs next.
 
 ## Next
 
