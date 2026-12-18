@@ -205,6 +205,9 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- town-day's follow-ups (Sexton's step 3, 0.124, `D-352`):
+  - **A mind's stat inputs read the mirror.** A mind's `{ "stat": .. }` consideration reads the `Stats` mirror, which the sim writes at the holder's events, so a gate's ramp between two events may read an old level, where `benefit` reads the live span.
+  - **A prompt on a full object.** An `interactable`'s `when` reads stats and tags and not its smart object's free places, so a full cot or board still shows its verb to a player whose press then does nothing. The same `when` gates a mind's `use` (`overlap/interact.rs`'s `use_object`), so a prompt's condition has to pass every user but the player by their tags, as Sexton's board does: one that only read the board's meals kept the cooks from an empty board.
 - greybox-kit's follow-ups (Sexton's step 2, 0.124, `D-353`):
   - **A storyteller's check time.** A storyteller's check tests an event's `when` at the clock's now (`kit/sim/storyteller.rs`'s `run_check`), not at the check's own world time: up to a step late in live play, the same now for each check of a catch-up, and the skip's start for each check inside a skip, so a skip fires no event gated on `phase`, `day`, `hour`, `world` or `space` as the live clock would (a probe: one skip across 52 hours fired none of the `watch` storyteller's twelve). The fix: a `Condition::holds_at(world, subject, other, t)` the five forms read, and `run_check` passing its `at`. Sexton's director (SX24) needs it before a night is slept through.
   - **A status band's applied amount.** A sim status's band crossed by an amount applied to the status carries `delta: None`: `BandCrossed` names a stat's `add_delta` amounts alone.
