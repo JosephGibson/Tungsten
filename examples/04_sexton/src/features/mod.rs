@@ -3,6 +3,7 @@
 //! `systems.rs` its systems. `game::register` adds the plugins.
 
 pub mod parish;
+pub mod people;
 pub mod sexton;
 pub mod town;
 pub mod trip;

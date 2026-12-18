@@ -1,0 +1,4 @@
+{
+  "intensity": { "max": 1, "rate": 0 },
+  "modifiers": [{ "stat": "rest_rate", "modifier": { "add": -0.015 } }]
+}

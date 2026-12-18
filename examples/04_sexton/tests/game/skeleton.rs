@@ -1,5 +1,5 @@
 //! The walking skeleton: the game's files, the rooms' view and floors, the
-//! Sexton's WASD and click-to-move, and the people standing in the town.
+//! Sexton's WASD and click-to-move.
 
 use std::path::Path;
 
@@ -7,14 +7,10 @@ use example_04_sexton::features::sexton::MOVE_TO;
 use example_04_sexton::features::town::{TOWN, Town, floors_check};
 use example_04_sexton::features::trip::SITE;
 use example_04_sexton::game;
-use tungsten::SceneEntity;
 use tungsten::core::assets::manifest::ResolvedManifest;
 use tungsten::core::assets::room::RoomRegistry;
-use tungsten::core::save::{SaveId, Saved};
-use tungsten::core::{
-    ActionMap, Binding, Entity, Floors, MouseButton, Orientation, Transform, UserFolder, Vec2,
-};
-use tungsten::kit::{Navigator, Tags};
+use tungsten::core::{ActionMap, Binding, Floors, MouseButton, Orientation, UserFolder, Vec2};
+use tungsten::kit::Navigator;
 use tungsten::testing::UiHarness;
 
 use super::{at, click_ground, config, harness, player_entity, room, start, step_until};
@@ -82,17 +78,46 @@ fn the_manifest_loads_every_data_file() {
     }
     assert!(count > 0);
     for (section, id) in [
-        (&manifest.prefabs.contains_key("sexton"), "prefab sexton"),
-        (&manifest.prefabs.contains_key("person"), "prefab person"),
         (&manifest.rooms.contains_key(TOWN), "room town"),
         (&manifest.rooms.contains_key(SITE), "room site"),
-        (
-            &manifest.data["body_plans"].contains_key("humanoid"),
-            "plan humanoid",
-        ),
-        (&manifest.data["tags"].contains_key("game"), "tags game"),
     ] {
         assert!(*section, "the manifest lists {id}");
+    }
+    for prefab in ["sexton", "person", "bench", "lamp", "cot", "board"] {
+        assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
+    }
+    let kinds: &[(&str, &[&str])] = &[
+        ("tags", &["game"]),
+        ("body_plans", &["humanoid"]),
+        ("calendar", &["parish"]),
+        ("parish", &["parish"]),
+        ("stats", &["needs"]),
+        ("curves", &["hunger", "tiredness"]),
+        (
+            "effects",
+            &[
+                "eating",
+                "sleeping",
+                "glutton",
+                "sleepless",
+                "hardy",
+                "devout",
+                "sour",
+                "diligent",
+                "idle",
+            ],
+        ),
+        ("schedules", &["townsfolk"]),
+        ("minds", &["townsfolk"]),
+        ("behaviours", &["use", "sit", "greet"]),
+    ];
+    assert_eq!(manifest.data.len(), kinds.len(), "every kind is listed");
+    for (kind, ids) in kinds {
+        let entries = &manifest.data[*kind];
+        assert_eq!(entries.len(), ids.len(), "the `{kind}` entries");
+        for id in *ids {
+            assert!(entries.contains_key(*id), "the manifest lists {kind} {id}");
+        }
     }
     // The game's load ran every kind's check: the harness loads it whole.
     let harness = harness();
@@ -199,47 +224,4 @@ fn a_click_walks_the_sexton_there_and_wasd_takes_over() {
     let still = at(&harness);
     harness.step(30);
     assert_eq!(at(&harness), still, "the click's goal is dropped");
-}
-
-#[test]
-fn fifteen_people_stand_in_the_town() {
-    let mut harness = harness();
-    start(&mut harness);
-    let people = |harness: &UiHarness| -> Vec<(Entity, Vec2)> {
-        harness
-            .world()
-            .query::<(Entity, &Tags, &Transform)>()
-            .filter(|(_, tags, _)| tags.has("team.town"))
-            .map(|(entity, _, transform)| (entity, transform.position))
-            .collect()
-    };
-    let stood = people(&harness);
-    assert_eq!(stood.len(), 15);
-    let world = harness.world();
-    let mut names: Vec<SaveId> = stood
-        .iter()
-        .map(|&(person, _)| {
-            let saved = world
-                .get::<Saved>(person)
-                .expect("the room names each person");
-            assert_eq!(saved.area(), Some(TOWN), "the town owns each person");
-            let owner = world
-                .get::<SceneEntity>(person)
-                .expect("gameplay owns each");
-            assert_eq!(owner.state_id, game::GAMEPLAY);
-            saved.id()
-        })
-        .collect();
-    let mut expected: Vec<SaveId> = (1..=15)
-        .map(|n| SaveId::authored(&format!("{TOWN}.person_{n}")))
-        .collect();
-    names.sort();
-    expected.sort();
-    assert_eq!(names, expected);
-    harness.step(120);
-    assert_eq!(
-        people(&harness),
-        stood,
-        "they stand where the town put them"
-    );
 }

@@ -1,0 +1,12 @@
+{
+  "blocks": [
+    { "from": 22, "to": 6, "at": "town.dormitory", "activity": "sleep", "factor": 0 },
+    { "from": 6, "to": 7, "at": "town.chapel", "activity": "rite", "factor": 0.1 },
+    { "from": 7, "to": 12, "at": "town.square", "activity": "work", "factor": 0.1 },
+    { "from": 12, "to": 13, "at": "town.refectory", "activity": "meal", "factor": 0.1 },
+    { "from": 13, "to": 18, "at": "town.square", "activity": "work", "factor": 0.1 },
+    { "from": 18, "to": 19, "at": "town.chapel", "activity": "rite", "factor": 0.1 },
+    { "from": 19, "to": 20, "at": "town.refectory", "activity": "meal", "factor": 0.1 },
+    { "from": 20, "to": 22, "at": "town.square", "activity": "leisure", "factor": 0.1 }
+  ]
+}

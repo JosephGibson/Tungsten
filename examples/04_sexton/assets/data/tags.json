@@ -1,1 +1,23 @@
-["team.player", "team.town", "lamp"]
+[
+  "team.player",
+  "team.town",
+  "lamp",
+  "machine",
+  "need.hungry",
+  "need.starving",
+  "need.tired",
+  "need.spent",
+  "engine.silent",
+  "engine.worn",
+  "advert.need",
+  "advert.work",
+  "advert.leisure",
+  "activity.sleep",
+  "activity.rite",
+  "activity.work",
+  "activity.meal",
+  "activity.leisure",
+  "job.stoker",
+  "job.mender",
+  "job.cook"
+]

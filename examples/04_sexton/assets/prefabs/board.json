@@ -1,0 +1,33 @@
+{
+  "sprite": { "asset_id": "board" },
+  "components": {
+    "depth_sort": {},
+    "sim": {},
+    "stats": { "meals": 40, "meal_rate": 0 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "eat",
+          "tags": ["advert.need", "activity.meal"],
+          "satisfies": { "food": 1 },
+          "behaviour": "use",
+          "capacity": 8,
+          "hours": 1,
+          "using": "eating",
+          "stock": { "stat": "meals", "per": 1 },
+          "spot": [[-30, -20], [-10, -20], [10, -20], [30, -20], [-30, 20], [-10, 20], [10, 20], [30, 20]]
+        },
+        {
+          "id": "cook",
+          "tags": ["advert.work", "activity.work", "job.cook"],
+          "behaviour": "use",
+          "capacity": 3,
+          "hours": 2,
+          "work": { "stat": "meals", "rate": 2 },
+          "when": { "stat": { "name": "meals", "max": 30 } },
+          "spot": [[-44, 0], [44, 0], [0, 40]]
+        }
+      ]
+    }
+  }
+}

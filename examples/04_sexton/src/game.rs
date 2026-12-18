@@ -9,6 +9,7 @@ use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
 use crate::features::parish::ParishPlugin;
+use crate::features::people::PeoplePlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
@@ -48,6 +49,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     let scene = (SceneEntity { state_id: GAMEPLAY },);
     app.add_plugin(AreasPlugin::new(scene).origin(SITES_AT));
     app.add_plugin(ParishPlugin);
+    app.add_plugin(PeoplePlugin);
     app.add_plugin(SextonPlugin);
     app.add_plugin(TripPlugin);
     app.set_boot_view(boot::view);

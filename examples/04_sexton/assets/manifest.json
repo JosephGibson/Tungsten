@@ -106,6 +106,40 @@
         "derive": "bevel"
       },
       "path": "sprites/lamp.png"
+    },
+    "board": {
+      "anchor": [
+        32,
+        12
+      ],
+      "expect": {
+        "size": [
+          64,
+          24
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/board.png"
+    },
+    "cot": {
+      "anchor": [
+        16,
+        8
+      ],
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/cot.png"
     }
   },
   "fonts": {
@@ -235,6 +269,12 @@
     },
     "lamp": {
       "path": "prefabs/lamp.json"
+    },
+    "cot": {
+      "path": "prefabs/cot.json"
+    },
+    "board": {
+      "path": "prefabs/board.json"
     }
   },
   "tilesets": {
@@ -278,12 +318,62 @@
         "path": "data/body_plans/humanoid.json"
       }
     },
+    "stats": {
+      "needs": {
+        "path": "data/stats/needs.json"
+      }
+    },
+    "curves": {
+      "hunger": {
+        "path": "data/curves/hunger.json"
+      },
+      "tiredness": {
+        "path": "data/curves/tiredness.json"
+      }
+    },
+    "effects": {
+      "eating": {
+        "path": "data/effects/eating.json"
+      },
+      "sleeping": {
+        "path": "data/effects/sleeping.json"
+      },
+      "glutton": {
+        "path": "data/effects/glutton.json"
+      },
+      "sleepless": {
+        "path": "data/effects/sleepless.json"
+      },
+      "hardy": {
+        "path": "data/effects/hardy.json"
+      },
+      "devout": {
+        "path": "data/effects/devout.json"
+      },
+      "sour": {
+        "path": "data/effects/sour.json"
+      },
+      "diligent": {
+        "path": "data/effects/diligent.json"
+      },
+      "idle": {
+        "path": "data/effects/idle.json"
+      }
+    },
+    "schedules": {
+      "townsfolk": {
+        "path": "data/schedules/townsfolk.json"
+      }
+    },
     "minds": {
       "townsfolk": {
         "path": "data/minds/townsfolk.json"
       }
     },
     "behaviours": {
+      "use": {
+        "path": "data/behaviours/use.json"
+      },
       "sit": {
         "path": "data/behaviours/sit.json"
       },

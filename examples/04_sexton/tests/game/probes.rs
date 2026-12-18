@@ -14,10 +14,12 @@ use tungsten::core::assets::{Generate, RoomGenerator};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveId, Saved};
 use tungsten::core::{Entity, Position, Transform, UserFolder, Vec2, World};
-use tungsten::kit::{Facing, Hold, Mind, SmartObject, carried_by, carry, meeting_of};
+use tungsten::kit::sim::add_delta;
+use tungsten::kit::{Facing, Hold, Mind, Navigator, SmartObject, carried_by, carry, meeting_of};
 
 use super::{
-    app, at, harness, harness_of, home, live, player_entity, room, start, step_until, to_site,
+    app, at, centre, harness, harness_of, home, live, player_entity, room, skip_to, start,
+    step_until, to_site,
 };
 
 /// The hold the carry probes use: beside him and a little up the ground,
@@ -42,13 +44,24 @@ fn point(world: &World, entity: Entity) -> Vec2 {
     )
 }
 
-/// The ground point a bench's `sit` advert seats its user at.
-fn seat(world: &World, bench: Entity) -> Vec2 {
-    let sit = world
-        .get::<SmartObject>(bench)
-        .and_then(|bench| bench.advert("sit"))
-        .expect("a bench's `sit` advert");
-    point(world, bench) + sit.spot(0)
+/// Every ground point a leisure advert but his `greet` puts its user at:
+/// the benches' seats and the lamps' places.
+fn leisure_spots(world: &World) -> Vec<Vec2> {
+    world
+        .query::<(Entity, &SmartObject)>()
+        .flat_map(|(object, adverts)| {
+            let at = point(world, object);
+            ["sit", "linger"]
+                .into_iter()
+                .filter_map(|id| adverts.advert(id))
+                .flat_map(move |advert| (0..advert.capacity()).map(move |n| at + advert.spot(n)))
+        })
+        .collect()
+}
+
+/// The step of its behaviour `entity`'s mind runs.
+fn step_of(world: &World, entity: Entity) -> Option<usize> {
+    world.get::<Mind>(entity).and_then(Mind::step)
 }
 
 /// The room that owns `entity`'s save identity.
@@ -74,32 +87,38 @@ fn faced(facing: Vec2) -> Vec2 {
     }
 }
 
-/// SX21: with the Sexton in the site, a town-owned person put within a
-/// bench's reach chooses its `sit` and walks toward it while the trip
-/// names the site; after the leave it is still the town's entity.
+/// SX21: with the Sexton in the site, a town-owned person, its dawn
+/// choice run to its wait and put 120 px from it, chooses an advert when
+/// the wait ends and walks toward its place while the trip names the site;
+/// after the leave it is still the town's entity.
 #[test]
 fn a_mind_chooses_in_the_kept_town_while_the_site_is_live() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
-    let world = harness.world();
-    let person = named(world, &format!("{TOWN}.person_1"));
-    let bench = named(world, &format!("{TOWN}.bench_1"));
-    assert_eq!(choice(world, person), (None, None), "out of every reach");
-    let seat = seat(world, bench);
-    let from = seat - Vec2::new(120.0, 0.0);
-    teleport(harness.world_mut(), person, from);
-    step_until(&mut harness, 120, "the person's choice", |harness| {
-        choice(harness.world(), person).0.is_some()
+    let person = named(harness.world(), &format!("{TOWN}.person_1"));
+    // Each behaviour ends on its wait, its third step.
+    step_until(&mut harness, 600, "the person's wait", |harness| {
+        step_of(harness.world(), person) == Some(2)
     });
-    assert_eq!(
-        choice(harness.world(), person),
-        (Some("sit".to_owned()), Some(bench))
-    );
+    let from = point(harness.world(), person) - Vec2::new(120.0, 0.0);
+    teleport(harness.world_mut(), person, from);
+    step_until(&mut harness, 900, "the person's next choice", |harness| {
+        step_of(harness.world(), person) == Some(0)
+    });
     assert_eq!(room(&harness).as_deref(), Some(SITE), "chosen in the site");
+    let world = harness.world();
+    let (behaviour, object) = choice(world, person);
+    assert!(behaviour.is_some() && object.is_some(), "an advert's run");
+    let place = world
+        .get::<Navigator>(person)
+        .and_then(Navigator::goal_point)
+        .expect("the walk's goal");
+    let from = point(world, person);
+    assert!(from.distance(place) > 40.0, "a walk ahead of it");
     harness.step(30);
-    let walked = from.distance(seat) - point(harness.world(), person).distance(seat);
-    assert!(walked > 10.0, "it walks toward the bench: {walked} px");
+    let walked = from.distance(place) - point(harness.world(), person).distance(place);
+    assert!(walked > 10.0, "it walks toward its place: {walked} px");
     assert_eq!(room(&harness).as_deref(), Some(SITE), "walked in the site");
     home(&mut harness);
     let world = harness.world();
@@ -220,22 +239,28 @@ fn the_dead_he_carries_from_the_site_reach_town() {
     assert!(point(world, remains).distance(point(world, sexton)) < 20.0);
 }
 
-/// SX28: beside a person, with no bench nearer, the person's mind takes
-/// the Sexton's `greet`, a meeting he hosts and the person uses; he has
+/// SX28: at 20:30, the leisure hours, a person with its needs topped up
+/// and the Sexton 48 px beside it, no seat or lamp nearer: the person's
+/// mind takes his `greet`, a meeting he hosts and the person uses; he has
 /// no mind.
 #[test]
 fn a_townsperson_chooses_the_sextons_meet_advert() {
     let mut harness = harness();
     start(&mut harness);
+    skip_to(&mut harness, 1, 20.5);
     let sexton = player_entity(&harness);
-    let world = harness.world();
-    let person = named(world, &format!("{TOWN}.person_1"));
-    let beside = point(world, person) + Vec2::new(48.0, 0.0);
-    for bench in ["bench_1", "bench_2"] {
-        let bench = named(world, &format!("{TOWN}.{bench}"));
-        assert!(seat(world, bench).distance(point(world, person)) > 48.0);
+    let person = named(harness.world(), &format!("{TOWN}.person_1"));
+    // Its needs full, so no board and no cot calls it.
+    for need in ["food", "rest"] {
+        assert!(add_delta(harness.world_mut(), person, need, 1.0));
     }
-    teleport(harness.world_mut(), sexton, beside);
+    let dormitory = live_place(harness.world(), TOWN, "dormitory").expect("the town is live");
+    let stood = centre(&dormitory);
+    for spot in leisure_spots(harness.world()) {
+        assert!(spot.distance(stood) > 48.0, "{spot} is nearer than he is");
+    }
+    teleport(harness.world_mut(), person, stood);
+    teleport(harness.world_mut(), sexton, stood + Vec2::new(48.0, 0.0));
     step_until(&mut harness, 120, "the person's choice", |harness| {
         choice(harness.world(), person).0.is_some()
     });

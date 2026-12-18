@@ -50,10 +50,14 @@
   },
   "town": {
     "entries": [
+      "sprites.board",
+      "sprites.cot",
       "sprites.lamp"
     ],
     "files": [],
     "placeholders": [
+      "assets/sprites/board.png",
+      "assets/sprites/cot.png",
       "assets/sprites/lamp.png"
     ]
   }

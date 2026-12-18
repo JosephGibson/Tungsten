@@ -1,0 +1,47 @@
+{
+  "food": {
+    "min": 0,
+    "max": 1,
+    "rate": "food_rate",
+    "urgency": "hunger",
+    "bands": [
+      {
+        "below": 0.3,
+        "gap": 0.05,
+        "grant": ["need.hungry"],
+        "interrupt": "choose",
+        "lines": [{ "stat": "mood_target", "modifier": { "add": -0.2 } }]
+      },
+      {
+        "below": 0.08,
+        "grant": ["need.starving"],
+        "interrupt": "wake",
+        "lines": [{ "stat": "mood_target", "modifier": { "add": -0.4 } }]
+      }
+    ]
+  },
+  "food_rate": { "min": -5, "max": 5 },
+  "rest": {
+    "min": 0,
+    "max": 1,
+    "rate": "rest_rate",
+    "urgency": "tiredness",
+    "bands": [
+      {
+        "below": 0.25,
+        "gap": 0.05,
+        "grant": ["need.tired"],
+        "interrupt": "choose",
+        "lines": [{ "stat": "mood_target", "modifier": { "add": -0.1 } }]
+      },
+      { "below": 0.05, "grant": ["need.spent"], "interrupt": "wake" }
+    ]
+  },
+  "rest_rate": { "min": -5, "max": 5 },
+  "mood": { "min": 0, "max": 1, "toward": { "target": "mood_target", "up": 0.1, "down": 0.05 } },
+  "mood_target": { "min": 0, "max": 1 },
+  "diligence": { "min": 0, "max": 1 },
+  "weight": { "min": 0 },
+  "meals": { "min": 0, "max": 60, "rate": "meal_rate" },
+  "meal_rate": { "min": -100, "max": 100 }
+}

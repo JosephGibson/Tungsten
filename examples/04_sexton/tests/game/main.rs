@@ -9,6 +9,7 @@
 mod boot;
 mod clock;
 mod fit;
+mod people;
 mod probes;
 mod screens;
 mod skeleton;

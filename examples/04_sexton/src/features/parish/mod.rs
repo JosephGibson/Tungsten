@@ -15,11 +15,13 @@ pub mod components;
 pub mod light;
 
 use tungsten::Plugin;
-use tungsten::core::{AmbientLight, DataRegistry, Entity, Schedule, Stage, World, system};
-use tungsten::kit::KitRng;
+use tungsten::core::{
+    AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
+};
 use tungsten::kit::sim::{SimClock, Space};
+use tungsten::kit::{Effect, KitRng};
 
-pub use components::{HourLight, Parish};
+pub use components::{HourLight, Names, Parish, Traits};
 
 /// The game's data kind and its one entry's ID.
 pub const KIND: &str = "parish";
@@ -34,13 +36,14 @@ pub const LIGHT: &str = "parish_light";
 /// The tag a lamp's prefab carries.
 pub const LAMP: &str = "lamp";
 
-/// Registers the `parish` kind, before the manifest loads its entry, and
-/// adds [`light::follow`] to the frame's update and the [`PROBE`] probe.
+/// Registers the `parish` kind with its load check, before the manifest
+/// loads its entry, and adds [`light::follow`] to the frame's update and
+/// the [`PROBE`] probe.
 pub struct ParishPlugin;
 
 impl Plugin for ParishPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
-        world.register_data_kind::<Parish>(KIND);
+        world.register_data_kind_with_assets(KIND, check);
         schedule.add(Stage::Update, system(LIGHT, light::follow));
         world.add_script_probe(
             PROBE,
@@ -48,6 +51,22 @@ impl Plugin for ParishPlugin {
             light::probe,
         );
     }
+}
+
+/// The `parish` kind's load check: each trait of the pool an `effects`
+/// entry, so `tungsten check` names one the data lacks.
+fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
+    let effects = world.get_resource::<DataRegistry>();
+    for id in &parish.traits.pool {
+        if effects.is_none_or(|data| data.get::<Effect>(id).is_none()) {
+            return Err(MissingAsset::new(
+                "traits.pool",
+                "effects entry",
+                id.as_str(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The parish's entry, once the manifest has loaded.

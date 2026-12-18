@@ -1,7 +1,9 @@
 //! The parish's data: the game's `parish` kind, one entry, read as
 //! strictly as any data file.
 
-use serde::Deserialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer};
 
 /// The `parish` entry: the town's own numbers and words, each a data edit.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -12,6 +14,84 @@ pub struct Parish {
     pub seed: u64,
     /// The hour's light.
     pub light: HourLight,
+    /// The names a townsperson's roll draws from.
+    pub names: Names,
+    /// The traits a roll draws from.
+    pub traits: Traits,
+    /// The posts and how many people each takes: a post's name is its
+    /// job's, the `job.<name>` tag its adverts carry.
+    pub posts: BTreeMap<String, u32>,
+}
+
+/// The names a townsperson's roll draws from, each list holding one at
+/// least.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Names {
+    #[serde(deserialize_with = "some")]
+    pub given: Vec<String>,
+    #[serde(deserialize_with = "some")]
+    pub family: Vec<String>,
+}
+
+/// A list that holds one entry at least.
+fn some<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let list = Vec::<String>::deserialize(deserializer)?;
+    if list.is_empty() {
+        return Err(serde::de::Error::custom("the list is empty"));
+    }
+    Ok(list)
+}
+
+/// The traits a roll draws from: `min` to `max` of the `pool`'s effects,
+/// each once and no two of one `exclusive` group, with `min` at most
+/// `max` and `max` at most the pool.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "TraitsData")]
+pub struct Traits {
+    /// `effects` entries, each a sim status with its lines.
+    pub pool: Vec<String>,
+    pub min: u32,
+    pub max: u32,
+    /// Groups of the pool's traits a person holds one of at most:
+    /// opposites, whose lines would cancel.
+    pub exclusive: Vec<Vec<String>>,
+}
+
+/// [`Traits`] as written, before its counts are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TraitsData {
+    pool: Vec<String>,
+    min: u32,
+    max: u32,
+    #[serde(default)]
+    exclusive: Vec<Vec<String>>,
+}
+
+impl TryFrom<TraitsData> for Traits {
+    type Error = String;
+
+    fn try_from(data: TraitsData) -> Result<Self, String> {
+        let TraitsData {
+            pool,
+            min,
+            max,
+            exclusive,
+        } = data;
+        if min > max || max as usize > pool.len() {
+            return Err(format!(
+                "`min` {min} to `max` {max} of a pool of {}: `min` is at most `max`, and `max` the pool",
+                pool.len()
+            ));
+        }
+        Ok(Self {
+            pool,
+            min,
+            max,
+            exclusive,
+        })
+    }
 }
 
 /// The light the hour gives: the ambient by day and by night, the hours

@@ -6,5 +6,22 @@
     "dawn": [5, 7],
     "dusk": [18, 20],
     "lamp": 1.6
-  }
+  },
+  "names": {
+    "given": [
+      "Aldous", "Berta", "Corin", "Dessa", "Edrik", "Fenna", "Garrow", "Hesper", "Ilse", "Joram", "Ketta",
+      "Lorn", "Maud", "Nevin", "Odile", "Perrin", "Quill", "Rhoda", "Silas", "Tamsin", "Ulric", "Wenna"
+    ],
+    "family": [
+      "Ashby", "Brack", "Carrow", "Dunmore", "Edge", "Fallow", "Garth", "Holt", "Kettle", "Marsh", "Pike",
+      "Rudd", "Stone", "Thorne"
+    ]
+  },
+  "traits": {
+    "pool": ["glutton", "sleepless", "hardy", "devout", "sour", "diligent", "idle"],
+    "min": 1,
+    "max": 2,
+    "exclusive": [["diligent", "idle"], ["devout", "sour"]]
+  },
+  "posts": { "stoker": 5, "mender": 4, "cook": 6 }
 }

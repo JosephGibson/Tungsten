@@ -11,11 +11,25 @@
     "view_focus": {},
     "camera_rig": { "follow": {} },
     "health": { "max": 5 },
-    "stats": { "move_speed": 120, "max_health": 5 },
+    "stats": {
+      "move_speed": 120,
+      "max_health": 5,
+      "food": 0.8,
+      "food_rate": -0.06,
+      "rest": 0.9,
+      "rest_rate": -0.035,
+      "mood": 0.5,
+      "mood_target": 0.5
+    },
     "sim": {},
     "body": { "plan": "humanoid" },
     "smart_object": {
-      "adverts": [{ "id": "greet", "behaviour": "greet", "meet": { "host": "greet" } }]
+      "adverts": [{
+          "id": "greet",
+          "tags": ["advert.leisure", "activity.leisure"],
+          "behaviour": "greet",
+          "meet": { "host": "greet" }
+        }]
     }
   }
 }

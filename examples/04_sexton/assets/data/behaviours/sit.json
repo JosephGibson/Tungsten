@@ -1,1 +1,1 @@
-{ "steps": [{ "go": "spot" }, { "wait": 6 }] }
+{ "steps": [{ "go": "spot" }, { "use": {} }, { "wait": 6 }] }
