@@ -43,7 +43,9 @@
     { "id": "person_12", "prefab": "person", "at": [32.5, 32.5] },
     { "id": "person_13", "prefab": "person", "at": [40.5, 32.5] },
     { "id": "person_14", "prefab": "person", "at": [16.5, 40.5] },
-    { "id": "person_15", "prefab": "person", "at": [32.5, 40.5] }
+    { "id": "person_15", "prefab": "person", "at": [32.5, 40.5] },
+    { "id": "bench_1", "prefab": "bench", "at": [24, 16.5] },
+    { "id": "bench_2", "prefab": "bench", "at": [24, 32.5] }
   ],
   "places": [
     { "id": "start", "point": [24, 24] },

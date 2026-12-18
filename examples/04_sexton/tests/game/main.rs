@@ -1,11 +1,13 @@
 //! The game on the engine's headless harness, laid out after each frame: no
 //! window or renderer, the frames stepped one call at a time. `skeleton`
 //! holds the town, the Sexton and his movement, `trip` the way to the site
-//! and back with its saves, `fit` every screen at six windows and the scale
-//! extremes, `screens` the shell's screen files and `boot` the boot splash.
+//! and back with its saves, `probes` the roadmap's premises on the game's
+//! own data, `fit` every screen at six windows and the scale extremes,
+//! `screens` the shell's screen files and `boot` the boot splash.
 
 mod boot;
 mod fit;
+mod probes;
 mod screens;
 mod skeleton;
 mod trip;
@@ -13,12 +15,15 @@ mod trip;
 use std::path::PathBuf;
 
 use example_04_sexton::features::sexton::{self, MOVE_TO};
-use example_04_sexton::features::trip::Trip;
+use example_04_sexton::features::town::Town;
+use example_04_sexton::features::trip::{EXIT, SITE, Trip, live_place};
 use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
+use tungsten::areas;
+use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::save::Value;
 use tungsten::core::script::ScriptHooks;
-use tungsten::core::{Config, Entity, Position, UserFolder, Vec2};
+use tungsten::core::{Config, Entity, Position, UserFolder, Vec2, World};
 use tungsten::testing::UiHarness;
 use tungsten::{App, StateId};
 
@@ -61,7 +66,12 @@ pub fn harness() -> UiHarness {
 }
 
 pub fn harness_with(user_folder: UserFolder) -> UiHarness {
-    let mut harness = UiHarness::new(app(user_folder));
+    harness_of(app(user_folder))
+}
+
+/// [`harness`] on `app`, which a test built with something of its own.
+pub fn harness_of(app: App) -> UiHarness {
+    let mut harness = UiHarness::new(app);
     harness
         .harness_mut()
         .load_manifest(game::MANIFEST)
@@ -164,6 +174,43 @@ pub fn click_ground(harness: &mut UiHarness, ground: Vec2) {
     let axis = |i: usize| read["screen"][i].as_f64().expect("a screen point") as f32;
     harness.harness_mut().set_cursor(axis(0), axis(1));
     harness.tap_action(MOVE_TO);
+}
+
+/// The centre of `shape`, a rect.
+pub fn centre(shape: &PlaceShape) -> Vec2 {
+    match shape {
+        PlaceShape::Rect { min, size } => *min + *size * 0.5,
+        other => panic!("a rect, not {other:?}"),
+    }
+}
+
+/// Whether room `room`'s last spawn lives.
+pub fn live(world: &World, room: &str) -> bool {
+    world
+        .resource::<RoomRegistry>()
+        .live(room)
+        .is_some_and(|instance| world.is_alive(instance))
+}
+
+/// Walks him to `to` as a click does, until the trip names `room_after`
+/// and no change runs.
+pub fn walk_until(harness: &mut UiHarness, to: Vec2, room_after: Option<&str>) {
+    assert!(sexton::walk_to(harness.world_mut(), to));
+    step_until(harness, 900, "the trip's change", |harness| {
+        room(harness).as_deref() == room_after && !areas::changing(harness.world())
+    });
+}
+
+/// Through the town's gate to the site.
+pub fn to_site(harness: &mut UiHarness) {
+    let gate = centre(&harness.world().resource::<Town>().gate);
+    walk_until(harness, gate, Some(SITE));
+}
+
+/// Through the site's exit to the town.
+pub fn home(harness: &mut UiHarness) {
+    let exit = live_place(harness.world(), SITE, EXIT).expect("the site is live");
+    walk_until(harness, centre(&exit), None);
 }
 
 /// Steps until `done` holds, at most `frames`; the frames it took.

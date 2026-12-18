@@ -191,6 +191,12 @@
     },
     "person": {
       "path": "prefabs/person.json"
+    },
+    "bench": {
+      "path": "prefabs/bench.json"
+    },
+    "remains": {
+      "path": "prefabs/remains.json"
     }
   },
   "tilesets": {
@@ -222,6 +228,19 @@
     "body_plans": {
       "humanoid": {
         "path": "data/body_plans/humanoid.json"
+      }
+    },
+    "minds": {
+      "townsfolk": {
+        "path": "data/minds/townsfolk.json"
+      }
+    },
+    "behaviours": {
+      "sit": {
+        "path": "data/behaviours/sit.json"
+      },
+      "greet": {
+        "path": "data/behaviours/greet.json"
       }
     }
   },

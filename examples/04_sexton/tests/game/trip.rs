@@ -4,56 +4,18 @@
 //! gameplay after a run left in the site starts in town, whatever room the
 //! areas driver still names.
 
-use example_04_sexton::features::sexton::{self, NAME};
+use example_04_sexton::features::sexton::NAME;
 use example_04_sexton::features::town::{TOWN, Town};
-use example_04_sexton::features::trip::{EXIT, SITE, SITES_AT, live_place};
+use example_04_sexton::features::trip::{SITE, SITES_AT};
 use example_04_sexton::save::{self, SaveGame};
 use example_04_sexton::shell::{Difficulty, RunStart};
-use tungsten::areas::{self, Areas};
-use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
+use tungsten::areas::Areas;
 use tungsten::core::save::{SaveId, Saved};
 use tungsten::core::{Entity, Floors, Vec2, With, World, floor_of};
 use tungsten::kit::Tags;
 use tungsten::testing::UiHarness;
 
-use super::{at, harness, player_entity, room, start, start_with, step_until};
-
-/// The centre of `shape`, a rect.
-fn centre(shape: &PlaceShape) -> Vec2 {
-    match shape {
-        PlaceShape::Rect { min, size } => *min + *size * 0.5,
-        other => panic!("a rect, not {other:?}"),
-    }
-}
-
-/// Whether room `room`'s last spawn lives.
-fn live(world: &World, room: &str) -> bool {
-    world
-        .resource::<RoomRegistry>()
-        .live(room)
-        .is_some_and(|instance| world.is_alive(instance))
-}
-
-/// Walks him to `to` as a click does, until the trip names `room` and no
-/// change runs.
-fn walk_until(harness: &mut UiHarness, to: Vec2, room_after: Option<&str>) {
-    assert!(sexton::walk_to(harness.world_mut(), to));
-    step_until(harness, 900, "the trip's change", |harness| {
-        room(harness).as_deref() == room_after && !areas::changing(harness.world())
-    });
-}
-
-/// Through the town's gate to the site.
-fn to_site(harness: &mut UiHarness) {
-    let gate = centre(&harness.world().resource::<Town>().gate);
-    walk_until(harness, gate, Some(SITE));
-}
-
-/// Through the site's exit to the town.
-fn home(harness: &mut UiHarness) {
-    let exit = live_place(harness.world(), SITE, EXIT).expect("the site is live");
-    walk_until(harness, centre(&exit), None);
-}
+use super::{at, harness, home, live, player_entity, room, start, start_with, to_site};
 
 /// The town's people, alive.
 fn people(world: &World) -> usize {

@@ -1,0 +1,6 @@
+{
+  "components": {
+    "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 6 } },
+    "depth_sort": {}
+  }
+}

@@ -13,6 +13,9 @@
     "health": { "max": 5 },
     "stats": { "move_speed": 120, "max_health": 5 },
     "sim": {},
-    "body": { "plan": "humanoid" }
+    "body": { "plan": "humanoid" },
+    "smart_object": {
+      "adverts": [{ "id": "greet", "behaviour": "greet", "meet": { "host": "greet" } }]
+    }
   }
 }

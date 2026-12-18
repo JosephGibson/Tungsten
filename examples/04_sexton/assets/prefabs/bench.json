@@ -1,0 +1,7 @@
+{
+  "components": {
+    "smart_object": {
+      "adverts": [{ "id": "sit", "behaviour": "sit", "spot": [0, 12] }]
+    }
+  }
+}

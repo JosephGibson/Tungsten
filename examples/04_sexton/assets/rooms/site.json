@@ -18,6 +18,9 @@
     { "id": "east", "rect": [23, 1, 1, 23], "tile": "site_wall", "layers": ["walls", "solid"] },
     { "id": "south", "rect": [1, 23, 22, 1], "tile": "site_wall", "layers": ["walls", "solid"] }
   ],
+  "objects": [
+    { "id": "remains", "prefab": "remains", "at": [9.5, 12] }
+  ],
   "places": [
     { "id": "entry", "point": [5.5, 12] },
     { "id": "exit", "rect": [1, 10, 2, 4] }
