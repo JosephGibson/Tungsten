@@ -2461,6 +2461,7 @@ Example 01's move (the plan's step 3) stopped on its stop condition: with the pl
 **Amended by D-249:** `CameraTarget` and the admission rule only; the marker writes the camera's base rig's follow target, and `camera_zone` and the `camera` cue action enter without a 01 or template use, an exception for these two alone; the rest stands.
 **Amended by D-281:** the harness's `load_manifest` only; it interns every manifest sprite name first, sheet frames included, in sorted order as a window's load does, and registers none; the rest stands.
 **Amended by D-316:** the reference genres only; `sim` joins `platformer`, `top_down`, `rpg`, `shooter` and `arpg` at step 8.9, a sixth fixtures folder; the rest stands.
+**Amended by D-352:** the admission rule only; an item also enters on the need of Sexton, the second game, when its roadmap's build sheet names it as a gap and the game uses it, recipes in two genres as before; the rest stands.
 **Date:** 2026-10-16
 **Decision:** The kit's foundations, so that the catalogue's later milestones add items and nothing else:
 
@@ -3428,6 +3429,7 @@ In all, 14 smoke rows beside the plain run every example gets, and three of `jus
 **Amended by D-237:** the Tiers bullet only; 9.1's budgets and 9.3's stability policy also run at max, and §8's evaluation agents at xhigh at every checkpoint; the rest stands.
 **Amended by D-316:** the genre promise only; 1.0 also promises simulation games (survival and colony), a sixth genre beside platformer, top-down, story-driven RPG, shooter and action RPG games; the rest stands.
 **Amended by D-321:** the genre promise only; action RPGs and simulation games may also be drawn isometric, with floors, from a flat ground plane; the rest stands.
+**Amended by D-352:** the redo's answer "no vertical-slice games" and Phase 9's start only; one game, Sexton, is built as the engine's proof before Phase 9, which waits with its steps and numbers as they are; the rest stands.
 **Date:** 2026-10-25
 **Decision:** [docs/plans/roadmap-redo.md](docs/plans/roadmap-redo.md) is the plan of record from Phase 6's tail to 1.0: Phase 7 Seams, Phase 8 Genres and Phase 9 Release (its §3), with health in two parts, H1 now and H2 at step 7.4. 1.0 promises a fully featured engine, tooling and kit for platformer, top-down, story-driven RPG and shooter games, with no API stability promise at 1.0 (§5.7; the policy after it is step 9.3). Example 01 is the acceptance game, accepted when the owner says it is. H1 lands in this change, with its rules in [docs/operating-rules.md](docs/operating-rules.md), each naming the failure it prevents:
 
@@ -5732,3 +5734,19 @@ The kit's `effect_tick` (its count-down and its quiet walk's verdicts) and 01's 
 - Phase 9's 9.4, 9.5 and 9.6 take the seams so destined (pass 4's 11, 4 and 2 rows, pass 5's 2, 1 and none, with their entries' lines), each register's §3 holding their lines; the records stay machine-local in `perf-runs/713g-eval/` (Q12), the acceptance sheet in `perf-runs/genre-acceptance/`.
 - Later holds the seams' kit and tool lines; the known issues their bugs and gaps, with the stale rustdoc the doc review found (`KitPlugins`' set, `AreasPlugin`'s `()`).
 - A later evaluation runs the same harness on pass 4's setup.
+
+## D-352 — Sexton, a second game, as the engine's proof before Phase 9: `examples/04_sexton` from `tungsten new` on its own roadmap, the game a third source of the kit's admissions; Phase 9 waits and resumes at 9.1
+**Date:** 2026-12-17
+**Decision:** The owner's answer of 2026-12-17 reverses the redo's §2 answer of 2026-10-23, "No vertical-slice games; ultra-basic sketches at most", and the "no vertical slice" lines of its later answers: one game is built on the engine as its proof before Phase 9 starts.
+- **The game:** Sexton (a working title), an isometric action RPG with a simulated town, whose concept is `docs/plans/sexton/README.md`; its pillars, scope and cut list are settled there. It is built in `examples/04_sexton`, started from `tungsten new`, and extracted to its own repository after 1.0.
+- **Its plan:** `docs/plans/sexton/roadmap.md`, a phase plan run a step at a time as the redo is, each step with a plan of its own and its critique round at xhigh. The grey box and its go/no-go on the concept's riskiest question come before any content or art; art and sound go through the redo's §6 at max (`D-237`). The owner sets no cap on the weekly meter for it.
+- **Admission** (amends `D-172`): a kit item also enters on the game's need, when the roadmap's build sheet names it as a gap and the game uses it, with recipes in two genres as before; the game is the kit's third consumer beside example 01 and the template. Game-specific systems stay in `examples/04_sexton`.
+- **Phase 9** (amends `D-215`) waits, its steps and numbers as they are, and resumes at 9.1 when the roadmap closes: the game's peak scene joins 9.1's rows, and what the game forced joins 9.4, 9.5 and 9.6.
+
+Out: a second game beside it, a genre added to 1.0's promise, and the concept's Could list.
+
+**Why:** 8.6's proof (`D-351`) was breadth: 30 agent tasks on sketches and `tungsten new` copies. No game runs 8.7's skills and items, 8.9's simulation, 8.12's view, 8.13's floors and 8.14's encounters together, so their seams against each other are unmeasured, as example 01 measured Phase 6's (the redo's §1). The roadmap's audit of 2026-12-17 found three before a line of the game: a time skip runs no chemistry step and an unloaded room drops its tile statuses, live play raises no event when a sim band is crossed, and a player's use of a smart object runs none of its advert.
+**Consequences:**
+- `ROADMAP.md`'s Now holds `sexton` and its Next `phase-9`; the redo's §2, §3, §5.3, §8 and risks carry the change.
+- Each kit or engine step of the roadmap lands ahead of the game step that needs it, and every change the game forces is logged with its cause, one of the roadmap's five proof measures.
+- The proof closes with a decision of its own; 1.0 moves later by the game's length.

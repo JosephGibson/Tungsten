@@ -1,12 +1,14 @@
 # Roadmap
 
-What is being worked on, what comes next and what waits, one line per item ([operating rules](docs/operating-rules.md#status)). Now holds one to three items; a new idea goes to Later as one line. The plan behind the order is the [roadmap redo](docs/plans/roadmap-redo.md) (`D-215`), and its order is intent, re-cut after each game finding.
+What is being worked on, what comes next and what waits, one line per item ([operating rules](docs/operating-rules.md#status)). Now holds one to three items; a new idea goes to Later as one line. The plan behind the order is the [roadmap redo](docs/plans/roadmap-redo.md) (`D-215`), and its order is intent, re-cut after each game finding; a second game runs before its Phase 9 (`D-352`).
 
 ## Now
 
-- `phase-9`: Phase 9, Release, a step at a time on one track in [the roadmap redo](docs/plans/roadmap-redo.md)'s §3 order: 9.1 benchmarks part 2 and C1, 9.2 performance passes, 9.3 the stability policy, 9.4 quality, 9.5 docs and platforms, 9.6 tests, and 9.8 release candidates then 1.0 (9.7, the records, done 2026-11-26, `D-314`); Phase 8 closed on 2026-12-16 with 8.6's proof (`D-351`: 30 of 30 evaluation tasks `complete`, each genre accepted by the owner, 8.4's playthrough with the platformer's), its seams for 9.4, 9.5 and 9.6 in the evaluation's registers; 9.1's plan is next.
+- `sexton`: Sexton, the second game, built as the engine's proof before Phase 9 (`D-352`) in `examples/04_sexton`, a step at a time on one track in [its roadmap](docs/plans/sexton/roadmap.md)'s §3 order, from [its concept](docs/plans/sexton/README.md): the grey box (steps 1–5) and the owner's go/no-go (6) before any content or art, then Must (7–22), Should (23–27), the proof (28) and the close (29), each engine or kit gap of its build sheet a step ahead of the game step that needs it and each step's prompt in the roadmap's §2.7; step 1's plan (home and walking skeleton) is next.
 
 ## Next
+
+- `phase-9`: Phase 9, Release, waiting on `sexton`'s close (`D-352`), then a step at a time on one track in [the roadmap redo](docs/plans/roadmap-redo.md)'s §3 order: 9.1 benchmarks part 2 and C1, 9.2 performance passes, 9.3 the stability policy, 9.4 quality, 9.5 docs and platforms, 9.6 tests, and 9.8 release candidates then 1.0 (9.7, the records, done 2026-11-26, `D-314`); Phase 8 closed on 2026-12-16 with 8.6's proof (`D-351`: 30 of 30 evaluation tasks `complete`, each genre accepted by the owner, 8.4's playthrough with the platformer's), its seams for 9.4, 9.5 and 9.6 in the evaluation's registers; it resumes at 9.1's plan, the game's peak scene among its rows.
 
 ## Later
 

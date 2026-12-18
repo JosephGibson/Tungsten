@@ -2,7 +2,7 @@
 
 The concept for the engine's second proof game, settled in a design dialogue with the owner on 2026-12-17 (branch 0.124), to run in place of starting Phase 9. Its pillars, hook, scope and cut list are settled; every name is a working name.
 
-Files in this folder: this README, the concept. The game's roadmap, `roadmap.md`, the phase plan that builds it, comes next.
+Files in this folder: this README, the concept; [roadmap.md](roadmap.md), the phase plan that builds the game a step at a time (`D-352`), with its build sheet against the engine, its evidence log and the log of every engine change the game forces; and each step's plan, `<topic>.md`, from its writing to its close.
 
 ## The game
 
@@ -79,8 +79,8 @@ The grey box answers it before any art: 15 people in placeholder art, one machin
 
 ## Next
 
-1. **Record it.** A decision reversing the roadmap redo's "no vertical-slice games" answer, and Phase 9 re-cut with the game first: before 9.3 at the latest, and before 9.1 if its peak scene should become a benchmark row.
-2. **The roadmap.** The game's phase plan, `roadmap.md` in this folder, with one critique round at xhigh. The grey box is its first build step, ending in the go/no-go.
+1. **Recorded** as `D-352`, which reverses the roadmap redo's "no vertical-slice games" answer: the game runs before Phase 9, which resumes at 9.1 with the game's peak scene among its benchmark rows.
+2. **[The roadmap](roadmap.md)** is written. Its first step makes the game's home and a walking skeleton; a kit step and three grey-box steps follow, ending in the go/no-go.
 3. **Asset sessions at max** once the grey box passes.
 
-**Open, with defaults left to the roadmap:** input (mouse and keyboard, a pad), the final names, the faith tree's shape and the demon roster.
+**Open, with defaults in the roadmap's §4:** input (mouse and keyboard, a pad), the final names, the faith tree's shape and the demon roster.

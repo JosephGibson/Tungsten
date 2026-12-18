@@ -7,7 +7,7 @@ The plan of record from Phase 6's tail to 1.0, adopted on 2026-10-25 (`D-215`); 
   1. Health in two parts: the cutover's essentials (H1) before 01's remaining stops, the rest (H2) once the quick wins and tooling give it real tasks. A third, H3 (8.15, added 2026-11-30, `D-324`), on what a session's context costs.
   2. Phase 7, Seams: quick wins, agent tooling and the benchmark runner first; then the analysis pass and the paper designs; then the engine, kit, template and level work they scope, with physics and slopes before saves, a chemistry-style interaction model, and saves the engine does for the game; then a CPU and a GPU performance pass.
   3. Phase 8, Genres: the systems a story-driven RPG, a shooter with complex enemy AI, an action RPG (added 2026-10-28, `D-218`) and simulation games (added 2026-11-27, `D-316`) need, an isometric view and floors for the last two (added 2026-11-30, `D-321`), NPCs' movement patterns and encounters (added 2026-11-30, `D-323`), a workflow health pass (added 2026-11-30, `D-324`), tooling for the art and sound agents generate (added 2026-12-05, `D-334`), a debug and a perf pass on the kit's Phase 8 systems (added 2026-11-28, `D-318`), then 01 refreshed on them.
-  4. Phase 9, Release: the benchmark expansion pass with budgets, performance, quality, docs and tests, release candidates, 1.0.
+  4. Phase 9, Release: the benchmark expansion pass with budgets, performance, quality, docs and tests, release candidates, 1.0. Before it, one game built on the engine as its proof (added 2026-12-17, `D-352`), on [its own roadmap](sexton/roadmap.md).
 - **non-goals:**
   - Edits outside this file before adoption: the register, `roadmap.json`, decisions, workstream files, the Phase 7 rewrite, skills.
   - Changes to the example stops from `e01quick2` on, beyond carrying them into `ROADMAP.md`.
@@ -20,7 +20,7 @@ The plan of record from Phase 6's tail to 1.0, adopted on 2026-10-25 (`D-215`); 
   2. M81 (`e01g`) releases. Done, with M82–M85 and 0.107 after it.
   3. The transition session, 2026-10-25: recheck every `@be16369` and `@6773e75` fact and §9's list against the tree; fold in the paper designs; one critique round; write the decision entry; adopt §3's order; archive the Phase 7 rewrite. H1 follows in the same session if it fits, otherwise in the next. Done 2026-10-25 (`D-215`), H1 included, ending with 0.108.
   4. `e01quick2`, `e01tomes` and the later example stops run under H1; the first that draws new art is the first trial of §6's asset sessions.
-  5. Phases 7, 8 and 9 in §3's order, re-cut after each game finding (H1's habits).
+  5. Phases 7, 8 and 9 in §3's order, re-cut after each game finding (H1's habits), with Sexton between Phases 8 and 9 (`D-352`).
 - **done-when:**
   - Every open question in §10 has an owner answer or a stated default.
   - The transition session has rechecked the facts, written the decision entry and adopted, changed or rejected §3's order.
@@ -74,7 +74,7 @@ Settled. A finding against one is recorded in §10 as a question, not applied.
 | 01 in Phase 8 | A refresh on Phase 8's systems with a few additions that demo them (8.4) |
 | Performance in Phase 7 | Two small passes, one on the CPU and one on the GPU (7.14, 7.15) |
 | Assets | Opus generates, shows the owner, takes feedback and repeats until accepted; no owner-side editing tool; small sessions handed to later ones |
-| Proof of genres | No vertical-slice games; ultra-basic sketches at most |
+| Proof of genres | No vertical-slice games; ultra-basic sketches at most. Reversed on 2026-12-17 (`D-352`, the answers below) |
 | Admission rule | 01 or the template uses an item, and a recipe exists in the other genre (§5.3) |
 | Process | Move toward agile by a gradient. From H1, the cheap habits (H1's operating rules). The redo's order is intent, re-cut after each game finding. The 1.0 batch is planned properly; after 1.0, fully iterative |
 
@@ -155,6 +155,21 @@ To the owner's request for better tooling for AI-generated assets, as a wider 8.
 | Tiers | `D-237`'s: the tooling at xhigh, the asset session that proves it at max |
 | Cost | Each plan within the share of the weekly meter it states |
 | Proof | A transcript baseline before (§5.14), retaken on 8.4's first asset session, and a family in a `tungsten new` copy taken from brief to lock on the shipped tools alone |
+
+### Answers, 2026-12-17
+
+To the owner's request, the day after Phase 8 closed, for another game as proof of the engine, settled in a design dialogue of six rounds whose one-pager is [the concept](sexton/README.md) (`D-352`).
+
+| Topic | Answer |
+| --- | --- |
+| Proof | One game built on the engine before Phase 9, reversing "no vertical-slice games": 8.6 proved breadth on sketches and copies, and no game runs Phase 8's systems together |
+| The game | Sexton, a working title: an isometric action RPG with a simulated town of 30–50 individuals, the player one of them, in an original grimdark gothic sci-fi setting; runs endless, most near 90 minutes; its pillars, scope and cut list settled in the concept |
+| Home | `examples/04_sexton`, started from `tungsten new`; its own repository after 1.0 |
+| Plan | [Its own roadmap](sexton/roadmap.md), a step at a time as this redo runs, each step with a plan of its own; the grey box and its go/no-go on the concept's riskiest question before any content or art |
+| Kit | The game is the kit's third consumer: an item also enters on its need, with recipes in two genres (§5.3) |
+| Order | In place of starting Phase 9, which waits with its numbers unchanged and resumes at 9.1 with the game's peak scene among its rows |
+| Assets | Through §6, every asset session at max |
+| Cost | No cap on the weekly meter |
 
 ### Earlier work this builds on
 
@@ -255,6 +270,10 @@ This list was the paper designs' prediction; 7.6's registers (`paper-designs.md`
 8.15 joined on 2026-11-30 (`D-324`), numbered after 8.14 so the cited numbers hold: the redo's H3, a health pass on how sessions run. The track's order from then: 8.15; 8.2's second and third plans; 8.14; 8.9's second part; 8.7; 8.12; 8.13; then 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6. It runs between 8.2's first and second plans, since every later plan pays the cost it cuts and the second is the first to retake its baseline.
 
 8.16 joined on 2026-12-05 (`D-334`), numbered after 8.15 so the cited numbers hold: tooling for the art and sound agents generate, for generation speed and for what the owner's first round meets. The track's order from then: 8.13; 8.3; 8.16; then 8.10, 8.11, 8.4, 8.5 and 8.6. It comes after 8.3 so its family files stand on 8.3's contract and derived maps, and before 8.4 and 8.5 so their asset sessions run on it and retake its baseline.
+
+### Sexton: the proof game, before Phase 9
+
+Joined on 2026-12-17 (`D-352`), with no number of its own so the cited numbers hold: one game, [Sexton](sexton/README.md), built in `examples/04_sexton` on [its own roadmap](sexton/roadmap.md), which gives each of the concept's systems a verdict against the engine (55 rows: 10 data only, 26 game Rust, 18 with a gap), puts each gap in an engine or kit step ahead of the game step that needs it, and runs a step at a time: the grey box and the owner's go/no-go, its Must list, its Should list, then the concept's five proof measures. The track's order from then: Sexton's roadmap, then Phase 9 from 9.1. Phase 9 waits whole; when the roadmap closes, the game's peak scene (a night purge in its town) joins 9.1's genre rows, and what the game forced joins 9.4, 9.5 and 9.6.
 
 ### Phase 9: Release
 
@@ -370,7 +389,7 @@ Runtime terrain (7.8) is everything physics and chemistry need at play time: per
 
 ### 5.3 Admission rule (7.10, Phase 8)
 
-Phase 7 items: 01 or the template uses the item, and a recipe exists in the other genre. An item whose job is one genre's (the controllers) needs only 01's or the template's use (G1). Phase 8 items: a paper design or 01's refresh (8.4) needs it, recipes cover it and a sketch exists where feel matters, and the owner accepts; navigation on platforms enters through 8.4's goblins, since neither design covers it, 8.12's and 8.13's view and floors on `D-321`, and 8.14's patterns and encounters on `D-323`. The kit's genre tags are the 1.0 genres, `platformer`, `top_down`, `rpg`, `shooter`, from `D-218` `arpg` and, from `D-316` at 8.9, `sim` (G3; the paper designs' §5 shows their uses bring 21 of the 24 components the drop of `grid` and `shmup` would strand back to two genres). This amends `D-172`'s two-genre recipes with a real user, and re-triggers the backlog rows that wait for "a second game": 01's use is enough.
+Phase 7 items: 01 or the template uses the item, and a recipe exists in the other genre. An item whose job is one genre's (the controllers) needs only 01's or the template's use (G1). Phase 8 items: a paper design or 01's refresh (8.4) needs it, recipes cover it and a sketch exists where feel matters, and the owner accepts; navigation on platforms enters through 8.4's goblins, since neither design covers it, 8.12's and 8.13's view and floors on `D-321`, and 8.14's patterns and encounters on `D-323`. The kit's genre tags are the 1.0 genres, `platformer`, `top_down`, `rpg`, `shooter`, from `D-218` `arpg` and, from `D-316` at 8.9, `sim` (G3; the paper designs' §5 shows their uses bring 21 of the 24 components the drop of `grid` and `shmup` would strand back to two genres). This amends `D-172`'s two-genre recipes with a real user, and re-triggers the backlog rows that wait for "a second game": 01's use is enough. From `D-352` a third user joins 01 and the template: an item also enters when Sexton's roadmap's build sheet names it as a gap and the game uses it, with recipes in two genres.
 
 ### 5.4 Boot loading (7.9)
 
@@ -795,6 +814,7 @@ Tools before docs: a command cannot drift. 7.2 builds the foundations every late
 | 7.13 | 01, and a `tungsten new` copy | §8's five in each; the paper designs' weekly tasks (`paper-designs.md` §2 and §3) whose systems Phase 7 built, in the copy | Every friction point is recorded as a seam, and the rerun after the fixes completes them |
 | 8.5 | A fresh `tungsten new` copy on Phase 8's systems | §8's five | All five complete with no engine patches |
 | 8.6 | The refreshed 01, and a `tungsten new` copy | Tasks on 8.4's additions in 01; the paper designs' ten weekly tasks, 7.19's five, 8.8's five and a task on each of 8.12's, 8.13's and 8.14's sketches in the copy | All complete with no engine patches, and the owner accepts each genre's recipes and sketches |
+| Sexton's proof (`D-352`) | `examples/04_sexton` in a whole-repository export, a third workspace kind | §8's five on the game and five of its own (a graft base, an edict, a storylet, a machine, a blessing) | Each `complete` or its seam named and fixed or parked, as its roadmap's Step 28 records |
 
 ## 9. Adoption: what it supersedes
 
@@ -925,6 +945,7 @@ No further round: these fixes are local to their sections, and none changes a me
 - And again: `D-321` adds 8.12 and 8.13, and 8.12 changes the render seam. Each plan's critique round at xhigh and the pixel tests under the default view bound the seam, and 8.13 goes to Later whole if Phase 8 runs long.
 - And again: `D-323` adds 8.14 between 8.2 and 8.9's second part, and its neighbour index and level of detail sit under perception, navigation and the sim's tiers. Each plan's critique round at xhigh, its benchmark rows, 8.2's pins and a run on the workers equal to the serial one bound it; ORCA, a planner and news carried further wait in Later.
 - And again: `D-334` adds 8.16 between 8.3 and 8.10. Each plan's share of the weekly meter bounds it, its tools are lifted from the generators and review folders that exist rather than designed fresh, and the retake on 8.4's first asset session shows whether they paid.
+- And again: `D-352` puts a game before Phase 9. Its grey box and go/no-go come before any content, its cut list is settled in tiers, the owner re-cuts Should after playing Must, and every kit or engine change it forces is logged with its cause.
 - Screen files grow into a scripting language. §5.11's guardrails answer it: fixed bindings and actions, no expressions, and named Rust handlers beyond them.
 - The UI pass changes every shell screen at once, so 01's byte copy, the fit tests and the title's goldens break together. The step keeps the shell's tests green, copies the shell into 01 in the same change, and retakes the goldens locally only for intended changes.
 
@@ -979,3 +1000,4 @@ No further round: these fixes are local to their sections, and none changes a me
 - **2026-11-30, an isometric view and floors,** at the owner's answers of that day (§2, `D-321`), after a survey of the tile, sprite and light extracts, the `.tmj` loader, the kit's depth sort, facing, grids and spaces, and targeted research (Diablo II's tiles, Project Zomboid's Build 42 floors and cutaways, Unity's and Godot's isometric tilemaps, isometric depth sorting). Added 8.12 and 8.13 to §3 with the new order, §5.12, the goal, §5.3, §5.7, 8.3's, 8.6's, 8.7's and 8.10's rows, §8's surface and 8.6 rows and a risk. Not critiqued: each step's plan takes its own round.
 - **2026-11-30, NPC behaviour,** at the owner's request that day (§2, `D-323`), after a survey of 8.2's landed navigation and perception, its later plans' rows, the simulation and ARPG designs' AI and scale numbers and the kit's steering, and targeted research (context steering, ORCA, attack tokens, AI level of detail). Added 8.14 to §3 with the new order, §5.13, the goal, §5.3, 8.6's, 8.9's and 8.10's rows, §8's surface and 8.6 rows and a risk. Not critiqued: each plan takes its own round.
 - **2026-12-05, tooling for generated content,** at the owner's request that day (§2, `D-334`), after a survey of 01's, the fixtures' and the template's generators, the 17 review folders and their scripts and the owner's recorded art verdicts, and a transcript measure of the one asset session on today's tools still kept (§5.14). Added 8.16 to §3 with the new order, §5.14, the goal, §5.7, 8.3's and 8.10's rows, §6, §8's surface row, Q4 and a risk. Not critiqued: each plan takes its own round.
+- **2026-12-17, a game before Phase 9,** at the owner's answers of that day (§2, `D-352`), after six rounds of design dialogue and five read-only audits of the concept's systems against `api/`, the kit's recipes and the fixtures' sketches. Added Sexton's section to §3 ahead of Phase 9 with no number, the goal, ordered step 5, §2's answers and the reversed row, §5.3, §8's evaluation row and a risk. Its roadmap takes its own critique round.
