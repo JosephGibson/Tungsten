@@ -1,0 +1,6 @@
+{
+  "considerations": [
+    { "input": "distance", "curve": [[0, 1], [256, 0]], "with": { "all": ["advert.fight"] } }
+  ],
+  "search": 256
+}

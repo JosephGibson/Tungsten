@@ -5,15 +5,18 @@
 //! own data, `clock` the run's clock and the hour's light, `people` the
 //! roster and its day, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
-//! the HUD of his needs, `fuels` his four fuels, `fit` every
-//! screen at six windows and the scale extremes, `screens` the shell's
-//! screen files and `boot` the boot splash.
+//! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
+//! gaunts and raiders, `harm` his wounds, his death and his hunger, `fit`
+//! every screen at six windows and the scale extremes, `screens` the
+//! shell's screen files and `boot` the boot splash.
 
 mod boot;
 mod clock;
 mod engine;
 mod fit;
+mod foes;
 mod fuels;
+mod harm;
 mod hud;
 mod night;
 mod people;
@@ -36,9 +39,9 @@ use tungsten::core::save::Value;
 use tungsten::core::script::ScriptHooks;
 use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Vec2, World};
 use tungsten::kit::sim::{SimClock, SimState, SkipReason};
-use tungsten::kit::{SmartObject, Tags, reservation_of};
+use tungsten::kit::{Health, SmartObject, Stats, Tags, reservation_of};
 use tungsten::testing::UiHarness;
-use tungsten::{App, StateId};
+use tungsten::{App, SceneEntity, StateId};
 
 /// The game's config with its user folder set: `Off` unless a test checks
 /// what persists, so tests never touch the developer's own files.
@@ -310,4 +313,45 @@ pub fn tagged(harness: &UiHarness, holder: Entity, tag: &str) -> bool {
         .world()
         .get::<Tags>(holder)
         .is_some_and(|tags| tags.has(tag))
+}
+
+/// Skips `hours` world hours on from now, watching no one, and steps no
+/// frame.
+pub fn skip_hours(harness: &mut UiHarness, hours: f64) {
+    let hour = (time_at(harness, 1, 8.0) - time_at(harness, 1, 7.0)) as f64;
+    let until = sim_clock(harness).now() + (hours * hour).round() as u64;
+    let skipped = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+    assert_eq!(
+        (skipped.reached, skipped.reason),
+        (until, SkipReason::Until)
+    );
+}
+
+/// His plain `stat`, as his `Stats` read it.
+pub fn stat(harness: &UiHarness, stat: &str) -> f32 {
+    let stats = harness.world().get::<Stats>(player_entity(harness));
+    stats
+        .and_then(|stats| stats.get(stat))
+        .unwrap_or_else(|| panic!("he carries `{stat}`"))
+}
+
+/// A foe of `prefab` spawned `off` from him, gameplay's own as a room's
+/// are, so it leaves with the run.
+pub fn foe(harness: &mut UiHarness, prefab: &str, off: Vec2) -> Entity {
+    let at = at(harness) + off;
+    let world = harness.world_mut();
+    let state_id = game::GAMEPLAY;
+    world
+        .prepare_prefab(prefab, at)
+        .unwrap_or_else(|err| panic!("the `{prefab}` prefab: {err}"))
+        .with((SceneEntity { state_id },))
+        .spawn(world)
+}
+
+/// His health back to its full, so a test's hits have him to land on.
+pub fn mend(harness: &mut UiHarness) {
+    let sexton = player_entity(harness);
+    let health = harness.world_mut().get_mut::<Health>(sexton);
+    let health = health.expect("his health");
+    health.heal(health.max());
 }

@@ -1,0 +1,14 @@
+{
+  "builder": ["python3", "-B", "tools/placeholders.py", "--out", "{out}/assets/sprites", "outside"],
+  "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
+  "assets": {
+    "sprites": {
+      "gaunt": { "path": "sprites/gaunt.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 47], "expect": { "size": [32, 48] } },
+      "raider": { "path": "sprites/raider.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 47], "expect": { "size": [32, 48] } },
+      "slug": { "path": "sprites/slug.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [4, 4], "expect": { "size": [8, 8] } },
+      "salvage": { "path": "sprites/salvage.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [8, 8], "expect": { "size": [16, 16] } },
+      "remains": { "path": "sprites/remains.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 8], "expect": { "size": [32, 16] } }
+    }
+  },
+  "notes": "The outside's stand-ins, flat shapes `tools/placeholders.py` draws until the art steps draw them: a gaunt, bone-pale and thin with long red-clawed arms and red eyes, and a raider, a rust coat and a black mask behind a long grey gun, stand 48 px tall on 32 px cells, their feet at the anchor; a slug is a pale round a prefab's tint colours, a salvage cache a teal crate with a pale strap, and the remains a body lying in its shroud, each anchored at its middle. Each is lit by its outline's bevel, as the town's are."
+}

@@ -1,0 +1,5 @@
+{
+  "working": { "min": 0, "max": 1, "from": { "capacity": "working" } },
+  "moving": { "min": 0, "max": 1, "from": { "capacity": "moving" } },
+  "move_speed": { "lines": [{ "modifier": { "pct": { "from": "moving", "curve": "limp" } } }] }
+}

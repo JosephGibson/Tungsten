@@ -23,6 +23,8 @@ pub struct Parish {
     pub posts: BTreeMap<String, u32>,
     /// The Sexton's night.
     pub sleep: Sleep,
+    /// What a starving body pays.
+    pub starve: Starve,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -94,6 +96,52 @@ impl HudRow {
             Self::Health { .. } => Self::HEALTH,
             Self::Sim { stat, .. } | Self::Plain { stat, .. } => stat,
         }
+    }
+}
+
+/// What a starving body pays: while a holder with `Health` holds band
+/// `band` of `stat`, its index among the stat's `bands`, each `hours`
+/// world hours, above 0, take `damage` of its health, 0 or more.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "StarveData")]
+pub struct Starve {
+    pub stat: String,
+    pub band: usize,
+    pub hours: f64,
+    pub damage: f32,
+}
+
+/// [`Starve`] as written, before its numbers are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StarveData {
+    stat: String,
+    band: usize,
+    hours: f64,
+    damage: f32,
+}
+
+impl TryFrom<StarveData> for Starve {
+    type Error = String;
+
+    fn try_from(data: StarveData) -> Result<Self, String> {
+        let StarveData {
+            stat,
+            band,
+            hours,
+            damage,
+        } = data;
+        if !(hours.is_finite() && hours > 0.0 && damage.is_finite() && damage >= 0.0) {
+            return Err(format!(
+                "`hours` {hours} and `damage` {damage}: `hours` is above 0, and `damage` 0 or more"
+            ));
+        }
+        Ok(Self {
+            stat,
+            band,
+            hours,
+            damage,
+        })
     }
 }
 

@@ -13,5 +13,8 @@
   "corruption_rate": { "min": -5, "max": 5 },
   "corruption_cap": { "min": 0 },
   "stamina": { "min": 0 },
-  "max_stamina": { "min": 0 }
+  "max_stamina": {
+    "min": 0,
+    "lines": [{ "modifier": { "pct": { "from": "working", "curve": "maimed" } } }]
+  }
 }

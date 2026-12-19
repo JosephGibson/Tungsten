@@ -62,6 +62,14 @@ impl Plugin for HudPlugin {
     }
 }
 
+/// Has the next [`systems::update`] read every line again, whatever the
+/// time since the last: for a change a player should see at once.
+pub fn refresh(world: &mut World) {
+    if let Some(hud) = world.get_resource_mut::<Hud>() {
+        hud.since = EVERY;
+    }
+}
+
 /// Makes `id` and every node under it pass the pointer through.
 fn pass_through(tree: &mut UiTree, id: WidgetId) {
     tree.set_hit_testable(id, false);

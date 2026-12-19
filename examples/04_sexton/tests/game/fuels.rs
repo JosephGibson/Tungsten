@@ -12,31 +12,11 @@ use example_04_sexton::save::SaveGame;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
 use tungsten::core::{Entity, SaveData};
-use tungsten::kit::sim::{SkipReason, add_delta, explain_rate};
+use tungsten::kit::sim::{add_delta, explain_rate};
 use tungsten::kit::{Health, LineOutcome, Modifier, Stats};
 use tungsten::testing::UiHarness;
 
-use super::{centre, harness, player_entity, sim_clock, start, step_until, tagged, time_at, value};
-
-/// Skips `hours` world hours on from now, watching no one, and steps no
-/// frame.
-fn skip_hours(harness: &mut UiHarness, hours: f64) {
-    let hour = (time_at(harness, 1, 8.0) - time_at(harness, 1, 7.0)) as f64;
-    let until = sim_clock(harness).now() + (hours * hour).round() as u64;
-    let skipped = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
-    assert_eq!(
-        (skipped.reached, skipped.reason),
-        (until, SkipReason::Until)
-    );
-}
-
-/// His plain `stat`, as his `Stats` read it.
-fn stat(harness: &UiHarness, stat: &str) -> f32 {
-    let stats = harness.world().get::<Stats>(player_entity(harness));
-    stats
-        .and_then(|stats| stats.get(stat))
-        .unwrap_or_else(|| panic!("he carries `{stat}`"))
-}
+use super::{centre, harness, player_entity, skip_hours, start, stat, step_until, tagged, value};
 
 /// Stands him at the centre of the town's place `place` and steps until
 /// he hears the hymn as `heard`, by his next event there.
@@ -89,7 +69,7 @@ fn the_four_fuels_start_at_his_prefabs_and_show_on_the_hud() {
             }
             HudRow::Sim { stat, max, .. } => value(&harness, sexton, stat) / max,
             HudRow::Plain { stat, max, .. } => {
-                f64::from(self::stat(&harness, stat) / self::stat(&harness, max))
+                f64::from(super::stat(&harness, stat) / super::stat(&harness, max))
             }
         };
         let track = harness

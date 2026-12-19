@@ -1,0 +1,9 @@
+{
+  "sprite": { "asset_id": "slug", "color": [255, 120, 90, 255] },
+  "components": {
+    "linear_motion": { "velocity": [240, 0] },
+    "projectile": { "range": 260 },
+    "hitbox": { "shape": { "circle": 3 }, "damage": { "shot": 1 }, "filter": { "all": ["team.player"] } },
+    "depth_sort": {}
+  }
+}

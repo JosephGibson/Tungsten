@@ -1,0 +1,5 @@
+{
+  "stimulus": "claw",
+  "on": { "all": ["body.flesh"] },
+  "outputs": [{ "build": { "status": "wound", "amount": 0.5 } }]
+}

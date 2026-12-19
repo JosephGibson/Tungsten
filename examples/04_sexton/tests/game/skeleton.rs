@@ -84,7 +84,17 @@ fn the_manifest_loads_every_data_file() {
         assert!(*section, "the manifest lists {id}");
     }
     for prefab in [
-        "sexton", "person", "bench", "lamp", "cot", "board", "engine", "chapel",
+        "sexton",
+        "person",
+        "bench",
+        "lamp",
+        "cot",
+        "board",
+        "engine",
+        "chapel",
+        "gaunt",
+        "raider",
+        "raider_slug",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -93,8 +103,12 @@ fn the_manifest_loads_every_data_file() {
         ("body_plans", &["humanoid"]),
         ("calendar", &["parish"]),
         ("parish", &["parish"]),
-        ("stats", &["needs", "engine", "fuels"]),
-        ("curves", &["hunger", "tiredness"]),
+        ("stats", &["needs", "engine", "fuels", "body"]),
+        ("curves", &["hunger", "tiredness", "maimed", "limp"]),
+        ("damage_types", &["harm"]),
+        ("interactions", &["claw_wounds_flesh", "shot_wounds_flesh"]),
+        ("abilities", &["claw", "raider_shot"]),
+        ("patterns", &["stalk", "lunge", "skirmish"]),
         (
             "effects",
             &[
@@ -108,11 +122,12 @@ fn the_manifest_loads_every_data_file() {
                 "diligent",
                 "idle",
                 "stamina_regen",
+                "wound",
             ],
         ),
         ("schedules", &["townsfolk"]),
-        ("minds", &["townsfolk"]),
-        ("behaviours", &["use", "sit", "greet"]),
+        ("minds", &["townsfolk", "gaunt", "raider"]),
+        ("behaviours", &["use", "sit", "greet", "maul", "harry"]),
     ];
     assert_eq!(manifest.data.len(), kinds.len(), "every kind is listed");
     for (kind, ids) in kinds {

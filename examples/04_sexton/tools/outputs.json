@@ -8,6 +8,23 @@
     ],
     "placeholders": []
   },
+  "outside": {
+    "entries": [
+      "sprites.gaunt",
+      "sprites.raider",
+      "sprites.remains",
+      "sprites.salvage",
+      "sprites.slug"
+    ],
+    "files": [
+      "assets/sprites/gaunt.png",
+      "assets/sprites/raider.png",
+      "assets/sprites/remains.png",
+      "assets/sprites/salvage.png",
+      "assets/sprites/slug.png"
+    ],
+    "placeholders": []
+  },
   "skeleton": {
     "entries": [
       "sprites.person",

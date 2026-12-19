@@ -1,6 +1,10 @@
 [
   "team.player",
   "team.town",
+  "team.foe",
+  "kind.demon",
+  "kind.raider",
+  "body.flesh",
   "lamp",
   "machine",
   "need.hungry",
@@ -12,6 +16,7 @@
   "advert.need",
   "advert.work",
   "advert.leisure",
+  "advert.fight",
   "activity.sleep",
   "activity.rite",
   "activity.work",
@@ -19,5 +24,12 @@
   "activity.leisure",
   "job.stoker",
   "job.mender",
-  "job.cook"
+  "job.cook",
+  "remains",
+  "act.heresy",
+  "claw",
+  "shot",
+  "cut",
+  "pit",
+  "hunger"
 ]

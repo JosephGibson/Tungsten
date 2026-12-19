@@ -1,7 +1,7 @@
 {
   "sprite": { "asset_id": "sexton" },
   "components": {
-    "tags": ["team.player"],
+    "tags": ["team.player", "body.flesh"],
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 8 } },
     "action_input": {
       "move": ["move_left", "move_right", "move_up", "move_down"],
@@ -15,9 +15,14 @@
     "view_focus": {},
     "camera_rig": { "follow": {} },
     "health": { "max": 5 },
+    "hurtbox": { "shape": { "circle": 8 } },
+    "attack_tokens": { "kinds": { "melee": 2, "ranged": 1 } },
+    "surround": { "rings": [{ "slots": 6, "radius": 36 }] },
     "stats": {
       "move_speed": 120,
       "max_health": 5,
+      "working": 1,
+      "moving": 1,
       "food": 0.8,
       "food_rate": -0.06,
       "rest": 0.9,
@@ -41,12 +46,29 @@
     "sim": {},
     "body": { "plan": "humanoid" },
     "smart_object": {
-      "adverts": [{
+      "adverts": [
+        {
           "id": "greet",
           "tags": ["advert.leisure", "activity.leisure"],
           "behaviour": "greet",
-          "meet": { "host": "greet" }
-        }]
+          "meet": { "host": "greet" },
+          "when": { "tags": { "none": ["team.foe"], "target": "other" } }
+        },
+        {
+          "id": "fight_melee",
+          "tags": ["advert.fight"],
+          "behaviour": "maul",
+          "capacity": 8,
+          "when": { "tags": { "all": ["kind.demon"], "target": "other" } }
+        },
+        {
+          "id": "fight_ranged",
+          "tags": ["advert.fight"],
+          "behaviour": "harry",
+          "capacity": 8,
+          "when": { "tags": { "all": ["kind.raider"], "target": "other" } }
+        }
+      ]
     }
   }
 }

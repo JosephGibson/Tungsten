@@ -1,0 +1,4 @@
+{
+  "cooldown": 0.9,
+  "payload": [{ "hitbox": 0.1 }]
+}

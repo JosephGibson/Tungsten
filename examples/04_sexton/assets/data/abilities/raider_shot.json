@@ -1,0 +1,4 @@
+{
+  "cooldown": 1.8,
+  "payload": [{ "volley": { "prefab": "raider_slug", "speed": 240, "offset": 12 } }]
+}

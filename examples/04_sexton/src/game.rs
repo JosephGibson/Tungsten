@@ -8,6 +8,7 @@ use tungsten::kit::KitPlugins;
 use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
+use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
@@ -53,6 +54,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(PeoplePlugin);
     app.add_plugin(SextonPlugin);
     app.add_plugin(TripPlugin);
+    app.add_plugin(HarmPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }

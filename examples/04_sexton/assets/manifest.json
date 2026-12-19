@@ -157,6 +157,91 @@
         "derive": "bevel"
       },
       "path": "sprites/engine.png"
+    },
+    "gaunt": {
+      "anchor": [
+        16,
+        47
+      ],
+      "expect": {
+        "size": [
+          32,
+          48
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/gaunt.png"
+    },
+    "raider": {
+      "anchor": [
+        16,
+        47
+      ],
+      "expect": {
+        "size": [
+          32,
+          48
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/raider.png"
+    },
+    "remains": {
+      "anchor": [
+        16,
+        8
+      ],
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/remains.png"
+    },
+    "salvage": {
+      "anchor": [
+        8,
+        8
+      ],
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/salvage.png"
+    },
+    "slug": {
+      "anchor": [
+        4,
+        4
+      ],
+      "expect": {
+        "size": [
+          8,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/slug.png"
     }
   },
   "fonts": {
@@ -298,6 +383,15 @@
     },
     "chapel": {
       "path": "prefabs/chapel.json"
+    },
+    "gaunt": {
+      "path": "prefabs/gaunt.json"
+    },
+    "raider": {
+      "path": "prefabs/raider.json"
+    },
+    "raider_slug": {
+      "path": "prefabs/raider_slug.json"
     }
   },
   "tilesets": {
@@ -350,6 +444,9 @@
       },
       "fuels": {
         "path": "data/stats/fuels.json"
+      },
+      "body": {
+        "path": "data/stats/body.json"
       }
     },
     "curves": {
@@ -358,6 +455,12 @@
       },
       "tiredness": {
         "path": "data/curves/tiredness.json"
+      },
+      "maimed": {
+        "path": "data/curves/maimed.json"
+      },
+      "limp": {
+        "path": "data/curves/limp.json"
       }
     },
     "effects": {
@@ -390,6 +493,9 @@
       },
       "stamina_regen": {
         "path": "data/effects/stamina_regen.json"
+      },
+      "wound": {
+        "path": "data/effects/wound.json"
       }
     },
     "schedules": {
@@ -400,6 +506,12 @@
     "minds": {
       "townsfolk": {
         "path": "data/minds/townsfolk.json"
+      },
+      "gaunt": {
+        "path": "data/minds/gaunt.json"
+      },
+      "raider": {
+        "path": "data/minds/raider.json"
       }
     },
     "behaviours": {
@@ -411,6 +523,44 @@
       },
       "greet": {
         "path": "data/behaviours/greet.json"
+      },
+      "maul": {
+        "path": "data/behaviours/maul.json"
+      },
+      "harry": {
+        "path": "data/behaviours/harry.json"
+      }
+    },
+    "damage_types": {
+      "harm": {
+        "path": "data/damage_types/harm.json"
+      }
+    },
+    "interactions": {
+      "claw_wounds_flesh": {
+        "path": "data/interactions/claw_wounds_flesh.json"
+      },
+      "shot_wounds_flesh": {
+        "path": "data/interactions/shot_wounds_flesh.json"
+      }
+    },
+    "abilities": {
+      "claw": {
+        "path": "data/abilities/claw.json"
+      },
+      "raider_shot": {
+        "path": "data/abilities/raider_shot.json"
+      }
+    },
+    "patterns": {
+      "stalk": {
+        "path": "data/patterns/stalk.json"
+      },
+      "lunge": {
+        "path": "data/patterns/lunge.json"
+      },
+      "skirmish": {
+        "path": "data/patterns/skirmish.json"
       }
     }
   },

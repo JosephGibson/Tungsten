@@ -8,7 +8,7 @@ use tungsten::kit::{Effects, Health, LineOutcome, LineRecord, Modifier, Stats, T
 
 use super::{EVERY, Hud};
 use crate::features::parish::{self, HudRow, HudWords};
-use crate::features::sexton;
+use crate::features::{harm, sexton};
 
 /// A row's line as [`line`] reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -204,10 +204,15 @@ fn share(world: &World, holder: Entity, row: &HudRow, now: u64) -> Option<f32> {
 }
 
 /// `row`'s line: [`line`] for a sim stat, [`regain`] for a plain one,
-/// none yet for his health.
+/// and for his health the last harm while it is fresh, in the danger
+/// colour.
 fn read(world: &World, holder: Entity, row: &HudRow) -> Option<Line> {
     match row {
-        HudRow::Health { .. } => None,
+        HudRow::Health { .. } => harm::shown(world).map(|text| Line {
+            text,
+            low: true,
+            pending: false,
+        }),
         HudRow::Sim { stat, max, .. } => line(world, holder, stat, *max),
         HudRow::Plain { stat, max, .. } => regain(world, holder, stat, max),
     }

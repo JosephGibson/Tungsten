@@ -1,12 +1,15 @@
 """The grey box's stand-in sprites: flat shapes that tell each kind apart.
 
-The `skeleton` and `town` families build their sprites here until the art
-steps draw them, so a tester can read the screen: each room's ground is a
-plain diamond of its cell with a faint rim, its wall a block of three flat
-faces, the Sexton a dark hooded robe with a gold stole, a townsperson a
-russet tunic over legs, and the town's lamp, cot, refectory board and
-engine each a few boxes in their own colours. They are not art: no
-direction holds them and an art step replaces each one whole.
+The `skeleton`, `town` and `outside` families build their sprites here
+until the art steps draw them, so a tester can read the screen: each room's
+ground is a plain diamond of its cell with a faint rim, its wall a block of
+three flat faces, the Sexton a dark hooded robe with a gold stole, a
+townsperson a russet tunic over legs, and the town's lamp, cot, refectory
+board and engine each a few boxes in their own colours; outside, a gaunt is
+bone-pale with long red-clawed arms, a raider a rust coat behind a long
+gun, a slug a pale round, a salvage cache a teal crate and the remains a
+shrouded body. They are not art: no direction holds them and an art step
+replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -18,8 +21,9 @@ standing sprite's lowest row is drawn, and writes nothing when one fails.
     python3 -B tools/placeholders.py                 # write assets/sprites/
     python3 -B tools/placeholders.py --out DIR town  # one family, to DIR
 
-It is the builder of both families (`tools/families/skeleton.json`,
-`town.json`), which `tungsten asset build` runs with the family's name.
+It is the builder of the three families (`tools/families/skeleton.json`,
+`town.json`, `outside.json`), which `tungsten asset build` runs with the
+family's name.
 """
 
 import argparse
@@ -155,6 +159,76 @@ def engine():
     ]
 
 
+def gaunt():
+    """A bone-pale thing, thin and stooped, its long arms ending in red
+    claws, two red eyes in its head, its feet at row 47."""
+    line, hide, red = rgb('#1c1a16'), rgb('#cfc9b4'), rgb('#b02a2a')
+    return 32, 48, [
+        (box(11, 30, 21, 48), line),
+        (box(12, 31, 15, 47), hide),
+        (box(17, 31, 20, 47), hide),
+        (polygon((10, 14), (22, 14), (20, 33), (12, 33)), line),
+        (polygon((11, 15), (21, 15), (19, 32), (13, 32)), hide),
+        (box(4, 15, 10, 43), line),
+        (box(22, 15, 28, 43), line),
+        (box(5, 16, 9, 37), hide),
+        (box(23, 16, 27, 37), hide),
+        (box(5, 37, 9, 42), red),
+        (box(23, 37, 27, 42), red),
+        (circle(16, 9.5, 5.5), line),
+        (circle(16, 9.5, 4.5), hide),
+        (box(13, 8, 15, 10), red),
+        (box(17, 8, 19, 10), red),
+    ]
+
+
+def raider():
+    """A rust coat over dark legs, a black mask and a long grey gun held
+    across the body, the feet at row 47."""
+    line, legs = rgb('#1a1210'), rgb('#2c2622')
+    head = circle(16, 10.5, 5.5)
+    return 32, 48, [
+        (box(10, 35, 22, 48), line),
+        (box(11, 36, 15, 47), legs),
+        (box(17, 36, 21, 47), legs),
+        (polygon((8, 16), (24, 16), (26, 40), (6, 40)), line),
+        (polygon((9, 17), (23, 17), (25, 39), (7, 39)), rgb('#8e2f24')),
+        (box(2, 24, 30, 29), line),
+        (box(3, 25, 29, 28), rgb('#9aa0a6')),
+        (circle(16, 10.5, 6.5), line),
+        (head, rgb('#d8b08c')),
+        (both(head, lambda x, y: y > 10), rgb('#22201e')),
+    ]
+
+
+def slug():
+    """A pale round, which a prefab's tint colours."""
+    return 8, 8, [
+        (circle(4, 4, 3.6), rgb('#3a3226')),
+        (circle(4, 4, 2.6), rgb('#f4ecc8')),
+    ]
+
+
+def salvage():
+    """A teal crate with a pale strap, seen from its side."""
+    return 16, 16, [
+        (box(1, 3, 15, 15), rgb('#12302e')),
+        (box(2, 4, 14, 14), rgb('#2f7d78')),
+        (box(7, 4, 9, 14), rgb('#d9d4c4')),
+        (box(2, 7, 14, 8), rgb('#1f5a56')),
+    ]
+
+
+def remains():
+    """A body lying in its shroud, bound once across the middle."""
+    return 32, 16, [
+        (box(1, 4, 31, 14, 5), rgb('#2a2620')),
+        (box(2, 5, 30, 13, 4), rgb('#b9b4a4')),
+        (circle(7, 9, 3), rgb('#dcd6c4')),
+        (box(15, 5, 18, 13), rgb('#6e6a5e')),
+    ]
+
+
 # Each family's sprites: its name, its drawing and whether it stands on its
 # lowest row.
 FAMILIES = {
@@ -171,6 +245,13 @@ FAMILIES = {
         'cot': (cot, False),
         'board': (board, False),
         'engine': (engine, True),
+    },
+    'outside': {
+        'gaunt': (gaunt, True),
+        'raider': (raider, True),
+        'slug': (slug, False),
+        'salvage': (salvage, False),
+        'remains': (remains, False),
     },
 }
 

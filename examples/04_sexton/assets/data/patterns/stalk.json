@@ -1,0 +1,7 @@
+{
+  "contributors": [
+    { "surround": { "of": { "nearest": { "any": ["team.player"], "range": 256 } }, "wait": 72 } },
+    { "separation": { "with": { "any": ["team.foe"] }, "radius": 6 } },
+    { "walls": {} }
+  ]
+}

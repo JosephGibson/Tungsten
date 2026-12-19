@@ -1,0 +1,1 @@
+{ "steps": [{ "attack": { "ability": "claw", "kind": "melee", "reach": 22, "pressure": "stalk", "close": "lunge", "recover": 0.5, "hold": 3 } }, { "pattern": "stalk" }, { "wait": 1.2 }] }

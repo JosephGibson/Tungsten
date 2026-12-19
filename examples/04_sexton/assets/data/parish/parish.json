@@ -25,6 +25,7 @@
   },
   "posts": { "stoker": 5, "mender": 4, "cook": 6 },
   "sleep": { "from": 20, "to": 5, "wake": 6 },
+  "starve": { "stat": "food", "band": 1, "hours": 6, "damage": 1 },
   "hud": {
     "rows": [
       { "kind": "health", "label": "Health" },
@@ -53,7 +54,12 @@
       "line:mood_target": "the hymn",
       "line:faith_rate": "the hymn",
       "need.starving": "starving",
-      "need.spent": "spent"
+      "need.spent": "spent",
+      "harm.claw": "claws",
+      "harm.shot": "a shot",
+      "harm.hunger": "hunger",
+      "kind.demon": "a demon",
+      "kind.raider": "a raider"
     }
   }
 }

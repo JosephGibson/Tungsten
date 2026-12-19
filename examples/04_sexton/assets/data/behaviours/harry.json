@@ -1,0 +1,1 @@
+{ "steps": [{ "attack": { "ability": "raider_shot", "kind": "ranged", "reach": 170, "pressure": "skirmish", "close": "skirmish", "recover": 0.6, "hold": 3 } }, { "pattern": "skirmish" }, { "wait": 0.8 }] }
