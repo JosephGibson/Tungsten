@@ -7,6 +7,7 @@ pub mod hud;
 pub mod parish;
 pub mod people;
 pub mod sexton;
+pub mod site;
 pub mod skills;
 pub mod town;
 pub mod trip;

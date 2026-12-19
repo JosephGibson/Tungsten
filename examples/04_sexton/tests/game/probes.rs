@@ -7,7 +7,7 @@
 //! roadmap's forced-change log records it.
 
 use example_04_sexton::features::town::{TOWN, Town};
-use example_04_sexton::features::trip::{SITE, live_place};
+use example_04_sexton::features::trip::{SITE, YARD, live_place};
 use tungsten::areas;
 use tungsten::core::assets::room::PlaceShape;
 use tungsten::core::assets::{Generate, RoomGenerator};
@@ -18,8 +18,8 @@ use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Facing, Hold, Mind, Navigator, SmartObject, carried_by, carry, meeting_of};
 
 use super::{
-    app, at, centre, harness, harness_of, home, live, player_entity, room, start, step_until,
-    time_at, to_site,
+    app, at, centre, harness, harness_of, home, live, player_entity, quiet_site, room, start,
+    step_until, time_at, to_site,
 };
 
 /// The hold the carry probes use: beside him and a little up the ground,
@@ -96,9 +96,11 @@ fn a_mind_chooses_in_the_kept_town_while_the_site_is_live() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let person = named(harness.world(), &format!("{TOWN}.person_1"));
-    // Each behaviour ends on its wait, its third step.
-    step_until(&mut harness, 600, "the person's wait", |harness| {
+    // Each behaviour ends on its wait, its third step; the road's hours
+    // ended the dawn's, and the next may cross the town first.
+    step_until(&mut harness, 1500, "the person's wait", |harness| {
         step_of(harness.world(), person) == Some(2)
     });
     let from = point(harness.world(), person) - Vec2::new(120.0, 0.0);
@@ -106,7 +108,7 @@ fn a_mind_chooses_in_the_kept_town_while_the_site_is_live() {
     step_until(&mut harness, 900, "the person's next choice", |harness| {
         step_of(harness.world(), person) == Some(0)
     });
-    assert_eq!(room(&harness).as_deref(), Some(SITE), "chosen in the site");
+    assert_eq!(room(&harness).as_deref(), Some(YARD), "chosen in the site");
     let world = harness.world();
     let (behaviour, object) = choice(world, person);
     assert!(behaviour.is_some() && object.is_some(), "an advert's run");
@@ -119,7 +121,7 @@ fn a_mind_chooses_in_the_kept_town_while_the_site_is_live() {
     harness.step(30);
     let walked = from.distance(place) - point(harness.world(), person).distance(place);
     assert!(walked > 10.0, "it walks toward its place: {walked} px");
-    assert_eq!(room(&harness).as_deref(), Some(SITE), "walked in the site");
+    assert_eq!(room(&harness).as_deref(), Some(YARD), "walked in the site");
     home(&mut harness);
     let world = harness.world();
     assert!(world.is_alive(person), "the same entity");
@@ -184,8 +186,9 @@ fn the_sexton_carries_the_dead_under_the_view() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let sexton = player_entity(&harness);
-    let remains = named(harness.world(), &format!("{SITE}.remains"));
+    let remains = named(harness.world(), &format!("{YARD}.remains"));
     assert!(carry(harness.world_mut(), sexton, remains, Hold::new(HOLD)));
     let moves: [&[&str]; 8] = [
         &["move_up"],
@@ -228,9 +231,10 @@ fn the_dead_he_carries_from_the_site_reach_town() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let sexton = player_entity(&harness);
-    let remains = named(harness.world(), &format!("{SITE}.remains"));
-    assert_eq!(area(harness.world(), remains).as_deref(), Some(SITE));
+    let remains = named(harness.world(), &format!("{YARD}.remains"));
+    assert_eq!(area(harness.world(), remains).as_deref(), Some(YARD));
     assert!(carry(harness.world_mut(), sexton, remains, Hold::new(HOLD)));
     home(&mut harness);
     let world = harness.world();

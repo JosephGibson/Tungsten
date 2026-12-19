@@ -16,10 +16,13 @@
     { "id": "north", "rect": [0, 0, 24, 1], "tile": "site_wall", "layers": ["walls", "solid"] },
     { "id": "west", "rect": [0, 1, 1, 23], "tile": "site_wall", "layers": ["walls", "solid"] },
     { "id": "east", "rect": [23, 1, 1, 23], "tile": "site_wall", "layers": ["walls", "solid"] },
-    { "id": "south", "rect": [1, 23, 22, 1], "tile": "site_wall", "layers": ["walls", "solid"] }
+    { "id": "south", "rect": [1, 23, 22, 1], "tile": "site_wall", "layers": ["walls", "solid"] },
+    { "id": "block", "rect": [20, 2, 2, 2], "tile": "site_wall", "layers": ["walls", "solid"] }
   ],
   "objects": [
-    { "id": "remains", "prefab": "remains", "at": [9.5, 12] }
+    { "id": "remains", "prefab": "remains", "at": [9.5, 12] },
+    { "id": "gaunt", "prefab": "gaunt", "at": [16.5, 6.5] },
+    { "id": "raider", "prefab": "raider", "at": [18.5, 18.5] }
   ],
   "places": [
     { "id": "entry", "point": [5.5, 12] },

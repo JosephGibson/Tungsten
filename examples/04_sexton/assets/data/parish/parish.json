@@ -33,6 +33,7 @@
     { "slot": "pit", "ability": "wrack", "fuel": "corruption" }
   ],
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
+  "trip": { "hours": 2, "supply": 2 },
   "hud": {
     "rows": [
       { "kind": "health", "label": "Health" },

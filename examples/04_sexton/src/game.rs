@@ -13,6 +13,7 @@ use crate::features::hud::HudPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
+use crate::features::site;
 use crate::features::skills::SkillsPlugin;
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
@@ -43,8 +44,8 @@ pub fn difficulty_note(difficulty: Difficulty) -> String {
 
 /// Registers the game with `app`: the kit's plugins and the sim's, which
 /// the Sexton's `sim` and `body` need, the shell, the areas driver, whose
-/// rooms spawn at [`SITES_AT`] owned by gameplay, then the game's features,
-/// and the shell's boot splash.
+/// rooms spawn at [`SITES_AT`] owned by gameplay, then the game's features
+/// with the site's generator, and the shell's boot splash.
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(KitPlugins::set());
     app.add_plugins(SimPlugins::set());
@@ -55,6 +56,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(PeoplePlugin);
     app.add_plugin(SextonPlugin);
     app.add_plugin(TripPlugin);
+    app.register_generator(site::GENERATOR, site::Site);
     app.add_plugin(HarmPlugin);
     app.add_plugin(SkillsPlugin);
     app.add_plugin(HudPlugin);

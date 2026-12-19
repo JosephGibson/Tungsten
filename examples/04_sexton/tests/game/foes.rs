@@ -8,7 +8,7 @@ use tungsten::core::{Entity, EventCursor, EventQueue, Position, Vec2};
 use tungsten::kit::{AttackTokens, Damaged, Surround, reservation_of, slot_of};
 use tungsten::testing::UiHarness;
 
-use super::{at, foe, harness, mend, player_entity, start, to_site};
+use super::{at, foe, harness, mend, player_entity, quiet_site, start, to_site};
 
 /// How far from him a test's foes start.
 const OFF: f32 = 200.0;
@@ -54,6 +54,7 @@ fn gaunts_surround_him_and_two_strike_while_a_third_waits() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let sexton = player_entity(&harness);
     // Three sides of him, none through the site's remains.
     let foes = [
@@ -109,6 +110,7 @@ fn a_raider_keeps_his_range_and_shoots() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let raider = foe(&mut harness, "raider", Vec2::new(OFF, 0.0));
 
     let mut hits = EventCursor::new();

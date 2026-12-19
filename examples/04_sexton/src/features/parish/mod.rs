@@ -24,7 +24,7 @@ use tungsten::kit::sim::{BandCrossed, SimClock, Space};
 use tungsten::kit::{Ability, Effect, KitRng, Tags};
 
 pub use components::{
-    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Skill, Sleep, Starve, Traits,
+    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Skill, Sleep, Starve, Traits, TripCost,
 };
 
 /// The game's data kind and its one entry's ID.

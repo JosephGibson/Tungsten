@@ -14,8 +14,8 @@ use tungsten::kit::{DamagePart, DamageRequest, Effects, Health, SmartObject, Tag
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, mend, player_entity, press, press_at, room, settle, sim_clock, skip_hours,
-    start, stat, step_until, tagged, time_at, to_site, top, using, value,
+    at, foe, harness, mend, player_entity, press, press_at, quiet_site, room, settle, sim_clock,
+    skip_hours, start, stat, step_until, tagged, time_at, to_site, top, using, value,
 };
 
 /// What a wound takes from its site, the `wound` effect's `impair`, and
@@ -148,6 +148,7 @@ fn health_alone_kills_him() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let sexton = player_entity(&harness);
     let sites = {
         let world = harness.world();

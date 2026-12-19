@@ -29,6 +29,8 @@ pub struct Parish {
     pub skills: Vec<Skill>,
     /// The skill his corruption fuels.
     pub forbidden: Forbidden,
+    /// What the road to the site costs.
+    pub trip: TripCost,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -122,6 +124,15 @@ pub struct Skill {
 pub struct Forbidden {
     pub ability: String,
     pub cap: String,
+}
+
+/// What the road costs: each leg, out and back, takes `hours` world
+/// hours, and the way out `supply` of his supply, the whole trip's.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TripCost {
+    pub hours: f64,
+    pub supply: f64,
 }
 
 /// What a starving body pays: while a holder with `Health` holds band

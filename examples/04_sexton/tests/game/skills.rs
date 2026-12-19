@@ -14,8 +14,8 @@ use tungsten::kit::{AbilityUsed, Damaged, Health, Stats, Used, Witnessed, damage
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, mend, player_entity, probe, sim_clock, start, stat, step_until, tagged,
-    to_site, value,
+    at, foe, harness, mend, player_entity, probe, quiet_site, sim_clock, start, stat, step_until,
+    tagged, to_site, value,
 };
 
 /// What a test reads of each frame's events, which a queue keeps for a
@@ -176,6 +176,7 @@ fn the_forbidden_skills_use_raises_corruption_and_makes_its_act() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     let sexton = player_entity(&harness);
     // A raider with him in its sight, and his aim the other way.
     let raider = foe(&mut harness, "raider", Vec2::new(120.0, 0.0));
@@ -228,6 +229,7 @@ fn the_saw_cuts_what_he_faces_the_gun_reaches_and_the_litany_mends() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
+    quiet_site(&mut harness);
     famish(&mut harness);
     let sexton = player_entity(&harness);
     let here = at(&harness);

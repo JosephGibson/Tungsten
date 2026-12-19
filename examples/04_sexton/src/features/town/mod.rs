@@ -11,7 +11,7 @@ pub mod components;
 
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::physics::teleport;
-use tungsten::core::save::{SaveState, Saved, restore_world};
+use tungsten::core::save::{SaveState, Saved, regenerate, restore_world};
 use tungsten::core::{CameraController, Entity, Position, Vec2, With, World};
 use tungsten::kit::Health;
 use tungsten::kit::sim::SimState;
@@ -109,13 +109,18 @@ pub fn spawn(world: &mut World) -> Town {
     town
 }
 
-/// Lays `save`'s run over the new one: the town and the Sexton, spawned
+/// Lays `save`'s run over the new one: the site the save names is
+/// generated again from its record, the town and the Sexton, spawned
 /// fresh, take the save's changes, then a save made in a room starts there,
-/// taking back its kept record. A save that does not load leaves the new
-/// run; a room that does not start leaves him at the gate's return, in
-/// town, his walk stopped.
+/// taking back its kept record. A save whose site does not generate, or
+/// that does not load, leaves the new run; a room that does not start
+/// leaves him at the gate's return, in town, his walk stopped.
 fn continue_run(world: &mut World, save: &SaveGame) {
     let scene = (SceneEntity { state_id: GAMEPLAY },);
+    if let Err(err) = regenerate(world, &save.world) {
+        log::warn!("The save's site did not generate: {err}");
+        return;
+    }
     if let Err(err) = restore_world(world, &save.world, &scene) {
         log::warn!("The save's run did not load: {err}");
         return;

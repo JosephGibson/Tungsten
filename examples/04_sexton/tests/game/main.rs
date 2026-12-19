@@ -7,7 +7,8 @@
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
 //! gaunts and raiders, `harm` his wounds, his death and his hunger,
-//! `skills` his four skills and why one refuses, `fit`
+//! `skills` his four skills and why one refuses, `site` the generated
+//! site, its day and its state, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
@@ -23,6 +24,7 @@ mod night;
 mod people;
 mod probes;
 mod screens;
+mod site;
 mod skeleton;
 mod skills;
 mod trip;
@@ -31,13 +33,13 @@ use std::path::PathBuf;
 
 use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
 use example_04_sexton::features::town::Town;
-use example_04_sexton::features::trip::{EXIT, SITE, Trip, live_place};
+use example_04_sexton::features::trip::{EXIT, Trip, YARD, live_place};
 use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
 use tungsten::areas;
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::physics::teleport;
-use tungsten::core::save::Value;
+use tungsten::core::save::{SaveId, Saved, Value};
 use tungsten::core::script::ScriptHooks;
 use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Vec2, World};
 use tungsten::kit::sim::{SimClock, SimState, SkipReason};
@@ -219,15 +221,40 @@ pub fn walk_until(harness: &mut UiHarness, to: Vec2, room_after: Option<&str>) {
     });
 }
 
-/// Through the town's gate to the site.
+/// Through the town's gate to the day's site, as the road takes him: its
+/// hours on the clock and its supply paid.
 pub fn to_site(harness: &mut UiHarness) {
     let gate = centre(&harness.world().resource::<Town>().gate);
-    walk_until(harness, gate, Some(SITE));
+    walk_until(harness, gate, Some(YARD));
+}
+
+/// Despawns the foes the day's site holds, so a test that stands there
+/// meets its own alone.
+pub fn quiet_site(harness: &mut UiHarness) {
+    let world = harness.world_mut();
+    let foes: Vec<Entity> = world
+        .query::<(Entity, &Tags)>()
+        .filter(|(_, tags)| tags.has("team.foe"))
+        .map(|(foe, _)| foe)
+        .collect();
+    for foe in foes {
+        world.despawn(foe);
+    }
+}
+
+/// The live entity holding the save identity `id`, a room's object as
+/// `<room>.<id>`.
+pub fn find_named(world: &World, id: &str) -> Option<Entity> {
+    let id = SaveId::authored(id);
+    world
+        .query::<(Entity, &Saved)>()
+        .find(|(_, saved)| saved.id() == id)
+        .map(|(entity, _)| entity)
 }
 
 /// Through the site's exit to the town.
 pub fn home(harness: &mut UiHarness) {
-    let exit = live_place(harness.world(), SITE, EXIT).expect("the site is live");
+    let exit = live_place(harness.world(), YARD, EXIT).expect("the site is live");
     walk_until(harness, centre(&exit), None);
 }
 

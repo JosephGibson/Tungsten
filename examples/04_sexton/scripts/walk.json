@@ -11,7 +11,7 @@
     { "frame": 260, "cursor": { "world": [1472, 768] } },
     { "frame": 261, "press": "move_to" },
     { "frame": 262, "release": "move_to" },
-    { "frame": 520, "assert": { "probe": "sexton", "path": "/room", "op": "==", "value": "site" } },
+    { "frame": 520, "assert": { "probe": "sexton", "path": "/room", "op": "==", "value": "site_yard" } },
     { "frame": 520, "cursor": { "world": [4160, 384] } },
     { "frame": 521, "press": "move_to" },
     { "frame": 522, "release": "move_to" },

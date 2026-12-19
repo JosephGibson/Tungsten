@@ -2,7 +2,15 @@
 
 use tungsten::core::Vec2;
 
-use super::{SITE, SITES_AT};
+use super::{SITES_AT, YARD};
+
+/// A leg of the trip: out through the town's gate, back through the
+/// site's exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leg {
+    Out,
+    Back,
+}
 
 /// Where the Sexton is: the room the areas driver has him in, none in
 /// town. A `World` resource from the run's start to its end, which
@@ -11,6 +19,12 @@ use super::{SITE, SITES_AT};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Trip {
     pub room: Option<String>,
+    /// The leg the place he stands in asks for, as the last step read it:
+    /// out inside the gate, back inside the exit.
+    pub want: Option<Leg>,
+    /// Whether that place has had its answer, a departure or a refusal:
+    /// it asks nothing more until he has left it.
+    pub asked: bool,
 }
 
 impl Trip {
@@ -22,7 +36,7 @@ impl Trip {
     #[must_use]
     pub fn saved_room(&self, at: Vec2) -> Option<String> {
         match (at.x >= SITES_AT.x, &self.room) {
-            (true, None) => Some(SITE.to_owned()),
+            (true, None) => Some(YARD.to_owned()),
             (false, Some(_)) => None,
             (_, room) => room.clone(),
         }
