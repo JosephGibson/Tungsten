@@ -7,6 +7,7 @@ pub mod blight;
 pub mod dead;
 pub mod harm;
 pub mod hud;
+pub mod law;
 pub mod parish;
 pub mod people;
 pub mod sexton;

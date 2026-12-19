@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "go": "spot" },
+    {
+      "cue": [
+        { "say": { "text": "The rite is forbidden. Do penance.", "seconds": 3 } },
+        { "act": { "name": "confronted", "actor": "self", "victim": "other" } }
+      ]
+    },
+    { "wait": 3 }
+  ]
+}

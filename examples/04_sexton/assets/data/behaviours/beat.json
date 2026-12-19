@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "go": "spot" },
+    { "wait": 3 },
+    { "cue": [{ "counter": { "name": "walked", "set": 1, "target": "other" } }] }
+  ]
+}

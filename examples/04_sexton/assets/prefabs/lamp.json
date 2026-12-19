@@ -13,6 +13,18 @@
           "capacity": 3,
           "hours": 0.5,
           "spot": [[-14, 6], [14, 6], [0, 18]]
+        },
+        {
+          "id": "beat",
+          "tags": ["advert.beat"],
+          "behaviour": "beat",
+          "spot": [0, 24],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.law"], "target": "other" } },
+              { "counter": { "name": "walked", "max": 0 } }
+            ]
+          }
         }
       ]
     }

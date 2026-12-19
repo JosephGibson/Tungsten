@@ -417,6 +417,9 @@
     },
     "turned": {
       "path": "prefabs/turned.json"
+    },
+    "warden": {
+      "path": "prefabs/warden.json"
     }
   },
   "tilesets": {
@@ -558,6 +561,9 @@
       },
       "raider": {
         "path": "data/minds/raider.json"
+      },
+      "warden": {
+        "path": "data/minds/warden.json"
       }
     },
     "behaviours": {
@@ -575,6 +581,12 @@
       },
       "harry": {
         "path": "data/behaviours/harry.json"
+      },
+      "confront": {
+        "path": "data/behaviours/confront.json"
+      },
+      "beat": {
+        "path": "data/behaviours/beat.json"
       }
     },
     "damage_types": {
@@ -596,6 +608,9 @@
     "acts": {
       "heresy": {
         "path": "data/acts/heresy.json"
+      },
+      "confronted": {
+        "path": "data/acts/confronted.json"
       }
     },
     "cue_rules": {
@@ -656,6 +671,11 @@
       },
       "spiral_spoil": {
         "path": "data/world_cues/spiral_spoil.json"
+      }
+    },
+    "edicts": {
+      "pit": {
+        "path": "data/edicts/pit.json"
       }
     }
   },

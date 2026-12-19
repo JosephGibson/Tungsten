@@ -1,0 +1,7 @@
+{
+  "considerations": [
+    { "input": "distance", "curve": [[0, 1], [1600, 1]], "with": { "all": ["advert.law"] } },
+    { "input": "distance", "curve": [[0, 0.6], [640, 0.3]], "with": { "all": ["advert.beat"] } }
+  ],
+  "search": 1600
+}

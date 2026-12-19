@@ -54,6 +54,14 @@
     "effects": ["stamina_regen"],
     "sim": {},
     "body": { "plan": "humanoid" },
+    "relations": {},
+    "perception": {
+      "sight": {
+        "range": 240,
+        "see": { "any": ["team.town", "team.law", "team.turned", "machine", "lamp", "remains"] }
+      }
+    },
+    "counters": { "offence": 0 },
     "smart_object": {
       "adverts": [
         {
@@ -76,6 +84,18 @@
           "behaviour": "harry",
           "capacity": 8,
           "when": { "tags": { "all": ["kind.raider"], "target": "other" } }
+        },
+        {
+          "id": "confront",
+          "tags": ["advert.law"],
+          "behaviour": "confront",
+          "spot": [0, 20],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.law"], "target": "other" } },
+              { "counter": { "name": "offence", "min": 1 } }
+            ]
+          }
         }
       ]
     }

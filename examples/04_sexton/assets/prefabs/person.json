@@ -23,6 +23,28 @@
     "health": { "max": 3, "despawn_on_death": 0.4 },
     "cues": { "killed": [{ "prefab": "remains" }] },
     "mind": { "mind": "townsfolk", "schedule": "townsfolk" },
+    "relations": {},
+    "perception": {
+      "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] } },
+      "share": { "radius": 120, "with": { "any": ["team.town", "team.law"] } }
+    },
+    "counters": { "offence": 0 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "confront",
+          "tags": ["advert.law"],
+          "behaviour": "confront",
+          "spot": [0, 20],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.law"], "target": "other" } },
+              { "counter": { "name": "offence", "min": 1 } }
+            ]
+          }
+        }
+      ]
+    },
     "depth_sort": {}
   }
 }

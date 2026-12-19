@@ -13,6 +13,7 @@ use crate::features::blight::BlightPlugin;
 use crate::features::dead::DeadPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
+use crate::features::law::LawPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
@@ -69,6 +70,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(AnnalsPlugin);
     app.add_plugin(StagesPlugin);
     app.add_plugin(BlightPlugin);
+    app.add_plugin(LawPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }

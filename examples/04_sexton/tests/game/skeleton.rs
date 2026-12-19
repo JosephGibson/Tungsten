@@ -108,6 +108,7 @@ fn the_manifest_loads_every_data_file() {
         "salvage",
         "district",
         "turned",
+        "warden",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -127,7 +128,8 @@ fn the_manifest_loads_every_data_file() {
             "abilities",
             &["claw", "raider_shot", "saw", "gun", "litany", "wrack"],
         ),
-        ("acts", &["heresy"]),
+        ("acts", &["heresy", "confronted"]),
+        ("edicts", &["pit"]),
         ("cue_rules", &["skills"]),
         ("loot_tables", &["raider_drops", "gaunt_drops"]),
         ("patterns", &["stalk", "lunge", "skirmish"]),
@@ -153,8 +155,11 @@ fn the_manifest_loads_every_data_file() {
             ],
         ),
         ("schedules", &["townsfolk"]),
-        ("minds", &["townsfolk", "gaunt", "raider"]),
-        ("behaviours", &["use", "sit", "greet", "maul", "harry"]),
+        ("minds", &["townsfolk", "gaunt", "raider", "warden"]),
+        (
+            "behaviours",
+            &["use", "sit", "greet", "maul", "harry", "confront", "beat"],
+        ),
         ("storytellers", &["spiral"]),
         (
             "world_cues",

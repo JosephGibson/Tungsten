@@ -26,11 +26,11 @@ use tungsten::core::{
     CommandBuffer, Entity, EventCursor, EventQueue, Schedule, Sprite, Transform, World, system,
 };
 use tungsten::kit::sim::{BandCrossed, CrossedBand, SIM_PASS, SimClock, SimState};
-use tungsten::kit::{DamagePart, DamageRequest, Health, Phase, Tags, ensure_phases};
+use tungsten::kit::{DamagePart, DamageRequest, Health, Phase, Tags, ensure_phases, make_act};
 
 pub use components::{Silent, Stages};
 
-use crate::features::annals::{self, Cause, Draft, Kind, Subject};
+use crate::features::annals::{self, ActRef, Cause, Draft, Kind, Subject};
 use crate::features::people::{self, Townsperson};
 use crate::features::spiral::{CORRUPTION, ENACT};
 use crate::features::{parish, sexton};
@@ -52,6 +52,11 @@ pub const TALLOW: &str = "tallow";
 
 /// The tag a body at the second stage carries.
 pub const MARKS: &str = "stage.marks";
+
+/// The band of a body's corruption that tag is granted by, and the act a
+/// townsperson who enters it makes: the edict's, for whoever sees it.
+pub const MARKED: usize = 1;
+pub const HERESY: &str = "heresy";
 
 /// The index of the stage that turns a body.
 pub const TURN: usize = 2;
@@ -290,6 +295,14 @@ fn enter(
         stages.held.remove(&watch.key());
         return;
     }
+    // A townsperson at the marks is seen for what they are: the act, made
+    // now, which is later than a crossing slept through, kept on the event.
+    let marked = kind == Kind::Stage && watch.band == MARKED && rolled.is_some();
+    let now = world.get_resource::<SimClock>().map_or(at, SimClock::now);
+    let act = (marked && make_act(world, HERESY, holder, None)).then(|| ActRef {
+        id: HERESY.to_owned(),
+        at: now,
+    });
     let draft = Draft {
         at,
         kind,
@@ -297,7 +310,7 @@ fn enter(
         detail: format!("{}.{}", watch.stat, watch.band),
         causes,
         public,
-        act: None,
+        act,
     };
     let event = annals::record(world, draft);
     match kind {

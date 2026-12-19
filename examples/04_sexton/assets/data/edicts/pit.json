@@ -1,0 +1,15 @@
+{
+  "name": "The edict on the rite",
+  "act": "heresy",
+  "when": { "flag": { "name": "edict.pit", "target": "game" } },
+  "counter": "offence",
+  "penance": [
+    { "stat": "mood", "delta": -0.3 },
+    { "stat": "faith", "delta": -0.25 }
+  ],
+  "words": {
+    "offence": "the rite",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}
