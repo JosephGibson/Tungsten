@@ -1,7 +1,7 @@
 """The gem's shapes, which `icon.py` draws the game's Windows icon from.
 
 The template's other sprites went with its sample, and this file builds no
-family: the game's sprites are the `skeleton` family's placeholders until
+family: the game's sprites are the stand-ins `placeholders.py` draws until
 its art steps draw them. The gem stays while the icon is the gem's; a game
 that draws its icon otherwise draws it in `icon.py` and drops this file.
 """

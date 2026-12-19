@@ -1,4 +1,6 @@
 {
+  "builder": ["python3", "-B", "tools/placeholders.py", "--out", "{out}/assets/sprites", "town"],
+  "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
       "lamp": { "path": "sprites/lamp.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [8, 31], "expect": { "size": [16, 32] } },
@@ -7,5 +9,5 @@
       "engine": { "path": "sprites/engine.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [24, 55], "expect": { "size": [48, 64] } }
     }
   },
-  "notes": "The town's placeholders, until the art steps draw them: a lamp stands 32 px tall on its post, its foot at the anchor; a cot and a refectory board lie flat, each anchored at its middle; the chapel's engine stands 64 px tall, its foot at the anchor. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."
+  "notes": "The town's stand-ins, flat shapes `tools/placeholders.py` draws until the art steps draw them: a lamp, a yellow lantern on an iron post, stands 32 px tall, its foot at the anchor; a cot, a pillow and a red blanket, and a refectory board, a table with three plates, are seen from the side, each anchored at its middle; the chapel's engine, an iron block with a copper boiler and a lit mouth, stands 64 px tall, its foot at the anchor. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."
 }
