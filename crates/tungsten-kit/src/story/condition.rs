@@ -60,11 +60,9 @@ pub(crate) const MAX_LIST: usize = 32;
 /// in no space. A `space` form takes a `target` or a `tag`, never both; a
 /// target no space holds is in the outdoors, a space with stats of its own
 /// and none of the world's, which the `world` form reads.
-/// A storyteller's check tests its events at the clock's now, not at the
-/// check's own time: up to a step past it live, so a bound on a check's
-/// own hour wants a margin; the same now for each check a catch-up runs;
-/// and, a [`skip`](crate::sim::skip) moving the clock at its end, the
-/// world time the skip began for each check inside one.
+/// A storyteller's check tests its events at the check's own time
+/// ([`holds_at`](Condition::holds_at)), live, in a catch-up and inside a
+/// [`skip`](crate::sim::skip) alike.
 /// Conditions nest at most 8 deep and a list holds at most 32, refused at
 /// parse past either. The load checks a `stat` or `space` form's stat and
 /// a `tags` form's tags and a `space` form's tag are declared, and a
@@ -402,9 +400,44 @@ impl Condition {
     }
 
     /// Whether it holds now, `subject` and `other` the entities its
-    /// `self` and `other` targets read; allocates nothing.
+    /// `self` and `other` targets read; allocates nothing. The `phase`,
+    /// `day`, `hour`, `world` and `space` forms read the [`SimClock`]'s
+    /// now: [`holds_at`](Self::holds_at) at that time.
     #[must_use]
     pub fn holds(&self, world: &World, subject: Option<Entity>, other: Option<Entity>) -> bool {
+        self.test(world, subject, other, None)
+    }
+
+    /// Whether it holds at world time `at`: [`holds`](Self::holds) with the
+    /// `phase`, `day`, `hour`, `world` and `space` forms reading `at` in
+    /// place of the clock's now, as a storyteller's check reads its own
+    /// time; every other form reads the World as it stands. The hour is the
+    /// calendar in use's at `at`, and a `space`'s stat its span at `at`, or
+    /// the oldest it still keeps for a time before that. A `world` stat is
+    /// the hour's with the lines of the weather drawn to `at`: the weather
+    /// is drawn to the clock's now, and to a skip's end inside one, so a
+    /// time past both reads the season's alone. Each of the five holds none
+    /// without the clock or before its first step; allocates nothing.
+    #[must_use]
+    pub fn holds_at(
+        &self,
+        world: &World,
+        subject: Option<Entity>,
+        other: Option<Entity>,
+        at: u64,
+    ) -> bool {
+        self.test(world, subject, other, Some(at))
+    }
+
+    /// The test both reads share: `at` the world time the clock's and the
+    /// world's forms read, the clock's now when `None`.
+    fn test(
+        &self,
+        world: &World,
+        subject: Option<Entity>,
+        other: Option<Entity>,
+        at: Option<u64>,
+    ) -> bool {
         let entity = |target: Target| -> Option<Entity> {
             match target {
                 Target::Subject => subject,
@@ -459,11 +492,11 @@ impl Condition {
             }
             Form::All(list) => list
                 .iter()
-                .all(|condition| condition.holds(world, subject, other)),
+                .all(|condition| condition.test(world, subject, other, at)),
             Form::Any(list) => list
                 .iter()
-                .any(|condition| condition.holds(world, subject, other)),
-            Form::Not(inner) => !inner.holds(world, subject, other),
+                .any(|condition| condition.test(world, subject, other, at)),
+            Form::Not(inner) => !inner.test(world, subject, other, at),
             Form::Quest(quest) => {
                 let holder = match quest.target {
                     Target::Game => None,
@@ -524,17 +557,18 @@ impl Condition {
             Form::Phase(names) => clock_of(world).is_some_and(|clock| {
                 let calendar = clock.calendar_in_use();
                 calendar
-                    .phase_at(clock.now())
+                    .phase_at(at.unwrap_or(clock.now()))
                     .and_then(|(phase, _)| calendar.phase_name(phase))
                     .is_some_and(|phase| names.iter().any(|name| name == phase))
             }),
             Form::Day { min, max } => clock_of(world).is_some_and(|clock| {
-                let day = clock.now() / clock.calendar_in_use().day_ms().max(1);
+                let day = at.unwrap_or(clock.now()) / clock.calendar_in_use().day_ms().max(1);
                 let day = i64::try_from(day).unwrap_or(i64::MAX);
                 min.is_none_or(|min| day >= min) && max.is_none_or(|max| day <= max)
             }),
             Form::Hour { min, max } => clock_of(world).is_some_and(|clock| {
-                let hour = clock.calendar().hour as f32;
+                let read = clock.calendar_in_use().read(at.unwrap_or(clock.now()));
+                let hour = read.hour as f32;
                 let from = min.is_none_or(|min| hour >= min);
                 let to = max.is_none_or(|max| hour <= max);
                 match (min, max) {
@@ -544,10 +578,10 @@ impl Condition {
                 }
             }),
             Form::World(read) => clock_of(world)
-                .and_then(|clock| world_stat(world, &read.stat, clock.now()))
+                .and_then(|clock| world_stat(world, &read.stat, at.unwrap_or(clock.now())))
                 .is_some_and(|value| within(value, read.min, read.max)),
             Form::Space(read) => clock_of(world).is_some_and(|clock| {
-                let (now, id) = (clock.now(), StatId::of(&read.stat));
+                let (now, id) = (at.unwrap_or(clock.now()), StatId::of(&read.stat));
                 let holds = |space: Entity| {
                     space_value(world, space, id, &read.stat, now)
                         .is_some_and(|value| within(value, read.min, read.max))

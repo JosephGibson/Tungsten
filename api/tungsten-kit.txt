@@ -8867,6 +8867,7 @@ pub fn tungsten_kit::Condition::flag(impl core::convert::Into<alloc::string::Str
 pub fn tungsten_kit::Condition::for_game(self) -> Self
 pub fn tungsten_kit::Condition::for_other(self) -> Self
 pub fn tungsten_kit::Condition::holds(&self, &tungsten_core::ecs::world::World, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
+pub fn tungsten_kit::Condition::holds_at(&self, &tungsten_core::ecs::world::World, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>, u64) -> bool
 pub fn tungsten_kit::Condition::item(impl core::convert::Into<alloc::string::String>, core::option::Option<i64>, core::option::Option<i64>) -> Self
 pub fn tungsten_kit::Condition::not(tungsten_kit::Condition) -> Self
 pub fn tungsten_kit::Condition::opinion(core::option::Option<i64>, core::option::Option<i64>) -> Self

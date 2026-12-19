@@ -627,7 +627,8 @@ fn factor(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
 /// Runs the storyteller's next check at its own world time (redo 8.9's
 /// second part, §2.7). In an on phase its points grow; of the events that
 /// cost no more than the points, whose `after` and `cooldown` have passed
-/// and whose `when` holds, one is drawn by weight from the key of its seed
+/// and whose `when` holds at the check's time
+/// ([`Condition::holds_at`](crate::Condition::holds_at)), one is drawn by weight from the key of its seed
 /// and the check's index, its cost paid, its firing logged and its world
 /// cue played at the cue listener's point. An off phase grows nothing and
 /// fires nothing; a curve the data no longer holds reads 1. Whether it
@@ -668,7 +669,7 @@ pub(crate) fn run_check(world: &mut World) -> Option<bool> {
                 && event
                     .when
                     .as_ref()
-                    .is_none_or(|when| when.holds(world, None, None))
+                    .is_none_or(|when| when.holds_at(world, None, None, at))
         };
         let total: f64 = entry
             .events

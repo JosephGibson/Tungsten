@@ -864,6 +864,68 @@ fn the_watch_storyteller_fires_by_hour_day_and_the_mess_halls_stat() {
     }
 }
 
+/// Sexton's spiral: a check reads its conditions at its own time
+/// ([`Condition::holds_at`](crate::kit::Condition::holds_at)), so the
+/// `watch` storyteller fires through a slept span what it fires through a
+/// ticked one. Two colonies with the mess hall building: one ticks the 52
+/// world hours, one sleeps them by the game's skip, which goes on from each
+/// firing after a step that plays its cue. The two logs are equal, event
+/// for event and time for time, with each cue played once.
+#[test]
+fn the_watch_storyteller_fires_through_a_slept_span_as_ticked() {
+    for dt in DTS {
+        let colony = || {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            let hall = spawn(&mut harness, "mess_hall", [0.0, 0.0]);
+            harness.world_mut().insert(
+                hall,
+                Stats::new()
+                    .with("progress", 0.0)
+                    .with_bounds("progress", 0.0, 1.0)
+                    .with("build_rate", 0.04)
+                    .with_bounds("build_rate", 0.0, 100.0),
+            );
+            harness.step(1);
+            assert!(start_storyteller(harness.world_mut(), "watch", 7));
+            harness
+        };
+        let counts = |harness: &Harness| {
+            ["alarms", "cold_snaps", "traders"].map(|name| game_count(harness, name))
+        };
+        let mut ticked = colony();
+        let start = ticked.world().resource::<Storyteller>().start();
+        while sim_now(&ticked) < start + 52 * HOUR {
+            ticked.step(1);
+        }
+        let mut slept = colony();
+        skip_to(&mut slept, start + 52 * HOUR);
+        assert_eq!(story(&ticked).len(), 12, "dt {dt}: {:?}", story(&ticked));
+        let times = |harness: &Harness| -> Vec<(u64, String)> {
+            let teller = harness.world().resource::<Storyteller>();
+            teller
+                .log()
+                .map(|firing| (firing.at(), firing.event().to_owned()))
+                .collect()
+        };
+        assert_eq!(times(&slept), times(&ticked), "dt {dt}");
+        // The night's alarms, the second morning and the hall's trade, each
+        // in the slept span: none of them read the hour the sleep began.
+        for event in ["night_alarm", "second_morning", "hall_trade"] {
+            assert!(
+                story(&slept).iter().any(|(_, fired)| fired == event),
+                "dt {dt}: no `{event}` slept through"
+            );
+        }
+        assert_eq!(counts(&slept), [6, 1, 5], "dt {dt}: a cue a firing");
+        assert_eq!(counts(&slept), counts(&ticked), "dt {dt}");
+        assert_eq!(
+            slept.world().resource::<Storyteller>().checks(),
+            ticked.world().resource::<Storyteller>().checks(),
+            "dt {dt}"
+        );
+    }
+}
+
 /// What a room's spawn gives its entities in the hamlet's recipe.
 #[derive(Debug, Clone, Copy)]
 struct InRoom;

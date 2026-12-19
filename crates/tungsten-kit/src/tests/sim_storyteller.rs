@@ -5,9 +5,13 @@ use serde_json::{Value, json};
 use tungsten_core::save::{capture_world, restore_world};
 use tungsten_core::{AudioCommands, CommandBuffer, PrefabRegistry, ShakeEvent, Stage, Time};
 
+use crate::damage::effects::EffectsPlugin;
+use crate::foundation::spans::SimState;
+use crate::foundation::stats::{StatBoundsList, StatsPlugin};
+use crate::foundation::tags::TagsPlugin;
 use crate::foundation::trace::KitTrace;
-use crate::sim::{SimPlugin, SkipReason, skip};
-use crate::{CountersPlugin, CuesPlugin, Flags};
+use crate::sim::{SimPlugin, SkipReason, Space, SpaceShape, SpacesPlugin, skip};
+use crate::{CountersPlugin, CuesPlugin, Flags, Stats, Tags};
 
 const STEP: f32 = 1.0 / 60.0;
 const HOUR: u64 = 3_600_000;
@@ -22,6 +26,13 @@ struct Restored;
 /// and three world cues that each count on the game's own: `trader`
 /// (`traders`), `cold` (`colds`) and `alarm` (`alarms`).
 fn rig() -> (World, Schedule) {
+    rig_with(false)
+}
+
+/// [`rig`], with the tags, the stats, the effects and the spaces when
+/// `spaces` is set: a `progress` that rises by its `build_rate` an hour and
+/// the tag `space.mess`.
+fn rig_with(spaces: bool) -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
     world.insert_resource(CommandBuffer::new());
@@ -32,9 +43,25 @@ fn rig() -> (World, Schedule) {
     let mut schedule = Schedule::new();
     CuesPlugin.build(&mut schedule, &mut world);
     CountersPlugin.build(&mut schedule, &mut world);
+    if spaces {
+        TagsPlugin::new()
+            .with_tags(["space.mess", "time.day", "time.night"])
+            .build(&mut schedule, &mut world);
+        StatsPlugin::new().build(&mut schedule, &mut world);
+        EffectsPlugin.build(&mut schedule, &mut world);
+    }
     SimPlugin::new()
         .with_calendar("days")
         .build(&mut schedule, &mut world);
+    if spaces {
+        SpacesPlugin.build(&mut schedule, &mut world);
+        let list: StatBoundsList = serde_json::from_value(json!({
+            "progress": { "min": 0, "max": 1, "rate": "build_rate" },
+            "build_rate": { "min": 0, "max": 100 }
+        }))
+        .unwrap();
+        world.resource_mut::<DataRegistry>().insert("decl", list);
+    }
     StorytellerPlugin.build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     let calendar: Calendar = serde_json::from_value(json!({
@@ -583,4 +610,151 @@ fn a_missing_entry_holds_its_checks_live_and_skipped() {
         (2, until + 2 * HOUR)
     );
     assert_eq!(count(&world, "alarms"), 2);
+}
+
+// Sexton's spiral: a check reads its conditions at its own time.
+
+/// The `watch` storyteller of the sim recipes: a check every three world
+/// hours from 06:00 of day 0, `night_alarm` from 21:00 to 04:00,
+/// `second_morning` at day 1's 06:00 alone and `hall_trade` from 08:00 to
+/// 19:00 once the space tagged `space.mess` is nine tenths built. One gate
+/// at most holds at a check, so the seed draws nothing.
+fn watch(world: &mut World) {
+    entry(
+        world,
+        "watch",
+        json!({
+            "every": 3,
+            "points": { "per_day": 24 },
+            "events": [
+                { "id": "night_alarm", "cost": 1, "when": { "hour": { "min": 21, "max": 4 } }, "cue": "alarm" },
+                {
+                    "id": "second_morning", "cost": 1,
+                    "when": { "all": [{ "day": { "min": 1, "max": 1 } }, { "hour": { "min": 5, "max": 7 } }] },
+                    "cue": "cold"
+                },
+                {
+                    "id": "hall_trade", "cost": 1,
+                    "when": { "all": [
+                        { "space": { "stat": "progress", "min": 0.9, "tag": "space.mess" } },
+                        { "hour": { "min": 8, "max": 19 } }
+                    ] },
+                    "cue": "trader"
+                }
+            ]
+        }),
+    );
+}
+
+/// A mess hall that builds 0.04 of itself a world hour, and the `watch`
+/// storyteller started at the rig's first step.
+fn watched() -> (World, Schedule) {
+    let (mut world, mut schedule) = rig_with(true);
+    world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0])),
+        Stats::new()
+            .with("progress", 0.0)
+            .with_bounds("progress", 0.0, 1.0)
+            .with("build_rate", 0.04)
+            .with_bounds("build_rate", 0.0, 100.0),
+        Tags::new(["space.mess"]),
+        SimState::new(),
+    ));
+    step(&mut world, &mut schedule);
+    watch(&mut world);
+    assert!(start_storyteller(&mut world, "watch", 7));
+    (world, schedule)
+}
+
+#[test]
+fn a_skipped_span_fires_what_the_ticked_span_fires_by_the_clock() {
+    let (mut ticked, mut ticked_schedule) = watched();
+    let start = ticked.resource::<Storyteller>().start();
+    assert_eq!(start, 6 * HOUR, "06:00 of day 0");
+    // Fifty-two world hours at a world minute a step: to day 2's 10:00.
+    while now(&ticked) < start + 52 * HOUR {
+        step(&mut ticked, &mut ticked_schedule);
+    }
+    let expected: Vec<(u64, String)> = [
+        (15, "night_alarm"),
+        (18, "night_alarm"),
+        (21, "night_alarm"),
+        (24, "second_morning"),
+        (27, "hall_trade"),
+        (30, "hall_trade"),
+        (33, "hall_trade"),
+        (36, "hall_trade"),
+        (39, "night_alarm"),
+        (42, "night_alarm"),
+        (45, "night_alarm"),
+        (51, "hall_trade"),
+    ]
+    .map(|(hours, event)| (hours * HOUR, event.to_owned()))
+    .into();
+    assert_eq!(log(&ticked), expected);
+
+    // The same span by skips, each going on from the firing that ended the
+    // one before: every check reads its own hour, day and the hall's span.
+    let (mut skipped, mut skipped_schedule) = watched();
+    to(&mut skipped, &mut skipped_schedule, start + 52 * HOUR);
+    assert_eq!(
+        log(&skipped),
+        log(&ticked),
+        "event for event, time for time"
+    );
+    assert_eq!(
+        skipped.resource::<Storyteller>().checks(),
+        ticked.resource::<Storyteller>().checks()
+    );
+    assert_eq!(points(&skipped).to_bits(), points(&ticked).to_bits());
+    assert_eq!(
+        ["alarms", "colds", "traders"].map(|name| count(&skipped, name)),
+        [6, 1, 5],
+        "each firing's cue played at the step after it"
+    );
+
+    // One skip with no step between: it ends at the first firing, 21:00 of
+    // day 0, the clock there and the checks before it run at their times.
+    let (mut once, _) = watched();
+    let done = skip(&mut once, start + 52 * HOUR, &[]).unwrap();
+    assert_eq!(
+        (done.reached, done.reason),
+        (start + 15 * HOUR, SkipReason::Story)
+    );
+    assert_eq!(log(&once), expected[..1]);
+}
+
+#[test]
+fn a_catch_up_reads_each_check_at_its_own_time() {
+    let (mut world, mut schedule) = watched();
+    let start = world.resource::<Storyteller>().start();
+    // The clock 52 world hours on with no check run: the next step's
+    // catch-up runs seventeen, each at its own time, not at the step's.
+    world.resource_mut::<SimClock>().set_now(start + 52 * HOUR);
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<Storyteller>().checks(), 17);
+    let fired: Vec<(u64, String)> = log(&world)
+        .into_iter()
+        .filter(|(_, event)| event != "hall_trade")
+        .collect();
+    let expected: Vec<(u64, String)> = [
+        (15, "night_alarm"),
+        (18, "night_alarm"),
+        (21, "night_alarm"),
+        (24, "second_morning"),
+        (39, "night_alarm"),
+        (42, "night_alarm"),
+        (45, "night_alarm"),
+    ]
+    .map(|(hours, event)| (hours * HOUR, event.to_owned()))
+    .into();
+    assert_eq!(fired, expected, "the clock's forms, check by check");
+    // The hall's span is read at each check's time too: unbuilt through
+    // day 0, so no trade before day 1's 09:00, 27 hours in.
+    let trades: Vec<u64> = log(&world)
+        .into_iter()
+        .filter(|(_, event)| event == "hall_trade")
+        .map(|(at, _)| at / HOUR)
+        .collect();
+    assert_eq!(trades, [27, 30, 33, 36, 51]);
 }

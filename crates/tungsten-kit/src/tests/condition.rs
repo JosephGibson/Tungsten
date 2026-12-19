@@ -901,6 +901,131 @@ fn the_clock_and_world_forms_hold_none_without_a_clock_or_a_world() {
     ));
 }
 
+/// A storyteller's check reads its events at the check's own time: each of
+/// the clock's and the world's forms holds by the time it is given, on each
+/// side of a bound, whatever the clock reads, and `holds` is `holds_at` now.
+#[test]
+fn holds_at_reads_the_clock_and_world_forms_at_its_time() {
+    let (mut world, mut schedule) = clock_rig();
+    let seeping = Stats::new()
+        .with("corruption", 0.0)
+        .with_bounds("corruption", 0.0, 1.0)
+        .with("seep", 0.1)
+        .with_bounds("seep", -1.0, 1.0);
+    tagged_space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        "space.district",
+        seeping,
+    );
+    let inside = dweller(&mut world, Vec2::new(50.0, 50.0));
+    tick(&mut world, &mut schedule);
+    let from = world.resource::<SimClock>().now();
+    // 04:30 of day 0, in the night that runs to dawn at 06:00.
+    until(&mut world, &mut schedule, from + 4 * HOUR + 30 * MINUTE);
+    let now = world.resource::<SimClock>().now();
+    let day = 24 * HOUR;
+    let at = |world: &World, value: serde_json::Value, t: u64| {
+        condition(value).holds_at(world, Some(inside), None, t)
+    };
+    let phase = |name: &str| json!({ "phase": name });
+    // A phase, each side of dawn's start, ahead of now, and the day before.
+    assert!(at(&world, phase("night"), 6 * HOUR - MINUTE));
+    assert!(!at(&world, phase("night"), 6 * HOUR));
+    assert!(at(&world, phase("dawn"), 6 * HOUR));
+    assert!(at(&world, phase("day"), 12 * HOUR));
+    assert!(at(&world, phase("night"), 0), "behind now");
+    // A day, each side of midnight.
+    let second = json!({ "day": { "min": 1, "max": 1 } });
+    assert!(!at(&world, second.clone(), day - MINUTE));
+    assert!(at(&world, second.clone(), day));
+    assert!(at(&world, second.clone(), 2 * day - MINUTE));
+    assert!(!at(&world, second, 2 * day));
+    // An hour's range that wraps midnight, each side of both its bounds.
+    let small = json!({ "hour": { "min": 22, "max": 5 } });
+    assert!(!at(&world, small.clone(), 22 * HOUR - MINUTE));
+    assert!(at(&world, small.clone(), 22 * HOUR));
+    assert!(at(&world, small.clone(), day + 5 * HOUR));
+    assert!(!at(&world, small.clone(), day + 5 * HOUR + MINUTE));
+    assert!(!at(&world, small, 12 * HOUR), "noon, with now inside it");
+    // The district's stat by its span: 0.41 at 04:06, 0.45 now, 0.5 at
+    // 05:00, which no event of its has reached.
+    let seeped = |min: f64| json!({ "space": { "stat": "corruption", "min": min, "tag": "space.district" } });
+    assert!(!at(&world, seeped(0.42), from + 4 * HOUR + 6 * MINUTE));
+    assert!(at(&world, seeped(0.42), now));
+    assert!(!at(&world, seeped(0.48), now));
+    assert!(at(&world, seeped(0.48), from + 5 * HOUR));
+    let own = json!({ "space": { "stat": "corruption", "min": 0.48, "target": "self" } });
+    assert!(!at(&world, own.clone(), now));
+    assert!(at(&world, own, from + 5 * HOUR), "the target's own space");
+    // The lists and `not` pass the time on.
+    let morning = json!({ "all": [{ "day": { "min": 1 } }, { "hour": { "min": 5, "max": 7 } }] });
+    assert!(!at(&world, morning.clone(), 6 * HOUR), "day 0's");
+    assert!(at(&world, morning.clone(), day + 6 * HOUR));
+    assert!(!at(&world, morning, day + 8 * HOUR));
+    let either = json!({ "any": [{ "phase": "dusk" }, { "day": { "min": 3 } }] });
+    assert!(!at(&world, either.clone(), 12 * HOUR));
+    assert!(at(&world, either.clone(), 19 * HOUR));
+    assert!(at(&world, either, 3 * day + 12 * HOUR));
+    let waking = json!({ "not": { "phase": "night" } });
+    assert!(!at(&world, waking.clone(), now));
+    assert!(at(&world, waking, 7 * HOUR));
+
+    // The world's stat, at two hours the weather is drawn to: 14:00 of day
+    // 0 reads 7 and midnight -5, with the clock at 14:00 of day 1.
+    jump(&mut world, &mut schedule, day + 14 * HOUR);
+    let warm = json!({ "world": { "stat": "temperature", "min": 7 } });
+    let cold = json!({ "world": { "stat": "temperature", "max": -5 } });
+    assert!(at(&world, warm.clone(), 14 * HOUR));
+    assert!(!at(&world, warm.clone(), day));
+    assert!(at(&world, cold.clone(), day));
+    assert!(!at(&world, cold.clone(), 14 * HOUR));
+
+    // `holds` is `holds_at` the clock's now, form by form.
+    let now = world.resource::<SimClock>().now();
+    for value in [
+        phase("day"),
+        phase("night"),
+        json!({ "day": { "min": 1, "max": 1 } }),
+        json!({ "day": { "min": 2 } }),
+        json!({ "hour": { "min": 9, "max": 17 } }),
+        json!({ "hour": { "min": 22, "max": 5 } }),
+        warm,
+        cold,
+        seeped(0.42),
+        json!({ "space": { "stat": "corruption", "max": 0.3, "target": "self" } }),
+        json!({ "not": { "phase": "night" } }),
+    ] {
+        let form = condition(value);
+        assert_eq!(
+            form.holds(&world, Some(inside), None),
+            form.holds_at(&world, Some(inside), None, now),
+            "{form:?}"
+        );
+    }
+
+    // Without a clock, or before its first step, no time holds a form.
+    let mut bare = World::new();
+    let nobody = bare.spawn();
+    for started in [false, true] {
+        for value in [
+            json!({ "phase": "night" }),
+            json!({ "day": { "min": 0 } }),
+            json!({ "hour": { "min": 0 } }),
+            json!({ "world": { "stat": "temperature" } }),
+            json!({ "space": { "stat": "corruption", "target": "self" } }),
+        ] {
+            let form = condition(value);
+            for t in [0, 12 * HOUR, 3 * day] {
+                assert!(!form.holds_at(&bare, Some(nobody), None, t), "{form:?}");
+            }
+        }
+        if !started {
+            bare.insert_resource(SimClock::new());
+        }
+    }
+}
+
 #[test]
 fn the_new_forms_refuse_bad_bounds_at_the_check() {
     for (refused, why) in [
