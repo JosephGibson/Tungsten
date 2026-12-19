@@ -15,10 +15,10 @@
 
 use tungsten::core::assets::room::RoomRegistry;
 use tungsten::core::assets::{Generate, RoomGenerator};
-use tungsten::core::save::Saved;
+use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, World};
-use tungsten::kit::keyed_draw;
 use tungsten::kit::sim::SimClock;
+use tungsten::kit::{Health, Pickup, Tags, keyed_draw};
 
 use crate::features::parish;
 use crate::features::trip::{SITE, SITES_AT, YARD};
@@ -153,6 +153,63 @@ pub fn remove(world: &mut World) {
     if let Err(err) = gone.and_then(|()| world.remove_room(YARD).map(drop)) {
         log::warn!("The site `{YARD}` stays: {err}");
     }
+}
+
+/// The site's probe, by its name in a script.
+pub const PROBE: &str = "site";
+
+/// Adds the [`PROBE`] probe.
+pub fn add_probe(world: &mut World) {
+    world.add_script_probe(
+        PROBE,
+        "The day's site: `{room, day, state: {threat, raiders, second}, foes, remains, salvage}`, the generated room's ID, the day and the region's state its seed carries (each null before a departure has made one), and the live foes, bodies and salvage its area holds.",
+        probe,
+    );
+}
+
+/// The [`PROBE`] probe's value: what [`YARD`]'s generation carries, and
+/// a live count of each thing saved in its area, a kill's leavings too.
+///
+/// # Errors
+///
+/// None; a World with no site reads nulls and zeroes.
+pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
+    let rooms = world.get_resource::<RoomRegistry>();
+    let seed = rooms
+        .and_then(|rooms| rooms.generation(YARD))
+        .map(|generation| generation.seed);
+    let state = seed.map(state_of).map(|state| {
+        Value::from_iter([
+            ("threat", Value::from(state.threat)),
+            ("raiders", Value::from(state.raiders)),
+            ("second", Value::from(state.second)),
+        ])
+    });
+    let own = |entity: Entity| {
+        let saved = world.get::<Saved>(entity);
+        saved.is_some_and(|saved| saved.area() == Some(YARD))
+    };
+    let alive = |entity: Entity| !world.get::<Health>(entity).is_some_and(Health::is_dead);
+    let tagged = |tag: &str| {
+        let all = world.query::<(Entity, &Tags)>();
+        all.filter(|(entity, tags)| tags.has(tag) && own(*entity) && alive(*entity))
+            .count()
+    };
+    let salvage = world.query::<(Entity, &Pickup)>();
+    let salvage = salvage.filter(|(entity, _)| own(*entity)).count();
+    Ok([
+        ("room", seed.map_or(Value::Null, |_| Value::from(YARD))),
+        (
+            "day",
+            seed.map_or(Value::Null, |seed| Value::from(day_of(seed))),
+        ),
+        ("state", state.unwrap_or(Value::Null)),
+        ("foes", Value::from(tagged("team.foe"))),
+        ("remains", Value::from(tagged("remains"))),
+        ("salvage", Value::from(salvage)),
+    ]
+    .into_iter()
+    .collect())
 }
 
 /// Takes the first entry `is` holds for out of `list`.

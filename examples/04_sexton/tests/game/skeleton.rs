@@ -4,16 +4,24 @@
 use std::path::Path;
 
 use example_04_sexton::features::sexton::MOVE_TO;
+use example_04_sexton::features::site::state_of;
 use example_04_sexton::features::town::{TOWN, Town, floors_check};
-use example_04_sexton::features::trip::SITE;
+use example_04_sexton::features::trip::{SITE, YARD};
 use example_04_sexton::game;
 use tungsten::core::assets::manifest::ResolvedManifest;
 use tungsten::core::assets::room::RoomRegistry;
-use tungsten::core::{ActionMap, Binding, Floors, MouseButton, Orientation, UserFolder, Vec2};
-use tungsten::kit::Navigator;
+use tungsten::core::save::{Saved, Value};
+use tungsten::core::{
+    ActionMap, Binding, Entity, Floors, MouseButton, Orientation, UserFolder, Vec2,
+};
+use tungsten::kit::sim::add_delta;
+use tungsten::kit::{Health, Navigator, Pickup, Tags};
 use tungsten::testing::UiHarness;
 
-use super::{at, click_ground, config, harness, player_entity, room, start, step_until};
+use super::{
+    at, click_ground, config, harness, player_entity, probe, room, start, stat, step_until,
+    to_site, value,
+};
 
 /// The Sexton's navigator.
 fn navigator(harness: &UiHarness) -> &Navigator {
@@ -254,4 +262,83 @@ fn a_click_walks_the_sexton_there_and_wasd_takes_over() {
     let still = at(&harness);
     harness.step(30);
     assert_eq!(at(&harness), still, "the click's goal is dropped");
+}
+
+/// The script's probes read the run: the `sexton` probe his health, his
+/// fuels and the last press that did nothing, the `site` probe the day's
+/// site and a live count of what its area holds.
+#[test]
+fn the_probes_read_the_sortie() {
+    let mut harness = harness();
+    start(&mut harness);
+    let sexton = player_entity(&harness);
+    let read = |harness: &UiHarness, name: &str| probe(harness, name, Value::Null);
+    let number = |value: &Value| value.as_f64().expect("a number");
+    let his = read(&harness, "sexton");
+    for fuel in ["supply", "faith", "corruption"] {
+        let held = value(&harness, sexton, fuel);
+        assert!((number(&his["fuels"][fuel]) - held).abs() < 1e-9, "{fuel}");
+    }
+    let flesh = f64::from(stat(&harness, "stamina"));
+    assert!((number(&his["fuels"]["stamina"]) - flesh).abs() < 1e-9);
+    let health = harness.world().get::<Health>(sexton).expect("his health");
+    assert_eq!(number(&his["health"]), f64::from(health.current()));
+    assert_eq!(his["carrying"], Value::from(false));
+    assert!(his["refused"].is_null(), "{}", his["refused"]);
+    let site = read(&harness, "site");
+    assert!(site["room"].is_null() && site["day"].is_null() && site["state"].is_null());
+    assert_eq!(
+        (number(&site["foes"]), number(&site["remains"])),
+        (0.0, 0.0)
+    );
+
+    // A press of the gun at no supply: what refused, and why.
+    assert!(add_delta(harness.world_mut(), sexton, "supply", -6.0));
+    let ahead = at(&harness) + Vec2::new(64.0, 0.0);
+    let view = probe(
+        &harness,
+        "view",
+        Value::from_iter([("at", vec![ahead.x, ahead.y])]),
+    );
+    let axis = |i: usize| number(&view["screen"][i]) as f32;
+    harness.harness_mut().set_cursor(axis(0), axis(1));
+    harness.harness_mut().press_action("skill_gun");
+    harness.step(1);
+    harness.harness_mut().release_action("skill_gun");
+    harness.step(1);
+    let refused = &read(&harness, "sexton")["refused"];
+    assert_eq!(refused["what"].as_str(), Some("gun"));
+    assert_eq!(refused["why"].as_str(), Some("no_cost"));
+
+    // At the site: its day, its state, and what lives in its area.
+    assert!(add_delta(harness.world_mut(), sexton, "supply", 6.0));
+    to_site(&mut harness);
+    let site = read(&harness, "site");
+    let world = harness.world();
+    let rooms = world.resource::<RoomRegistry>();
+    let state = state_of(rooms.generation(YARD).expect("the site").seed);
+    assert_eq!(site["room"].as_str(), Some(YARD));
+    assert_eq!(number(&site["day"]), 1.0);
+    assert_eq!(number(&site["state"]["threat"]), f64::from(state.threat));
+    assert_eq!(site["state"]["raiders"], Value::from(state.raiders));
+    assert_eq!(site["state"]["second"], Value::from(state.second));
+    let own = |entity: Entity| {
+        let saved = world.get::<Saved>(entity);
+        saved.is_some_and(|saved| saved.area() == Some(YARD))
+    };
+    let tagged = |tag: &str| {
+        let all = world.query::<(Entity, &Tags)>();
+        all.filter(|(entity, tags)| tags.has(tag) && own(*entity))
+            .count() as f64
+    };
+    let pickups = world.query::<(Entity, &Pickup)>();
+    let pickups = pickups.filter(|(entity, _)| own(*entity)).count() as f64;
+    let [gaunts, raiders, bodies] = state.counts();
+    assert_eq!(number(&site["foes"]), tagged("team.foe"));
+    assert_eq!(tagged("team.foe"), (gaunts + raiders) as f64);
+    assert_eq!(number(&site["remains"]), tagged("remains"));
+    assert_eq!(tagged("remains"), bodies as f64);
+    assert_eq!(number(&site["salvage"]), pickups);
+    assert!(pickups >= 1.0, "a cache at the least");
+    assert_eq!(read(&harness, "sexton")["room"].as_str(), Some(YARD));
 }

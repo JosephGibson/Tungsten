@@ -45,12 +45,14 @@ pub const DEPART: &str = "trip_depart";
 /// Adds [`systems::arrive`] to the frame's pre-update, after the driver's
 /// system, which sends the changes, [`systems::cross`] to the react
 /// phase, after the movers, and [`systems::depart`] to the frame's update,
-/// where a skip runs, as his sleep's does.
+/// where a skip runs, as his sleep's does; and the site's probe, the site
+/// being the trip's to make.
 pub struct TripPlugin;
 
 impl Plugin for TripPlugin {
-    fn build(&self, schedule: &mut Schedule, _: &mut World) {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
+        site::add_probe(world);
         let mut changes = EventCursor::<AreaChanged>::new();
         let arrive = system(ARRIVE, move |world: &mut World| {
             systems::arrive(world, &mut changes);
