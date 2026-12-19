@@ -4,7 +4,7 @@
 //! check` sweeps as the raw seeds 0 to 15.
 
 use example_04_sexton::features::site::{
-    BLOCK, GENERATOR, KINDS, LOCAL, OBJECTS_FROM, RAIDERS_FROM, day_of, state_of,
+    BLOCK, CACHE, GENERATOR, KINDS, LOCAL, OBJECTS_FROM, RAIDERS_FROM, day_of, state_of,
 };
 use example_04_sexton::features::trip::YARD;
 use tungsten::core::assets::room::{Room, RoomRegistry};
@@ -116,9 +116,12 @@ fn sixteen_states_lay_their_objects_clear_of_the_walls() {
         let room = room_of(&harness, &format!("{prefix}_{LOCAL}"));
         let state = state_of(seed);
         assert_eq!(counts(room), state.counts(), "seed {seed}");
+        let caches = room.objects.iter().filter(|object| object.prefab == CACHE);
+        let caches = caches.count();
+        assert!((1..=2).contains(&caches), "seed {seed}: {caches} caches");
         assert_eq!(
             room.objects.len(),
-            state.counts().iter().sum::<usize>(),
+            state.counts().iter().sum::<usize>() + caches,
             "seed {seed}: no exemplar stays"
         );
         let solid = |layers: &[String]| layers.iter().any(|layer| layer == "solid");

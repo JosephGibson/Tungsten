@@ -96,6 +96,8 @@ fn the_manifest_loads_every_data_file() {
         "raider",
         "raider_slug",
         "slug",
+        "remains",
+        "salvage",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -114,6 +116,7 @@ fn the_manifest_loads_every_data_file() {
         ),
         ("acts", &["heresy"]),
         ("cue_rules", &["skills"]),
+        ("loot_tables", &["raider_drops", "gaunt_drops"]),
         ("patterns", &["stalk", "lunge", "skirmish"]),
         (
             "effects",
@@ -131,6 +134,7 @@ fn the_manifest_loads_every_data_file() {
                 "wound",
                 "mend",
                 "taint",
+                "salvaged",
             ],
         ),
         ("schedules", &["townsfolk"]),

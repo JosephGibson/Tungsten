@@ -31,6 +31,8 @@ pub struct Parish {
     pub forbidden: Forbidden,
     /// What the road to the site costs.
     pub trip: TripCost,
+    /// What a body laid in the chapel gives.
+    pub render: Render,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -133,6 +135,13 @@ pub struct Forbidden {
 pub struct TripCost {
     pub hours: f64,
     pub supply: f64,
+}
+
+/// What a body laid in the chapel gives: `tallow` of the engine's tallow.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Render {
+    pub tallow: f64,
 }
 
 /// What a starving body pays: while a holder with `Health` holds band

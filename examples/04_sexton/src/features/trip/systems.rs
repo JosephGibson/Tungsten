@@ -8,7 +8,7 @@ use tungsten::kit::{Health, TravelError, Used};
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place};
 use crate::features::skills::{Refusal, Why};
 use crate::features::town::Town;
-use crate::features::{hud, parish, sexton, site};
+use crate::features::{dead, hud, parish, sexton, site};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -69,7 +69,7 @@ pub fn cross(world: &mut World) {
         return;
     };
     if standing.is_none() {
-        trip.asked = false;
+        (trip.asked, trip.leaving) = (false, false);
     }
     trip.want = standing.filter(|_| !trip.asked);
 }
@@ -168,6 +168,12 @@ pub fn depart(world: &mut World) {
             answer(world);
             return;
         }
+    }
+    world.resource_mut::<Trip>().leaving = true;
+    // His dead: the town's stay in town, the site's come home as its own.
+    match leg {
+        Leg::Out => dead::set_down(world, sexton),
+        Leg::Back => dead::bring_home(world, sexton),
     }
     if until > now
         && let Err(err) = tungsten::sim::skip(world, until, &[])

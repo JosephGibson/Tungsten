@@ -395,6 +395,9 @@
     },
     "slug": {
       "path": "prefabs/slug.json"
+    },
+    "salvage": {
+      "path": "prefabs/salvage.json"
     }
   },
   "tilesets": {
@@ -505,6 +508,9 @@
       },
       "taint": {
         "path": "data/effects/taint.json"
+      },
+      "salvaged": {
+        "path": "data/effects/salvaged.json"
       }
     },
     "schedules": {
@@ -592,6 +598,14 @@
       },
       "skirmish": {
         "path": "data/patterns/skirmish.json"
+      }
+    },
+    "loot_tables": {
+      "raider_drops": {
+        "path": "data/loot_tables/raider_drops.json"
+      },
+      "gaunt_drops": {
+        "path": "data/loot_tables/gaunt_drops.json"
       }
     }
   },

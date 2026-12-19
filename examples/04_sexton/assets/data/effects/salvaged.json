@@ -1,0 +1,4 @@
+{
+  "duration": 0,
+  "restore": { "stat": "supply", "amount": 2, "max": "supply_cap" }
+}

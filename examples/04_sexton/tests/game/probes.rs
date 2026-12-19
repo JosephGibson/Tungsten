@@ -4,8 +4,11 @@
 //! under the view and home from the site (SX13), and a townsperson taking
 //! the meet advert the Sexton carries (SX28). A probe that fails on the
 //! engine's behaviour stays here ignored, its fallback named, as the
-//! roadmap's forced-change log records it.
+//! roadmap's forced-change log records it; the carry home holds on the
+//! game's own way through the leave (`dead::bring_home`).
 
+use example_04_sexton::features::dead;
+use example_04_sexton::features::sexton::INTERACT;
 use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::{SITE, YARD, live_place};
 use tungsten::areas;
@@ -18,8 +21,8 @@ use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Facing, Hold, Mind, Navigator, SmartObject, carried_by, carry, meeting_of};
 
 use super::{
-    app, at, centre, harness, harness_of, home, live, player_entity, quiet_site, room, start,
-    step_until, time_at, to_site,
+    app, at, centre, find_named, harness, harness_of, home, live, player_entity, quiet_site, room,
+    start, step_until, time_at, to_site,
 };
 
 /// The hold the carry probes use: beside him and a little up the ground,
@@ -223,24 +226,44 @@ fn the_sexton_carries_the_dead_under_the_view() {
     }
 }
 
-/// SX13: the site's remains, owned by the site, carried through its exit's
-/// leave, is live in town after the change, held beside him.
+/// SX13: a press lifts the site's remains, owned by the site; through its
+/// exit's leave a remains of the town's is live in town, held beside him,
+/// and back at the site that day the one he lifted is not there.
 #[test]
-#[ignore = "probe: the leave unloads the site, and with it the remains the site owns, held or not; game Rust takes the carried body out of the site before the leave and holds it in town, Step 4"]
 fn the_dead_he_carries_from_the_site_reach_town() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
     quiet_site(&mut harness);
     let sexton = player_entity(&harness);
-    let remains = named(harness.world(), &format!("{YARD}.remains"));
+    let name = format!("{YARD}.remains");
+    let remains = named(harness.world(), &name);
     assert_eq!(area(harness.world(), remains).as_deref(), Some(YARD));
-    assert!(carry(harness.world_mut(), sexton, remains, Hold::new(HOLD)));
+    let beside = point(harness.world(), remains) - Vec2::new(20.0, 0.0);
+    teleport(harness.world_mut(), sexton, beside);
+    harness.step(2);
+    harness.tap_action(INTERACT);
+    harness.step(3);
+    assert_eq!(carried_by(harness.world(), sexton), Some(remains), "lifted");
+    let Some(PlaceShape::Point(entry)) = live_place(harness.world(), YARD, "entry") else {
+        panic!("the site is live, its entry a point");
+    };
+    teleport(harness.world_mut(), sexton, entry);
+    harness.step(2);
     home(&mut harness);
     let world = harness.world();
-    assert!(world.is_alive(remains), "the remains reach town");
-    assert_eq!(carried_by(world, sexton), Some(remains), "still held");
-    assert!(point(world, remains).distance(point(world, sexton)) < 20.0);
+    let held = carried_by(world, sexton).expect("a body in his hold");
+    assert!(dead::is_remains(world, held), "the remains reach town");
+    assert!(point(world, held).distance(point(world, sexton)) < 20.0);
+    assert_eq!(area(world, held).as_deref(), Some(TOWN), "the town's");
+    assert!(!world.is_alive(remains), "the site's own is gone");
+    // Laid by the gate, and out again: the site holds it no more.
+    harness.tap_action(INTERACT);
+    harness.step(3);
+    assert_eq!(carried_by(harness.world(), sexton), None, "laid down");
+    assert!(harness.world().is_alive(held));
+    to_site(&mut harness);
+    assert!(find_named(harness.world(), &name).is_none());
 }
 
 /// SX28: at 20:30, the leisure hours, a person with its needs topped up

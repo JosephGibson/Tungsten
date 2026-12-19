@@ -1,0 +1,8 @@
+{
+  "sprite": { "asset_id": "salvage" },
+  "components": {
+    "pickup": { "shape": { "circle": 8 }, "filter": { "all": ["team.player"] } },
+    "cues": { "picked_up": [{ "effect": { "id": "salvaged", "target": "other" } }] },
+    "depth_sort": {}
+  }
+}

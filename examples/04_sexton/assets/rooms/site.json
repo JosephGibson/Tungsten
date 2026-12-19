@@ -22,7 +22,8 @@
   "objects": [
     { "id": "remains", "prefab": "remains", "at": [9.5, 12] },
     { "id": "gaunt", "prefab": "gaunt", "at": [16.5, 6.5] },
-    { "id": "raider", "prefab": "raider", "at": [18.5, 18.5] }
+    { "id": "raider", "prefab": "raider", "at": [18.5, 18.5] },
+    { "id": "salvage", "prefab": "salvage", "at": [18.5, 6.5] }
   ],
   "places": [
     { "id": "entry", "point": [5.5, 12] },

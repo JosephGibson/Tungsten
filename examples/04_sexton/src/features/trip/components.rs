@@ -25,6 +25,9 @@ pub struct Trip {
     /// Whether that place has had its answer, a departure or a refusal:
     /// it asks nothing more until he has left it.
     pub asked: bool,
+    /// Whether the answer was a leg the driver took: he is on the road
+    /// until he stands outside the place.
+    pub leaving: bool,
 }
 
 impl Trip {

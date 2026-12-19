@@ -1,6 +1,9 @@
 {
+  "sprite": { "asset_id": "remains" },
   "components": {
+    "tags": ["remains"],
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 6 } },
+    "interactable": { "verb": "Lift", "who": { "all": ["team.player"] } },
     "depth_sort": {}
   }
 }

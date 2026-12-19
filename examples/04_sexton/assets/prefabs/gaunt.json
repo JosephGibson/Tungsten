@@ -9,6 +9,7 @@
     "hurtbox": { "shape": { "circle": 8 } },
     "hitbox": { "shape": { "circle": 14 }, "damage": { "claw": 1 }, "filter": { "all": ["team.player"] }, "window": 0.1 },
     "abilities": ["claw"],
+    "cues": { "killed": [{ "roll": "gaunt_drops" }] },
     "pattern": { "pattern": "stalk" },
     "mind": { "mind": "gaunt" }
   }

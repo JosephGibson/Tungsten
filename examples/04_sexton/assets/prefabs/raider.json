@@ -8,6 +8,9 @@
     "health": { "max": 2, "despawn_on_death": 0.4 },
     "hurtbox": { "shape": { "circle": 8 } },
     "abilities": ["raider_shot"],
+    "cues": {
+      "killed": [{ "prefab": "remains" }, { "roll": { "table": "raider_drops", "offset": [0, 16] } }]
+    },
     "pattern": { "pattern": "skirmish" },
     "mind": { "mind": "raider" },
     "relations": {},

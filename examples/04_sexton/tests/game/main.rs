@@ -8,12 +8,14 @@
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
 //! gaunts and raiders, `harm` his wounds, his death and his hunger,
 //! `skills` his four skills and why one refuses, `site` the generated
-//! site, its day and its state, `fit`
+//! site, its day and its state, `dead` salvage and the bodies he lifts,
+//! carries home and lays in the chapel, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
 mod boot;
 mod clock;
+mod dead;
 mod engine;
 mod fit;
 mod foes;

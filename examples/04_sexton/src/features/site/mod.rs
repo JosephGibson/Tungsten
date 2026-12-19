@@ -2,7 +2,8 @@
 //! listed room [`SITE`], its template, by the generator [`GENERATOR`]. The
 //! template keeps the ground, the walls, the `entry` and the `exit`, and
 //! holds one exemplar of each thing the generator lays, since a room's
-//! entries are copies: a 2 × 2 wall block, a gaunt, a raider, a remains.
+//! entries are copies: a 2 × 2 wall block, a gaunt, a raider, a remains
+//! and a salvage cache.
 //!
 //! A generator is given its seed and nothing else, and a save keeps the
 //! seed alone, so the region's state reaches it packed in the seed: a gap
@@ -12,9 +13,10 @@
 //! day, the day he reaches it: [`prepare`] keeps that day's and replaces
 //! another's, and the game holds no seed of its own.
 
-use tungsten::core::World;
 use tungsten::core::assets::room::RoomRegistry;
 use tungsten::core::assets::{Generate, RoomGenerator};
+use tungsten::core::save::Saved;
+use tungsten::core::{Entity, World};
 use tungsten::kit::keyed_draw;
 use tungsten::kit::sim::SimClock;
 
@@ -31,10 +33,12 @@ pub const LOCAL: &str = "yard";
 const SITE_KEY: u64 = 0x5349_5445;
 const STATE_KEY: u64 = 0x5354_4154;
 
-/// The template's exemplars: the wall block, a shape, and each kind of
-/// object, in the order the generator lays them.
+/// The template's exemplars: the wall block, a shape, each kind of object
+/// the state counts, in the order the generator lays them, and the
+/// salvage cache, one or two by the seed's own draw, laid last.
 pub const BLOCK: &str = "block";
 pub const KINDS: [&str; 3] = ["gaunt", "raider", "remains"];
+pub const CACHE: &str = "salvage";
 
 /// The first column a block's corner takes, east of column 8, and the
 /// first an object stands in: 272 px or more from the `entry`, beyond a
@@ -135,6 +139,16 @@ pub fn remove(world: &mut World) {
     if rooms.is_none_or(|rooms| rooms.room(YARD).is_none()) {
         return;
     }
+    // What a kill left there is saved in the yard's area under no name,
+    // which a room's despawn leaves.
+    let left: Vec<Entity> = world
+        .query::<(Entity, &Saved)>()
+        .filter(|(_, saved)| saved.area() == Some(YARD))
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in left {
+        world.despawn(entity);
+    }
     let gone = world.despawn_room(YARD).map(drop);
     if let Err(err) = gone.and_then(|()| world.remove_room(YARD).map(drop)) {
         log::warn!("The site `{YARD}` stays: {err}");
@@ -149,7 +163,8 @@ fn take<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool) -> Option<T> {
 
 /// The site's generator, version 1: the template less its exemplars, three
 /// to six blocks a cell or more apart and off the walls, then the state's
-/// gaunts, raiders and remains on free cells, no two beside each other.
+/// gaunts, raiders and remains and one or two salvage caches on free
+/// cells, no two beside each other.
 pub struct Site;
 
 impl RoomGenerator for Site {
@@ -164,7 +179,7 @@ impl RoomGenerator for Site {
         let block = take(&mut room.shapes, |shape| shape.id == BLOCK)
             .ok_or_else(|| format!("template `{SITE}` holds no shape `{BLOCK}`"))?;
         let mut exemplars = Vec::new();
-        for kind in KINDS {
+        for kind in KINDS.into_iter().chain([CACHE]) {
             let exemplar = take(&mut room.objects, |object| object.id == kind)
                 .ok_or_else(|| format!("template `{SITE}` holds no object `{kind}`"))?;
             exemplars.push(exemplar);
@@ -200,7 +215,9 @@ impl RoomGenerator for Site {
             .flat_map(|x| (1..height.saturating_sub(1)).map(move |y| [x, y]))
             .filter(|&[x, y]| !LANE.contains(&y) && !walled(x, y))
             .collect();
-        for ((kind, exemplar), count) in KINDS.into_iter().zip(&exemplars).zip(counts) {
+        let kinds = KINDS.into_iter().chain([CACHE]).zip(&exemplars);
+        for (n, (kind, exemplar)) in kinds.enumerate() {
+            let count = counts.get(n).copied().unwrap_or_else(|| 1 + pick(2));
             let from = if kind == "raider" {
                 RAIDERS_FROM
             } else {

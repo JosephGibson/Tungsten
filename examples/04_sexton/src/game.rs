@@ -8,6 +8,7 @@ use tungsten::kit::KitPlugins;
 use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
+use crate::features::dead::DeadPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
 use crate::features::parish::ParishPlugin;
@@ -58,6 +59,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(TripPlugin);
     app.register_generator(site::GENERATOR, site::Site);
     app.add_plugin(HarmPlugin);
+    app.add_plugin(DeadPlugin);
     app.add_plugin(SkillsPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
