@@ -641,6 +641,22 @@
       "gaunt_drops": {
         "path": "data/loot_tables/gaunt_drops.json"
       }
+    },
+    "storytellers": {
+      "spiral": {
+        "path": "data/storytellers/spiral.json"
+      }
+    },
+    "world_cues": {
+      "spiral_edict": {
+        "path": "data/world_cues/spiral_edict.json"
+      },
+      "spiral_dread": {
+        "path": "data/world_cues/spiral_dread.json"
+      },
+      "spiral_spoil": {
+        "path": "data/world_cues/spiral_spoil.json"
+      }
     }
   },
   "ui_themes": {

@@ -9,7 +9,7 @@ use tungsten::kit::sim::{SimClock, Skipped};
 use tungsten::kit::{SmartObject, release_place, reservation_of, use_advert};
 
 use super::entity;
-use crate::features::parish;
+use crate::features::{parish, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -78,7 +78,7 @@ pub fn sleep(world: &mut World) {
         log::warn!("his cot refused the night's sleep: {refused:?}");
         return;
     }
-    let slept = tungsten::sim::skip(world, wake.min(end), &[sexton]);
+    let slept = spiral::pass(world, wake.min(end), &[sexton]);
     release_place(world, sexton);
     match slept {
         Ok(skipped) => {

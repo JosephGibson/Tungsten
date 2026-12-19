@@ -8,6 +8,7 @@
 
 use example_04_sexton::features::sexton::{self, NAME};
 use example_04_sexton::features::skills::{Refusal, Why};
+use example_04_sexton::features::spiral;
 use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::{SITES_AT, Trip, YARD};
 use example_04_sexton::save::{self, SaveGame};
@@ -16,13 +17,13 @@ use tungsten::areas::Areas;
 use tungsten::core::assets::room::RoomRegistry;
 use tungsten::core::save::{SaveId, Saved};
 use tungsten::core::{Entity, Floors, Vec2, With, World, floor_of};
-use tungsten::kit::sim::add_delta;
-use tungsten::kit::{Hit, Tags, Used, kill};
+use tungsten::kit::sim::{Storyteller, add_delta};
+use tungsten::kit::{Flags, Hit, Tags, Used, kill};
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, centre, find_named, harness, home, live, player_entity, quiet_site, room, sim_clock,
-    skip_to, start, start_with, step_until, time_at, to_site, value,
+    at, centre, district, find_named, harness, home, keep, live, player_entity, quiet_site, room,
+    set_value, sim_clock, skip_to, start, start_with, step_until, time_at, to_site, value,
 };
 
 /// The town's people, alive.
@@ -167,9 +168,14 @@ fn refusal(harness: &UiHarness) -> Option<(String, String, Why)> {
 
 #[test]
 fn the_trip_moves_the_clock_and_the_supply_by_its_cost() {
+    // A day on, the storyteller's points banked, and the district dark
+    // enough for its edict: a firing is due on the road.
     let mut harness = harness();
     start(&mut harness);
-    skip_to(&mut harness, 1, 8.0);
+    skip_to(&mut harness, 2, 8.0);
+    keep(&mut harness);
+    let district = district(&harness);
+    set_value(&mut harness, district, "discord", 0.21);
     let sexton = player_entity(&harness);
     let supply = |harness: &UiHarness| value(harness, sexton, "supply");
     assert!((supply(&harness) - 6.0).abs() < 1e-6);
@@ -185,6 +191,15 @@ fn the_trip_moves_the_clock_and_the_supply_by_its_cost() {
     to_site(&mut harness);
     let out = hours_since(&harness, left);
     assert!((2.0..2.3).contains(&out), "{out} hours out");
+    let teller = harness.world().resource::<Storyteller>();
+    let fired: Vec<(u64, &str)> = teller
+        .log()
+        .map(|fired| (fired.at(), fired.event()))
+        .collect();
+    assert_eq!(fired.len(), 1, "{fired:?}");
+    let road = left..left + 2 * (time_at(&harness, 1, 8.0) - time_at(&harness, 1, 7.0));
+    assert!(fired[0].1 == spiral::EDICT_PIT && road.contains(&fired[0].0));
+    assert!(harness.world().resource::<Flags>().has(spiral::EDICT));
     assert!(
         (supply(&harness) - 4.0).abs() < 1e-6,
         "{}",

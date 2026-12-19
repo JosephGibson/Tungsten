@@ -154,7 +154,9 @@ pub struct Render {
 /// The dawn reckoning: at each day's `dawn` hour the district's discord
 /// takes `silent` for each hour the engine has stood silent since the
 /// last and `turned` for each turned body standing. The night, in which
-/// a silent engine leaves the lamps dark, runs from `dusk` to `dawn`.
+/// a silent engine leaves the lamps dark, runs from `dusk` to `dawn`. And
+/// what the spiral's storyteller takes: `dread` of every body's mood,
+/// `spoil` of the engine's tallow.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reckon {
@@ -162,6 +164,8 @@ pub struct Reckon {
     pub dusk: f64,
     pub silent: f64,
     pub turned: f64,
+    pub dread: f64,
+    pub spoil: f64,
 }
 
 /// The blight's picture: the town's ground cells that carry it are

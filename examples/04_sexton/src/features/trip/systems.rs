@@ -8,7 +8,7 @@ use tungsten::kit::{Health, TravelError, Used};
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place};
 use crate::features::skills::{Refusal, Why};
 use crate::features::town::Town;
-use crate::features::{annals, dead, hud, parish, sexton, site};
+use crate::features::{annals, dead, hud, parish, sexton, site, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -179,7 +179,7 @@ pub fn depart(world: &mut World) {
         Leg::Back => dead::bring_home(world, sexton),
     }
     if until > now
-        && let Err(err) = tungsten::sim::skip(world, until, &[])
+        && let Err(err) = spiral::pass(world, until, &[])
     {
         log::warn!("The road's hours were not skipped: {err:?}");
     }

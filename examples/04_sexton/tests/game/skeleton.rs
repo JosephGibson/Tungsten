@@ -155,6 +155,11 @@ fn the_manifest_loads_every_data_file() {
         ("schedules", &["townsfolk"]),
         ("minds", &["townsfolk", "gaunt", "raider"]),
         ("behaviours", &["use", "sit", "greet", "maul", "harry"]),
+        ("storytellers", &["spiral"]),
+        (
+            "world_cues",
+            &["spiral_edict", "spiral_dread", "spiral_spoil"],
+        ),
     ];
     assert_eq!(manifest.data.len(), kinds.len(), "every kind is listed");
     for (kind, ids) in kinds {

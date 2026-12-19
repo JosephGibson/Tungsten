@@ -9,6 +9,7 @@ use example_04_sexton::features::harm::LastHarm;
 use example_04_sexton::features::hud::systems::line;
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, vacancies};
+use example_04_sexton::features::spiral;
 use example_04_sexton::save;
 use example_04_sexton::shell::RunStart;
 use example_04_sexton::shell::game_over::GAME_OVER;
@@ -304,7 +305,7 @@ fn a_turn_slept_through_is_answered_at_waking() {
     // skip, and nothing answers it there.
     let from = sim_clock(&harness).now();
     let until = from + 6 * (time_at(&harness, 1, 8.0) - time_at(&harness, 1, 7.0));
-    let slept = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+    let slept = spiral::pass(harness.world_mut(), until, &[]).expect("the skip runs");
     assert_eq!(slept.reached, until);
     assert_eq!(saved_as(&harness, id, "team.town"), Some(cook));
     assert_eq!(saved_as(&harness, id, "team.turned"), None);

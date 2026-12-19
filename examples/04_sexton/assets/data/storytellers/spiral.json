@@ -1,0 +1,34 @@
+{
+  "every": 1,
+  "points": { "per_day": 12 },
+  "events": [
+    {
+      "id": "edict_pit",
+      "cost": 8,
+      "after": 1,
+      "when": {
+        "all": [
+          { "space": { "stat": "discord", "min": 0.2, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.pit", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "dread",
+      "cost": 10,
+      "cooldown": 2,
+      "when": {
+        "all": [{ "phase": "night" }, { "space": { "stat": "discord", "min": 0.3, "tag": "district" } }]
+      },
+      "cue": "spiral_dread"
+    },
+    {
+      "id": "spoil",
+      "cost": 12,
+      "cooldown": 3,
+      "when": { "space": { "stat": "discord", "min": 0.4, "tag": "district" } },
+      "cue": "spiral_spoil"
+    }
+  ]
+}

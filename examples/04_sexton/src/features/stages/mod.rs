@@ -32,7 +32,7 @@ pub use components::{Silent, Stages};
 
 use crate::features::annals::{self, Cause, Draft, Kind, Subject};
 use crate::features::people::{self, Townsperson};
-use crate::features::spiral::CORRUPTION;
+use crate::features::spiral::{CORRUPTION, ENACT};
 use crate::features::{parish, sexton};
 
 /// The name a save holds [`Stages`] under.
@@ -66,7 +66,9 @@ pub const STOKER: &str = "stoker";
 
 /// Registers [`Stages`] as a saved resource and adds [`answer`] to the
 /// tick phase after the sim's pass, whose crossings it reads in the step
-/// that sends them.
+/// that sends them, and before the spiral's firings are enacted: a band
+/// one of those enters by its delta is answered by its crossing, at the
+/// next step, and not found held here with its cause unsaid.
 pub struct StagesPlugin;
 
 impl Plugin for StagesPlugin {
@@ -80,7 +82,7 @@ impl Plugin for StagesPlugin {
         });
         schedule.add(
             Phase::Tick.stage(),
-            Phase::Tick.join(answer).after(SIM_PASS),
+            Phase::Tick.join(answer).after(SIM_PASS).before(ENACT),
         );
     }
 }

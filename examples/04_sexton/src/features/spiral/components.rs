@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The dawn reckoning's state, saved with the run: the last dawn it
-/// closed and what that dawn added.
+/// The spiral's state, saved with the run: the last dawn the reckoning
+/// closed, what that dawn added and the storyteller's last firing
+/// enacted.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spiral {
@@ -12,6 +13,10 @@ pub struct Spiral {
     pub reckoned: Option<u64>,
     /// What the last dawn added.
     pub last: Option<Reckoning>,
+    /// The check's world time of the storyteller's last firing enacted: a
+    /// check fires one event at most, so a later firing is a later time.
+    #[serde(default)]
+    pub handled: Option<u64>,
 }
 
 /// One dawn's reckoning: the day it opened, counted from 1, the hours

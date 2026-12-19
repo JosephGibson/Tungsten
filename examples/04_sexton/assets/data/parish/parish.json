@@ -35,12 +35,12 @@
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
   "trip": { "hours": 2, "supply": 2 },
   "render": { "tallow": 3 },
-  "spiral": { "dawn": 6, "dusk": 19, "silent": 0.01, "turned": 0.03 },
-    "blight": { "from": 0.15, "cells": 120, "lamp": 160 },
-    "stages": {
-      "marks": [215, 170, 200, 255],
-      "fuels": { "food": 1, "rest": 1, "supply": 0, "faith": 0 }
-    },
+  "spiral": { "dawn": 6, "dusk": 19, "silent": 0.01, "turned": 0.03, "dread": 0.2, "spoil": 3 },
+  "blight": { "from": 0.15, "cells": 120, "lamp": 160 },
+  "stages": {
+    "marks": [215, 170, 200, 255],
+    "fuels": { "food": 1, "rest": 1, "supply": 0, "faith": 0 }
+  },
   "hud": {
     "rows": [
       { "kind": "health", "label": "Health" },
@@ -88,12 +88,16 @@
       "subject.engine": "the engine",
       "subject.lamps": "the lamps",
       "subject.someone": "someone",
+      "subject.law": "the law",
       "cause.delta": "a sudden turn",
       "cause.motion": "the hours",
       "cause.effect": "a passing ill",
       "cause.road": "the road",
       "cause.burned_out": "its tallow burned out",
       "cause.stokers_short": "stokers short",
+      "cause.discord": "the district's discord",
+      "cause.dread": "the night's dread",
+      "cause.spoil": "the tallow turned",
       "event.corruption.0": "hears whispers",
       "event.corruption.1": "bears the marks",
       "event.corruption.2": "has turned",
@@ -104,6 +108,7 @@
       "event.supply.0": "is out of supply",
       "event.faith.0": "has no faith left",
       "event.death": "died",
+      "event.edict.pit": "forbade the rite",
       "harm.corruption": "corruption",
       "need.starving": "starving",
       "need.spent": "spent",

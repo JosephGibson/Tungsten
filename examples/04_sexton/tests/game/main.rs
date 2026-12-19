@@ -11,8 +11,9 @@
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
 //! carries home and lays in the chapel, `annals` each bad event recorded
 //! once with its causes, `blight` the ground's blight, drawn and
-//! tainting, kept to the district and off the lamps, `district` the
-//! district's
+//! tainting, kept to the district and off the lamps, `director` the
+//! spiral's storyteller, its three events enacted at their firing slept
+//! or ticked, `district` the district's
 //! discord by the hour and the dawn's reckoning, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
@@ -23,6 +24,7 @@ mod blight;
 mod boot;
 mod clock;
 mod dead;
+mod director;
 mod district;
 mod engine;
 mod fit;
@@ -308,12 +310,17 @@ pub fn time_at(harness: &UiHarness, day: u32, hour: f64) -> u64 {
 /// read the hour.
 pub fn skip_to(harness: &mut UiHarness, day: u32, hour: f64) {
     let until = time_at(harness, day, hour);
-    let skipped = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+    pass_to(harness, until);
+    harness.step(1);
+}
+
+/// The game's skip to `until`, watching no one: it reaches it.
+pub fn pass_to(harness: &mut UiHarness, until: u64) {
+    let skipped = spiral::pass(harness.world_mut(), until, &[]).expect("the skip runs");
     assert_eq!(
         (skipped.reached, skipped.reason),
         (until, SkipReason::Until)
     );
-    harness.step(1);
 }
 
 /// Puts him at `object`'s advert `advert`'s first place, in his reach of
@@ -362,11 +369,7 @@ pub fn tagged(harness: &UiHarness, holder: Entity, tag: &str) -> bool {
 pub fn skip_hours(harness: &mut UiHarness, hours: f64) {
     let hour = (time_at(harness, 1, 8.0) - time_at(harness, 1, 7.0)) as f64;
     let until = sim_clock(harness).now() + (hours * hour).round() as u64;
-    let skipped = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
-    assert_eq!(
-        (skipped.reached, skipped.reason),
-        (until, SkipReason::Until)
-    );
+    pass_to(harness, until);
 }
 
 /// His plain `stat`, as his `Stats` read it.
