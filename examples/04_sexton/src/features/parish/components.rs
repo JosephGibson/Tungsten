@@ -27,17 +27,16 @@ pub struct Parish {
     pub hud: HudWords,
 }
 
-/// The HUD's words: a row for each of his needs, and the words its lines
-/// use, by what they name: `at`, `until`, `rising`, `falling` and
-/// `steady`; a band as `<stat>.<index>`; a cause by its effect's ID, its
-/// line's source, or `line:<stat>` for a line the stat declares. A name
-/// with no word shows as itself.
+/// The HUD's words: its rows in order, and the words its lines use, by
+/// what they name: `at`, `until`, `rising`, `falling` and `steady`; a
+/// band as `<stat>.<index>`; a cause by its effect's ID, its line's
+/// source, or `line:<stat>` for a line the stat declares; a tag that holds
+/// a plain stat's regain by its own name. A name with no word shows as
+/// itself.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HudWords {
-    pub food: HudRow,
-    pub rest: HudRow,
-    pub mood: HudRow,
+    pub rows: Vec<HudRow>,
     pub words: BTreeMap<String, String>,
 }
 
@@ -49,13 +48,53 @@ impl HudWords {
     }
 }
 
-/// One of the HUD's rows: its label, and the value its meter is full at,
-/// the stat's own maximum, which the kit gives a game no read of.
+/// One of the HUD's rows, by its `kind`: what its meter and its line
+/// read.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HudRow {
-    pub label: String,
-    pub max: f64,
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HudRow {
+    /// His health: `Health`'s current over its max, its line the last
+    /// harm.
+    Health { label: String },
+    /// A stat the sim moves by the world hour: its meter full at `max`,
+    /// the stat's own maximum, which the kit gives a game no read of, its
+    /// line the sim's record of its rate.
+    Sim {
+        stat: String,
+        label: String,
+        max: f64,
+    },
+    /// A plain stat, moved by the game second: its meter full at the
+    /// value of the stat `max` names, its line what the effect that
+    /// restores it gives a second, or the word of the tag that holds
+    /// that effect.
+    Plain {
+        stat: String,
+        label: String,
+        max: String,
+    },
+}
+
+impl HudRow {
+    /// The name [`HudRow::Health`]'s row goes by, as a stat's row goes by
+    /// its stat.
+    pub const HEALTH: &'static str = "health";
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Health { label } | Self::Sim { label, .. } | Self::Plain { label, .. } => label,
+        }
+    }
+
+    /// The stat it reads, [`HudRow::HEALTH`] for his health.
+    #[must_use]
+    pub fn stat(&self) -> &str {
+        match self {
+            Self::Health { .. } => Self::HEALTH,
+            Self::Sim { stat, .. } | Self::Plain { stat, .. } => stat,
+        }
+    }
 }
 
 /// The Sexton's night: the hours of the day, `from` to `to` past

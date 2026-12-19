@@ -2,12 +2,12 @@
 
 use tungsten::core::ui::UiTree;
 use tungsten::core::ui::widgets;
-use tungsten::core::{Entity, Time, World};
+use tungsten::core::{DataRegistry, Entity, Time, World};
 use tungsten::kit::sim::{InputRecord, RateRecord, SimClock, SimState, explain_rate};
-use tungsten::kit::{Effects, LineOutcome, LineRecord, Modifier};
+use tungsten::kit::{Effects, Health, LineOutcome, LineRecord, Modifier, Stats, Tags};
 
-use super::{EVERY, Hud, STATS};
-use crate::features::parish::{self, HudWords};
+use super::{EVERY, Hud};
+use crate::features::parish::{self, HudRow, HudWords};
 use crate::features::sexton;
 
 /// A row's line as [`line`] reads it.
@@ -144,54 +144,131 @@ pub fn line(world: &World, holder: Entity, stat: &str, max: f64) -> Option<Line>
     })
 }
 
+/// What holds or restores `holder`'s plain `stat`, full at its stat
+/// `max`'s value: the word of the tag that holds the effect restoring it,
+/// else what that effect gives a second (`+2.0/s`), else the `steady`
+/// word, as at its full. `None` while he does not carry the stat.
+#[must_use]
+pub fn regain(world: &World, holder: Entity, stat: &str, max: &str) -> Option<Line> {
+    let words = &parish::data(world)?.hud;
+    let data = world.get_resource::<DataRegistry>()?;
+    let stats = world.get::<Stats>(holder)?;
+    let level = f64::from(stats.get(stat)?);
+    let full = stats
+        .get(max)
+        .is_some_and(|max| level >= f64::from(max) - EDGE);
+    let instances = world.get::<Effects>(holder).into_iter();
+    let restoring = instances
+        .flat_map(Effects::instances)
+        .filter_map(|instance| instance.effect().resolve(data))
+        .find(|effect| effect.restore().is_some_and(|(to, ..)| to == stat));
+    let tags = world.get::<Tags>(holder);
+    let held = restoring.and_then(|effect| {
+        let by = effect.suppressed_by().iter();
+        by.map(String::as_str)
+            .find(|tag| tags.is_some_and(|tags| tags.has(tag)))
+    });
+    let a_second = restoring.filter(|_| !full).and_then(|effect| {
+        let (_, amount, _) = effect.restore()?;
+        Some(amount / effect.period()?)
+    });
+    let text = match (held, a_second) {
+        (Some(tag), _) => words.word(tag).to_owned(),
+        (None, Some(rate)) => format!("{rate:+.1}/s"),
+        (None, None) => words.word("steady").to_owned(),
+    };
+    Some(Line {
+        text,
+        low: held.is_some(),
+        pending: false,
+    })
+}
+
+/// `row`'s level over its full, 0 to 1: his health over its max, a sim
+/// stat's value at `now` over the row's `max`, a plain stat's over its
+/// `max` stat's. `None` for a stat `holder` does not carry, as on a save
+/// from before it.
+fn share(world: &World, holder: Entity, row: &HudRow, now: u64) -> Option<f32> {
+    let (level, full) = match row {
+        HudRow::Health { .. } => {
+            let health = world.get::<Health>(holder)?;
+            (f64::from(health.current()), f64::from(health.max()))
+        }
+        HudRow::Sim { stat, max, .. } => (world.get::<SimState>(holder)?.value(stat, now)?, *max),
+        HudRow::Plain { stat, max, .. } => {
+            let stats = world.get::<Stats>(holder)?;
+            (f64::from(stats.get(stat)?), f64::from(stats.get(max)?))
+        }
+    };
+    Some((level / full.max(f64::EPSILON)).clamp(0.0, 1.0) as f32)
+}
+
+/// `row`'s line: [`line`] for a sim stat, [`regain`] for a plain one,
+/// none yet for his health.
+fn read(world: &World, holder: Entity, row: &HudRow) -> Option<Line> {
+    match row {
+        HudRow::Health { .. } => None,
+        HudRow::Sim { stat, max, .. } => line(world, holder, stat, *max),
+        HudRow::Plain { stat, max, .. } => regain(world, holder, stat, max),
+    }
+}
+
 /// `hud_update`, each frame: each meter at his level over its row's
-/// `max`, in the danger colour while the stat holds a band, and every
-/// [`EVERY`] game seconds each line read again, a frame later while the
-/// sim has a change of his still to read. A stat he does not simulate, as
-/// on a save from before his needs, hides its row.
+/// full, in the danger colour while its line says the stat is held or
+/// holds a band, and every [`EVERY`] game seconds each line read again, a
+/// frame later while the sim has a change of his still to read. A row
+/// whose stat he does not carry, as on a save from before it, is hidden.
 pub fn update(world: &mut World) {
-    let (Some(mut hud), Some(sexton)) =
-        (world.get_resource::<Hud>().copied(), sexton::entity(world))
-    else {
+    let Some(sexton) = sexton::entity(world) else {
         return;
     };
-    let Some(clock) = world
+    let Some(now) = world
         .get_resource::<SimClock>()
         .filter(|clock| clock.started())
+        .map(SimClock::now)
     else {
         return;
     };
-    let now = clock.now();
-    let maxes = parish::data(world).map_or([1.0; 3], |parish| {
-        let hud = &parish.hud;
-        [hud.food.max, hud.rest.max, hud.mood.max]
-    });
-    let state = world.get::<SimState>(sexton);
-    let levels = STATS.map(|stat| state.and_then(|state| state.value(stat, now)));
-    hud.since += world.get_resource::<Time>().map_or(0.0, Time::game_delta);
-    let lines = (hud.since >= EVERY)
-        .then(|| std::array::from_fn(|i| line(world, sexton, STATS[i], maxes[i])))
-        .filter(|lines: &[Option<Line>; 3]| !lines.iter().flatten().any(|line| line.pending));
+    let delta = world.get_resource::<Time>().map_or(0.0, Time::game_delta);
+    let Some(hud) = world.get_resource_mut::<Hud>() else {
+        return;
+    };
+    hud.since += delta;
+    let due = hud.since >= EVERY;
+    // Out of the resource while the World is read, and back below.
+    let mut rows = std::mem::take(&mut hud.rows);
+    let kinds = parish::data(world).map_or(&[][..], |parish| &parish.hud.rows);
+    for (i, row) in rows.iter_mut().enumerate() {
+        let kind = kinds.get(i);
+        row.share = kind.and_then(|kind| share(world, sexton, kind, now));
+    }
+    let lines: Option<Vec<Option<Line>>> = due
+        .then(|| kinds.iter().map(|row| read(world, sexton, row)).collect())
+        .filter(|lines: &Vec<_>| !lines.iter().flatten().any(|line| line.pending));
     if let Some(lines) = &lines {
-        hud.since = 0.0;
-        for (low, line) in hud.low.iter_mut().zip(lines) {
-            *low = line.as_ref().is_some_and(|line| line.low);
+        for (row, line) in rows.iter_mut().zip(lines) {
+            row.low = line.as_ref().is_some_and(|line| line.low);
         }
     }
     let tree = world.resource_mut::<UiTree>();
     let colors = tree.theme().tokens.colors;
-    for (i, row) in hud.rows.iter().enumerate() {
-        widgets::show(tree, row.row, levels[i].is_some());
-        let Some(level) = levels[i] else {
+    for (i, row) in rows.iter().enumerate() {
+        for cell in [row.label, row.meter.track, row.line] {
+            widgets::show(tree, cell, row.share.is_some());
+        }
+        let Some(share) = row.share else {
             continue;
         };
-        let color = [colors.accent, colors.danger][usize::from(hud.low[i])];
-        let share = (level / maxes[i].max(f64::EPSILON)).clamp(0.0, 1.0);
-        row.meter.set(tree, share as f32, color);
-        if let Some(lines) = &lines {
-            let text = lines[i].as_ref().map_or("", |line| line.text.as_str());
+        let color = [colors.accent, colors.danger][usize::from(row.low)];
+        row.meter.set(tree, share, color);
+        if let Some(line) = lines.as_ref().and_then(|lines| lines.get(i)) {
+            let text = line.as_ref().map_or("", |line| line.text.as_str());
             tree.set_plain_text(row.line, text);
         }
     }
-    *world.resource_mut::<Hud>() = hud;
+    let hud = world.resource_mut::<Hud>();
+    hud.rows = rows;
+    if lines.is_some() {
+        hud.since = 0.0;
+    }
 }

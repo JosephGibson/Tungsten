@@ -5,7 +5,7 @@
 //! own data, `clock` the run's clock and the hour's light, `people` the
 //! roster and its day, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
-//! the HUD of his needs, `fit` every
+//! the HUD of his needs, `fuels` his four fuels, `fit` every
 //! screen at six windows and the scale extremes, `screens` the shell's
 //! screen files and `boot` the boot splash.
 
@@ -13,6 +13,7 @@ mod boot;
 mod clock;
 mod engine;
 mod fit;
+mod fuels;
 mod hud;
 mod night;
 mod people;

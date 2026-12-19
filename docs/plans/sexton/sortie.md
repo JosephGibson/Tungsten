@@ -1,6 +1,6 @@
-# The outside and the four fuels (`sexton` step 4) — draft
+# The outside and the four fuels (`sexton` step 4) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give the grey box its outside and its fuels (the roadmap's Step 4): supply, flesh, faith and corruption as the Sexton's stats, each on its own clock and on the HUD beside his health; four skills, one a fuel, fired by the game so a refusal carries its reason, the forbidden one raising his corruption and making its act; one demon kind and raiders as data, taking attack tokens and surround slots on him, their hits wounding his body by site while `Health` alone kills, his death at the shell's game over; one site from one generator, the region's state in its seed, the trip there and back costing world hours and supply, a save taken there loading there; salvage from the fallen as pickups, and a dead body lifted at the site, carried through the leave and laid in the chapel; the roadmap's four tests, `tungsten check` over the generator's seeds 0–15 and `scripts/sortie.json`.
 - **non-goals:**
   - Any engine, kit, template or tool change: no file under `crates/`, `templates/`, `tools/` or `api/` moves. A gap is a forced-change row, worked around in the game's Rust or left `open` for the step its row names.
@@ -264,5 +264,6 @@ No second round: round 1 changed data two steps write and one constant's name, a
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-19 | done | `cargo test --locked -p example-04-sexton` exit 0 (`43 passed; 0 failed; 1 ignored`); `LIST` of the five tests exit 0; the schema's `rg -q` exit 0; `CLI check` exit 0 (`tungsten check: no errors`); `day.json` exit 0 (`920 frames, 0 captures, 12 asserts: passed`); `walk.json` exit 0 (`660 frames, 0 captures, 4 asserts: passed`); `cargo fmt --all -- --check`, the game's clippy, `just check` (`7349 tests run: 7349 passed, 74 skipped`; pixel comparisons not run) and `just repo-check` (`0 error(s)`) exit 0 each. Starts: supply 6 of 12 at rate 0, faith 0.5 and +0.3 an hour by the hymn, corruption 0, stamina 10 of 10 at +2.0 a second, schema 7. Differs from §2.1: a row is typed by its `kind` (`health` takes a label alone, `sim` a number as `max`, `plain` a stat's name), and the HUD is a grid of label, meter and line, since eight of the old rows stood 776 units in the 411-unit window at text 200 % (`fit::every_screen_fits_at_the_scale_extremes`); it ends at 404 of 411 and 720 of 731, so a line stays under 28 characters. `tests/game/skeleton.rs`'s data lists gained the new stats file and effect. `/code-review medium`: no findings | `target/sexton/sortie/s1-{check,day,walk,long}.log` |
 
 ## Follow-ups

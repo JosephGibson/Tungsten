@@ -24,8 +24,20 @@
       "rest_rate": -0.035,
       "mood": 0.5,
       "mood_target": 0.5,
-      "heard": 0
+      "heard": 0,
+      "supply": 6,
+      "supply_rate": 0,
+      "supply_cap": 12,
+      "faith": 0.5,
+      "faith_rate": 0,
+      "faith_cap": 1,
+      "corruption": 0,
+      "corruption_rate": 0,
+      "corruption_cap": 1,
+      "stamina": 10,
+      "max_stamina": 10
     },
+    "effects": ["stamina_regen"],
     "sim": {},
     "body": { "plan": "humanoid" },
     "smart_object": {

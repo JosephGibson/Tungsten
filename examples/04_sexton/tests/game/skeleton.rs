@@ -93,7 +93,7 @@ fn the_manifest_loads_every_data_file() {
         ("body_plans", &["humanoid"]),
         ("calendar", &["parish"]),
         ("parish", &["parish"]),
-        ("stats", &["needs", "engine"]),
+        ("stats", &["needs", "engine", "fuels"]),
         ("curves", &["hunger", "tiredness"]),
         (
             "effects",
@@ -107,6 +107,7 @@ fn the_manifest_loads_every_data_file() {
                 "sour",
                 "diligent",
                 "idle",
+                "stamina_regen",
             ],
         ),
         ("schedules", &["townsfolk"]),

@@ -1,0 +1,17 @@
+{
+  "supply": { "min": 0, "max": 12, "rate": "supply_rate" },
+  "supply_rate": { "min": -100, "max": 100 },
+  "supply_cap": { "min": 0 },
+  "faith": { "min": 0, "max": 1, "rate": "faith_rate" },
+  "faith_rate": {
+    "min": -5,
+    "max": 5,
+    "lines": [{ "modifier": { "add": { "from": "heard", "curve": [[0, 0], [1, 0.3]] } } }]
+  },
+  "faith_cap": { "min": 0 },
+  "corruption": { "min": 0, "max": 1, "rate": "corruption_rate" },
+  "corruption_rate": { "min": -5, "max": 5 },
+  "corruption_cap": { "min": 0 },
+  "stamina": { "min": 0 },
+  "max_stamina": { "min": 0 }
+}
