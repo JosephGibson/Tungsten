@@ -9,6 +9,7 @@ use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
 use crate::features::annals::AnnalsPlugin;
+use crate::features::blight::BlightPlugin;
 use crate::features::dead::DeadPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
@@ -67,6 +68,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(SpiralPlugin);
     app.add_plugin(AnnalsPlugin);
     app.add_plugin(StagesPlugin);
+    app.add_plugin(BlightPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }

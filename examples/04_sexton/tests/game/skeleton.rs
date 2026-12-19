@@ -119,7 +119,10 @@ fn the_manifest_loads_every_data_file() {
         ("stats", &["needs", "engine", "fuels", "body", "district"]),
         ("curves", &["hunger", "tiredness", "maimed", "limp", "dark"]),
         ("damage_types", &["harm"]),
-        ("interactions", &["claw_wounds_flesh", "shot_wounds_flesh"]),
+        (
+            "interactions",
+            &["claw_wounds_flesh", "shot_wounds_flesh", "blight_taints"],
+        ),
         (
             "abilities",
             &["claw", "raider_shot", "saw", "gun", "litany", "wrack"],
@@ -145,6 +148,8 @@ fn the_manifest_loads_every_data_file() {
                 "mend",
                 "taint",
                 "salvaged",
+                "blight",
+                "tainted",
             ],
         ),
         ("schedules", &["townsfolk"]),

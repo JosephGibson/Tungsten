@@ -36,6 +36,7 @@
   "trip": { "hours": 2, "supply": 2 },
   "render": { "tallow": 3 },
   "spiral": { "dawn": 6, "dusk": 19, "silent": 0.01, "turned": 0.03 },
+    "blight": { "from": 0.15, "cells": 120, "lamp": 160 },
     "stages": {
       "marks": [215, 170, 200, 255],
       "fuels": { "food": 1, "rest": 1, "supply": 0, "faith": 0 }
@@ -80,6 +81,7 @@
       "supply.0": "out",
       "faith.0": "faithless",
       "taint": "the rite",
+      "tainted": "the blight underfoot",
       "skill.gun": "the gun",
       "skill.litany": "the litany",
       "subject.sexton": "the Sexton",

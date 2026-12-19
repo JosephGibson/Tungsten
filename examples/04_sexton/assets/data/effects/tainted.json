@@ -1,0 +1,4 @@
+{
+  "intensity": { "max": 1, "rate": -1 },
+  "modifiers": [{ "stat": "corruption_rate", "modifier": { "add": 0.04 } }]
+}

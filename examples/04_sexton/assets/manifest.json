@@ -242,6 +242,19 @@
         "derive": "bevel"
       },
       "path": "sprites/slug.png"
+    },
+    "town_blight": {
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/town_blight.png"
     }
   },
   "fonts": {
@@ -523,6 +536,12 @@
       },
       "salvaged": {
         "path": "data/effects/salvaged.json"
+      },
+      "blight": {
+        "path": "data/effects/blight.json"
+      },
+      "tainted": {
+        "path": "data/effects/tainted.json"
       }
     },
     "schedules": {
@@ -569,6 +588,9 @@
       },
       "shot_wounds_flesh": {
         "path": "data/interactions/shot_wounds_flesh.json"
+      },
+      "blight_taints": {
+        "path": "data/interactions/blight_taints.json"
       }
     },
     "acts": {

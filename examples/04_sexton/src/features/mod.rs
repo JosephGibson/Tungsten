@@ -3,6 +3,7 @@
 //! `systems.rs` its systems. `game::register` adds the plugins.
 
 pub mod annals;
+pub mod blight;
 pub mod dead;
 pub mod harm;
 pub mod hud;

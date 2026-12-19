@@ -10,13 +10,16 @@
 //! `skills` his four skills and why one refuses, `site` the generated
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
 //! carries home and lays in the chapel, `annals` each bad event recorded
-//! once with its causes, `district` the district's
+//! once with its causes, `blight` the ground's blight, drawn and
+//! tainting, kept to the district and off the lamps, `district` the
+//! district's
 //! discord by the hour and the dawn's reckoning, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
 mod annals;
+mod blight;
 mod boot;
 mod clock;
 mod dead;
@@ -422,6 +425,11 @@ pub fn town_place(harness: &UiHarness, place: &str) -> Vec2 {
 /// rolls it a name or a post, and nothing answers its stages.
 pub fn bystander(harness: &mut UiHarness, place: &str) -> Entity {
     let at = town_place(harness, place);
+    bystander_at(harness, at)
+}
+
+/// [`bystander`], at the town's point `at`.
+pub fn bystander_at(harness: &mut UiHarness, at: Vec2) -> Entity {
     let world = harness.world_mut();
     let state_id = game::GAMEPLAY;
     let person = world

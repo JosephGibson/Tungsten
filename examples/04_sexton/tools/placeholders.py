@@ -237,6 +237,7 @@ FAMILIES = {
         'person': (person, True),
         'town_ground': (lambda: ground('#70747a', '#5c6066'), False),
         'town_wall': (lambda: wall('#8c9198', '#5a5e66', '#474a52', '#7a7f86'), False),
+        'town_blight': (lambda: ground('#4b3653', '#3a2941'), False),
         'site_ground': (lambda: ground('#6f6b4e', '#5b573f'), False),
         'site_wall': (lambda: wall('#8f8862', '#5e5a43', '#4a4735', '#7c7655'), False),
     },

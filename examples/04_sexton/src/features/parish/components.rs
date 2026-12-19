@@ -38,6 +38,8 @@ pub struct Parish {
     /// What a body's stages show, and the fuels whose running out is
     /// recorded.
     pub stages: StageRule,
+    /// How much of the town's ground the district's discord blights.
+    pub blight: BlightRule,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -160,6 +162,17 @@ pub struct Reckon {
     pub dusk: f64,
     pub silent: f64,
     pub turned: f64,
+}
+
+/// The blight's picture: the town's ground cells that carry it are
+/// `cells` for each whole of the district's discord above `from`, and a
+/// lit lamp holds the cells within `lamp` pixels of it to the last.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlightRule {
+    pub from: f64,
+    pub cells: f64,
+    pub lamp: f32,
 }
 
 /// What the stages show and record: the tint a townsperson's sprite takes

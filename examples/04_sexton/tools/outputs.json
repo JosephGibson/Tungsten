@@ -31,6 +31,7 @@
       "sprites.sexton",
       "sprites.site_ground",
       "sprites.site_wall",
+      "sprites.town_blight",
       "sprites.town_ground",
       "sprites.town_wall"
     ],
@@ -39,6 +40,7 @@
       "assets/sprites/sexton.png",
       "assets/sprites/site_ground.png",
       "assets/sprites/site_wall.png",
+      "assets/sprites/town_blight.png",
       "assets/sprites/town_ground.png",
       "assets/sprites/town_wall.png"
     ],

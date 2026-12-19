@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.blight",
+  "on": { "any": ["team.player", "team.town"] },
+  "outputs": [{ "build": { "status": "tainted", "amount": 1 } }]
+}

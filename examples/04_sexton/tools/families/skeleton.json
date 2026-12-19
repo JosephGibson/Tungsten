@@ -7,9 +7,10 @@
       "person": { "path": "sprites/person.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 47], "expect": { "size": [32, 48] } },
       "town_ground": { "path": "sprites/town_ground.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "expect": { "size": [64, 32] } },
       "town_wall": { "path": "sprites/town_wall.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "expect": { "size": [64, 64] } },
+      "town_blight": { "path": "sprites/town_blight.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "expect": { "size": [64, 32] } },
       "site_ground": { "path": "sprites/site_ground.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "expect": { "size": [64, 32] } },
       "site_wall": { "path": "sprites/site_wall.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "expect": { "size": [64, 64] } }
     }
   },
-  "notes": "The walking skeleton's stand-ins, flat shapes `tools/placeholders.py` draws until the art steps draw them: the Sexton, a dark hooded robe with a gold stole, and a townsperson, a russet tunic over legs, stand 48 px tall on 32 px cells, their feet at the anchor; each room's ground fills a cell's 64 x 32 diamond in one colour with a faint rim, the town's grey and the site's olive, and its wall stands a block of three flat faces on it."
+  "notes": "The walking skeleton's stand-ins, flat shapes `tools/placeholders.py` draws until the art steps draw them: the Sexton, a dark hooded robe with a gold stole, and a townsperson, a russet tunic over legs, stand 48 px tall on 32 px cells, their feet at the anchor; each room's ground fills a cell's 64 x 32 diamond in one colour with a faint rim, the town's grey and the site's olive, and its wall stands a block of three flat faces on it; the town's blighted ground is the same diamond in a dark violet."
 }

@@ -1,0 +1,6 @@
+{
+  "intensity": { "max": 1 },
+  "bands": [{ "at": 0.5, "enter": [{ "set_tile": { "tile": "town_blight" } }] }],
+  "on_end": [{ "set_tile": { "tile": "town_ground" } }],
+  "emit": { "stimulus": "stimulus.blight", "amount": 1, "radius": 20, "period": 1 }
+}

@@ -24,8 +24,8 @@ use tungsten::kit::sim::{BandCrossed, SimClock, Space};
 use tungsten::kit::{Ability, Effect, KitRng, Tags};
 
 pub use components::{
-    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Reckon, Render, Skill, Sleep, StageRule,
-    Starve, Traits, TripCost,
+    BlightRule, Forbidden, HourLight, HudRow, HudWords, Names, Parish, Reckon, Render, Skill,
+    Sleep, StageRule, Starve, Traits, TripCost,
 };
 
 use crate::features::spiral;
