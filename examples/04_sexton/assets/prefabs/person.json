@@ -20,6 +20,8 @@
       "diligence": 0.5,
       "weight": 1
     },
+    "health": { "max": 3, "despawn_on_death": 0.4 },
+    "cues": { "killed": [{ "prefab": "remains" }] },
     "mind": { "mind": "townsfolk", "schedule": "townsfolk" },
     "depth_sort": {}
   }

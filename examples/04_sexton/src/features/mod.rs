@@ -2,6 +2,7 @@
 //! state and constants, `components.rs` its components and resources and
 //! `systems.rs` its systems. `game::register` adds the plugins.
 
+pub mod annals;
 pub mod dead;
 pub mod harm;
 pub mod hud;
@@ -11,5 +12,6 @@ pub mod sexton;
 pub mod site;
 pub mod skills;
 pub mod spiral;
+pub mod stages;
 pub mod town;
 pub mod trip;

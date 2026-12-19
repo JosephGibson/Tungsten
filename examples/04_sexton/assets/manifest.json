@@ -401,6 +401,9 @@
     },
     "district": {
       "path": "prefabs/district.json"
+    },
+    "turned": {
+      "path": "prefabs/turned.json"
     }
   },
   "tilesets": {

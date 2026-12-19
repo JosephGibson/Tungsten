@@ -35,6 +35,9 @@ pub struct Parish {
     pub render: Render,
     /// What each dawn adds to the district.
     pub spiral: Reckon,
+    /// What a body's stages show, and the fuels whose running out is
+    /// recorded.
+    pub stages: StageRule,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -147,14 +150,26 @@ pub struct Render {
 }
 
 /// The dawn reckoning: at each day's `dawn` hour the district's discord
-/// takes `silent` for each hour the engine was silent in the day before
-/// and `turned` for each turned body standing.
+/// takes `silent` for each hour the engine has stood silent since the
+/// last and `turned` for each turned body standing. The night, in which
+/// a silent engine leaves the lamps dark, runs from `dusk` to `dawn`.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reckon {
     pub dawn: f64,
+    pub dusk: f64,
     pub silent: f64,
     pub turned: f64,
+}
+
+/// What the stages show and record: the tint a townsperson's sprite takes
+/// at the marks, linear, and the Sexton's fuels whose running out is a
+/// `fuel` event, each stat by the index of its band among the stat's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageRule {
+    pub marks: [u8; 4],
+    pub fuels: BTreeMap<String, usize>,
 }
 
 /// What a starving body pays: while a holder with `Health` holds band

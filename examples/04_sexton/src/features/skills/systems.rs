@@ -7,9 +7,17 @@ use tungsten::kit::{Health, Intent, Stats, Used, use_ability};
 
 use super::{Refusal, Why};
 use crate::features::parish::{self, Forbidden, Skill};
-use crate::features::{hud, sexton};
+use crate::features::{annals, hud, sexton};
 use crate::game::GAMEPLAY;
 use crate::shell;
+
+/// The word, among the parish's, for the delta the forbidden skill makes
+/// on its fuel.
+pub const RITE: &str = "taint";
+
+/// The prefix of the word for what any other skill's use costs its fuel:
+/// `skill.gun`.
+pub const SKILL: &str = "skill.";
 
 /// How near its cap a fuel counts as at it.
 const EDGE: f64 = 1e-6;
@@ -71,7 +79,18 @@ pub fn cast(world: &mut World, down: &mut Vec<bool>) {
             Some(Why::Lost)
         } else {
             match use_ability(world, sexton, &skill.ability) {
-                Used::Used => None,
+                Used::Used => {
+                    // The kit makes the use's delta on its fuel, its cost
+                    // or the rite's effect: the annals word it.
+                    let rite = skill.ability == forbidden.ability;
+                    let word = if rite {
+                        RITE.to_owned()
+                    } else {
+                        format!("{SKILL}{}", skill.ability)
+                    };
+                    annals::note(world, sexton, &skill.fuel, &word);
+                    None
+                }
                 refused => Some(Why::Refused(refused)),
             }
         };

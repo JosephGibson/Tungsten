@@ -8,6 +8,7 @@ use tungsten::kit::KitPlugins;
 use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
+use crate::features::annals::AnnalsPlugin;
 use crate::features::dead::DeadPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
@@ -17,6 +18,7 @@ use crate::features::sexton::{SextonPlugin, max_health};
 use crate::features::site;
 use crate::features::skills::SkillsPlugin;
 use crate::features::spiral::SpiralPlugin;
+use crate::features::stages::StagesPlugin;
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
 use crate::shell::{Difficulty, GameInfo, RunStart, ShellPlugin, boot};
@@ -63,6 +65,8 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(DeadPlugin);
     app.add_plugin(SkillsPlugin);
     app.add_plugin(SpiralPlugin);
+    app.add_plugin(AnnalsPlugin);
+    app.add_plugin(StagesPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }

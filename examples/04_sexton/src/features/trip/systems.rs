@@ -2,19 +2,22 @@
 
 use tungsten::areas::{self, AreaChanged, LeaveError};
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Time, World};
-use tungsten::kit::sim::{SimClock, SimState, add_delta};
+use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{Health, TravelError, Used};
 
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place};
 use crate::features::skills::{Refusal, Why};
 use crate::features::town::Town;
-use crate::features::{dead, hud, parish, sexton, site};
+use crate::features::{annals, dead, hud, parish, sexton, site};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
 /// The road, as a [`Refusal`] names it, and the stat its cost is paid in.
 pub const ROAD: &str = "road";
 pub const SUPPLY: &str = "supply";
+
+/// The word, among the parish's, for what the road takes of his supply.
+pub const ROAD_WORD: &str = "cause.road";
 
 /// How near its cost his supply counts as enough.
 const EDGE: f64 = 1e-6;
@@ -181,7 +184,7 @@ pub fn depart(world: &mut World) {
         log::warn!("The road's hours were not skipped: {err:?}");
     }
     if leg == Leg::Out {
-        add_delta(world, sexton, SUPPLY, -cost.supply);
+        annals::delta(world, sexton, SUPPLY, -cost.supply, ROAD_WORD);
     }
     answer(world);
     hud::refresh(world);

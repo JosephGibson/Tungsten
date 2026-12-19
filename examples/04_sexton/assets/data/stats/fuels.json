@@ -1,8 +1,18 @@
 {
-  "supply": { "min": 0, "max": 12, "rate": "supply_rate" },
+  "supply": {
+    "min": 0,
+    "max": 12,
+    "rate": "supply_rate",
+    "bands": [{ "below": 0.5, "gap": 0.5 }]
+  },
   "supply_rate": { "min": -100, "max": 100 },
   "supply_cap": { "min": 0 },
-  "faith": { "min": 0, "max": 1, "rate": "faith_rate" },
+  "faith": {
+    "min": 0,
+    "max": 1,
+    "rate": "faith_rate",
+    "bands": [{ "below": 0.05, "gap": 0.05 }]
+  },
   "faith_rate": {
     "min": -5,
     "max": 5,

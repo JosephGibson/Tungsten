@@ -27,7 +27,7 @@ use tungsten::kit::{Flags, Phase, Tags, TileStatuses, ensure_phases};
 
 pub use components::{Reckoning, Spiral};
 
-use crate::features::{parish, site};
+use crate::features::{annals, parish, site, stages};
 
 /// The tag the district's space carries, and its stat.
 pub const DISTRICT: &str = "district";
@@ -77,11 +77,14 @@ impl Plugin for SpiralPlugin {
 }
 
 /// Starts a run's spiral, in [`parish::begin_run`]: no tile carries a
-/// status of the last run's, and the reckoning starts from nothing. A
-/// continue's restore then puts the save's over both.
+/// status of the last run's, the reckoning starts from nothing, the
+/// annals are empty and no stage is answered. A continue's restore then
+/// puts the save's over each.
 pub fn begin_run(world: &mut World) {
     world.insert_resource(TileStatuses::default());
     world.insert_resource(Spiral::default());
+    annals::begin_run(world);
+    stages::begin_run(world);
 }
 
 /// The district: the space tagged [`DISTRICT`].

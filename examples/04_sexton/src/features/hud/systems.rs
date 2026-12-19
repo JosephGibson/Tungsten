@@ -24,10 +24,40 @@ pub struct Line {
 /// How near a meter's end counts as at it.
 const EDGE: f64 = 1e-6;
 
+/// The word for the `source` of a line on `holder`'s input `stat`: an
+/// effect's by its ID, a line the stat declares as `line:<stat>`, any
+/// other by its source.
+#[must_use]
+pub fn source_word(
+    world: &World,
+    holder: Entity,
+    stat: &str,
+    source: &str,
+    words: &HudWords,
+) -> String {
+    let serial = source.strip_prefix("effect#").and_then(|rest| {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest[..digits].parse::<u64>().ok()
+    });
+    let effect = serial.and_then(|serial| {
+        let effects = world.get::<Effects>(holder)?;
+        let mut instances = effects.instances();
+        let instance = instances.find(|instance| instance.serial() == serial)?;
+        instance.effect().id().map(str::to_owned)
+    });
+    let name = match effect {
+        Some(id) => id,
+        None if source == "stat" => format!("line:{stat}"),
+        None => source.to_owned(),
+    };
+    words.word(&name).to_owned()
+}
+
 /// The word for the line that moves `input` most the way it goes, `way`'s
-/// sign, among the lines its read applied, by what each adds: an effect's
-/// by its ID, a line the stat declares as `line:<stat>`, any other by its
-/// source. `None` with no such line.
+/// sign, among the lines its read applied, by what each adds, as
+/// [`source_word`] words its source. `None` with no such line.
 fn cause(
     world: &World,
     holder: Entity,
@@ -52,24 +82,7 @@ fn cause(
         .filter_map(|line| Some((added(line)?, line)))
         .max_by(|a, b| a.0.total_cmp(&b.0))?
         .1;
-    let serial = most.source.strip_prefix("effect#").and_then(|rest| {
-        let digits = rest
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(rest.len());
-        rest[..digits].parse::<u64>().ok()
-    });
-    let effect = serial.and_then(|serial| {
-        let effects = world.get::<Effects>(holder)?;
-        let mut instances = effects.instances();
-        let instance = instances.find(|instance| instance.serial() == serial)?;
-        instance.effect().id().map(str::to_owned)
-    });
-    let name = match effect {
-        Some(id) => id,
-        None if most.source == "stat" => format!("line:{}", input.stat),
-        None => most.source.clone(),
-    };
-    Some(words.word(&name).to_owned())
+    Some(source_word(world, holder, &input.stat, &most.source, words))
 }
 
 /// The band `record` flips next, as `hungry at 14:20`, or `until` for one

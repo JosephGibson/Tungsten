@@ -9,12 +9,14 @@
 //! gaunts and raiders, `harm` his wounds, his death and his hunger,
 //! `skills` his four skills and why one refuses, `site` the generated
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
-//! carries home and lays in the chapel, `district` the district's
+//! carries home and lays in the chapel, `annals` each bad event recorded
+//! once with its causes, `district` the district's
 //! discord by the hour and the dawn's reckoning, `stages` a body's
-//! corruption, what drives it and its four stages, `fit`
+//! corruption, what drives it, its four stages and the turn, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
+mod annals;
 mod boot;
 mod clock;
 mod dead;
@@ -477,4 +479,32 @@ pub fn unpost(harness: &mut UiHarness, post: &str) -> usize {
         assert!(set_priority(world, person, post, Priority::Never));
     }
     holders.len()
+}
+
+/// A living townsperson who holds `post`, the first in save order: their
+/// save ID and entity.
+pub fn holder_of(harness: &UiHarness, post: &str) -> (u64, Entity) {
+    let world = harness.world();
+    let mut people = townspeople(world).into_iter();
+    let holds = |person: Entity| {
+        let rolled = world.get::<Townsperson>(person);
+        rolled.is_some_and(|rolled| rolled.post.as_deref() == Some(post))
+    };
+    let found = people.find(|&(_, person)| holds(person));
+    found.unwrap_or_else(|| panic!("someone holds the post `{post}`"))
+}
+
+/// The entity saved as `id` that carries `tag`.
+pub fn saved_as(harness: &UiHarness, id: u64, tag: &str) -> Option<Entity> {
+    let mut saved = harness.world().query::<(Entity, &Saved, &Tags)>();
+    let found = saved.find(|(_, saved, tags)| saved.id().0 == id && tags.has(tag));
+    found.map(|(entity, ..)| entity)
+}
+
+/// The Sexton's food and rest back to full, by the sim's delta: his meals
+/// and his sleep, where a test passes hours he would not live idle.
+pub fn keep(harness: &mut UiHarness) {
+    let sexton = player_entity(harness);
+    set_value(harness, sexton, "food", 1.0);
+    set_value(harness, sexton, "rest", 1.0);
 }

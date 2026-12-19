@@ -1,18 +1,26 @@
 //! A body's corruption (SX31, SX32): the dark of an exposed night drives
 //! it by the district's discord, the hymn mends its early stages, and its
-//! four stages are bands that cross once each.
+//! four stages are bands that cross once each. The third is the turn: a
+//! townsperson's leaves a turned body and a vacant post, live or at the
+//! step after a slept night, and the Sexton's own ends the run.
 
+use example_04_sexton::features::annals::{Annals, Event, Kind};
+use example_04_sexton::features::harm::LastHarm;
 use example_04_sexton::features::hud::systems::line;
 use example_04_sexton::features::parish;
-use tungsten::core::{Entity, EventCursor, EventQueue};
+use example_04_sexton::features::people::{Townsperson, vacancies};
+use example_04_sexton::save;
+use example_04_sexton::shell::RunStart;
+use example_04_sexton::shell::game_over::GAME_OVER;
+use tungsten::core::{Entity, EventCursor, EventQueue, Sprite, Transform};
 use tungsten::kit::build::explain_stat;
-use tungsten::kit::sim::{BandCrossed, CrossedBand, add_delta, explain_rate};
-use tungsten::kit::{LineOutcome, Modifier};
+use tungsten::kit::sim::{BandCrossed, CrossedBand, SimState, add_delta, explain_rate};
+use tungsten::kit::{Health, LineOutcome, Modifier};
 use tungsten::testing::UiHarness;
 
 use super::{
-    bystander, district, harness, mirrored, put, set_value, skip_hours, skip_to, start, step_until,
-    tagged, value,
+    bystander, district, harness, holder_of, mirrored, player_entity, put, saved_as, set_value,
+    sim_clock, skip_hours, skip_to, start, start_with, step_until, tagged, time_at, top, value,
 };
 
 /// The sources of the lines that move `body`'s corruption rate now,
@@ -207,4 +215,138 @@ fn the_four_stages_are_bands_that_cross_once() {
         later.extend(crossed(&harness, &mut cursor, body));
     }
     assert_eq!(later, [], "each stage crosses once");
+}
+
+/// The run's `stage` events, oldest first.
+fn staged(harness: &UiHarness) -> Vec<Event> {
+    let annals = harness.world().resource::<Annals>();
+    annals.of(Kind::Stage).cloned().collect()
+}
+
+/// Who the townsperson `entity` is: their name and post.
+fn rolled(harness: &UiHarness, entity: Entity) -> (String, Option<String>) {
+    let rolled = harness.world().get::<Townsperson>(entity);
+    let rolled = rolled.expect("a townsperson");
+    (rolled.name(), rolled.post.clone())
+}
+
+#[test]
+fn the_turn_takes_a_townsperson_and_leaves_the_post() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(2);
+    assert_eq!(vacancies(harness.world()), []);
+    let (id, stoker) = holder_of(&harness, "stoker");
+    let (name, _) = rolled(&harness, stoker);
+    let stood = harness.world().get::<Transform>(stoker).expect("placed");
+    let stood = stood.position;
+
+    // Past the third stage: within two steps the townsperson is gone and
+    // a turned body stands there under their save ID, named and postless.
+    set_value(&mut harness, stoker, "corruption", 0.8);
+    harness.step(2);
+    assert!(!harness.world().is_alive(stoker));
+    assert_eq!(saved_as(&harness, id, "team.town"), None);
+    let turned = saved_as(&harness, id, "team.turned").expect("the turned");
+    let at = harness.world().get::<Transform>(turned).expect("placed");
+    assert!(at.position.distance(stood) < 0.5, "{:?}", at.position);
+    assert_eq!(rolled(&harness, turned), (name.clone(), None));
+    assert!(harness.world().get::<SimState>(turned).is_none());
+    assert_eq!(vacancies(harness.world()), [("stoker".to_owned(), 1)]);
+
+    // One `stage` event names them, with its cause.
+    let stages = staged(&harness);
+    assert_eq!(stages.len(), 1, "{stages:?}");
+    assert_eq!(stages[0].subject.name, name);
+    assert_eq!(stages[0].subject.id, Some(id));
+    assert_eq!(
+        (stages[0].detail.as_str(), stages[0].public),
+        ("corruption.2", true)
+    );
+    assert!(!stages[0].causes.is_empty());
+
+    // A save and a continue bring the turned back turned.
+    let saved = save::capture(harness.world()).expect("the run saves");
+    start_with(&mut harness, RunStart::from(saved));
+    harness.step(2);
+    assert_eq!(saved_as(&harness, id, "team.town"), None);
+    let turned = saved_as(&harness, id, "team.turned").expect("the turned, restored");
+    assert_eq!(rolled(&harness, turned), (name, None));
+    let at = harness.world().get::<Transform>(turned).expect("placed");
+    assert!(at.position.distance(stood) < 0.5, "{:?}", at.position);
+    assert_eq!(vacancies(harness.world()), [("stoker".to_owned(), 1)]);
+    assert_eq!(staged(&harness), stages, "and no second event");
+}
+
+#[test]
+fn a_turn_slept_through_is_answered_at_waking() {
+    let mut harness = harness();
+    start(&mut harness);
+    skip_to(&mut harness, 1, 21.0);
+    harness.step(2);
+    let district = district(&harness);
+    set_value(&mut harness, district, "discord", 0.8);
+    let (id, cook) = holder_of(&harness, "cook");
+    put(&mut harness, cook, "square");
+    // At the marks, by one delta through two stages: one event, the
+    // deeper's, and the marks' tint.
+    set_value(&mut harness, cook, "corruption", 0.7);
+    step_until(&mut harness, 1000, "the dark reaching them", |harness| {
+        mirrored(harness, cook, "exposure") >= 0.7
+    });
+    let marked = staged(&harness);
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert_eq!(marked[0].detail, "corruption.1");
+    let tint = harness.world().get::<Sprite>(cook).expect("drawn").color;
+    assert_eq!(tint, [215, 170, 200, 255]);
+
+    // Six night hours in the dark, slept: the crossing is inside the
+    // skip, and nothing answers it there.
+    let from = sim_clock(&harness).now();
+    let until = from + 6 * (time_at(&harness, 1, 8.0) - time_at(&harness, 1, 7.0));
+    let slept = tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+    assert_eq!(slept.reached, until);
+    assert_eq!(saved_as(&harness, id, "team.town"), Some(cook));
+    assert_eq!(saved_as(&harness, id, "team.turned"), None);
+    assert_eq!(staged(&harness).len(), 1);
+    assert!(value(&harness, cook, "corruption") > 0.75);
+
+    // The step after it answers: the turn, its event at the crossing's
+    // own time, for the dark.
+    harness.step(1);
+    assert_eq!(saved_as(&harness, id, "team.town"), None);
+    assert!(saved_as(&harness, id, "team.turned").is_some());
+    let stages = staged(&harness);
+    assert_eq!(stages.len(), 2, "{stages:?}");
+    let turn = &stages[1];
+    assert_eq!(turn.detail, "corruption.2");
+    assert!(
+        from < turn.at && turn.at < until,
+        "{} in {from}..{until}",
+        turn.at
+    );
+    assert_eq!(turn.causes[0].word, "the dark", "{:?}", turn.causes);
+}
+
+#[test]
+fn his_own_turn_ends_the_run() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(2);
+    let sexton = player_entity(&harness);
+    set_value(&mut harness, sexton, "corruption", 0.8);
+    step_until(&mut harness, 3, "the game over", |harness| {
+        top(harness) == Some(GAME_OVER)
+    });
+    let health = harness.world().get::<Health>(sexton).expect("his health");
+    assert!(health.is_dead());
+    let last = harness.world().resource::<LastHarm>();
+    assert_eq!(last.kinds, ["corruption"]);
+    let stages = staged(&harness);
+    assert_eq!(stages.len(), 1, "{stages:?}");
+    assert_eq!(stages[0].subject.name, "the Sexton");
+    assert_eq!(
+        (stages[0].detail.as_str(), stages[0].public),
+        ("corruption.2", true)
+    );
 }

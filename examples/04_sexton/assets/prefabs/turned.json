@@ -1,0 +1,8 @@
+{
+  "sprite": { "asset_id": "person", "color": [150, 105, 165, 255] },
+  "components": {
+    "tags": ["team.turned"],
+    "facing": { "snap": "eight" },
+    "depth_sort": {}
+  }
+}
