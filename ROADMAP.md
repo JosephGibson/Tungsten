@@ -45,7 +45,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A space's rect off its entity's point, so a prefab's space stands where it spawns (8.6's pass 4, EV-125).
 - 01's story tests find the lamplighter by his place, not as the one interactable whose verb is `Talk`, before a second talker joins (8.6's pass 4, EV-127).
 - 01's `prefab.<id>` places spawn unsaved: the README and `spawn_placed` say so, and the generator's saved `pickups` layer takes a `prefab` (8.6's pass 4, EV-142).
-- Placeholders told apart: `tungsten asset build` tints each placeholder by its ID, so a render shows which entry each one stands for (8.6's pass 4, EV-145).
+- Placeholders told apart and steady: `tungsten asset build` tints each placeholder by its ID and draws it flat, since its checker of 4 px squares changes two pixels in three on every frame of a moving camera, which read as flashing in Sexton's town until `examples/04_sexton/tools/placeholders.py` drew stand-ins (8.6's pass 4, EV-145; `5cfd7114`).
 - A stockpile's stored count by item, beside its cells (8.6's pass 4, EV-147).
 - A skill's top level in data, a `max_level` on its sheet that `Abilities::set_level`, an `abilities` entry's `level` and `skill_level` lines hold to, so a skill of fewer than 40 levels needs no game Rust to cap it (8.6's pass 5, EV-152).
 - The evaluation harness's `regenerate` on `asset build`, before a pass reruns `e01.prefab`: it still calls 01's removed `generate.py --check` (`perf-runs/713g-eval/harness/eval.py`; 8.6's audit, A7).
