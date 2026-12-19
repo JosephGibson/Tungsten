@@ -14,6 +14,9 @@
       "mood": 0.5,
       "mood_target": 0.5,
       "heard": 0,
+      "corruption": 0,
+      "corruption_rate": 0,
+      "exposure": 0,
       "diligence": 0.5,
       "weight": 1
     },

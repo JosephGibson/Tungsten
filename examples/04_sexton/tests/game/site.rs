@@ -12,7 +12,10 @@ use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Hit, kill};
 use tungsten::testing::UiHarness;
 
-use super::{find_named, harness, home, mend, player_entity, skip_to, start, step_until, to_site};
+use super::{
+    district, find_named, harness, home, mend, player_entity, set_value, skip_to, start,
+    step_until, to_site,
+};
 
 /// Room `id`'s document.
 fn room_of<'a>(harness: &'a UiHarness, id: &str) -> &'a Room {
@@ -61,6 +64,7 @@ fn the_site_is_the_days_and_the_seeds() {
     let first = seed(&harness);
     let day_one = laid(room_of(&harness, YARD));
     assert_eq!(day_of(first), 1);
+    assert_eq!(state_of(first).threat, 0, "a parish at its first discord");
     assert_eq!(counts(room_of(&harness, YARD)), state_of(first).counts());
     for (id, ..) in &day_one.1 {
         let name = format!("{YARD}.{id}");
@@ -83,14 +87,18 @@ fn the_site_is_the_days_and_the_seeds() {
     assert!(find_named(harness.world(), &gaunt).is_none(), "still dead");
     home(&mut harness);
 
-    // The next day's is another, by its own state.
+    // The next day's is another, by its own state, its threat the
+    // district's as he leaves: a discord of 0.6 gives 2.
     assert!(add_delta(harness.world_mut(), sexton, "food", 1.0));
     skip_to(&mut harness, 2, 8.0);
     assert!(add_delta(harness.world_mut(), sexton, "food", 1.0));
     mend(&mut harness);
+    let district = district(&harness);
+    set_value(&mut harness, district, "discord", 0.6);
     to_site(&mut harness);
     let second = seed(&harness);
     assert_eq!(day_of(second), 2);
+    assert_eq!(state_of(second).threat, 2);
     assert_ne!(second >> 16, first >> 16, "another draw");
     assert_eq!(counts(room_of(&harness, YARD)), state_of(second).counts());
     assert!(find_named(harness.world(), &gaunt).is_some(), "a new gaunt");

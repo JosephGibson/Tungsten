@@ -1,0 +1,27 @@
+//! The spiral's resource.
+
+use serde::{Deserialize, Serialize};
+
+/// The dawn reckoning's state, saved with the run: the last dawn it
+/// closed and what that dawn added.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spiral {
+    /// The world time of the last dawn reckoned; `None` until a run's
+    /// first step, which counts its dawns from the one before it.
+    pub reckoned: Option<u64>,
+    /// What the last dawn added.
+    pub last: Option<Reckoning>,
+}
+
+/// One dawn's reckoning: the day it opened, counted from 1, the hours
+/// the engine was silent up to it, the turned bodies standing and what
+/// the district's discord took for the two.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reckoning {
+    pub day: u32,
+    pub silent_hours: f64,
+    pub turned: u32,
+    pub delta: f64,
+}

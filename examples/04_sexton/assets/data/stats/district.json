@@ -1,0 +1,12 @@
+{
+  "discord": { "min": 0, "max": 1, "rate": "discord_rate" },
+  "discord_rate": {
+    "min": -5,
+    "max": 5,
+    "lines": [
+      { "modifier": { "add": 0.004 }, "with": { "all": ["time.night"] } },
+      { "modifier": { "add": -0.002 }, "with": { "all": ["time.day"] } }
+    ]
+  },
+  "exposure": { "min": 0, "max": 1, "from": { "space": "discord" } }
+}

@@ -3,8 +3,17 @@
     "min": 0,
     "max": 10,
     "rate": "burn",
-    "bands": [{ "below": 0, "gap": 0.25, "grant": ["engine.silent"] }]
+    "bands": [
+      {
+        "below": 0,
+        "gap": 0.25,
+        "grant": ["engine.silent"],
+        "lines": [{ "stat": "silence_rate", "modifier": { "add": 1 } }]
+      }
+    ]
   },
+  "silence": { "min": 0, "max": 100000, "rate": "silence_rate" },
+  "silence_rate": { "min": 0, "max": 1 },
   "burn": { "min": -100, "max": 100 },
   "condition": {
     "min": 0,
@@ -21,5 +30,21 @@
   },
   "wear": { "min": -100, "max": 100 },
   "hymn": { "min": 0, "max": 1 },
-  "heard": { "min": 0, "max": 1, "from": { "space": "hymn" } }
+  "heard": {
+    "min": 0,
+    "max": 1,
+    "from": { "space": "hymn" },
+    "bands": [
+      {
+        "above": 0.5,
+        "lines": [
+          {
+            "stat": "corruption_rate",
+            "modifier": { "add": -0.03 },
+            "while": { "none": ["stage.turned", "stage.lost"] }
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -398,6 +398,9 @@
     },
     "salvage": {
       "path": "prefabs/salvage.json"
+    },
+    "district": {
+      "path": "prefabs/district.json"
     }
   },
   "tilesets": {
@@ -453,6 +456,9 @@
       },
       "body": {
         "path": "data/stats/body.json"
+      },
+      "district": {
+        "path": "data/stats/district.json"
       }
     },
     "curves": {
@@ -467,6 +473,9 @@
       },
       "limp": {
         "path": "data/curves/limp.json"
+      },
+      "dark": {
+        "path": "data/curves/dark.json"
       }
     },
     "effects": {

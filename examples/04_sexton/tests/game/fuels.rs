@@ -182,6 +182,7 @@ fn flesh_comes_back_by_the_second_and_not_by_the_hour() {
 
 #[test]
 fn a_save_from_before_the_fuels_is_refused() {
-    assert_eq!(SaveGame::SCHEMA, 7);
+    assert_eq!(SaveGame::SCHEMA, 8);
     assert!(SaveGame::migrate_step(6, Value::Null).is_err());
+    assert!(SaveGame::migrate_step(7, Value::Null).is_err());
 }

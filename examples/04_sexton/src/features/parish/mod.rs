@@ -24,9 +24,11 @@ use tungsten::kit::sim::{BandCrossed, SimClock, Space};
 use tungsten::kit::{Ability, Effect, KitRng, Tags};
 
 pub use components::{
-    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Render, Skill, Sleep, Starve, Traits,
-    TripCost,
+    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Reckon, Render, Skill, Sleep, Starve,
+    Traits, TripCost,
 };
+
+use crate::features::spiral;
 
 /// The game's data kind and its one entry's ID.
 pub const KIND: &str = "parish";
@@ -129,8 +131,10 @@ pub fn silent(world: &World) -> bool {
 /// then puts the save's clock and stream over them; a save that does not
 /// load leaves these. The kit's outdoors holder, which no run owns, goes
 /// too: its events are stamped at the world time the title or the last run
-/// reached, and the sim's next pass makes a fresh one on this clock.
-/// Nothing may settle a sim holder between this and the clock's first
+/// reached, and the sim's next pass makes a fresh one on this clock. The
+/// sim's saved world-time resources the game uses start again too
+/// ([`spiral::begin_run`]): no tile status and no reckoning of the last
+/// run's. Nothing may settle a sim holder between this and the clock's first
 /// step: an unstarted clock reads world time 0, and the holder would age
 /// by the hours to the calendar's start.
 pub fn begin_run(world: &mut World) {
@@ -149,6 +153,7 @@ pub fn begin_run(world: &mut World) {
     for entity in outdoors {
         world.despawn(entity);
     }
+    spiral::begin_run(world);
 }
 
 /// Ends a run's light, in gameplay's exit: the ambient back at the

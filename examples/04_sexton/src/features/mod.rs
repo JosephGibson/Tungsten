@@ -10,5 +10,6 @@ pub mod people;
 pub mod sexton;
 pub mod site;
 pub mod skills;
+pub mod spiral;
 pub mod town;
 pub mod trip;

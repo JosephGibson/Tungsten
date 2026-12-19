@@ -46,7 +46,8 @@
       "faith_cap": 1,
       "corruption": 0,
       "corruption_rate": 0,
-      "corruption_cap": 1,
+      "corruption_cap": 0.7,
+      "exposure": 0,
       "stamina": 10,
       "max_stamina": 10
     },

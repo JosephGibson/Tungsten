@@ -1,0 +1,9 @@
+{
+  "components": {
+    "space": {
+      "shape": { "place": "town.parish" },
+      "tags": ["district"],
+      "stats": { "discord": 0.1, "discord_rate": 0 }
+    }
+  }
+}

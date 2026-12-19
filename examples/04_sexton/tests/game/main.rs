@@ -9,13 +9,16 @@
 //! gaunts and raiders, `harm` his wounds, his death and his hunger,
 //! `skills` his four skills and why one refuses, `site` the generated
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
-//! carries home and lays in the chapel, `fit`
+//! carries home and lays in the chapel, `district` the district's
+//! discord by the hour and the dawn's reckoning, `stages` a body's
+//! corruption, what drives it and its four stages, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
 mod boot;
 mod clock;
 mod dead;
+mod district;
 mod engine;
 mod fit;
 mod foes;
@@ -29,12 +32,15 @@ mod screens;
 mod site;
 mod skeleton;
 mod skills;
+mod stages;
 mod trip;
 
 use std::path::PathBuf;
 
+use example_04_sexton::features::people::{Townsperson, people as townspeople};
 use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
-use example_04_sexton::features::town::Town;
+use example_04_sexton::features::spiral;
+use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::{EXIT, Trip, YARD, live_place};
 use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
@@ -44,8 +50,8 @@ use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveId, Saved, Value};
 use tungsten::core::script::ScriptHooks;
 use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Vec2, World};
-use tungsten::kit::sim::{SimClock, SimState, SkipReason};
-use tungsten::kit::{Health, SmartObject, Stats, Tags, reservation_of};
+use tungsten::kit::sim::{Priority, SimClock, SimState, SkipReason, add_delta, set_priority};
+use tungsten::kit::{Health, Mind, SmartObject, Stats, Tags, reservation_of};
 use tungsten::testing::UiHarness;
 use tungsten::{App, SceneEntity, StateId};
 
@@ -385,4 +391,90 @@ pub fn mend(harness: &mut UiHarness) {
     let health = harness.world_mut().get_mut::<Health>(sexton);
     let health = health.expect("his health");
     health.heal(health.max());
+}
+
+/// Sets `holder`'s simulated `stat` to `to` by the sim's delta.
+pub fn set_value(harness: &mut UiHarness, holder: Entity, stat: &str, to: f64) {
+    let delta = to - value(harness, holder, stat);
+    assert!(add_delta(harness.world_mut(), holder, stat, delta));
+}
+
+/// The town's district, the space its discord stands on.
+pub fn district(harness: &UiHarness) -> Entity {
+    spiral::district(harness.world()).expect("the town's district")
+}
+
+/// The district's discord now.
+pub fn discord(harness: &UiHarness) -> f64 {
+    spiral::discord(harness.world()).expect("the district's discord")
+}
+
+/// The centre of the town's place `place`.
+pub fn town_place(harness: &UiHarness, place: &str) -> Vec2 {
+    centre(&live_place(harness.world(), TOWN, place).expect("the town is live"))
+}
+
+/// A person who stands where they are put: the `person` prefab at the
+/// town's place `place`, gameplay's own and no room's, its mind taken
+/// off, so the sim alone moves it. Unsaved, it is no townsperson: nothing
+/// rolls it a name or a post, and nothing answers its stages.
+pub fn bystander(harness: &mut UiHarness, place: &str) -> Entity {
+    let at = town_place(harness, place);
+    let world = harness.world_mut();
+    let state_id = game::GAMEPLAY;
+    let person = world
+        .prepare_prefab("person", at)
+        .expect("the person's prefab")
+        .with((SceneEntity { state_id },))
+        .spawn(world);
+    world.remove_component::<Mind>(person);
+    person
+}
+
+/// Puts `body` at the town's place `place`.
+pub fn put(harness: &mut UiHarness, body: Entity, place: &str) {
+    let at = town_place(harness, place);
+    teleport(harness.world_mut(), body, at);
+}
+
+/// `holder`'s plain `stat`, as its `Stats` mirror it.
+pub fn mirrored(harness: &UiHarness, holder: Entity, stat: &str) -> f32 {
+    let stats = harness.world().get::<Stats>(holder);
+    stats
+        .and_then(|stats| stats.get(stat))
+        .unwrap_or_else(|| panic!("{holder:?} carries `{stat}`"))
+}
+
+/// Ticks the run's world time to `until` exactly: ten steps a frame, one
+/// a frame for the last of it.
+pub fn tick_to(harness: &mut UiHarness, until: u64) {
+    let step = sim_clock(harness).step_ms();
+    SimClock::set_speed(harness.world_mut(), 10.0);
+    while sim_clock(harness).now() < until {
+        if until - sim_clock(harness).now() <= 40 * step {
+            SimClock::set_speed(harness.world_mut(), 1.0);
+        }
+        harness.step(1);
+    }
+    SimClock::set_speed(harness.world_mut(), 1.0);
+    assert_eq!(sim_clock(harness).now(), until);
+}
+
+/// Takes `post` from everyone who holds it, their priority for its job
+/// with it, so no one works it: how many held it.
+pub fn unpost(harness: &mut UiHarness, post: &str) -> usize {
+    let holders: Vec<Entity> = townspeople(harness.world())
+        .into_iter()
+        .map(|(_, person)| person)
+        .filter(|&person| {
+            let rolled = harness.world().get::<Townsperson>(person);
+            rolled.is_some_and(|rolled| rolled.post.as_deref() == Some(post))
+        })
+        .collect();
+    for &person in &holders {
+        let world = harness.world_mut();
+        world.get_mut::<Townsperson>(person).expect("rolled").post = None;
+        assert!(set_priority(world, person, post, Priority::Never));
+    }
+    holders.len()
 }

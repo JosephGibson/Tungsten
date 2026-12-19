@@ -35,6 +35,7 @@
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
   "trip": { "hours": 2, "supply": 2 },
   "render": { "tallow": 3 },
+  "spiral": { "dawn": 6, "silent": 0.01, "turned": 0.03 },
   "hud": {
     "rows": [
       { "kind": "health", "label": "Health" },
@@ -62,6 +63,15 @@
       "band:rest:below": "weariness",
       "line:mood_target": "the hymn",
       "line:faith_rate": "the hymn",
+      "corruption.0": "whispers",
+      "corruption.1": "marks",
+      "corruption.2": "turned",
+      "corruption.3": "lost",
+      "line:corruption_rate": "the dark",
+      "band:heard:above": "the hymn",
+      "band:mood:below": "despair",
+      "mood.0": "despair",
+      "band:corruption:above": "corruption",
       "need.starving": "starving",
       "need.spent": "spent",
       "harm.claw": "claws",

@@ -33,6 +33,8 @@ pub struct Parish {
     pub trip: TripCost,
     /// What a body laid in the chapel gives.
     pub render: Render,
+    /// What each dawn adds to the district.
+    pub spiral: Reckon,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -142,6 +144,17 @@ pub struct TripCost {
 #[serde(deny_unknown_fields)]
 pub struct Render {
     pub tallow: f64,
+}
+
+/// The dawn reckoning: at each day's `dawn` hour the district's discord
+/// takes `silent` for each hour the engine was silent in the day before
+/// and `turned` for each turned body standing.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reckon {
+    pub dawn: f64,
+    pub silent: f64,
+    pub turned: f64,
 }
 
 /// What a starving body pays: while a holder with `Health` holds band

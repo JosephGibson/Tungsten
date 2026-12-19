@@ -4,7 +4,14 @@
     "tags": ["machine"],
     "depth_sort": {},
     "sim": {},
-    "stats": { "tallow": 4, "burn": -0.5, "condition": 1, "wear": -0.02 },
+    "stats": {
+        "tallow": 4,
+        "burn": -0.5,
+        "condition": 1,
+        "wear": -0.02,
+        "silence": 0,
+        "silence_rate": 0
+      },
     "contributes": {
       "lines": [{ "stat": "hymn", "modifier": { "add": 1 }, "while": { "none": ["engine.silent"] } }]
     },

@@ -20,8 +20,8 @@ use tungsten::core::{Entity, World};
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{Health, Pickup, Tags, keyed_draw};
 
-use crate::features::parish;
 use crate::features::trip::{SITE, SITES_AT, YARD};
+use crate::features::{parish, spiral};
 
 /// The generator's ID, the prefix of its rooms and its one room's own
 /// name: [`YARD`] is `<PREFIX>_<LOCAL>`.
@@ -54,7 +54,7 @@ const LANE: [u32; 2] = [11, 12];
 /// The region's state, a seed's low four bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct State {
-    /// 0 to 3, by the day.
+    /// 0 to 3, by the district's discord at the departure.
     pub threat: u32,
     /// Whether raiders are out.
     pub raiders: bool,
@@ -89,12 +89,13 @@ pub fn day_of(seed: u64) -> u32 {
 }
 
 /// The site's seed on `day` under the parish's seed: a draw of the day
-/// over the day itself and its state, whose threat rises a step each
-/// three days and whose raiders and second body are draws of the day.
+/// over the day itself and its state, whose threat is `threat`, the
+/// district's at the departure ([`spiral::threat`]), 3 at most, and whose
+/// raiders and second body are draws of the day.
 #[must_use]
-pub fn seed_of(parish: u64, day: u32) -> u64 {
+pub fn seed_of(parish: u64, day: u32, threat: u32) -> u64 {
     let day = u64::from(day) & 0xfff;
-    let threat = (day.saturating_sub(1) / 3).min(3);
+    let threat = u64::from(threat.min(3));
     let draw = keyed_draw(parish, STATE_KEY, day);
     let state = threat | (draw & 1) << 2 | (draw >> 1 & 1) << 3;
     keyed_draw(parish, SITE_KEY, day) << 16 | day << 4 | state
@@ -127,7 +128,11 @@ pub fn prepare(world: &mut World, day: u32) -> Result<(), String> {
     remove(world);
     let parish = parish::data(world).map_or(0, |parish| parish.seed);
     world
-        .generate_rooms(GENERATOR, seed_of(parish, day), PREFIX)
+        .generate_rooms(
+            GENERATOR,
+            seed_of(parish, day, spiral::threat(world)),
+            PREFIX,
+        )
         .map(drop)
         .map_err(|err| err.to_string())
 }

@@ -106,6 +106,7 @@ fn the_manifest_loads_every_data_file() {
         "slug",
         "remains",
         "salvage",
+        "district",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -114,8 +115,8 @@ fn the_manifest_loads_every_data_file() {
         ("body_plans", &["humanoid"]),
         ("calendar", &["parish"]),
         ("parish", &["parish"]),
-        ("stats", &["needs", "engine", "fuels", "body"]),
-        ("curves", &["hunger", "tiredness", "maimed", "limp"]),
+        ("stats", &["needs", "engine", "fuels", "body", "district"]),
+        ("curves", &["hunger", "tiredness", "maimed", "limp", "dark"]),
         ("damage_types", &["harm"]),
         ("interactions", &["claw_wounds_flesh", "shot_wounds_flesh"]),
         (
