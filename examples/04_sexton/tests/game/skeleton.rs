@@ -95,6 +95,7 @@ fn the_manifest_loads_every_data_file() {
         "gaunt",
         "raider",
         "raider_slug",
+        "slug",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -107,7 +108,12 @@ fn the_manifest_loads_every_data_file() {
         ("curves", &["hunger", "tiredness", "maimed", "limp"]),
         ("damage_types", &["harm"]),
         ("interactions", &["claw_wounds_flesh", "shot_wounds_flesh"]),
-        ("abilities", &["claw", "raider_shot"]),
+        (
+            "abilities",
+            &["claw", "raider_shot", "saw", "gun", "litany", "wrack"],
+        ),
+        ("acts", &["heresy"]),
+        ("cue_rules", &["skills"]),
         ("patterns", &["stalk", "lunge", "skirmish"]),
         (
             "effects",
@@ -123,6 +129,8 @@ fn the_manifest_loads_every_data_file() {
                 "idle",
                 "stamina_regen",
                 "wound",
+                "mend",
+                "taint",
             ],
         ),
         ("schedules", &["townsfolk"]),

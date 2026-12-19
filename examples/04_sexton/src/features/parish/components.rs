@@ -25,6 +25,10 @@ pub struct Parish {
     pub sleep: Sleep,
     /// What a starving body pays.
     pub starve: Starve,
+    /// The Sexton's skills, in the order a step tries the pressed ones.
+    pub skills: Vec<Skill>,
+    /// The skill his corruption fuels.
+    pub forbidden: Forbidden,
     /// The HUD's labels and words.
     pub hud: HudWords,
 }
@@ -97,6 +101,27 @@ impl HudRow {
             Self::Sim { stat, .. } | Self::Plain { stat, .. } => stat,
         }
     }
+}
+
+/// One of the Sexton's skills: the intent slot that fires it, his
+/// `abilities` name for it and the stat it spends or raises, whose HUD row
+/// shows why a press did nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skill {
+    pub slot: String,
+    pub ability: String,
+    pub fuel: String,
+}
+
+/// The forbidden skill: the ability a use of which raises its fuel
+/// instead of spending it, refused once the fuel stands at the stat `cap`
+/// names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forbidden {
+    pub ability: String,
+    pub cap: String,
 }
 
 /// What a starving body pays: while a holder with `Health` holds band

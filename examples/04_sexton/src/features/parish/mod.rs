@@ -21,9 +21,11 @@ use tungsten::core::{
     AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
 };
 use tungsten::kit::sim::{BandCrossed, SimClock, Space};
-use tungsten::kit::{Effect, KitRng, Tags};
+use tungsten::kit::{Ability, Effect, KitRng, Tags};
 
-pub use components::{HourLight, HudRow, HudWords, Names, Parish, Sleep, Starve, Traits};
+pub use components::{
+    Forbidden, HourLight, HudRow, HudWords, Names, Parish, Skill, Sleep, Starve, Traits,
+};
 
 /// The game's data kind and its one entry's ID.
 pub const KIND: &str = "parish";
@@ -64,17 +66,32 @@ impl Plugin for ParishPlugin {
 }
 
 /// The `parish` kind's load check: each trait of the pool an `effects`
-/// entry, so `tungsten check` names one the data lacks.
+/// entry, each skill's ability an `abilities` entry and the forbidden one
+/// a skill, so `tungsten check` names one the data lacks.
 fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
-    let effects = world.get_resource::<DataRegistry>();
+    let data = world.get_resource::<DataRegistry>();
     for id in &parish.traits.pool {
-        if effects.is_none_or(|data| data.get::<Effect>(id).is_none()) {
+        if data.is_none_or(|data| data.get::<Effect>(id).is_none()) {
             return Err(MissingAsset::new(
                 "traits.pool",
                 "effects entry",
                 id.as_str(),
             ));
         }
+    }
+    for skill in &parish.skills {
+        if data.is_none_or(|data| data.get::<Ability>(&skill.ability).is_none()) {
+            let id = skill.ability.as_str();
+            return Err(MissingAsset::new("skills.ability", "abilities entry", id));
+        }
+    }
+    let forbidden = parish.forbidden.ability.as_str();
+    if !parish.skills.iter().any(|skill| skill.ability == forbidden) {
+        return Err(MissingAsset::new(
+            "forbidden.ability",
+            "skill's ability",
+            forbidden,
+        ));
     }
     Ok(())
 }

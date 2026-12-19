@@ -26,6 +26,13 @@
   "posts": { "stoker": 5, "mender": 4, "cook": 6 },
   "sleep": { "from": 20, "to": 5, "wake": 6 },
   "starve": { "stat": "food", "band": 1, "hours": 6, "damage": 1 },
+  "skills": [
+    { "slot": "saw", "ability": "saw", "fuel": "stamina" },
+    { "slot": "gun", "ability": "gun", "fuel": "supply" },
+    { "slot": "rite", "ability": "litany", "fuel": "faith" },
+    { "slot": "pit", "ability": "wrack", "fuel": "corruption" }
+  ],
+  "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
   "hud": {
     "rows": [
       { "kind": "health", "label": "Health" },
@@ -59,7 +66,12 @@
       "harm.shot": "a shot",
       "harm.hunger": "hunger",
       "kind.demon": "a demon",
-      "kind.raider": "a raider"
+      "kind.raider": "a raider",
+      "refused.no_cost": "empty",
+      "refused.not_ready": "not ready",
+      "refused.no_target": "no aim",
+      "refused.lost": "nothing left to give",
+      "refused.other": "no use"
     }
   }
 }

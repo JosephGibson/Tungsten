@@ -1,0 +1,8 @@
+{
+  "target": { "aim": {} },
+  "cost": { "stat": "stamina", "amount": 3 },
+  "cooldown": 0.35,
+  "payload": [
+    { "cone": { "reach": 34, "half_angle": 50, "damage": { "cut": 2 }, "filter": { "all": ["team.foe"] } } }
+  ]
+}

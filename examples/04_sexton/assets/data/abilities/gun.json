@@ -1,0 +1,6 @@
+{
+  "target": { "aim": {} },
+  "cost": { "stat": "supply", "amount": 1 },
+  "cooldown": 0.5,
+  "payload": [{ "volley": { "prefab": "slug", "speed": 360, "offset": 12 } }]
+}

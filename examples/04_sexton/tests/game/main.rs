@@ -6,7 +6,8 @@
 //! roster and its day, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
-//! gaunts and raiders, `harm` his wounds, his death and his hunger, `fit`
+//! gaunts and raiders, `harm` his wounds, his death and his hunger,
+//! `skills` his four skills and why one refuses, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
 
@@ -23,6 +24,7 @@ mod people;
 mod probes;
 mod screens;
 mod skeleton;
+mod skills;
 mod trip;
 
 use std::path::PathBuf;

@@ -1,0 +1,4 @@
+{
+  "duration": 0,
+  "restore": { "stat": "corruption", "amount": 0.12, "max": "corruption_cap" }
+}

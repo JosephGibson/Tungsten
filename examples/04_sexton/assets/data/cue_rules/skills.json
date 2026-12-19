@@ -1,0 +1,3 @@
+[
+  { "on": "ability_used", "ability": "wrack", "do": [{ "act": { "name": "heresy" } }] }
+]

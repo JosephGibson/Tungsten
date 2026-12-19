@@ -1,0 +1,16 @@
+{
+  "target": { "aim": {} },
+  "cooldown": 1.2,
+  "payload": [
+    {
+      "cone": {
+        "reach": 140,
+        "half_angle": 35,
+        "rays": 15,
+        "damage": { "pit": 4 },
+        "filter": { "all": ["team.foe"] }
+      }
+    },
+    { "effect": "taint" }
+  ]
+}

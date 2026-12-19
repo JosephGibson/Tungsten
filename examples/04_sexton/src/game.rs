@@ -13,6 +13,7 @@ use crate::features::hud::HudPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
+use crate::features::skills::SkillsPlugin;
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
 use crate::shell::{Difficulty, GameInfo, RunStart, ShellPlugin, boot};
@@ -55,6 +56,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(SextonPlugin);
     app.add_plugin(TripPlugin);
     app.add_plugin(HarmPlugin);
+    app.add_plugin(SkillsPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }

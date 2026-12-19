@@ -1,0 +1,5 @@
+{
+  "cost": { "stat": "faith", "amount": 0.25 },
+  "cooldown": 2,
+  "payload": [{ "effect": "mend" }]
+}

@@ -392,6 +392,9 @@
     },
     "raider_slug": {
       "path": "prefabs/raider_slug.json"
+    },
+    "slug": {
+      "path": "prefabs/slug.json"
     }
   },
   "tilesets": {
@@ -496,6 +499,12 @@
       },
       "wound": {
         "path": "data/effects/wound.json"
+      },
+      "mend": {
+        "path": "data/effects/mend.json"
+      },
+      "taint": {
+        "path": "data/effects/taint.json"
       }
     },
     "schedules": {
@@ -544,12 +553,34 @@
         "path": "data/interactions/shot_wounds_flesh.json"
       }
     },
+    "acts": {
+      "heresy": {
+        "path": "data/acts/heresy.json"
+      }
+    },
+    "cue_rules": {
+      "skills": {
+        "path": "data/cue_rules/skills.json"
+      }
+    },
     "abilities": {
       "claw": {
         "path": "data/abilities/claw.json"
       },
       "raider_shot": {
         "path": "data/abilities/raider_shot.json"
+      },
+      "saw": {
+        "path": "data/abilities/saw.json"
+      },
+      "gun": {
+        "path": "data/abilities/gun.json"
+      },
+      "litany": {
+        "path": "data/abilities/litany.json"
+      },
+      "wrack": {
+        "path": "data/abilities/wrack.json"
       }
     },
     "patterns": {

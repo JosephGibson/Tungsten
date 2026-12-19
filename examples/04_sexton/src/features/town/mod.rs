@@ -23,6 +23,7 @@ use crate::features::harm;
 use crate::features::hud::{self, Hud};
 use crate::features::parish;
 use crate::features::sexton::{self, Sexton};
+use crate::features::skills;
 use crate::features::trip::{self, Trip};
 use crate::game::GAMEPLAY;
 use crate::save::SaveGame;
@@ -187,6 +188,7 @@ impl GameState for GameplayState {
         parish::end_run(ctx.world);
         sexton::end_run(ctx.world);
         harm::end_run(ctx.world);
+        skills::end_run(ctx.world);
         // Its entities, despawned at the frame's flush after the next run
         // has entered, hold no save identity meanwhile: the global Sexton's
         // would meet the next run's.
