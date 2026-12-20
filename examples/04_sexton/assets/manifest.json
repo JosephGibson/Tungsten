@@ -64,32 +64,6 @@
         "derive": "bevel"
       }
     },
-    "town_ground": {
-      "expect": {
-        "size": [
-          64,
-          32
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/town_ground.png",
-      "normal_map": {
-        "derive": "bevel"
-      }
-    },
-    "town_wall": {
-      "expect": {
-        "size": [
-          64,
-          64
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/town_wall.png",
-      "normal_map": {
-        "derive": "bevel"
-      }
-    },
     "lamp": {
       "anchor": [
         8,
@@ -255,6 +229,83 @@
         "derive": "bevel"
       },
       "path": "sprites/town_blight.png"
+    },
+    "town_ground": {
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_ground_n.png",
+      "path": "sprites/town_ground.png"
+    },
+    "town_ground_b": {
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_ground_b_n.png",
+      "path": "sprites/town_ground_b.png"
+    },
+    "town_ground_c": {
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_ground_c_n.png",
+      "path": "sprites/town_ground_c.png"
+    },
+    "town_ground_d": {
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_ground_d_n.png",
+      "path": "sprites/town_ground_d.png"
+    },
+    "town_wall": {
+      "expect": {
+        "size": [
+          64,
+          96
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_wall_n.png",
+      "path": "sprites/town_wall.png"
+    },
+    "town_wall_b": {
+      "expect": {
+        "size": [
+          64,
+          96
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_wall_b_n.png",
+      "path": "sprites/town_wall_b.png"
+    },
+    "town_wall_c": {
+      "expect": {
+        "size": [
+          64,
+          96
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/town_wall_c_n.png",
+      "path": "sprites/town_wall_c.png"
     }
   },
   "fonts": {

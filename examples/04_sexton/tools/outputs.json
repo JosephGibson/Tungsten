@@ -31,18 +31,14 @@
       "sprites.sexton",
       "sprites.site_ground",
       "sprites.site_wall",
-      "sprites.town_blight",
-      "sprites.town_ground",
-      "sprites.town_wall"
+      "sprites.town_blight"
     ],
     "files": [
       "assets/sprites/person.png",
       "assets/sprites/sexton.png",
       "assets/sprites/site_ground.png",
       "assets/sprites/site_wall.png",
-      "assets/sprites/town_blight.png",
-      "assets/sprites/town_ground.png",
-      "assets/sprites/town_wall.png"
+      "assets/sprites/town_blight.png"
     ],
     "placeholders": []
   },
@@ -64,6 +60,34 @@
       "assets/sounds/ui_back.wav",
       "assets/sounds/ui_move.wav",
       "assets/sounds/ui_select.wav"
+    ],
+    "placeholders": []
+  },
+  "terrain": {
+    "entries": [
+      "sprites.town_ground",
+      "sprites.town_ground_b",
+      "sprites.town_ground_c",
+      "sprites.town_ground_d",
+      "sprites.town_wall",
+      "sprites.town_wall_b",
+      "sprites.town_wall_c"
+    ],
+    "files": [
+      "assets/sprites/town_ground.png",
+      "assets/sprites/town_ground_b.png",
+      "assets/sprites/town_ground_b_n.png",
+      "assets/sprites/town_ground_c.png",
+      "assets/sprites/town_ground_c_n.png",
+      "assets/sprites/town_ground_d.png",
+      "assets/sprites/town_ground_d_n.png",
+      "assets/sprites/town_ground_n.png",
+      "assets/sprites/town_wall.png",
+      "assets/sprites/town_wall_b.png",
+      "assets/sprites/town_wall_b_n.png",
+      "assets/sprites/town_wall_c.png",
+      "assets/sprites/town_wall_c_n.png",
+      "assets/sprites/town_wall_n.png"
     ],
     "placeholders": []
   },

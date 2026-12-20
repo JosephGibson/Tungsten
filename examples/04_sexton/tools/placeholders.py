@@ -1,15 +1,15 @@
 """The grey box's stand-in sprites: flat shapes that tell each kind apart.
 
 The `skeleton`, `town` and `outside` families build their sprites here
-until the art steps draw them, so a tester can read the screen: each room's
-ground is a plain diamond of its cell with a faint rim, its wall a block of
-three flat faces, the Sexton a dark hooded robe with a gold stole, a
-townsperson a russet tunic over legs, and the town's lamp, cot, refectory
-board and engine each a few boxes in their own colours; outside, a gaunt is
-bone-pale with long red-clawed arms, a raider a rust coat behind a long
-gun, a slug a pale round, a salvage cache a teal crate and the remains a
-shrouded body. They are not art: no direction holds them and an art step
-replaces each one whole.
+until the art steps draw them, so a tester can read the screen: the site's
+ground and the town's blighted ground are plain diamonds of a cell with a
+faint rim, the site's wall a block of three flat faces, the Sexton a dark
+hooded robe with a gold stole, a townsperson a russet tunic over legs, and
+the town's lamp, cot, refectory board and engine each a few boxes in their
+own colours; outside, a gaunt is bone-pale with long red-clawed arms, a
+raider a rust coat behind a long gun, a slug a pale round, a salvage cache
+a teal crate and the remains a shrouded body. They are not art: no
+direction holds them and an art step replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -235,8 +235,6 @@ FAMILIES = {
     'skeleton': {
         'sexton': (sexton, True),
         'person': (person, True),
-        'town_ground': (lambda: ground('#70747a', '#5c6066'), False),
-        'town_wall': (lambda: wall('#8c9198', '#5a5e66', '#474a52', '#7a7f86'), False),
         'town_blight': (lambda: ground('#4b3653', '#3a2941'), False),
         'site_ground': (lambda: ground('#6f6b4e', '#5b573f'), False),
         'site_wall': (lambda: wall('#8f8862', '#5e5a43', '#4a4735', '#7c7655'), False),
