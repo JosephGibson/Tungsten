@@ -35,6 +35,16 @@ A game's own script imports it as `sounds.py` does, turning `sys.dont_write_byte
 python3 -B -m unittest discover -s tools -p 'test_*.py'
 ```
 
+`direction.md` is the game's direction, its house style: the eight ramps and the shade every family draws from, the light, the outline, the proportions, the scale, the materials, the parish's sign and what is never drawn. Every art family keeps to it. `tungsten asset review` copies it into each round's folder as `direction.md`, where a look with no other context judges the round against it, and a line of it changes only together with the art that follows from it.
+
+`house.py` holds what the art families' builders share of the direction: the ramps by name, darkest first (`RAMPS`, `ramp`, and `rgb` for the toolkit's levels), a family file's `palette` made of them (`palette`), the shade (`SHADE`), the steps that glow (`GLOW`) and the Choir's sign (`choir_sign`), the one function that draws it, as cells the caller colours and places. A builder imports it as it imports the toolkit and its family lists `tools/house.py` among its inputs. `test_house.py`, which the command above runs beside the toolkit's tests, keeps the ramps equal to the `#rrggbb` runs of the direction's Palette line, in order, and holds each family file's `palette` to whole ramps in that order, so a colour changes in `direction.md` and `house.py` together.
+
+`contract.py` holds an art family's file to what code and data stand on, which the review's checks do not: its entries and no other, each sprite's size, each sheet's `frame`, `count` and `anchor` by its numbers, `nearest` filtering, each clip's timing and the sprites its built file plays, in order, a `palette` of exactly its ramps of the direction's, a normal map on every sprite and sheet, the review's scenes by name, and the `expect`, `palette`, `loops` and `lit` checks left on. It knows the four families of the game's first art step, `terrain`, `sexton`, `engine` and `lamp`, and runs from the repository's root on Python's standard library alone, failing with the entries that differ:
+
+```sh
+python3 -I examples/04_sexton/tools/contract.py terrain
+```
+
 `sprites.py` keeps the template's `gem()`, the gem's shapes, which `icon.py` draws the icon from; the template's other sprites went with its sample, and the file builds no family.
 
 `icon.py` makes the game's Windows icon in `windows/`: the gem's diamond on the theme's background, drawn with the toolkit's sampler at 16, 32, 48 and 256 px and PNG-encoded, as `icon.ico` and as `icon.res`, one icon group named 1 over four icons named 1 to 4, language neutral. `build.rs` links `icon.res` into the executables of a Windows MSVC build, whose `link.exe` takes it as an input; other targets link nothing. A game changes its icon by changing the drawing in `icon.py` and running it again; it imports the gem's shapes from `sprites.py`, so a game that drops the gem there draws its icon in `icon.py`. Its `--out` works as `sounds.py`'s does, and its own `--check` compares decoded pixels with a fresh render and holds every compressed size, offset and byte count to the image it describes.

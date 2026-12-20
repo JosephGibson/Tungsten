@@ -1,6 +1,6 @@
-# The look (`sexton` step 7) — draft
+# The look (`sexton` step 7) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** The roadmap's Step 7, the first asset step: the game's direction file, written from the concept's look, and its first four art families drawn to it, checked, looked at by a fresh context, taken through the owner's rounds and locked: the town's ground and wall for one terrain (`terrain`), the Sexton's eight-facing body with `idle`, `walk` and `strike` (`sexton`), the chapel's engine with its death mask (`engine`) and a prayer-lamp (`lamp`). The game shows each where a stand-in stood, through data alone. This plan is the brief (§2); its run is an asset session on Opus 5.5 at max.
 - **non-goals:**
   - Any Rust, test, script, room, tileset or data kind: `examples/04_sexton/{src,tests,scripts}/**` and `assets/{data,rooms,tilesets,ui}/**` do not move. A wiring that needs one is a follow-up for the code step that owns it.
@@ -235,7 +235,8 @@ colours = {colour for r in ramps for colour in ramp.get(r, [])}
 assert all(ramp.get(r) for r in ramps) and set(family.get('palette', [])) == colours, 'palette'
 unlit = [k for s in ('sprites', 'sheets') for k, e in assets.get(s, {}).items() if not e.get('normal_map')]
 checks = family.get('checks', {})
-off = [c for c in ('expect', 'palette', 'loops', 'lit') if checks.get(c) is False]
+off = [c for c in ('expect', 'palette', 'loops', 'lit')
+       if checks.get(c) is False or (isinstance(checks.get(c), dict) and checks[c].get('skip'))]
 lit = checks.get('lit')
 assert not unlit and not off and isinstance(lit, dict) and 'ambient' in lit and 'light' in lit, [unlit, off, lit]
 played = {k: [frame['sprite'] for frame in json.load(open(f"{game}/assets/{e['path']}"))['frames']]
@@ -354,6 +355,7 @@ Two rounds, gpt-6.3-astra through the Codex CLI, 2026-12-20, read at `f9a366aa` 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-20 | Landed | The eight lines' count → `8`; `rg -q 'Fill in each line'` → exit 1; `TOOLS` → `Ran 41 tests`, `OK` (39 before, `test_house`'s two added); `rg -c -F 'sheet([112, 80], 5, [56, 68])'` → `1`; `just sexton-check`, `just repo-check` (`8 passed; 0 failed`) and `just ctx` (`self-test: OK`) → exit 0. `/code-review medium`, four findings. Fixed: `contract.py` passed a held check silenced by a `skip`; it now refuses one on `expect`, `palette`, `loops` and `lit`, here and in §3's listing, probed on a scratch family: as written → exit 0, `loops` or `lit` with a `skip` and `palette` off → exit 1, `stand` off → exit 0 (Q7). Standing: the palette read as a set of exact text, since `test_house.py` holds its order and whole ramps and the house form is lowercase; an `expect` held whole, since §2.4's tables give each block and §2.1 leaves the session none of it; the strike's frame for a cut toward the viewer, 24 px down the screen from a point 12 px over the frame's foot, which holds while the arc is at the waist's height as the notes draw it (14 px or more over the ground), is the builder's border check's and Q9's to stop on. The run draws each family in an Opus 5.5 subagent at max, the operating rules' tier for art, since this session is on Fable 5.2 | `examples/04_sexton/tools/{direction.md,house.py,test_house.py,contract.py,README.md}` |
 
 ## Follow-ups
 

@@ -1,0 +1,109 @@
+"""The house style's shared pieces: what every art family's builder draws from.
+
+`direction.md` is the game's direction; this file holds the parts of it a
+builder needs as values, so the families share one copy:
+
+- the eight ramps of its Palette line by name, darkest first, as `#rrggbb`
+  text (`RAMPS`), as (r, g, b) levels (`rgb`) and as a family file's
+  `palette` (`palette`), in the direction's order;
+- the shade, the one translucent colour, the shadow a figure or a prop lays
+  on the ground under it (`SHADE`);
+- the Choir's sign (`choir_sign`), three upright bars, the middle one
+  tallest, under a half ring: the one function that draws it.
+
+`test_house.py` keeps the ramps equal to the direction's Palette line and
+holds every family file's `palette` to them, so a colour changes in
+`direction.md` and here together, with the art that follows from it. A
+builder imports it as it imports the toolkit, bytecode off first, and its
+family lists `tools/house.py` among its inputs, so a change here rebuilds it.
+A helper two families use (soot streaks, tallow drips) belongs here; one a
+single family uses stays in that family's builder.
+"""
+import pathlib
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from toolkit import colour  # noqa: E402
+
+# The direction's ramps, darkest first, in its Palette line's order.
+RAMPS = {
+    'soot': ('#0d0d0f', '#19181c', '#28272c', '#3a383e', '#4f4c52', '#68646a', '#858083', '#a39e9f'),
+    'brass': ('#1f1a0e', '#3d3116', '#665021', '#8f7230', '#b89848', '#d9c070'),
+    'verdigris': ('#16302b', '#2a5247', '#4a7d6b', '#7fae98'),
+    'bone': ('#2b241c', '#54483a', '#857560', '#b3a188', '#d6c8ac', '#efe6cf'),
+    'flesh': ('#3a211f', '#6b3f38', '#9b6a59', '#c2937c', '#dbb9a0'),
+    'rust': ('#2a0f0c', '#52201a', '#80372a', '#a8563a'),
+    'amber': ('#5a2406', '#a04a0c', '#e0861a', '#ffb84a', '#ffe2a0'),
+    'gaze': ('#16263a', '#2e4e70', '#5f8fb8', '#a4cde6', '#e4f4ff'),
+}
+# The one translucent colour: the shadow under a figure or a prop.
+SHADE = '#0d0d0f59'
+# What glows: the upper three steps of amber and of gaze, for an entry's
+# `emissive_mask`, which matches a drawn colour exactly.
+GLOW = {name: RAMPS[name][-3:] for name in ('amber', 'gaze')}
+
+# The sign's two sizes, a stroke a cell: `o` the half ring, `|` a bar.
+SIGNS = {
+    5: ('.ooo.',
+        'o...o',
+        '..|..',
+        '|.|.|',
+        '|.|.|'),
+    7: ('..ooo..',
+        '.o...o.',
+        'o..|..o',
+        '...|...',
+        '.|.|.|.',
+        '.|.|.|.',
+        '.|.|.|.',
+        '.|.|.|.'),
+}
+
+
+def ramp(name):
+    """The named ramp as `#rrggbb` text, darkest first."""
+    if name not in RAMPS:
+        raise ValueError(f'{name!r} is not a ramp of the direction: {", ".join(RAMPS)}')
+    return RAMPS[name]
+
+
+def rgb(name):
+    """The named ramp as (r, g, b) levels, darkest first, as the toolkit's
+    `colour.from_ramp` and the trace's materials take one."""
+    return [colour.rgba(step)[:3] for step in ramp(name)]
+
+
+def shade():
+    """The shade as (r, g, b, a) levels."""
+    return colour.rgba(SHADE)
+
+
+def palette(*names):
+    """A family file's `palette`: the named ramps' colours in the
+    direction's order, whatever order they are asked in, with the shade
+    last when `'shade'` is among them."""
+    asked = set(names)
+    unknown = sorted(asked - set(RAMPS) - {'shade'})
+    if unknown:
+        raise ValueError(f'not ramps of the direction: {", ".join(unknown)}')
+    colours = [step for name in RAMPS if name in asked for step in RAMPS[name]]
+    return colours + ([SHADE] if 'shade' in asked else [])
+
+
+def choir_sign(width=7, unit=1):
+    """The Choir's sign as `{(x, y): 'ring' | 'bar'}` from its top left:
+    three upright bars, the middle one tallest, under a half ring.
+
+    `width` is 7 for the full sign, 7 × 8 cells, or 5 for the small one,
+    5 × 5, where a full one does not fit; `unit` is a cell's side in pixels,
+    a whole number. The caller colours it, in brass or bone by the
+    direction, and places it."""
+    if width not in SIGNS:
+        raise ValueError(f'the sign is {" or ".join(map(str, SIGNS))} cells wide, not {width}')
+    if type(unit) is not int or unit < 1:
+        raise ValueError(f'a cell is a whole number of pixels, not {unit!r}')
+    part = {'o': 'ring', '|': 'bar'}
+    return {(x * unit + i, y * unit + j): part[cell]
+            for y, row in enumerate(SIGNS[width]) for x, cell in enumerate(row) if cell in part
+            for j in range(unit) for i in range(unit)}
