@@ -8,6 +8,7 @@ pub mod dead;
 pub mod harm;
 pub mod hud;
 pub mod law;
+pub mod notebook;
 pub mod parish;
 pub mod people;
 pub mod sexton;

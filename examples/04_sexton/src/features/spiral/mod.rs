@@ -40,7 +40,7 @@ use tungsten::kit::{Counters, Flags, Phase, Tags, TileStatuses, ensure_phases};
 
 pub use components::{Reckoning, Spiral};
 
-use crate::features::{annals, blight, parish, people, sexton, site, stages};
+use crate::features::{annals, blight, notebook, parish, people, sexton, site, stages};
 
 /// The tag the district's space carries, and its stat.
 pub const DISTRICT: &str = "district";
@@ -165,6 +165,7 @@ pub fn begin_run(world: &mut World) {
         }
     }
     annals::begin_run(world);
+    notebook::begin_run(world);
     stages::begin_run(world);
     blight::begin_run(world);
 }

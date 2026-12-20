@@ -13,7 +13,8 @@
 //! are its hit's damage types and what dealt it ([`deaths`]).
 //!
 //! Nothing here shows an event: the notebook holds what reached the
-//! Sexton, and the truth log writes the rest for a tester.
+//! Sexton, each entry made by [`reach`], which marks the event in the
+//! same call, and the truth log writes the rest for a tester.
 
 pub mod components;
 
@@ -23,11 +24,12 @@ use tungsten::Plugin;
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, EventCursor, EventQueue, Schedule, World, system};
 use tungsten::kit::sim::{BandCrossed, CrossedBand, SimClock, add_delta, explain_rate};
-use tungsten::kit::{Damaged, LineOutcome, Modifier, Phase, Tags, ensure_phases};
+use tungsten::kit::{Damaged, LineOutcome, Modifier, Phase, Tags, centre_of, ensure_phases};
 
 pub use components::{ActRef, Annals, Cause, Draft, Event, How, Kind, Reach, Subject};
 
 use crate::features::hud::systems::source_word;
+use crate::features::notebook::{self, Entry, Notebook};
 use crate::features::parish::{self, HudWords};
 use crate::features::people::Townsperson;
 use crate::features::sexton;
@@ -263,10 +265,34 @@ pub fn record(world: &mut World, draft: Draft) -> Option<u32> {
     Some(id)
 }
 
+/// Marks the event numbered `id` as having reached the Sexton at world
+/// time `at`, `how`, and writes its entry in the notebook, `by` whoever
+/// told him where a townsperson did: once an event. False for an event
+/// that had reached him already, or that the annals do not hold.
+pub fn reach(world: &mut World, id: u32, at: u64, how: How, by: Option<String>) -> bool {
+    let event = world.get_resource_mut::<Annals>().and_then(|annals| {
+        let place = (id as usize).checked_sub(1)?;
+        annals.events.get_mut(place)
+    });
+    let Some(event) = event.filter(|event| event.reach.is_none()) else {
+        return false;
+    };
+    event.reach = Some(Reach { at, how });
+    if !world.has_resource::<Notebook>() {
+        world.insert_resource(Notebook::default());
+    }
+    let notebook = world.resource_mut::<Notebook>();
+    notebook.lying.retain(|lying| lying.event != id);
+    let event = id;
+    notebook.entries.push(Entry { event, at, how, by });
+    true
+}
+
 /// `annals_deaths`, each step in the react phase: a hit that killed a
 /// townsperson is their `death`, once, at the clock's now: its causes
 /// the hit's damage types and the kind of what dealt it, as the HUD
-/// words a harm.
+/// words a harm. The notebook keeps where the body fell, for the sight of
+/// it.
 pub fn deaths(world: &mut World, hits: &mut EventCursor<Damaged>) {
     let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
         return;
@@ -307,7 +333,12 @@ pub fn deaths(world: &mut World, hits: &mut EventCursor<Damaged>) {
             public: true,
             act: None,
         };
-        record(world, draft);
+        // Where the kit's `killed` cue leaves the body: the hit's own
+        // point, else the body's centre.
+        let fell = hit.position.or_else(|| centre_of(world, hit.entity));
+        if let (Some(event), Some(fell)) = (record(world, draft), fell) {
+            notebook::lay(world, event, fell);
+        }
     }
 }
 

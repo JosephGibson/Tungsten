@@ -15,7 +15,8 @@
 //! spiral's storyteller, its three events enacted at their firing slept
 //! or ticked, `district` the district's
 //! discord by the hour and the dawn's reckoning, `law` the edict's
-//! judging, the Warden's beat and his confrontation, `stages` a body's
+//! judging, the Warden's beat and his confrontation, `notebook` what
+//! reaches him, by sight, telling or feeling, and its screen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `fit`
 //! every screen at six windows and the scale extremes, `screens` the
 //! shell's screen files and `boot` the boot splash.
@@ -35,6 +36,7 @@ mod harm;
 mod hud;
 mod law;
 mod night;
+mod notebook;
 mod people;
 mod probes;
 mod screens;

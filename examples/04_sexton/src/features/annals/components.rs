@@ -104,6 +104,18 @@ pub enum How {
     Told,
 }
 
+impl How {
+    /// The way as data and the truth log write it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            How::Felt => "felt",
+            How::Saw => "saw",
+            How::Told => "told",
+        }
+    }
+}
+
 /// When an event reached him, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

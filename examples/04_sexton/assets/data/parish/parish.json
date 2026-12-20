@@ -123,7 +123,15 @@
       "refused.not_ready": "not ready",
       "refused.no_target": "no aim",
       "refused.lost": "nothing left to give",
-      "refused.other": "no use"
+      "refused.other": "no use",
+      "notebook.title": "Notebook",
+      "notebook.none": "Nothing has reached you yet.",
+      "notebook.day": "day",
+      "notebook.felt": "felt",
+      "notebook.saw": "seen",
+      "notebook.told": "told by",
+      "notebook.heard": "heard said",
+      "notebook.because": "because:"
     }
   }
 }

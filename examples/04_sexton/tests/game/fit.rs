@@ -238,7 +238,7 @@ fn the_keybindings_card_scrolls_only_when_it_must() {
     harness.layout();
     let fits = harness.tree().scroll_max(card(&harness));
     assert_eq!(fits, Some(0.0), "every row shows at 1280 × 720");
-    // The game's eleven actions are more rows than 411 units hold.
+    // The game's twelve actions are more rows than 411 units hold.
     set_scales(&mut harness, [1280, 720], [1.75, 1.0, 1.0]);
     let scrolls = harness.tree().scroll_max(card(&harness)).unwrap();
     assert!(scrolls > 0.0, "the card scrolls at 731 × 411");
