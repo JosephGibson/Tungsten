@@ -11,34 +11,47 @@
 //!   of a tester's opens a debug view, and their own bindings are saved as
 //!   ever. The engine has no switch that leaves the views out of a build
 //!   (the forced-change log's row 16).
+//! - **The unseen seed** ([`Seed`], `SEXTON_SEED`): a seed drawn at launch,
+//!   which the launch's runs start on in place of the parish's own. The
+//!   parish's entry carries it, so the clock, the kit's stream and every
+//!   draw keyed by the parish's seed follow. Nothing in play shows it and
+//!   no log line holds it: it is `logs/seed.txt` beside the truth log.
 //! - **The ten days**: the script actions `keep`, his meals and rest
 //!   stood in for, and `night`, the game's skip to the next waking hour,
 //!   which with the kit's `sim_speed` make an idle day a script can play.
 
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tungsten::Plugin;
 use tungsten::core::persist::write_atomic;
 use tungsten::core::save::Value;
-use tungsten::core::{ActionMap, SaveSlots, Schedule, Stage, World, system};
-use tungsten::kit::sim::{Skipped, add_delta};
+use tungsten::core::{ActionMap, DataRegistry, SaveSlots, Schedule, Stage, World, system};
+use tungsten::kit::sim::{SimClock, Skipped, add_delta};
+use tungsten::plugins::STATE_DISPATCHER;
 
 use crate::features::annals::Annals;
 use crate::features::notebook::{self, Notebook};
+use crate::features::parish;
 use crate::features::sexton::{self, sleep};
 use crate::features::spiral;
 
 /// The switches' variables: set to anything but nothing or `0`, on.
 pub const TRUTH_VAR: &str = "SEXTON_TRUTH";
 pub const TESTER_VAR: &str = "SEXTON_TESTER";
+pub const SEED_VAR: &str = "SEXTON_SEED";
 
-/// The truth log's folder, beside the saves' folder, and its file.
+/// The truth log's folder, beside the saves' folder, and its file; the
+/// seed's file beside it.
 pub const LOGS: &str = "logs";
 pub const FILE: &str = "truth.jsonl";
+pub const SEED_FILE: &str = "seed.txt";
 
 /// The systems' names in the schedule.
 pub const WRITE: &str = "session_truth";
 pub const UNBIND: &str = "session_keys";
+pub const RESEED: &str = "session_seed";
 
 /// The engine's ten debug actions, on F1 to F8, F10 and the middle button
 /// by default: the eight views' toggles, the inspector's pick and the
@@ -71,14 +84,29 @@ pub struct Tester {
     pub on: bool,
 }
 
+/// The seed the launch drew for its runs: `None` without the switch, and
+/// the parish's own seed then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Seed {
+    pub drawn: Option<u64>,
+}
+
 /// Whether the variable `name` switches something on.
 fn switched(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|value| !value.is_empty() && value != "0")
 }
 
-/// Reads the two switches into [`Truth`] and [`Tester`], adds [`write`]
-/// and [`unbind`] to the frame's update, and the script actions `keep`
-/// and `night`.
+/// A seed nobody has seen: the high 32 bits of the standard library's
+/// hasher, which the system's randomness keys, over the time. Under 2^32,
+/// so a number any reader of a save or of the file holds whole.
+fn draw() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    RandomState::new().hash_one(now.map_or(0, |since| since.as_nanos())) >> 32
+}
+
+/// Reads the three switches into [`Truth`], [`Tester`] and [`Seed`], adds
+/// [`write`] and [`unbind`] to the frame's update and [`reseed`] behind
+/// the state dispatcher, and the script actions `keep` and `night`.
 pub struct SessionPlugin;
 
 impl Plugin for SessionPlugin {
@@ -91,6 +119,11 @@ impl Plugin for SessionPlugin {
         let write = system(WRITE, move |world: &mut World| write(world, &mut written));
         schedule.add(Stage::Update, write);
         schedule.add(Stage::Update, system(UNBIND, unbind));
+        let drawn = switched(SEED_VAR).then(draw);
+        world.insert_resource(Seed { drawn });
+        let mut named = None;
+        let reseed = system(RESEED, move |world: &mut World| reseed(world, &mut named));
+        schedule.add(Stage::PreUpdate, reseed.after(STATE_DISPATCHER));
         world.add_script_action(
             "keep",
             "Fills the Sexton's food and rest by the sim's delta: his meals and his bed, stood in for.",
@@ -110,6 +143,13 @@ impl Plugin for SessionPlugin {
 pub fn path(world: &World) -> Option<PathBuf> {
     let saves = world.get_resource::<SaveSlots>().and_then(SaveSlots::dir)?;
     Some(saves.parent()?.join(LOGS).join(FILE))
+}
+
+/// Where the seed is written: [`SEED_FILE`] beside the truth log. `None`
+/// with no user folder.
+#[must_use]
+pub fn seed_path(world: &World) -> Option<PathBuf> {
+    Some(path(world)?.with_file_name(SEED_FILE))
 }
 
 /// The truth log's text: a line an event, oldest first, each a JSON
@@ -201,6 +241,43 @@ pub fn write(world: &mut World, written: &mut Option<u64>) {
         log::warn!("The truth log is not written: {err}");
     }
     *written = Some(now);
+}
+
+/// `session_seed`, each frame behind the state dispatcher, so before the
+/// first step of a run it entered: with a [`Seed`] drawn, the parish's
+/// entry carries the seed of the run in play, its clock's, and between
+/// runs the launch's, which the next New Game starts on. So a run the
+/// launch did not start, a continued save's, keeps its own seed under the
+/// draws keyed by the parish's. [`seed_path`]'s file holds the seed the entry
+/// carries, as a decimal line, written when it changes, `named` keeping
+/// the last one; a write that fails is logged without the seed and not
+/// tried again until it changes. The entry is put back as a value, which
+/// hot reload routes no file to: under the switch an edit to the parish's
+/// file alone reloads nothing.
+pub fn reseed(world: &mut World, named: &mut Option<u64>) {
+    let Some(drawn) = world.get_resource::<Seed>().and_then(|seed| seed.drawn) else {
+        *named = None;
+        return;
+    };
+    let live = sexton::entity(world).is_some();
+    let clock = world.get_resource::<SimClock>().filter(|_| live);
+    let seed = clock.map_or(drawn, SimClock::seed);
+    let parish = parish::data(world).filter(|parish| parish.seed != seed);
+    if let Some(mut parish) = parish.cloned() {
+        parish.seed = seed;
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert(parish::ENTRY, parish);
+    }
+    if *named == Some(seed) {
+        return;
+    }
+    let Some(path) = seed_path(world) else {
+        return;
+    };
+    if let Err(err) = write_atomic(&path, format!("{seed}\n").as_bytes()) {
+        log::warn!("The session's seed is not written: {err}");
+    }
+    *named = Some(seed);
 }
 
 /// `session_keys`, each frame: with [`Tester`] on and a debug action

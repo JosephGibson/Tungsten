@@ -24,11 +24,12 @@ tungsten run --script scripts/ten-days.json  # ten days idle in the square, at 2
 
 In the game, the arrow keys or WASD walk the Sexton, the left mouse button walks him to the cursor, E or a pad's south button uses what he stands by, under the prompt that names it, lifts a body and lays down the one he carries, and P or Escape pauses. The cursor is his aim: the right mouse button swings the saw, Q fires the gun, R says the litany and F looses the wrack. N, or a pad's north button, opens the notebook, and the clock stands while it is open. The gate is the marked strip on the town's east edge, and the site's exit the marked strip on its west edge. In a debug build, edits under `assets/` and to `input.json` apply while the game runs.
 
-A tester's session is a release build with two switches, each a variable read at launch and off when it is unset, empty or `0`:
+A tester's session is a release build with three switches, each a variable read at launch and off when it is unset, empty or `0`:
 
 ```bash
-SEXTON_TESTER=1 SEXTON_TRUTH=1 cargo run --release
+SEXTON_TESTER=1 SEXTON_TRUTH=1 SEXTON_SEED=1 cargo run --release
 ```
 
 - `SEXTON_TESTER` takes the keys off the engine's debug views (F1 to F8, F10 and the middle mouse button), from the title on; a launch without it has them back.
 - `SEXTON_TRUTH` writes the truth log, the answer sheet to the notebook: a line of JSON for each bad event of the run, with its day and hour, its causes and how it reached the Sexton, or `null` where it has not. It is `logs/truth.jsonl` beside the saves' folder (`~/.local/share/sexton/` on Linux, `%APPDATA%\sexton\` on Windows, `~/Library/Application Support/sexton/` on macOS), written again at each change, so it holds the current run alone: copy it before the next one starts.
+- `SEXTON_SEED` draws a seed at launch, which every New Game of that launch starts on in place of `parish.json`'s: other people, other sites, another order of events. The variable's value is not the seed, and nothing in play shows it: it is the one line of `logs/seed.txt` beside the truth log, for the session's record, to open once the session is over. A save continued under the switch keeps the seed it was made on, and the file names that one while its run is in play.

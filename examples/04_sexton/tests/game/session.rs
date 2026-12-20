@@ -1,22 +1,29 @@
-//! Step 8 of the spiral: the session's two switches. The truth log, the
+//! Step 8 of the spiral: the session's switches. The truth log, the
 //! annals written beside the saves with how each event reached him, is
-//! there only while its switch is on; and under the tester's, no key opens
-//! a debug view, on the title or in a run, and the player's own bindings
-//! are saved without a trace of it. A test sets the switch's resource,
-//! never its variable.
+//! there only while its switch is on; under the tester's, no key opens a
+//! debug view, on the title or in a run, and the player's own bindings
+//! are saved without a trace of it; and under the seed's, a launch's runs
+//! start on the seed it drew, named in a file beside the truth log, where
+//! without it they start on the parish's. A test sets the switch's
+//! resource, never its variable.
 
 use std::path::Path;
 
 use example_04_sexton::features::annals::Annals;
 use example_04_sexton::features::notebook;
 use example_04_sexton::features::parish;
-use example_04_sexton::features::session::{DEBUG_ACTIONS, FILE, LOGS, Tester, Truth};
+use example_04_sexton::features::people::Townsperson;
+use example_04_sexton::features::session::{
+    DEBUG_ACTIONS, FILE, LOGS, SEED_FILE, Seed, Tester, Truth,
+};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
 use tungsten::core::{
     ActionMap, Binding, InputState, KeyCode, MouseButton, Time, Transform, UiDebug, UserFolder,
     Vec2,
 };
+use tungsten::kit::KitRng;
+use tungsten::kit::sim::SimClock;
 use tungsten::testing::UiHarness;
 use tungsten::{
     DebugHud, InspectorState, LogConsole, PhysicsDebugOverlay, SystemTimingOverlay, UiInspector,
@@ -209,5 +216,64 @@ fn the_testers_keys_open_no_debug_view() {
     tester.world_mut().resource_mut::<ActionMap>().reset_all();
     tester.tap_key(KeyCode::F4);
     assert_eq!(open(&tester), [""; 0], "after a reset");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The seeds a run stands on: the parish's entry's, its clock's and the
+/// kit's stream's.
+fn seeds(harness: &UiHarness) -> [u64; 3] {
+    let world = harness.world();
+    [
+        parish::data(world).expect("the parish").seed,
+        world.resource::<SimClock>().seed(),
+        world.resource::<KitRng>().seed(),
+    ]
+}
+
+/// The townspeople's names, sorted.
+fn names(harness: &UiHarness) -> Vec<String> {
+    let people = harness.world().query::<&Townsperson>();
+    let mut names: Vec<String> = people.map(Townsperson::name).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_launchs_seed_starts_its_runs_and_is_named_beside_the_truth_log() {
+    // No switch: a run on the parish's seed, and no file.
+    const DRAWN: u64 = 3_021_977;
+    let dir = user_folder("seed");
+    let file = dir.join(LOGS).join(SEED_FILE);
+    let mut plain = harness_with(UserFolder::At(dir.clone()));
+    assert_eq!(*plain.world().resource::<Seed>(), Seed::default());
+    let own = parish::data(plain.world()).expect("the parish").seed;
+    assert_ne!(own, DRAWN);
+    start(&mut plain);
+    plain.step(2);
+    assert_eq!(seeds(&plain), [own; 3]);
+    assert_eq!(names(&plain).len(), 15);
+    assert!(!file.exists(), "no switch, no seed's file");
+
+    // A run that is not the launch's keeps its seed under the switch, as
+    // a continued save's does, and the file names that one.
+    let drawn = Seed { drawn: Some(DRAWN) };
+    plain.world_mut().insert_resource(drawn);
+    plain.step(1);
+    assert_eq!(seeds(&plain), [own; 3]);
+    let named = |file: &Path| std::fs::read_to_string(file).expect("the seed's file");
+    assert_eq!(named(&file), format!("{own}\n"));
+
+    // A launch under the switch: the file names its seed from the title
+    // on, and its run stands on it, the people rolled by it.
+    let mut launch = harness_with(UserFolder::At(dir.clone()));
+    launch.world_mut().insert_resource(drawn);
+    launch.step(1);
+    assert_eq!(named(&file), format!("{DRAWN}\n"));
+    start(&mut launch);
+    launch.step(2);
+    assert_eq!(seeds(&launch), [DRAWN; 3]);
+    assert_eq!(named(&file), format!("{DRAWN}\n"));
+    assert_eq!(names(&launch).len(), 15);
+    assert_ne!(names(&launch), names(&plain), "other people");
     let _ = std::fs::remove_dir_all(&dir);
 }
