@@ -25,9 +25,9 @@
     },
     {
       "id": "spoil",
-      "cost": 12,
+      "cost": 46,
       "cooldown": 3,
-      "when": { "space": { "stat": "discord", "min": 0.4, "tag": "district" } },
+      "when": { "space": { "stat": "discord", "min": 0.16, "tag": "district" } },
       "cue": "spiral_spoil"
     }
   ]

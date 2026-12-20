@@ -11,6 +11,7 @@ pub mod law;
 pub mod notebook;
 pub mod parish;
 pub mod people;
+pub mod session;
 pub mod sexton;
 pub mod site;
 pub mod skills;

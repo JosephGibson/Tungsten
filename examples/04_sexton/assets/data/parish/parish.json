@@ -35,7 +35,7 @@
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
   "trip": { "hours": 2, "supply": 2 },
   "render": { "tallow": 3 },
-  "spiral": { "dawn": 6, "dusk": 19, "silent": 0.01, "turned": 0.03, "dread": 0.2, "spoil": 3 },
+  "spiral": { "dawn": 6, "dusk": 19, "silent": 0.04, "turned": 0.03, "dread": 0.2, "spoil": 3 },
   "blight": { "from": 0.15, "cells": 120, "lamp": 160 },
   "stages": {
     "marks": [215, 170, 200, 255],

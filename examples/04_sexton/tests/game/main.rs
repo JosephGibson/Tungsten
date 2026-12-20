@@ -17,9 +17,10 @@
 //! discord by the hour and the dawn's reckoning, `law` the edict's
 //! judging, the Warden's beat and his confrontation, `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `stages` a body's
-//! corruption, what drives it, its four stages and the turn, `fit`
-//! every screen at six windows and the scale extremes, `screens` the
-//! shell's screen files and `boot` the boot splash.
+//! corruption, what drives it, its four stages and the turn, `session`
+//! the truth log and the tester's keys, `ten_days` ten days idle, again
+//! and fed, `fit` every screen at six windows and the scale extremes,
+//! `screens` the shell's screen files and `boot` the boot splash.
 
 mod annals;
 mod blight;
@@ -40,10 +41,12 @@ mod notebook;
 mod people;
 mod probes;
 mod screens;
+mod session;
 mod site;
 mod skeleton;
 mod skills;
 mod stages;
+mod ten_days;
 mod trip;
 
 use std::path::PathBuf;

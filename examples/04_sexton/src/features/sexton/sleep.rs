@@ -35,6 +35,16 @@ fn ahead(clock: &SimClock, hours: f64, wake: f64) -> (u64, u64) {
     (after(hours), after(to_wake))
 }
 
+/// The world time of the next waking hour of the parish's night, a
+/// morning's `06:00`: where a night slept from now ends. `None` before the
+/// clock's first step or with no parish.
+#[must_use]
+pub fn next_wake(world: &World) -> Option<u64> {
+    let night = parish::data(world)?.sleep;
+    let clock = world.get_resource::<SimClock>()?;
+    clock.started().then(|| ahead(clock, 0.0, night.wake).1)
+}
+
 /// `sexton_sleep`, each frame after the kit's press: while he holds a
 /// cot's [`SLEEP`], the hour is in the parish's night and gameplay is on
 /// top with no change running, the night's sleep begins: the use begun

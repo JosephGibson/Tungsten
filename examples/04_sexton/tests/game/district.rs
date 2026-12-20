@@ -125,14 +125,14 @@ fn a_silent_night_is_reckoned_at_dawn() {
     // To 05:00 the district has the night's line alone, seven hours of it.
     let night = ticked[1] - ticked[0];
     assert!((night - 0.028).abs() < 0.002, "22:00 to 05:00 gave {night}");
-    // At the step that reaches 06:00: the last night hour, and a hundredth
-    // for each of the eight hours the engine stood silent.
+    // At the step that reaches 06:00: the last night hour, and four
+    // hundredths for each of the eight hours the engine stood silent.
     let dawn = ticked[2] - ticked[1] - 0.004;
-    assert!((dawn - 0.08).abs() < 0.005, "the dawn gave {dawn}");
+    assert!((dawn - 0.32).abs() < 0.005, "the dawn gave {dawn}");
     let reckoned = reckoned.expect("the dawn was reckoned");
     assert_eq!((reckoned.day, reckoned.turned), (2, 0));
     assert!((reckoned.silent_hours - 8.0).abs() < 0.1, "{reckoned:?}");
-    assert!((reckoned.delta - 0.08).abs() < 0.001, "{reckoned:?}");
+    assert!((reckoned.delta - 0.32).abs() < 0.004, "{reckoned:?}");
 
     // Slept through, the sim has counted the same hours: the same dawn.
     let (slept, slept_reckoned) = night_of(true, true);

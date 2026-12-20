@@ -40,7 +40,7 @@
         "lines": [
           {
             "stat": "corruption_rate",
-            "modifier": { "add": -0.03 },
+            "modifier": { "add": -0.008 },
             "while": { "none": ["stage.turned", "stage.lost"] }
           }
         ]

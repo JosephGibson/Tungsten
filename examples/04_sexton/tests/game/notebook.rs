@@ -274,9 +274,10 @@ fn five(harness: &mut UiHarness) -> Five {
     }
     set_value(harness, marked, "corruption", 0.5);
     harness.step(60);
-    // Aimed five minutes past: the rate rises with the district's discord
-    // through the night, which brings the crossing a few minutes forward.
-    let two = time_at(harness, 2, 2.0) + 300_000;
+    // Aimed eleven minutes past: the rate rises with the district's
+    // discord through the night, which brings the crossing some nine
+    // minutes forward.
+    let two = time_at(harness, 2, 2.0) + 660_000;
     let ahead = |harness: &UiHarness| {
         let record = explain_rate(harness.world(), sleeper, "corruption").expect("its rate");
         let marks = record.bands.iter().find(|band| band.band == 1);

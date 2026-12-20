@@ -242,10 +242,11 @@ fn dread_comes_by_night_slept_or_ticked() {
     );
 }
 
-/// A run banked to day 4's 08:00, then the district at a discord of 0.45
-/// with no stoker at the engine and 2 tallow in it.
+/// A run banked to day 6's 08:00, enough for the edict and the spoil both,
+/// then the district at a discord of 0.45 with no stoker at the engine and
+/// 2 tallow in it.
 fn spoiling() -> UiHarness {
-    let mut harness = banked(4, 8.0);
+    let mut harness = banked(6, 8.0);
     unpost(&mut harness, "stoker");
     hold(&mut harness, 0.45);
     let engine = parish::engine(harness.world()).expect("the town's engine");

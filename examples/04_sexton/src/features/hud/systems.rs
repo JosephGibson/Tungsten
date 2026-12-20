@@ -138,6 +138,8 @@ pub fn line(world: &World, holder: Entity, stat: &str, max: f64) -> Option<Line>
     };
     let mut text = match way {
         None => words.word("steady").to_owned(),
+        // A slow rate, as the dark's on his corruption, by a third decimal.
+        Some(rate) if input.role == "rate" && rate.abs() < 0.01 => format!("{rate:+.3}/h"),
         Some(rate) if input.role == "rate" => format!("{rate:+.2}/h"),
         Some(gap) => {
             let way = ["falling", "rising"][usize::from(gap > 0.0)];

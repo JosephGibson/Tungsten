@@ -342,15 +342,23 @@ fn capital(text: &str) -> String {
     first.into_iter().flatten().chain(letters).collect()
 }
 
-/// The world time `at` as the screen dates it: `Day 4, 01:10` at a row's
-/// `head`, `day 4 08:20` inside it.
-fn when(world: &World, at: u64, head: bool) -> String {
+/// The world time `at` by the run's days and the calendar's clock: its
+/// day, from 1, its hour and its minute.
+#[must_use]
+pub fn dated(world: &World, at: u64) -> (u32, u32, u32) {
     let day = site::day_at(world, at).unwrap_or(0);
     let clock = world.get_resource::<SimClock>();
     let (hour, minute) = clock.map_or((0, 0), |clock| {
         let time = clock.calendar_in_use().read(at);
         (time.whole_hour(), time.minute())
     });
+    (day, hour, minute)
+}
+
+/// The world time `at` as the screen dates it: `Day 4, 01:10` at a row's
+/// `head`, `day 4 08:20` inside it.
+fn when(world: &World, at: u64, head: bool) -> String {
+    let (day, hour, minute) = dated(world, at);
     let word = annals::word(world, DAY);
     if head {
         format!("{} {day}, {hour:02}:{minute:02}", capital(&word))

@@ -95,12 +95,15 @@ pub const PROBE: &str = "spiral";
 /// [`reckon`]'s name in the schedule.
 pub const RECKON: &str = "spiral_reckon";
 
-/// The `spoil` script action's arguments.
+/// The `spoil` script action's arguments: how much it takes, or the
+/// level it leaves.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScriptSpoil {
     #[serde(default)]
     amount: Option<f64>,
+    #[serde(default)]
+    to: Option<f64>,
 }
 
 /// Registers [`Spiral`] as a saved resource, [`BandCrossed`] as an event
@@ -124,9 +127,21 @@ impl Plugin for SpiralPlugin {
         schedule.add(Phase::Tick.stage(), reckon.after(SIM_PASS).after(ENACT));
         world.add_script_action_typed(
             "spoil",
-            "Spoils the engine's tallow as the spiral's `spoil` event does: `{\"amount\"?: number}`, the parish's own left out.",
+            "Spoils the engine's tallow as the spiral's `spoil` event does: `{\"amount\"?: number}`, the parish's own left out, or `{\"to\": number}` for the level it leaves.",
             |world, spoiled: ScriptSpoil| {
-                if spoil(world, spoiled.amount) {
+                let amount = match (spoiled.amount, spoiled.to) {
+                    (Some(_), Some(_)) => return Err("`amount` or `to`, not both".to_owned()),
+                    (amount, None) => amount,
+                    (None, Some(to)) => {
+                        let now = world.get_resource::<SimClock>().map(SimClock::now);
+                        let engine = parish::engine(world);
+                        let state = engine.and_then(|engine| world.get::<SimState>(engine));
+                        let tallow = state.zip(now);
+                        let tallow = tallow.and_then(|(state, now)| state.value(stages::TALLOW, now));
+                        Some((tallow.ok_or("no engine burns tallow")? - to).max(0.0))
+                    }
+                };
+                if spoil(world, amount) {
                     Ok(())
                 } else {
                     Err("no engine took it".to_owned())

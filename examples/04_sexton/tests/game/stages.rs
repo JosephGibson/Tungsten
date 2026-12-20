@@ -64,39 +64,43 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     let engine = parish::engine(harness.world()).expect("the town's engine");
     set_value(&mut harness, engine, "tallow", 10.0);
 
-    // In the dormitory, in the district's dark: half the dark's curve an
-    // hour, the line the stat itself declares, which the HUD words.
+    // In the dormitory, in the district's dark: the dark's curve at a half
+    // an hour, the line the stat itself declares, which the HUD words.
     let body = bystander(&mut harness, "dormitory");
     step_until(&mut harness, 1000, "the dark reaching it", |harness| {
         mirrored(harness, body, "exposure") >= 0.5
     });
     let dark = gained(&mut harness, body, 4.0);
     assert!(
-        (dark - 4.0 * 0.0075).abs() < 0.003,
+        (dark - 4.0 * 0.0044).abs() < 0.001,
         "four night hours: {dark}"
     );
     let lines = sources(&harness, body);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].0, "stat");
-    assert!((lines[0].1 - 0.0075).abs() < 0.0005, "{lines:?}");
+    assert!((lines[0].1 - 0.0044).abs() < 0.0001, "{lines:?}");
     let shown = line(harness.world(), body, "corruption", 1.0).expect("its line");
-    assert!(shown.text.contains("the dark"), "{}", shown.text);
+    assert!(
+        shown.text.starts_with("+0.004/h  the dark"),
+        "{}",
+        shown.text
+    );
     assert!(shown.text.contains("whispers at"), "{}", shown.text);
 
     // At prayer by the singing engine no dark reaches it, and the hymn
-    // takes 0.03 an hour.
+    // takes 0.008 an hour.
     set_value(&mut harness, body, "corruption", 0.2);
     put(&mut harness, body, "chapel");
     step_until(&mut harness, 1000, "the hymn reaching it", |harness| {
         mirrored(harness, body, "heard") == 1.0 && mirrored(harness, body, "exposure") == 0.0
     });
     let lines = sources(&harness, body);
-    assert_eq!(lines, [("band:heard:above".to_owned(), -0.03)]);
+    assert_eq!(lines, [("band:heard:above".to_owned(), -0.008)]);
     let shown = line(harness.world(), body, "corruption", 1.0).expect("its line");
     assert!(shown.text.contains("the hymn"), "{}", shown.text);
     let mended = gained(&mut harness, body, 1.0);
     assert!(
-        (mended + 0.03).abs() < 0.003,
+        (mended + 0.008).abs() < 0.001,
         "an hour of the hymn: {mended}"
     );
 
@@ -290,8 +294,8 @@ fn a_turn_slept_through_is_answered_at_waking() {
     let (id, cook) = holder_of(&harness, "cook");
     put(&mut harness, cook, "square");
     // At the marks, by one delta through two stages: one event, the
-    // deeper's, and the marks' tint.
-    set_value(&mut harness, cook, "corruption", 0.7);
+    // deeper's, and the marks' tint; a few dark hours short of the turn.
+    set_value(&mut harness, cook, "corruption", 0.735);
     step_until(&mut harness, 1000, "the dark reaching them", |harness| {
         mirrored(harness, cook, "exposure") >= 0.7
     });

@@ -17,6 +17,7 @@ use crate::features::law::LawPlugin;
 use crate::features::notebook::NotebookPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
+use crate::features::session::SessionPlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
 use crate::features::site;
 use crate::features::skills::SkillsPlugin;
@@ -73,6 +74,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(BlightPlugin);
     app.add_plugin(LawPlugin);
     app.add_plugin(NotebookPlugin);
+    app.add_plugin(SessionPlugin);
     app.add_plugin(HudPlugin);
     app.set_boot_view(boot::view);
 }
