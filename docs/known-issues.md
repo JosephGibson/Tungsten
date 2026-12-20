@@ -205,6 +205,8 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- spiral's follow-ups (Sexton's step 5, 0.124, `D-352`):
+  - **A render's actions before its run.** `tungsten render` fires its `--after` actions at frames 2, 3 and on (`tools/cli/src/render.rs`), where the run Sexton's `start_run` asks for is not live at frame 6 and is by frame 8. An action listed after it acts on the title: `sim_skip` moves a clock the run then starts again, and one that needs the run fails (Sexton's `spoil`, `no engine burns tallow`). Idle actions between them hold the rest back, five `--after 'sim_speed={"speed":1}'` in Sexton; an `--after` that waits for the run would close it.
 - sortie's follow-ups (Sexton's step 4, 0.124, `D-352`):
   - **A pattern round a body.** A foe whose straight way to its slot runs dead-on through a body stops against it: a `pattern` steers round `walls`' tiles and nothing else (`kit/ai/pattern.rs`). Sexton's gaunt stopped behind the site's remains, a kinematic circle; its generator keeps bodies off the entry's lines and its test spawns the gaunts off that line. A steer round bodies would close it.
   - **A dead foe's pattern.** A foe at 0 health moves by its `pattern` until `despawn_on_death`'s delay takes it, since the pattern reads neither `Health` nor a death (`kit/ai/pattern.rs`). Seen once in a script run of Sexton's site, in a raider's 0.4 s; unmeasured.
