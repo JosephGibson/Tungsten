@@ -4,9 +4,9 @@ The `skeleton`, `town` and `outside` families build their sprites here
 until the art steps draw them, so a tester can read the screen: the site's
 ground and the town's blighted ground are plain diamonds of a cell with a
 faint rim, the site's wall a block of three flat faces, a townsperson a
-russet tunic over legs, and the town's lamp, cot, refectory board and engine
-each a few boxes in their own colours; outside, a gaunt is bone-pale with
-long red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
+russet tunic over legs, and the town's lamp, cot and refectory board each a
+few boxes in their own colours; outside, a gaunt is bone-pale with long
+red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. They
 are not art: no direction holds them and an art step replaces each one
 whole.
@@ -124,25 +124,6 @@ def board():
     ]
 
 
-def engine():
-    """An iron block on a plinth: a copper boiler, a lit mouth and a stack,
-    its foot at row 55, the middle of the plinth."""
-    line, iron = rgb('#14161a'), rgb('#3b3f45')
-    return 48, 64, [
-        (polygon((24, 46), (46, 55), (24, 64), (2, 55)), rgb('#2b2e33')),
-        (box(25, 2, 37, 21), line),
-        (box(26, 3, 36, 7), rgb('#55595f')),
-        (box(27, 7, 35, 21), iron),
-        (box(7, 19, 41, 57), line),
-        (box(8, 20, 40, 56), iron),
-        (box(11, 24, 37, 44, 5), rgb('#b07a34')),
-        (box(11, 31, 37, 33), rgb('#8a5c26')),
-        (box(11, 37, 37, 39), rgb('#8a5c26')),
-        (box(18, 46, 30, 54, 2), rgb('#e8742a')),
-        (box(20, 48, 28, 53), rgb('#fabe50')),
-    ]
-
-
 def gaunt():
     """A bone-pale thing, thin and stooped, its long arms ending in red
     claws, two red eyes in its head, its feet at row 47."""
@@ -226,7 +207,6 @@ FAMILIES = {
         'lamp': (lamp, True),
         'cot': (cot, False),
         'board': (board, False),
-        'engine': (engine, True),
     },
     'outside': {
         'gaunt': (gaunt, True),

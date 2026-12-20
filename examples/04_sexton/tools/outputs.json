@@ -8,6 +8,23 @@
     ],
     "placeholders": []
   },
+  "engine": {
+    "entries": [
+      "animations.engine_run",
+      "animations.engine_silent",
+      "sheets.engine_run",
+      "sprites.engine_silent"
+    ],
+    "files": [
+      "assets/animations/engine_run.json",
+      "assets/animations/engine_silent.json",
+      "assets/sprites/engine_run.png",
+      "assets/sprites/engine_run_n.png",
+      "assets/sprites/engine_silent.png",
+      "assets/sprites/engine_silent_n.png"
+    ],
+    "placeholders": []
+  },
   "outside": {
     "entries": [
       "sprites.gaunt",
@@ -220,13 +237,11 @@
     "entries": [
       "sprites.board",
       "sprites.cot",
-      "sprites.engine",
       "sprites.lamp"
     ],
     "files": [
       "assets/sprites/board.png",
       "assets/sprites/cot.png",
-      "assets/sprites/engine.png",
       "assets/sprites/lamp.png"
     ],
     "placeholders": []

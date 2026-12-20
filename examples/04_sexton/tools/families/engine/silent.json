@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "frames": 125,
+  "resolution": [1280, 720],
+  "steps": [
+    { "frame": 2, "action": "start_run" },
+    { "frame": 8, "action": "spoil", "args": { "to": 0 } },
+    { "frame": 120, "assert": { "probe": "parish", "path": "/engine/silent", "op": "==", "value": true } }
+  ]
+}

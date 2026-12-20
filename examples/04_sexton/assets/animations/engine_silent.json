@@ -1,0 +1,6 @@
+{
+  "looping": true,
+  "frames": [
+    { "sprite": "engine_silent", "duration_ms": 160 }
+  ]
+}

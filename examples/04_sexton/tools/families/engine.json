@@ -1,0 +1,25 @@
+{
+  "builder": ["python3", "-B", "tools/engine.py", "--out", "{out}"],
+  "inputs": ["tools/engine.py", "tools/house.py", "tools/toolkit/*.py"],
+  "assets": {
+    "sheets": {
+      "engine_run": { "path": "sprites/engine_run.png", "frame": [96, 128], "count": 4, "anchor": [48, 104], "filter": "nearest", "normal_map": "sprites/engine_run_n.png", "emissive_mask": { "colors": ["#e0861a", "#ffb84a", "#ffe2a0"] }, "expect": { "size": [96, 128], "count": 4, "anchor": true } }
+    },
+    "sprites": {
+      "engine_silent": { "path": "sprites/engine_silent.png", "anchor": [48, 104], "filter": "nearest", "normal_map": "sprites/engine_silent_n.png", "expect": { "size": [96, 128] } }
+    },
+    "animations": {
+      "engine_run": { "path": "animations/engine_run.json", "expect": { "frames": 4, "duration": 160, "looping": true } },
+      "engine_silent": { "path": "animations/engine_silent.json", "expect": { "frames": 1, "looping": true } }
+    }
+  },
+  "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#16302b", "#2a5247", "#4a7d6b", "#7fae98", "#2b241c", "#54483a", "#857560", "#b3a188", "#d6c8ac", "#efe6cf", "#2a0f0c", "#52201a", "#80372a", "#a8563a", "#5a2406", "#a04a0c", "#e0861a", "#ffb84a", "#ffe2a0", "#0d0d0f59"],
+  "notes": "The chapel's engine, the machine the parish lives by: it burns tallow rendered from the dead, sings the Choir's hymn and keeps the prayer-lamps lit. It stands on about 40 x 40 px of ground, its ground point the middle of its footprint, and rises 100 px, well over a person. It reads as made of people before it reads as a machine: a plinth of soot-black stone; on it an iron housing ribbed like a chest, its ribs brass bands, with a firebox door low on its right face, where the stokers feed it; over the housing a rank of five brass choir pipes of uneven height, the middle one tallest, each mouth shaped as parted lips; and on its left face, toward the rows where the parish prays, the death mask of its first donor: a bone cast of one adult face, eyes closed and lips parted, in a brass collar on an iron plate, its shadow cast under it and a tallow drip run down from the chin. Soot streaks down from the pipes' mouths, rust along the housing's seams and rivets, verdigris under the pipes' joints. `engine_run`, 4 frames of 160 ms, loops: firelight shows in the firebox's seams and behind the mask, between its lips and round its collar, flickering through amber's upper three steps from frame to frame; the pipes' lips breathe a thin pale vapour that rises and thins, a ragged wisp and never a smudge; the ribs flex a pixel on the beat. `engine_silent`, one still, is the same machine stopped: the same drawing with no amber anywhere, the firebox black, the mask's lips dark, no vapour, a cold pool of spilt tallow at its foot. The two tell apart at 1x by the firelight and the vapour alone, since that swap is all the game shows when the engine stops. Its glow is amber's upper three steps and nothing else, which the sheet's emissive mask names.",
+  "scenes": [
+    { "name": "sheet", "render": ["--sheet", "animation:engine_run,sprite:engine_silent", "--loop", "2..41/3"] },
+    { "name": "running", "render": ["--after", "start_run", "--at", "416,360", "--zoom", "2", "--no-ui", "--frame", "120"] },
+    { "name": "silent", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "spoil={\"to\":0}", "--at", "416,360", "--zoom", "2", "--no-ui", "--frame", "120"] },
+    { "name": "night", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--at", "416,360", "--zoom", "2", "--no-ui", "--frame", "60"] }
+  ],
+  "checks": { "lit": { "ambient": [0.14, 0.16, 0.28], "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [40, 16] }, "clip": 0.05, "dark": 0.6 } }
+}

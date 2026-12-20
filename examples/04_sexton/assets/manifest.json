@@ -98,23 +98,6 @@
       },
       "path": "sprites/cot.png"
     },
-    "engine": {
-      "anchor": [
-        24,
-        55
-      ],
-      "expect": {
-        "size": [
-          48,
-          64
-        ]
-      },
-      "filter": "nearest",
-      "normal_map": {
-        "derive": "bevel"
-      },
-      "path": "sprites/engine.png"
-    },
     "gaunt": {
       "anchor": [
         16,
@@ -289,6 +272,21 @@
       "filter": "nearest",
       "normal_map": "sprites/town_wall_c_n.png",
       "path": "sprites/town_wall_c.png"
+    },
+    "engine_silent": {
+      "anchor": [
+        48,
+        104
+      ],
+      "expect": {
+        "size": [
+          96,
+          128
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": "sprites/engine_silent_n.png",
+      "path": "sprites/engine_silent.png"
     }
   },
   "fonts": {
@@ -973,6 +971,21 @@
         "looping": true
       },
       "path": "animations/sexton/walk_w.json"
+    },
+    "engine_run": {
+      "expect": {
+        "duration": 160,
+        "frames": 4,
+        "looping": true
+      },
+      "path": "animations/engine_run.json"
+    },
+    "engine_silent": {
+      "expect": {
+        "frames": 1,
+        "looping": true
+      },
+      "path": "animations/engine_silent.json"
     }
   },
   "sheets": {
@@ -1503,6 +1516,35 @@
       ],
       "normal_map": "sprites/sexton/walk_w_n.png",
       "path": "sprites/sexton/walk_w.png"
+    },
+    "engine_run": {
+      "anchor": [
+        48,
+        104
+      ],
+      "count": 4,
+      "emissive_mask": {
+        "colors": [
+          "#e0861a",
+          "#ffb84a",
+          "#ffe2a0"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 4,
+        "size": [
+          96,
+          128
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        96,
+        128
+      ],
+      "normal_map": "sprites/engine_run_n.png",
+      "path": "sprites/engine_run.png"
     }
   }
 }

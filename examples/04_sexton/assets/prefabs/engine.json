@@ -1,8 +1,9 @@
 {
-  "sprite": { "asset_id": "engine" },
+  "sprite": { "asset_id": "engine_run_0" },
   "components": {
     "tags": ["machine"],
     "depth_sort": {},
+    "character_animator": { "idle": "engine_run", "rules": [{ "when": { "all": ["engine.silent"] }, "clip": "engine_silent" }] },
     "sim": {},
     "stats": {
         "tallow": 4,
