@@ -3,13 +3,13 @@
 The `skeleton`, `town` and `outside` families build their sprites here
 until the art steps draw them, so a tester can read the screen: the site's
 ground and the town's blighted ground are plain diamonds of a cell with a
-faint rim, the site's wall a block of three flat faces, the Sexton a dark
-hooded robe with a gold stole, a townsperson a russet tunic over legs, and
-the town's lamp, cot, refectory board and engine each a few boxes in their
-own colours; outside, a gaunt is bone-pale with long red-clawed arms, a
-raider a rust coat behind a long gun, a slug a pale round, a salvage cache
-a teal crate and the remains a shrouded body. They are not art: no
-direction holds them and an art step replaces each one whole.
+faint rim, the site's wall a block of three flat faces, a townsperson a
+russet tunic over legs, and the town's lamp, cot, refectory board and engine
+each a few boxes in their own colours; outside, a gaunt is bone-pale with
+long red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
+round, a salvage cache a teal crate and the remains a shrouded body. They
+are not art: no direction holds them and an art step replaces each one
+whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -68,22 +68,6 @@ def wall(top, left, right, rim):
         (polygon((32, 32), (64, 16), (64, 48), (32, 64)), rgb(right)),
         (diamond(), rgb(rim)),
         (both(diamond(), diamond(-1)), rgb(top)),
-    ]
-
-
-def sexton():
-    """A hooded robe to the ground with a gold stole, his feet at row 47."""
-    line, robe, hood = rgb('#14161f'), rgb('#343b5c'), rgb('#232840')
-    head = circle(16, 10.5, 5.5)
-    cloth = polygon((10, 17), (22, 17), (25.5, 47), (6.5, 47))
-    return 32, 48, [
-        (polygon((9, 16), (23, 16), (27, 48), (5, 48)), line),
-        (cloth, robe),
-        (both(cloth, box(8, 29, 24, 31)), rgb('#8a6f2a')),
-        (box(15, 17, 17, 44), rgb('#d2a83c')),
-        (circle(16, 10.5, 6.5), line),
-        (head, rgb('#d8b08c')),
-        (both(head, lambda x, y: y < 9 or abs(x - 16) > 3.6), hood),
     ]
 
 
@@ -233,7 +217,6 @@ def remains():
 # lowest row.
 FAMILIES = {
     'skeleton': {
-        'sexton': (sexton, True),
         'person': (person, True),
         'town_blight': (lambda: ground('#4b3653', '#3a2941'), False),
         'site_ground': (lambda: ground('#6f6b4e', '#5b573f'), False),

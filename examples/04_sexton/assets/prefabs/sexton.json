@@ -1,5 +1,5 @@
 {
-  "sprite": { "asset_id": "sexton" },
+  "sprite": { "asset_id": "sexton_idle_s_0" },
   "components": {
     "tags": ["team.player", "body.flesh"],
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 8 } },
@@ -19,6 +19,10 @@
     "top_down_mover": { "speed": 120 },
     "navigator": { "goals": [{ "point": [0, 0] }], "on": false },
     "facing": { "from": "intent", "snap": "eight" },
+    "character_animator": {
+      "idle": { "eight": { "e": "sexton_idle_e", "se": "sexton_idle_se", "s": "sexton_idle_s", "sw": "sexton_idle_sw", "w": "sexton_idle_w", "nw": "sexton_idle_nw", "n": "sexton_idle_n", "ne": "sexton_idle_ne" } },
+      "move": { "eight": { "e": "sexton_walk_e", "se": "sexton_walk_se", "s": "sexton_walk_s", "sw": "sexton_walk_sw", "w": "sexton_walk_w", "nw": "sexton_walk_nw", "n": "sexton_walk_n", "ne": "sexton_walk_ne" } }
+    },
     "depth_sort": {},
     "view_focus": {},
     "camera_rig": { "follow": {} },

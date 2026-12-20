@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "frames": 400,
+  "resolution": [1280, 720],
+  "steps": [
+    { "frame": 2, "action": "start_run" },
+    { "frame": 60, "cursor": { "world": [928, 928] } },
+    { "frame": 61, "press": "move_to" },
+    { "frame": 62, "release": "move_to" },
+    { "frame": 80, "until": 138, "every": 2, "capture": "target/tungsten/stride/south" },
+    { "frame": 210, "assert": { "probe": "sexton", "path": "/position", "op": "~=", "value": [928, 928], "tolerance": 8 } },
+    { "frame": 210, "cursor": { "world": [1128, 728] } },
+    { "frame": 211, "press": "move_to" },
+    { "frame": 212, "release": "move_to" },
+    { "frame": 230, "until": 288, "every": 2, "capture": "target/tungsten/stride/east" },
+    { "frame": 395, "assert": { "probe": "sexton", "path": "/position", "op": "~=", "value": [1128, 728], "tolerance": 8 } }
+  ]
+}
