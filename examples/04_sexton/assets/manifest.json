@@ -934,531 +934,699 @@
   "sheets": {
     "sexton_idle_e": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_e_n.png",
-      "path": "sprites/sexton/idle_e.png"
+      "path": "sprites/sexton/idle_e.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_n": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_n_n.png",
-      "path": "sprites/sexton/idle_n.png"
+      "path": "sprites/sexton/idle_n.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_ne": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_ne_n.png",
-      "path": "sprites/sexton/idle_ne.png"
+      "path": "sprites/sexton/idle_ne.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_nw": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_nw_n.png",
-      "path": "sprites/sexton/idle_nw.png"
+      "path": "sprites/sexton/idle_nw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_s": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_s_n.png",
-      "path": "sprites/sexton/idle_s.png"
+      "path": "sprites/sexton/idle_s.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_se": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_se_n.png",
-      "path": "sprites/sexton/idle_se.png"
+      "path": "sprites/sexton/idle_se.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_sw": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_sw_n.png",
-      "path": "sprites/sexton/idle_sw.png"
+      "path": "sprites/sexton/idle_sw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_idle_w": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 4,
       "expect": {
         "anchor": true,
         "count": 4,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/idle_w_n.png",
-      "path": "sprites/sexton/idle_w.png"
+      "path": "sprites/sexton/idle_w.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_e": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_e_n.png",
-      "path": "sprites/sexton/strike_e.png"
+      "path": "sprites/sexton/strike_e.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_n": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_n_n.png",
-      "path": "sprites/sexton/strike_n.png"
+      "path": "sprites/sexton/strike_n.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_ne": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_ne_n.png",
-      "path": "sprites/sexton/strike_ne.png"
+      "path": "sprites/sexton/strike_ne.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_nw": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_nw_n.png",
-      "path": "sprites/sexton/strike_nw.png"
+      "path": "sprites/sexton/strike_nw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_s": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_s_n.png",
-      "path": "sprites/sexton/strike_s.png"
+      "path": "sprites/sexton/strike_s.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_se": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_se_n.png",
-      "path": "sprites/sexton/strike_se.png"
+      "path": "sprites/sexton/strike_se.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_sw": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_sw_n.png",
-      "path": "sprites/sexton/strike_sw.png"
+      "path": "sprites/sexton/strike_sw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_strike_w": {
       "anchor": [
-        56,
-        68
+        168,
+        204
       ],
       "count": 5,
       "expect": {
         "anchor": true,
         "count": 5,
         "size": [
-          112,
-          80
+          336,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        112,
-        80
+        336,
+        240
       ],
       "normal_map": "sprites/sexton/strike_w_n.png",
-      "path": "sprites/sexton/strike_w.png"
+      "path": "sprites/sexton/strike_w.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_e": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_e_n.png",
-      "path": "sprites/sexton/walk_e.png"
+      "path": "sprites/sexton/walk_e.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_n": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_n_n.png",
-      "path": "sprites/sexton/walk_n.png"
+      "path": "sprites/sexton/walk_n.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_ne": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_ne_n.png",
-      "path": "sprites/sexton/walk_ne.png"
+      "path": "sprites/sexton/walk_ne.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_nw": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_nw_n.png",
-      "path": "sprites/sexton/walk_nw.png"
+      "path": "sprites/sexton/walk_nw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_s": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_s_n.png",
-      "path": "sprites/sexton/walk_s.png"
+      "path": "sprites/sexton/walk_s.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_se": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_se_n.png",
-      "path": "sprites/sexton/walk_se.png"
+      "path": "sprites/sexton/walk_se.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_sw": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_sw_n.png",
-      "path": "sprites/sexton/walk_sw.png"
+      "path": "sprites/sexton/walk_sw.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "sexton_walk_w": {
       "anchor": [
-        32,
-        50
+        96,
+        198
       ],
       "count": 6,
       "expect": {
         "anchor": true,
         "count": 6,
         "size": [
-          64,
-          64
+          192,
+          240
         ]
       },
       "filter": "nearest",
       "frame": [
-        64,
-        64
+        192,
+        240
       ],
       "normal_map": "sprites/sexton/walk_w_n.png",
-      "path": "sprites/sexton/walk_w.png"
+      "path": "sprites/sexton/walk_w.png",
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      }
     },
     "engine_run": {
       "anchor": [

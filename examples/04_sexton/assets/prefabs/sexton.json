@@ -1,5 +1,6 @@
 {
   "sprite": { "asset_id": "sexton_idle_s_0" },
+  "scale": [0.33333334, 0.33333334],
   "components": {
     "tags": ["team.player", "body.flesh"],
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 8 } },

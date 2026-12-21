@@ -1,1155 +1,1505 @@
-"""The Sexton's body, the `sexton` family's builder: one traced model in the
-eight facings and three clips, a sheet a clip and facing with its baked
-normal map beside it, and each clip's file.
+"""The Sexton's body, the `sexton` family's builder: the owner's red design
+as one signed-distance model, posed for three clips and turned to each of
+the eight facings, traced by the toolkit's `sdf` at three texels a px under
+the iso view and shaded and inked by `ink` in treatment D; a sheet a clip
+and facing with its baked normal map beside it, and each clip's file.
 
-The model is the toolkit's trace under `View.iso()`, posed on `rig.human` at
-six heads and 42 px from sole to crown (a model unit is a px of height, a
-ground px √1.5 of them, and ground (x, y) draws at (x - y, (x + y) / 2)),
-and turned to each of `trace.FACINGS`, so nothing is mirrored, the saw stays
-in his right hand and the light stays at the screen's top left. He wears an
-ash-wool habit to the shin, split at the front, its hood up with a short
-point behind; a leather apron from chest to knee, its hem stained in rust; a
-brass-thread stole down the front ending in the Choir's sign, its yoke across
-the shoulders behind; a satchel at his left hip; and, blade down in his right
-hand, a bone-handled frame saw, its cheeks and stretcher old bone, its blade
-soot-dark with a toothed pale edge. Every drawn pixel is a colour of the
-family's palette (`house.palette('soot', 'brass', 'bone', 'flesh', 'rust',
-'shade')`): the trace's ramps are steps of the direction's ramps, the rim
-soot's first step and the shade under him `house.SHADE`.
+The model is the mockup's red Sexton (round 4) ported: lengths in model
+units, a unit a px of rise and √1.5 of them a px of ground, his ground point
+at the origin and his crown 42 px over it. Every part is written in his own
+frame, u to his right, v forward and z up, and each facing turns that frame
+(`trace.facing_axes`), so nothing is mirrored, the iron arm stays on his
+left and the light at the top left. His cloth (the habit, apron, stole,
+cincture, mantle and cape) is slimmed front to back to `KY` of its depth.
 
-The clips (`tools/families/sexton.json` is the contract): `idle`, 4 frames of
-64 x 64 at 240 ms, looping; `walk`, 6 frames of 64 x 64 at 64 ms, looping,
-drawn for 168 px a second: the planted foot lands 8 px of ground ahead of
-his ground point, stands 2.8 behind it a frame later and leaves the ground
-13.6 behind it on the third, 10.8 px of ground a frame, then the other foot;
-`strike`, 5 frames of 112 x 80 at 60, 50, 50, 80 and 110 ms, once: the saw
-drawn back across the body, a flat cut through 100 degrees at the waist's
-height whose outer edge lies 34 px of ground from his ground point, a pale
-arc on the two fastest frames, the follow-through and the return. A figure
-frame's ground point is (32, 50), the strike's (56, 68). The saw is one
-drawing a facing at rest and in the walk: it keeps its hang, his saw hand
-draws at one phase within its pixel (`GRIP_PHASE`), so the saw moves only by
-whole pixels, two at most through the walk, and in `idle` that hand and its
-arm stay still as he breathes.
+A pose moves him in three ways. His body moves whole with his hips (a drop,
+a shift and a lean), its upper part from the mantle up turns about his axis
+and lifts with a breath, which fades down the lower part; his legs, his
+arms and the arm on his back move by their joints, the legs by `rig.knee`
+from feet planted where the stride puts them. Each part keeps the map from
+where it stands back to where it was made, and `ink`'s grain and this
+builder's marks read a texel's point there, so a breath, a turn or a swing
+carries its grain and marks with it.
 
-Before it writes anything it checks every frame of every clip and facing:
-no pixel drawn on a frame's border, every drawn pixel a palette colour; the
-walk's planted boot, as traced, on the ground where the stride's numbers put
-its print within a pixel and still on it between its frames, each leg
-reaching its foot at its length; the head level through the walk within a
-pixel; the strike's arc drawn out to the cut's 34 px of ground within a
-pixel; and the Choir's sign, where it is drawn, whole on the apron but where
-the saw hides it, centred under the stole's end within a pixel, its top row
-the next under the stole's last, and in a looping clip drawn in every frame
-of a facing or in none; the saw, traced alone, one drawing in place through
-a facing's idle and moved only by whole pixels, two at most, through its
-walk, each frame
-drawing it as traced but where a nearer part of him hides or lines it, the
-strike's return drawing the idle's saw, and in every frame whose saw is
-broadside its soot at least 2 px across and its toothed edge 1. It fails
-writing nothing when one does not hold.
+He wears a grey habit split at the front, a stained leather apron with
+brass studs, a cincture, a brass stole ending in a medallion with the
+Choir's sign (`house.choir_sign`, which also lays the sign stitched across
+his cape's back), a red hood and a domed oxblood mantle edged in brass over
+a cape to his ankles trimmed in two lines of brass; an iron plate over the
+left half of his face with a cyan lens for its eye and a small one on the
+jaw; an iron left arm with a heavy four-fingered hand; his right arm flesh
+in a grey sleeve; a gunmetal arm from a housing between his shoulders,
+ending in a three-jawed grabber, its conduit over his left shoulder blade to
+the iron shoulder; iron boots; six lead seals stamped with a ring and a
+small bone skull. His iron is in gunmetal's steps, weathered: grime in
+patches, darker runs, scuffs worn bright. The shade lies under him.
+
+The clips (`tools/families/sexton.json` is the contract), each frame 64 x 80
+px with his ground point at (32, 66), the strike's 112 x 80 at (56, 68):
+`idle`, 4 frames of 240 ms, looping: breath lifts his shoulders 0, 1, 2 and
+1 texels, the seals and the skull settle a frame late and the grabber's jaws
+flex a texel. `walk`, 6 frames of 64 ms, looping, drawn for 168 px a second:
+the planted foot's print lands 8 px of ground ahead of his point, stands 2.8
+behind it a frame later and leaves 13.6 behind it on the third, rolling from
+heel to toe, while the other swings through; the split opens over the
+leading knee, the cloth tents over the trailing leg, the flesh arm swings
+against the legs and the iron arm less and a frame later, the cape and the
+seals lag a frame and the arm on his back rides a frame late. `strike`, 5
+frames of 60, 50, 50, 80 and 110 ms, once: the iron arm drawn back across
+his body, swept flat at the waist through 100 degrees with his weight onto
+his leading foot, a pale arc in gunmetal's top two steps from the hand out
+to 34 px of ground on the two fastest frames, the follow-through and the
+idle's stance.
+
+Every number is elementwise float64 arithmetic on arrays and Python
+scalars, an angle's sine on an array a polynomial (`wave`), so a build
+draws the same bits on any machine and numpy from 1.26. Before it writes it
+checks every frame: no opaque texel within two of its border, every drawn
+texel a colour of the family's palette, the lenses' colours on the lenses
+alone and the lenses showing in the facings that turn his face's left half
+to the viewer, each leg reaching its foot, the walk's prints where the
+stride puts them, his head level within three texels through the walk, and
+the strike's arc out to 34 px of ground within a texel; it writes nothing
+when one fails.
 
     python3 -B tools/sexton.py            # write the game's assets/
     python3 -B tools/sexton.py --out DIR  # write DIR/assets/ instead
+
+It is the builder of `tools/families/sexton.json`, which `tungsten asset
+build` runs, and needs numpy, as `sdf` and `ink` do.
 """
 import argparse
 import math
 import pathlib
 import sys
+import zlib
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-from toolkit import noise, png, rig, sheet, trace  # noqa: E402
+import numpy as np  # noqa: E402
+
 import house  # noqa: E402
+from toolkit import colour, ink, rig, sdf, sheet, trace  # noqa: E402
 
 GAME = TOOLS.parent
-VIEW = trace.View.iso()
-G = VIEW.ground  # model units in a ground px, √1.5
-ACROSS = 2 / 3 ** 0.5  # screen px in a model unit across the view
-FACINGS = tuple(trace.FACINGS)
+TEXELS = 3
+G = sdf.GROUND  # model units a px of ground
+FACINGS = ('e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne')
+KY = 0.76  # his cloth's depth against its width
+REACH = 34.0 * G  # the strike's cut, 34 px of ground
 
 
 class Clip:
-    def __init__(self, size, anchor, ms, looping, count):
-        self.size, self.anchor, self.ms, self.looping, self.count = size, anchor, ms, looping, count
+    def __init__(self, size, anchor, count, ms, looping):
+        self.size, self.anchor, self.count, self.ms, self.looping = size, anchor, count, ms, looping
 
 
 CLIPS = {
-    'idle': Clip((64, 64), (32, 50), 240, True, 4),
-    'walk': Clip((64, 64), (32, 50), 64, True, 6),
-    'strike': Clip((112, 80), (56, 68), [60, 50, 50, 80, 110], False, 5),
+    'idle': Clip((64, 80), (32, 66), 4, 240, True),
+    'walk': Clip((64, 80), (32, 66), 6, 64, True),
+    'strike': Clip((112, 80), (56, 68), 5, [60, 50, 50, 80, 110], False),
 }
 
 # ---- colours ----
 
-PALETTE = house.palette('soot', 'brass', 'bone', 'flesh', 'rust', 'shade')
-SOOT, BRASS, BONE, FLESH, RUST = (house.rgb(name) for name in ('soot', 'brass', 'bone', 'flesh', 'rust'))
-RIM = SOOT[0] + (255,)
-SHADE = house.shade()
-CLEAR = (0, 0, 0, 0)
-# Each material's steps, darkest first: the habit in soot's upper five, his
-# accents brass, bone and flesh; no face near the ground over a level of 180.
-RAMPS = {
-    'habit': SOOT[3:8],
-    'cuff': SOOT[4:8],
-    'habit_in': SOOT[2:5],
-    'hood_in': SOOT[1:3],
-    'apron': SOOT[1:5],
-    'stain': RUST[1:4],
-    'stole': BRASS[1:5],
-    'yoke': BRASS[1:5],
-    'belt': SOOT[1:4],
-    'face': FLESH[2:5],
-    'shadow': FLESH[0:2],
-    'mouth': FLESH[0:2],
-    'skin': FLESH[1:4],
-    'leg': SOOT[2:6],
-    'boot': SOOT[1:5],
-    'boot_r': SOOT[1:5],
-    'boot_l': SOOT[1:5],
-    'satchel': SOOT[1:5],
-    'flap': SOOT[2:6],
-    'buckle': BRASS[2:5],
-    'tool': BONE[1:4],
-    'frame': BONE[1:4],
-    'blade': SOOT[1:4],
-    'edge': SOOT[7:8],
-    'bone': BONE[2:5],
-    'arc': BONE[2:5],
+SOOT, BRASS, BONE, FLESH, RUST, OXBLOOD, GUNMETAL, CYAN = (
+    house.ramp(name) for name in ('soot', 'brass', 'bone', 'flesh', 'rust', 'oxblood', 'gunmetal', 'cyan'))
+PALETTE = house.palette('soot', 'brass', 'bone', 'flesh', 'rust', 'oxblood', 'gunmetal', 'cyan', 'shade')
+OUTLINE = SOOT[0]
+LENS = tuple(house.GLOW['cyan'])  # the emissive mask's colours
+SHADE = colour.rgba(house.SHADE)
+SHADE_R = (8.0, 4.0)  # the shade's radii, px
+
+# Each material: its ramp, the place on it of its darkest and its lightest
+# lit level, in steps and their fractions, as the mockup drew him; its
+# grain, the grain's scale, its gloss and whether it glows. `ink` takes
+# whole steps, so `span` moves each texel by the fractions.
+LOOKS = {
+    'habit': (SOOT, 2.2, 6.7, 0.06, 1.4, 0.0, False),
+    'plate': (SOOT, 0.6, 3.0, 0.03, 1.0, 0.3, False),
+    'apron': (SOOT, 1.0, 4.0, 0.07, 1.0, 0.0, False),
+    'cord': (BONE, 1.2, 3.6, 0.06, 3.0, 0.0, False),
+    'stole': (BRASS, 1.0, 3.6, 0.06, 3.0, 0.35, False),
+    'flesh': (FLESH, 0.5, 3.6, 0.04, 2.0, 0.0, False),
+    'hose': (SOOT, 1.6, 4.4, 0.04, 1.0, 0.0, False),
+    'brass': (BRASS, 1.6, 4.6, 0.04, 1.0, 0.8, False),
+    'cloak': (OXBLOOD, 0.2, 3.4, 0.06, 1.4, 0.0, False),
+    'trim': (BRASS, 1.4, 4.4, 0.05, 2.0, 0.6, False),
+    'faceplate': (GUNMETAL, 2.4, 6.2, 0.03, 2.0, 1.0, False),
+    'gunmetal': (GUNMETAL, 1.5, 6.4, 0.07, 1.2, 0.9, False),
+    'steel': (GUNMETAL, 3.2, 7.4, 0.06, 2.5, 1.4, False),
+    'iron': (GUNMETAL, 0.8, 4.6, 0.04, 1.0, 0.5, False),
+    'skull': (BONE, 1.4, 4.8, 0.07, 2.5, 0.0, False),
+    'lens': (CYAN, 1.6, 4.0, 0.02, 1.0, 0.6, True),
+    'lead': (SOOT, 3.4, 6.4, 0.05, 2.0, 0.5, False),
+    'arc': (GUNMETAL, 6.0, 7.0, 0.0, 1.0, 0.0, False),
 }
-UNLINED = ('stole', 'yoke', 'stain', 'edge', 'belt', 'buckle', 'mouth', 'shadow', 'face', 'arc')
-SIGN_LIT, SIGN_DARK = BRASS[4] + (255,), BRASS[3] + (255,)
-ARC_STEPS = [BONE[4] + (255,), BONE[3] + (255,), BONE[2] + (255,)]  # leading to trailing
-
-# ---- vectors ----
+# The builder's marks: one step each, painted over a material.
+MARKS = {'stain': (RUST, 1), 'thread': (BRASS, 3), 'socket': (SOOT, 1)}
 
 
-def add(a, b, k=1.0):
-    return tuple(x + k * y for x, y in zip(a, b))
+def whole(x):
+    return int(math.floor(x + 0.5))
 
 
-def sub(a, b):
-    return tuple(x - y for x, y in zip(a, b))
+MATERIALS = {name: ink.Material(ramp, whole(lo), whole(hi), grain=grain, scale=scale, gloss=gloss, glow=glow)
+             for name, (ramp, lo, hi, grain, scale, gloss, glow) in LOOKS.items()}
+MATERIALS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
+
+# ---- numbers on arrays and on Python floats ----
+
+HALF_PI = math.pi / 2
 
 
-def mul(a, k):
-    return tuple(x * k for x in a)
+def wave(x):
+    """The sine of each of `x`: its turn folded to within a quarter of
+    nought and a Taylor series there, within 1e-9."""
+    x = x - 2.0 * math.pi * np.floor((x + math.pi) / (2.0 * math.pi))
+    x = np.where(x > HALF_PI, math.pi - x, np.where(x < -HALF_PI, -math.pi - x, x))
+    s = x * x
+    return x * (1.0 + s * (-1.0 / 6 + s * (1.0 / 120 + s * (-1.0 / 5040 + s * (
+        1.0 / 362880 + s * (-1.0 / 39916800 + s / 6227020800.0))))))
 
 
-def dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
+ATAN = (0.9999993329, -0.3332985605, 0.1994653599, -0.1390853351, 0.0964200441, -0.0559098861, 0.0218612288,
+        -0.0040540580)
 
 
-def size(a):
-    return math.sqrt(dot(a, a))
+def bearing(across, ahead):
+    """The angle of (across, ahead) from ahead toward across, radians: an
+    arctangent of the smaller over the larger, a polynomial within 1e-7."""
+    a, b = np.abs(across), np.abs(ahead)
+    t = np.minimum(a, b) / np.maximum(np.maximum(a, b), 1e-12)
+    s = t * t
+    p = ATAN[-1]
+    for c in ATAN[-2::-1]:
+        p = p * s + c
+    angle = t * p
+    angle = np.where(a > b, HALF_PI - angle, angle)
+    angle = np.where(ahead < 0, math.pi - angle, angle)
+    return np.where(across < 0, -angle, angle)
 
 
-def unit(a):
-    return mul(a, 1.0 / size(a))
+def turns(c, s, n):
+    """The cosine and sine of `n` times an angle, from its own."""
+    cn, sn = c, s
+    for _ in range(n - 1):
+        cn, sn = cn * c - sn * s, sn * c + cn * s
+    return cn, sn
+
+
+def heading(u, dv):
+    """The cosine and sine of the angle of (u, dv) from ahead, and its reach."""
+    rr = np.sqrt(u * u + dv * dv)
+    safe = np.maximum(rr, 1e-9)
+    return dv / safe, u / safe, rr
+
+
+def swell(t):  # t to the 1.25, for the mockup's 1.3
+    return t * np.sqrt(np.sqrt(t))
+
+
+def soft(t):  # t to the 0.75, for the mockup's 0.8
+    return np.sqrt(t) * np.sqrt(np.sqrt(t))
+
+
+def flare(t):  # t to the 1.125, for the mockup's 1.1
+    return t * np.sqrt(np.sqrt(np.sqrt(t)))
+
+
+def ell(q, radii):
+    """The ellipsoid's cheap measure: |q / radii| per row."""
+    a, b, c = q[:, 0] / radii[0], q[:, 1] / radii[1], q[:, 2] / radii[2]
+    return np.sqrt(a * a + b * b + c * c)
+
+
+def lift_at(z):
+    """How much of a breath's lift a point of the lower body at `z` takes,
+    nought under the knee to whole at the shoulders."""
+    t = sdf.clamp((z - 12.0) / 20.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def plus(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def minus(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def times(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def inner(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 def cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def turn(p, a):
-    """`p` (right, forward, up) turned by `a` about the vertical, its right
-    toward its forward: a turn to his left."""
-    c, s = math.cos(a), math.sin(a)
-    return (p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2])
-
-
-def tip(p, a):
-    """`p` leaned forward by `a` about his right-left axis."""
-    c, s = math.cos(a), math.sin(a)
-    return (p[0], p[1] * c + p[2] * s, -p[1] * s + p[2] * c)
-
-
-# ---- the skeleton: rig.human at six heads, 42 px sole to crown ----
-
-TALL, HEAD, HEADS = 42.0, 7.0, 6
-
-
-def _joints():
-    """`rig.human`'s joints in model terms (right, forward, up), his right
-    +: its px across the view are model units times ACROSS."""
-    joints = {}
-    for name, (x, y) in rig.human(HEAD, HEADS).items():
-        joints[name] = (-x / ACROSS, 0.0, TALL - y)
-    return joints
-
-
-J = _joints()
-HIP_Z = J['hip_r'][2]
-HIP_HALF = J['hip_r'][0]
-THIGH = size(sub(J['hip_r'], J['knee_r']))
-SHIN = size(sub(J['knee_r'], J['ankle_r']))
-UPPER = size(sub(J['shoulder_r'], J['elbow_r']))
-FORE = size(sub(J['elbow_r'], J['wrist_r']))
-PELVIS = (0.0, 0.0, HIP_Z)
-
-# A boot, along its foot from its print's middle: the capsule's two ends and
-# the ankle, (along, up); the print runs 3 either way.
-BOOT = 1.05
-HEEL_C, TOE_C, ANKLE = (-1.95, BOOT), (1.95, BOOT), (-1.25, 1.75)
-HALF_FOOT = 3.0
-
-# The saw, along its blade from his grip and across it toward its back
-# (model units): a frame saw whose bone cheeks stand at `NEAR` and 0.4 short
-# of `SAW`, from `HORN` under the blade's edge to `POST` over its back, and
-# whose bone stretcher, `STRETCHER_R` thick, lies along the blade's back,
-# `BACK` over his grip, so the frame holds the blade with no gap in it; the
-# blade `BLADE` deep and soot-dark, its edge a band `EDGE` deep of pale teeth
-# every `TEETH[0]`, `TEETH[1]` of each pale; the bone handle on his grip's
-# line. Seen broadside, its face within 60 degrees of the view, the soot
-# draws at least 2 px across and the edge 1 (`saw_widths`).
-SAW = 19.5
-NEAR, BACK, BLADE, HORN, POST, STRETCHER_R = 1.6, 0.8, 4.9, 0.6, 1.2, 0.55
-EDGE, TEETH = 1.35, (2.8, 0.6)
-# The saw's pixels' materials: its handle and pommel, frame, blade and edge.
-SAW_PARTS = ('bone', 'frame', 'blade', 'edge')
-# The pixel phase his saw hand draws at: the hand that holds the saw moves
-# under half a pixel across the view to it, so the saw, hung at one turn,
-# draws the same pixels wherever the hand carries it, moved by whole pixels.
-GRIP_PHASE = (0.5, 0.5)
-
-# The hood's point behind, from the head's middle (right, forward, up): a
-# chain of capsules, each its first end's radius.
-HOOD_POINT = [((0.0, -4.3, 1.4), 1.2), ((0.0, -6.0, -1.2), 0.9), ((0.0, -6.5, -3.9), None)]
-# The yoke: a band of the hood's drape over its hem, behind his shoulders.
-YOKE_BAND, YOKE_FROM = 1.3, 1.75  # its height, and its reach from his front (radians)
-
-# ---- shapes the toolkit lacks ----
-
-
-class Panel(trace.Shape):
-    """A cone's front sector: the apron. An elliptic cone about a sheared
-    axis (as `trace.Cloak`), from `top` down to `bottom`, kept where its
-    forward side is out and |across| is within a width running from
-    `w_top` to `w_bottom`; `paint(across, forward, z, material)` picks a
-    point's material."""
-
-    def __init__(self, material, frame, top, bottom, a_top, a_bottom, depth, swing, w_top, w_bottom, paint=None):
-        self.frame, self.top, self.bottom = frame, top, bottom
-        self.a_top, self.a_bottom, self.k, self.swing = a_top, a_bottom, depth, swing
-        self.w_top, self.w_bottom, self.paint = w_top, w_bottom, paint
-        origin = frame[2]
-        # its bound: the widest section, off the axis by the whole swing
-        reach = max(a_top, a_bottom) * max(1.0, depth) + math.hypot(*swing)
-        super().__init__(material, (origin[0], origin[1], (top + bottom) / 2),
-                         math.hypot(reach, (top - bottom) / 2) + 0.5)
-
-    def front(self, z, across=0.0):
-        """The model point on its front at height `z`, `across` from its
-        middle line, as `paint` names them."""
-        right, forward, origin = self.frame
-        span, drop = self.top - self.bottom, self.top - z
-        a = self.a_top + (self.a_bottom - self.a_top) / span * drop
-        x = across + self.swing[0] / span * drop
-        y = self.k * math.sqrt(max(0.0, a * a - across * across)) + self.swing[1] / span * drop
-        return (origin[0] + right[0] * x + forward[0] * y, origin[1] + right[1] * x + forward[1] * y, z)
-
-    def hit(self, o, d):
-        right, forward, origin = self.frame
-        rel = (o[0] - origin[0], o[1] - origin[1], 0.0)
-        lo = (dot(rel, right), dot(rel, forward), o[2])
-        ld = (dot((d[0], d[1], 0.0), right), dot((d[0], d[1], 0.0), forward), d[2])
-        span = self.top - self.bottom
-        g = (self.a_bottom - self.a_top) / span
-        sr, sf = self.swing[0] / span, self.swing[1] / span
-        x0, x1 = lo[0] - sr * (self.top - lo[2]), ld[0] + sr * ld[2]
-        y0, y1 = (lo[1] - sf * (self.top - lo[2])) / self.k, (ld[1] + sf * ld[2]) / self.k
-        a0, a1 = self.a_top + g * (self.top - lo[2]), -g * ld[2]
-        for s in trace.quadratic(x1 * x1 + y1 * y1 - a1 * a1, x0 * x1 + y0 * y1 - a0 * a1, x0 * x0 + y0 * y0 - a0 * a0):
-            if s <= 0:
-                continue
-            z = lo[2] + ld[2] * s
-            if not self.bottom <= z <= self.top:
-                continue
-            xr, yf, a = x0 + x1 * s, y0 + y1 * s, a0 + a1 * s
-            w = self.w_top + (self.w_bottom - self.w_top) * (self.top - z) / span
-            if a <= 0 or yf <= 0 or abs(xr) > w:
-                continue
-            gz = xr * sr + yf * sf / self.k + a * g
-            n = unit(tuple(xr * right[i] + yf / self.k * forward[i] for i in range(2)) + (gz,))
-            if dot(n, d) > 0:
-                continue
-            material = self.paint(xr, yf * self.k, z, self.material) if self.paint else self.material
-            return s, n, material
-        return None
-
-
-class Slab(trace.Shape):
-    """A box along any three orthonormal axes: `centre`, its `axes` and
-    half-sizes `half`; `paint(local, material)` picks a point's material."""
-
-    def __init__(self, material, centre, axes, half, paint=None):
-        super().__init__(material, centre, size(half))
-        self.axes, self.half, self.paint = axes, half, paint
-
-    def hit(self, o, d):
-        rel = sub(o, self.centre)
-        lo = [dot(rel, e) for e in self.axes]
-        ld = [dot(d, e) for e in self.axes]
-        near, far, axis, sign = -1e9, 1e9, 0, 1.0
-        for i in range(3):
-            if abs(ld[i]) < 1e-12:
-                if abs(lo[i]) > self.half[i]:
-                    return None
-                continue
-            t1, t2 = (-self.half[i] - lo[i]) / ld[i], (self.half[i] - lo[i]) / ld[i]
-            enter = -1.0 if t1 < t2 else 1.0
-            if t1 > t2:
-                t1, t2 = t2, t1
-            if t1 > near:
-                near, axis, sign = t1, i, enter
-            far = min(far, t2)
-        if near > far or near <= 0:
-            return None
-        normal = mul(self.axes[axis], sign)
-        local = [lo[i] + ld[i] * near for i in range(3)]
-        material = self.paint(local, self.material) if self.paint else self.material
-        return near, normal, material
-
-
-def hung(cloak):
-    """`cloak` with a bounding radius that counts its swing and its hem's
-    dip and ripple under `hem`, which `trace.Cloak`'s own leaves out, so
-    no ray to its hem is turned away."""
-    span = cloak.top - cloak.hem
-    low = cloak.hem - abs(cloak.dip) - 1.15  # under both ripples at their lowest
-    drop = cloak.top - low
-    widest = max(cloak.a_top, cloak.a_top + (cloak.a_hem - cloak.a_top) / span * drop)
-    reach = widest * max(1.0, cloak.k) + math.hypot(*cloak.swing) / span * drop
-    middle = (cloak.top + cloak.hem) / 2
-    cloak.radius = max(cloak.radius, math.hypot(reach, max(middle - low, cloak.top - middle)) + 0.5)
-    return cloak
-
-
-class Draped(trace.Shape):
-    """`shape` under `cloth` hung over it: a ray that meets `cloth`'s front
-    beyond it meets the cloth, so a limb that swings out through the cloth
-    stays under it."""
-
-    def __init__(self, shape, cloth):
-        super().__init__(shape.material, shape.centre, shape.radius)
-        self.shape, self.cloth = shape, cloth
-
-    def hit(self, o, d):
-        got = self.shape.hit(o, d)
-        if got is not None:
-            over = self.cloth.hit(o, d)
-            if over is not None and over[0] > got[0]:
-                return None
-        return got
-
-
-class PaintedCloak(trace.Cloak):
-    """`trace.Cloak` with `paint(theta, over_hem, material)`, which picks an
-    outer point's material from its angle round the axis (0 at his front)
-    and its height over the hem there: the hem as `trace.Cloak` draws it."""
-
-    def __init__(self, *args, paint=None, **kw):
-        super().__init__(*args, **kw)
-        self.paint = paint
-        hung(self)
-
-    def hit(self, o, d):
-        got = super().hit(o, d)
-        if got is None or self.paint is None or got[2] == self.inner:
-            return got
-        s, normal, material = got
-        right, forward, origin = self.frame
-        p = trace.at_ray(o, d, s)
-        rel = (p[0] - origin[0], p[1] - origin[1], 0.0)
-        span, drop = self.top - self.hem, self.top - p[2]
-        x = dot(rel, right) - self.swing[0] / span * drop
-        y = (dot(rel, forward) - self.swing[1] / span * drop) / self.k
-        theta = math.atan2(x, y)
-        hem = (self.hem + self.dip * math.cos(theta) + 0.7 * math.sin(3 * theta + self.ripple)
-               + 0.45 * math.sin(8 * theta + 1.3 * self.ripple))
-        return s, normal, self.paint(theta, p[2] - hem, material)
-
-
-# ---- the figure ----
-
-
-class Figure:
-    """The shapes of one pose turned to one facing, in model terms, and
-    what the checks read of them."""
-
-    def __init__(self, pose, facing):
-        self.pose, self.facing = pose, facing
-        self.right, self.forward = trace.facing_axes(facing)
-        self.shapes = []
-        self.notes = {}
-        self.build()
-
-    # local (right, forward, up) to model, and back
-    def m(self, p):
-        r, f, z = p
-        return (r * self.right[0] + f * self.forward[0], r * self.right[1] + f * self.forward[1], z)
-
-    def local(self, p):
-        xy = (p[0], p[1], 0.0)
-        return (dot(xy, self.right), dot(xy, self.forward), p[2])
-
-    def add(self, shape):
-        self.shapes.append(shape)
-
-    def on_phase(self, p):
-        """Local point `p` moved under half a pixel across the view, to where
-        it draws at `GRIP_PHASE` within its pixel."""
-        moved = []
-        for got, phase in zip(VIEW.project(self.m(p)), GRIP_PHASE):
-            moved.append(round(got - phase) + phase - got)
-        # a screen px across the view, along its right and its down, in model terms
-        step = 1.0 / math.hypot(*VIEW.project(VIEW.right))
-        t = add(mul(VIEW.right, moved[0] * step), mul(VIEW.down, moved[1] * step))
-        return add(p, self.local(t))
-
-    def torso(self, p):
-        """A point of the upper body at rest, posed: turned and leaned
-        about the pelvis, lifted by the breath over the waist."""
-        pose = self.pose
-        q = sub(p, PELVIS)
-        q = (q[0], q[1], q[2] + pose['breath'] * max(0.0, min(1.0, (q[2] - 1.0) / 8.0)))
-        q = tip(turn(q, pose['yaw']), pose['lean'])
-        return add(pose['pelvis'], q)
-
-    def torso_dir(self, v):
-        pose = self.pose
-        return tip(turn(v, pose['yaw']), pose['lean'])
-
-    def ellipsoid(self, material, centre, radii, axes=None, **kw):
-        axes = axes or ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-        model_axes = tuple(unit(self.m(a)) for a in axes)
-        self.add(trace.Ellipsoid(material, self.m(centre), model_axes, radii, **kw))
-
-    def capsule(self, material, a, b, r, paint=None):
-        self.add(trace.Capsule(material, self.m(a), self.m(b), r, paint=paint))
-
-    def build(self):
-        self.legs()
-        self.body()
-        self.arms()
-        self.head()
-        self.saw()
-        self.satchel()
-
-    # -- legs and boots --
-    def foot(self, side, spec):
-        """A boot's heel and toe centres and its ankle, (right, forward,
-        up), from its print's middle along the ground, its lift, its pitch
-        (heel up about the toe when above 0, toe up about the heel when
-        below) and its toes' turn out."""
-        mid, lift, pitch, out = spec['mid'], spec['lift'], spec['pitch'], spec['out']
-        lateral = spec['side']
-        sign = 1.0 if side == 'r' else -1.0
-        along = (sign * math.sin(out), math.cos(out))
-        pivot = TOE_C if pitch > 0 else HEEL_C
-
-        def place(point):
-            u, z = point[0] - pivot[0], point[1] - pivot[1]
-            c, s = math.cos(pitch), math.sin(pitch)
-            u, z = u * c + z * s, -u * s + z * c
-            u, z = u + pivot[0], z + pivot[1] + lift
-            return (lateral + along[0] * u, mid + along[1] * u, z)
-
-        return place(HEEL_C), place(TOE_C), place(ANKLE)
-
-    def legs(self):
-        pose = self.pose
-        stretch = {}
-        for side, sign in (('r', 1.0), ('l', -1.0)):
-            spec = pose['feet'][side]
-            heel, toe, ankle = self.foot(side, spec)
-            hip = add(pose['pelvis'], turn((sign * HIP_HALF, 0.0, 0.0), pose['pelvis_yaw']))
-            reach = size(sub(ankle, hip))
-            stretch[side] = max(0.0, reach - THIGH - SHIN)
-            thigh = THIGH + stretch[side]
-            out = unit((sign * 0.15, 1.0, 0.0))
-            knee = rig.knee(self.m(hip), self.m(ankle), self.m(out), (thigh, SHIN))
-            knee_l = self.local(knee)
-            top = ankle[2] + 2.9
-
-            def shin_paint(p, k, m, top=top):
-                return 'boot' if p[2] < top else m
-
-            self.capsule('leg', hip, knee_l, 1.9)
-            self.capsule('leg', knee_l, ankle, 1.25, paint=shin_paint)
-            self.capsule('boot_' + side, heel, toe, BOOT)
-            self.notes['foot_' + side] = (heel, toe, ankle, spec)
-        self.notes['stretch'] = stretch
-
-    # -- the habit, the apron, the stole --
-    def body(self):
-        pose = self.pose
-        lag = pose['lag']
-        # belly and chest, the habit over them; the belt at the waist
-        def belly_paint(q, m):
-            return 'belt' if abs(q[2] * 3.7 + 0.6) < 0.45 else m
-
-        self.ellipsoid('habit', self.torso((0.0, 0.0, HIP_Z + 0.8)), (4.3, 3.0, 3.7),
-                       axes=self.torso_axes(), paint=belly_paint)
-
-        def chest_paint(q, m):
-            if q[1] > 0.3 and abs(q[0] * 4.8) < 0.75:
-                return 'stole'
-            return m
-
-        self.ellipsoid('habit', self.torso((0.0, 0.0, 26.4)), (4.8, 3.1, 4.6), axes=self.torso_axes(),
-                       paint=chest_paint)
-
-        # the mantle: sloped shoulders, the stole in front
-        def mantle_paint(q, m):
-            if q[1] > 0.2 and abs(q[0] * 5.9) < 0.75:
-                return 'stole'
-            return m
-
-        self.ellipsoid('habit', self.torso((0.0, -0.3, 29.4)), (5.9, 3.8, 2.7), axes=self.torso_axes(),
-                       paint=mantle_paint)
-
-        # the skirt, to the shin, split at the front
-        hem = pose['hem']
-        frame_r = turn((1.0, 0.0, 0.0), pose['pelvis_yaw'] + hem['split'])
-        frame_f = turn((0.0, 1.0, 0.0), pose['pelvis_yaw'] + hem['split'])
-        origin = self.m((pose['pelvis'][0], pose['pelvis'][1], 0.0))
-        skirt_top = HIP_Z + 2.2
-        self.add(hung(trace.Cloak('habit', 'habit_in', (self.m(frame_r), self.m(frame_f), origin), skirt_top, 5.0,
-                                  4.3, 6.9, 0.78, hem['swing'], hem['ripple'], opening=(-0.55, 0.95),
-                                  dip=hem['dip'], folds=0.3)))
-        # the apron over it, chest to knee, its hem stained in rust; the stole
-        # down its middle to its end, which settles a frame late, where the
-        # Choir's sign hangs
-        stole_end = 19.0 + lag * 0.7
-
-        def apron_paint(across, fwd, z, m):
-            stain = 10.0 + 1.3 + 0.9 * noise.rand(int(round(across * 2)) + 40, 7)
-            if z < stain:
-                return 'stain'
-            if abs(across) < 0.75 and z > stole_end:
-                return 'stole'
-            return m
-
-        apron_top = self.torso((0.0, 0.0, 29.4))
-        lean_shift = apron_top[1] - pose['pelvis'][1]
-        aorigin = self.m((apron_top[0], apron_top[1], 0.0))
-        afr = turn((1.0, 0.0, 0.0), pose['yaw'] * 0.6 + pose['pelvis_yaw'] * 0.4)
-        aff = turn((0.0, 1.0, 0.0), pose['yaw'] * 0.6 + pose['pelvis_yaw'] * 0.4)
-        swing = (hem['swing'][0] * 0.5, -lean_shift * 0.8 + hem['swing'][1] * 0.25)
-        apron = Panel('apron', (self.m(afr), self.m(aff), aorigin), apron_top[2] - 1.0, 10.0,
-                      4.0, 6.9, 0.8, swing, 3.0, 4.4, paint=apron_paint)
-        self.add(apron)
-        # the leading thigh swings out through its sides: it hangs over them
-        self.shapes = [Draped(s, apron) if s.material == 'leg' else s for s in self.shapes]
-        self.notes['apron'], self.notes['stole_end'] = apron, apron.front(stole_end)
-        self.notes['apron_forward'] = self.m(aff)
-
-    def torso_axes(self):
-        return (self.torso_dir((1.0, 0.0, 0.0)), self.torso_dir((0.0, 1.0, 0.0)), self.torso_dir((0.0, 0.0, 1.0)))
-
-    # -- arms: sleeves rolled to the elbow, bare forearms --
-    def arms(self):
-        pose = self.pose
-        for side, sign in (('r', 1.0), ('l', -1.0)):
-            joint = add(J['shoulder_' + side], (-sign * 0.6, 0.0, -0.6))
-            # the breath lifts his shoulders, not the arm that holds the saw
-            hang = Figure.torso_point(dict(pose, breath=0.0), joint) if side == 'r' else self.torso(joint)
-            wrist = pose['hands'][side]
-            out = unit((sign * 0.25, -1.0, 0.0))
-            elbow = self.local(rig.knee(self.m(hang), self.m(wrist), self.m(out), (UPPER, FORE)))
-            if size(sub(wrist, hang)) > UPPER + FORE:
-                wrist = add(hang, mul(unit(sub(wrist, hang)), UPPER + FORE - 0.01))
-                elbow = add(hang, mul(unit(sub(wrist, hang)), UPPER))
-            fore = unit(sub(wrist, elbow))
-            hand = add(wrist, fore, 0.9)
-            if side == 'r':
-                hand = self.on_phase(hand)
-            self.capsule('habit', hang, elbow, 1.65)
-            self.capsule('cuff', add(elbow, mul(unit(sub(elbow, hang)), -0.9)), add(elbow, fore, 0.5), 1.85)
-            self.capsule('skin', elbow, wrist, 1.0)
-            self.add(trace.sphere('skin', self.m(hand), 1.15))
-            self.notes['hand_' + side] = hand
-
-    # -- the head in its hood --
-    def head(self):
-        pose = self.pose
-        centre = self.torso((0.0, 0.35, 38.5))
-        axes = (self.torso_dir((1.0, 0.0, 0.0)), self.torso_dir((0.0, 1.0, 0.0)), self.torso_dir((0.0, 0.0, 1.0)))
-        # the head straightened against the lean, a little bowed: he looks ahead
-        axes = tuple(tip(a, -pose['lean'] * 0.7 + 0.12) for a in axes)
-
-        def at(a, b, c):
-            return add(add(add(centre, axes[0], a), axes[1], b), axes[2], c)
-
-        def face_paint(q, m):
-            z = q[2] * 3.5
-            if z > -0.9:
-                return 'shadow'
-            if -1.95 < z < -1.4 and abs(q[0]) < 0.42:
-                return 'mouth'
-            return m
-
-        self.ellipsoid('face', at(0.0, 0.2, 0.0), (2.3, 2.9, 3.5), axes=axes, paint=face_paint)
-        hood_c = at(0.0, -0.55, 0.6)
-        self.ellipsoid('habit', hood_c, (3.7, 4.3, 5.1), axes=axes,
-                       cut=lambda q: q[1] > -0.1 and (q[0] / 0.62) ** 2 + ((q[2] + 0.2) / 0.64) ** 2 < 1,
-                       inner='hood_in')
-        # its drape onto the shoulders, a bell under the hood
-        drape = self.torso((0.0, -0.6, 34.6))
-        dr, df = self.m(turn((1.0, 0.0, 0.0), pose['yaw'])), self.m(turn((0.0, 1.0, 0.0), pose['yaw']))
-        top = drape[2]
-        def drape_paint(theta, over, m):
-            return 'yoke' if abs(theta) > YOKE_FROM and over < YOKE_BAND else m
-
-        self.add(PaintedCloak('habit', 'hood_in', (dr, df, self.m(drape)), top, top - 4.0, 3.4, 5.5, 0.82,
-                              (0.0, -0.3), 0.0, dip=0.9, folds=0.25, paint=drape_paint))
-        # the short point behind
-        for (a, r), (b, _) in zip(HOOD_POINT, HOOD_POINT[1:]):
-            self.capsule('habit', at(*a), at(*b), r)
-        self.notes['crown'] = self.m(at(0.0, -0.55, 5.75))
-
-    # -- the frame saw in his right hand --
-    def saw(self):
-        pose = self.pose
-        grip = self.notes['hand_r']
-        u, v = pose['saw']
-        w = cross(u, v)
-
-        def at(a, b, c=0.0):
-            return add(add(add(grip, u, a), v, b), w, c)
-
-        far = SAW - 0.4
-        self.capsule('bone', at(-2.6, 0.0), at(NEAR - 0.4, 0.0), 0.85)
-        self.add(trace.sphere('bone', self.m(at(-2.8, 0.0)), 1.0))
-        half = ((far - NEAR) / 2, BLADE / 2, 0.3)
-        period, pale = TEETH
-
-        def blade_paint(local, m):
-            # the edge's band, pale but for the gaps between its teeth
-            if local[1] + half[1] < EDGE and (local[0] + half[0]) % period < pale * period:
-                return 'edge'
-            return m
-
-        axes = (unit(self.m(u)), unit(self.m(v)), unit(self.m(w)))
-        self.add(Slab('blade', self.m(at(NEAR + half[0], BACK - half[1])), axes, half, paint=blade_paint))
-        low, top = BACK - BLADE - HORN, BACK + POST
-        self.capsule('frame', at(NEAR, low), at(NEAR, top), 0.63)
-        self.capsule('frame', at(far, low), at(far, top), 0.55)
-        self.capsule('frame', at(NEAR, BACK), at(far, BACK), STRETCHER_R)
-
-    # -- the satchel at his left hip --
-    def satchel(self):
-        pose = self.pose
-        lag = pose['lag']
-        base = add(pose['pelvis'], turn((-6.4, -1.1, -4.2 + lag * 0.6), pose['pelvis_yaw']))
-
-        def bag_paint(q, m):
-            if q[2] > 0.3:
-                return 'buckle' if abs(q[1]) < 0.18 and q[0] < -0.6 and q[2] < 0.55 else 'flap'
-            return m
-
-        self.ellipsoid('satchel', base, (2.1, 3.3, 3.0), axes=(turn((1.0, 0.0, 0.0), pose['pelvis_yaw']),
-                                                              turn((0.0, 1.0, 0.0), pose['pelvis_yaw']),
-                                                              (0.0, 0.0, 1.0)), paint=bag_paint)
-        self.capsule('tool', add(base, (-0.2, 0.9, 2.4)), add(base, (-0.5, 1.5, 5.0)), 0.55)
-        self.capsule('tool', add(base, (-0.3, -1.1, 2.4)), add(base, (-0.7, -1.9, 4.6)), 0.5)
+def size(a):
+    return math.sqrt(inner(a, a))
+
+
+def unit(a):
+    return sdf.unit(a)
+
+
+def mix(a, b, t):
+    return plus(a, times(minus(b, a), t))
+
+
+IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+X = (1.0, 0.0, 0.0)
+Y = (0.0, 1.0, 0.0)
+Z = (0.0, 0.0, 1.0)
+
+
+def apply(m, v):
+    return (inner(m[0], v), inner(m[1], v), inner(m[2], v))
+
+
+def compose(a, b):
+    """The turn `a` after `b`."""
+    columns = tuple(zip(*b))
+    return tuple(tuple(inner(row, column) for column in columns) for row in a)
+
+
+def turn_u(angle):
+    """A turn about his right, positive taking ahead up."""
+    c, s = math.cos(angle), math.sin(angle)
+    return ((1.0, 0.0, 0.0), (0.0, c, -s), (0.0, s, c))
+
+
+def turn_z(angle):
+    """A turn about his axis, positive taking ahead to his right."""
+    c, s = math.cos(angle), math.sin(angle)
+    return ((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0))
+
+
+def between(a, b):
+    """The least turn taking direction `a` to direction `b`."""
+    a, b = unit(a), unit(b)
+    k = cross(a, b)
+    s, c = size(k), inner(a, b)
+    if s < 1e-12:
+        return IDENT
+    k = times(k, 1.0 / s)
+    m = ((0.0, -k[2], k[1]), (k[2], 0.0, -k[0]), (-k[1], k[0], 0.0))
+    mm = compose(m, m)
+    return tuple(tuple(IDENT[i][j] + s * m[i][j] + (1.0 - c) * mm[i][j] for j in range(3)) for i in range(3))
+
+
+def framed(a, x, b, y):
+    """The turn taking direction `a` to `b` and the plane of `a` and `x` to
+    that of `b` and `y`."""
+    def basis(d, w):
+        d = unit(d)
+        w = unit(minus(w, times(d, inner(w, d))))
+        return (d, w, cross(d, w))
+    p, q = basis(a, x), basis(b, y)
+    return tuple(tuple(q[0][i] * p[0][j] + q[1][i] * p[1][j] + q[2][i] * p[2][j] for j in range(3))
+                 for i in range(3))
+
+
+def lay(axis, side):
+    """A box's rows: `side` squared to `axis`, the third, `axis`."""
+    ax = unit(axis)
+    s = unit(minus(side, times(ax, inner(side, ax))))
+    return (s, cross(ax, s), ax)
+
+
+class Rigid:
+    """x to m x + b: a turn `m`, its rows, and a shift `b`."""
+
+    def __init__(self, m=IDENT, b=(0.0, 0.0, 0.0)):
+        self.m, self.b = m, b
+
+    def __call__(self, x):
+        return plus(apply(self.m, x), self.b)
+
+    def turn(self, v):
+        return apply(self.m, v)
+
+    def after(self, inner_):
+        """This after `inner_`."""
+        return Rigid(compose(self.m, inner_.m), self(inner_.b))
+
+    def back(self, p):
+        """Points (N, 3) taken back through it."""
+        m, b = self.m, self.b
+        d0, d1, d2 = p[:, 0] - b[0], p[:, 1] - b[1], p[:, 2] - b[2]
+        return np.stack([m[0][k] * d0 + m[1][k] * d1 + m[2][k] * d2 for k in range(3)], -1)
+
+
+def about(pivot, m):
+    """The turn `m` about `pivot`."""
+    return Rigid(m, minus(pivot, apply(m, pivot)))
+
+
+def shift(v):
+    return Rigid(IDENT, v)
+
+
+# ---- his skeleton at rest, in his frame ----
+
+PIVOT = (0.0, 0.0, 19.0)  # where his body leans
+HIP = {s: (2.0 * s, 0.0, 21.0) for s in (1, -1)}
+KNEE = {s: (2.0 * s, 0.5, 11.5) for s in (1, -1)}
+ANKLE = {s: (2.1 * s, -0.3, 1.9) for s in (1, -1)}
+TOE = {s: (2.5 * s, 3.9, 0.9) for s in (1, -1)}
+THIGH = size(minus(KNEE[1], HIP[1]))
+SHIN = size(minus(ANKLE[1], KNEE[1]))
+# The print's middle, its heel and its toe where the sole meets the ground.
+PRINT = {s: (2.3 * s, 1.5, 0.18) for s in (1, -1)}
+HEEL = {s: (2.3 * s, -1.2, 0.01) for s in (1, -1)}
+TIP = {s: (2.3 * s, 4.2, 0.01) for s in (1, -1)}
+SHOULDER = (4.7, -0.3, 32.6)  # his flesh arm's
+ELBOW = (5.6, -0.2, 26.0)
+WRIST = (5.4, 1.5, 20.2)
+IRON = (-6.8, -0.2, 31.4)  # the iron arm's shoulder
+IRON_TOP = (-7.1, -0.2, 29.8)
+IRON_ELBOW = (-7.4, -0.5, 24.2)
+IRON_WRIST = (-7.0, 2.0, 18.4)
+IRON_HAND = plus(IRON_WRIST, times(unit(minus(IRON_WRIST, IRON_ELBOW)), 1.6))
+HOUSING = (1.9, -4.6, 34.0)  # the arm on his back
+BACK_SHOULDER = (2.6, -5.0, 35.8)
+BACK_ELBOW = (6.0, -5.6, 44.0)
+BACK_WRIST = (7.0, 1.4, 41.6)
+HEAD = (0.0, 0.5, 38.3)
+JAW = (0.0, 1.55, 36.0)
+HOOD = (0.0, -0.35, 38.9)
+SKULL = (3.15, math.sqrt(5.75 * 5.75 - 3.15 * 3.15) * KY + 1.05, 19.25)
+CAPE_TOP, CAPE_BOT = 32.0, 7.0
+ZC = 20.3  # the medallion's height
+
+
+def seal_places():
+    """Each lead seal's cord top, disc centre, face normal and radius, the
+    body's at rest before it is slimmed: four at the belt, two from the
+    mantle's clasp."""
+    out = []
+    for u0, hang in ((-1.9, 1.6), (-2.9, 2.4), (1.9, 2.2), (-3.7, 1.1)):
+        vr = math.sqrt(5.75 * 5.75 - u0 * u0)
+        out.append(('belt', (u0, vr, 21.8), (u0 * 1.02, vr + 0.3, 21.8 - hang - 0.8), unit((u0, vr, 0.0)), 0.8))
+    for u0, hang in ((-0.95, 2.2), (0.95, 2.9)):
+        out.append(('clasp', (u0 * 0.5, 6.35, 32.3), (u0, 7.0, 32.2 - hang), unit((0.0, 1.0, 0.25)), 0.6))
+    return out
+
+
+def slim(x):
+    return (x[0], x[1] * KY, x[2])
 
 
 # ---- poses ----
 
 
-def saw_axes(out, back, roll):
-    """The saw's (along, toward its bow) for a hang `out` and `back` of
-    the vertical, its plane turned `roll` from his front toward his side."""
-    u = unit((math.tan(out), -math.tan(back), -1.0))
-    v0 = (math.cos(roll), -math.sin(roll), 0.0)
-    v = unit(sub(v0, mul(u, dot(v0, u))))
-    return u, v
+class Cloth:
+    """How a pose moves his cloth: the habit's hem, its swing forward and
+    its depth there, its split (the leading side, its top and its opening),
+    the apron's shift aside, the cape's swing and depth, and the legs the
+    habit and the cape tent over, each (hip, knee, ankle) in his body's
+    frame at rest."""
+
+    def __init__(self, **fields):
+        self.hem, self.front, self.deep = 5.6, 0.0, 0.0
+        self.lead, self.stop, self.open0, self.slope = 0.0, 13.5, 0.25, 0.02
+        self.side, self.cape_front, self.cape_deep = 0.0, 0.0, 0.0
+        self.habit_legs, self.cape_legs = (), ()
+        self.__dict__.update(fields)
 
 
-# The saw's hang at rest, blade down: out from his side, back (forward when
-# below 0) and its plane's turn from his front toward his side.
-SAW_HANG = (0.45, -0.2, 0.35)
+class Pose:
+    """One frame's pose: the breath's `lift`, the hips' `drop`, `shift`
+    (across, ahead) and `lean`, the upper body's `yaw`; the flesh arm's and
+    the iron arm's turns, each (upper arm, forearm) from rest; the legs,
+    each side's (hip, knee, ankle, foot) in the ground's frame, None at
+    rest; the arm on his back's lag; the jaws' flex; the cloth; the arc,
+    None or (from, to, inner reach, height); and the seals' swing."""
+
+    def __init__(self, **fields):
+        self.lift = self.drop = self.lean = self.yaw = 0.0
+        self.shift = (0.0, 0.0)
+        self.arm = (IDENT, IDENT)
+        self.iron = (IDENT, IDENT)
+        self.legs = None
+        self.back = (0.0, 0.0, 0.0)
+        self.jaws = 0.0
+        self.cloth = Cloth()
+        self.arc = None
+        self.swing = (0.0, 0.0, 0.0)
+        self.__dict__.update(fields)
 
 
-def base_pose():
-    return {
-        'pelvis': (0.0, 0.0, HIP_Z - 0.25), 'pelvis_yaw': 0.0, 'yaw': 0.0, 'lean': 0.03,
-        'breath': 0.0, 'lag': 0.0,
-        'feet': {'r': {'mid': -0.9, 'side': 2.8, 'lift': 0.0, 'pitch': 0.0, 'out': 0.2},
-                 'l': {'mid': 1.1, 'side': -2.8, 'lift': 0.0, 'pitch': 0.0, 'out': 0.2}},
-        'hands': {'r': (6.3, 2.6, 20.6), 'l': (-6.5, 0.4, 18.6)},
-        'saw': saw_axes(*SAW_HANG),
-        'hem': {'swing': (0.0, -0.3), 'ripple': 0.0, 'split': 0.0, 'dip': 0.6},
-        'arc': None,
-    }
+def body_rigid(pose):
+    """The body's move: its lean about `PIVOT`, then its hips' shift and drop."""
+    return shift((pose.shift[0], pose.shift[1], pose.drop)).after(about(PIVOT, turn_u(-pose.lean)))
 
 
-IDLE_BREATH = (0.0, 0.6, 1.0, 0.4)
+def upper_rigid(pose):
+    return body_rigid(pose).after(Rigid(turn_z(pose.yaw), (0.0, 0.0, pose.lift)))
 
 
-def idle_pose(k):
-    pose = base_pose()
-    pose['breath'] = IDLE_BREATH[k]
-    pose['lag'] = IDLE_BREATH[k - 1]
-    pose['hands']['l'] = (-6.5, 0.4, 18.6 + IDLE_BREATH[k] * 0.5)
-    return pose
+def legs_for(pose, feet):
+    """Each side's (hip, knee, ankle, foot) for feet given as (pivot at
+    rest, where it stands, turn): the foot a rigid move, the knee by
+    `rig.knee`; and how far past its length each leg reaches."""
+    body = body_rigid(pose)
+    legs, over = {}, {}
+    for s in (1, -1):
+        pivot, at, m = feet[s]
+        foot = Rigid(m, minus(at, apply(m, pivot)))
+        hip = body(HIP[s])
+        ankle = foot(ANKLE[s])
+        reach = size(minus(ankle, hip))
+        over[s] = reach - (THIGH + SHIN)
+        knee = rig.knee(hip, ankle, (0.12 * s, 1.0, 0.0), (THIGH, SHIN))
+        legs[s] = (hip, knee, ankle, foot)
+    return legs, over
 
 
-# The stride, a foot's print a frame, in ground px from his ground point and
-# its lift and pitch: planted on 0 to 2, swinging through on 3 to 5; the
-# other foot three frames on.
-STRIDE = [
-    (8.0, 0.0, -0.45),
-    (-2.8, 0.0, 0.0),
-    (-13.6, 0.0, 1.45),
-    (-11.0, 3.2, 1.15),
-    (-2.5, 3.6, 0.3),
-    (5.2, 1.6, -0.3),
-]
-PLANTED = (8.0, -2.8, -13.6)
-STEP = 10.8  # ground px a frame: 168 px a second at 64 ms a frame is 10.75
-# His hips in the walk: lowered, carried a little behind his point and turned
-# with the stride, his heel struck and his toe high as it leaves, so a leg of
-# rig.human's length reaches the landing heel 8 px ahead and the leaving toe
-# 13.6 behind without stretching; a little higher at midstance.
-WALK_HIP, WALK_RISE, WALK_BACK, WALK_TWIST = 18.0, 0.8, 1.4, 0.2
+def rest_feet():
+    return {s: (ANKLE[s], ANKLE[s], IDENT) for s in (1, -1)}
 
 
-def walk_pose(k):
-    pose = base_pose()
-    a = 2 * math.pi * (k + 0.5) / 6  # cos a: how far forward his right foot is
-    sway = 0.35 * math.cos(2 * math.pi * (k - 1) / 6)
-    pose['pelvis'] = (sway, -WALK_BACK, WALK_HIP + (WALK_RISE if k % 3 == 1 else 0.0))
-    pose['pelvis_yaw'] = WALK_TWIST * math.cos(a)
-    pose['yaw'] = -0.14 * math.cos(a)
-    pose['lean'] = 0.14
-    for side, shift in (('r', 0), ('l', 3)):
-        mid, lift, pitch = STRIDE[(k + shift) % 6]
-        pose['feet'][side] = {'mid': mid * G, 'side': 2.2 if side == 'r' else -2.2, 'lift': lift,
-                              'pitch': pitch, 'out': 0.08}
-    pose['hands']['l'] = (-6.6, 1.5 + 4.0 * math.cos(a), 19.6)
-    # the saw keeps its hang at rest: his laden hand swings it little, by
-    # whole pixels and two at most
-    pose['hands']['r'] = (6.4, 3.4 - 1.0 * math.cos(a), 20.2)
-    prev = 2 * math.pi * (k - 0.5) / 6
-    # the split turned over the leading knee: toward his right while his right
-    # foot leads (against the pelvis's own turn)
-    pose['hem'] = {'swing': (0.0, -2.0), 'ripple': k * 1.05, 'split': -0.5 * math.cos(a), 'dip': 0.9}
-    pose['lag'] = 0.4 * math.cos(prev)
-    return pose
+def arm_toward(shoulder, elbow0, hand0, target, curl, bend_out):
+    """The (upper arm, forearm) turns from rest that put the hand at
+    `target`, the elbow bent toward `bend_out`, the fingers curling toward
+    `curl`."""
+    upper_len = size(minus(elbow0, shoulder))
+    lower_len = size(minus(hand0, elbow0))
+    elbow = rig.knee(shoulder, target, bend_out, (upper_len, lower_len))
+    ru = framed(minus(elbow0, shoulder), X, minus(elbow, shoulder), curl)
+    rf = framed(minus(hand0, elbow0), X, minus(target, elbow), curl)
+    return ru, rf
 
 
-# The strike: the saw drawn back across the body, the cut from +50 to -50
-# degrees (his left to his right), the follow-through and the return.
-CUT_Z = 22.0
-REACH = 34.0 * G  # the arc's outer edge, model units from his ground point
-ARC = [None, (50.0, 2.0), (2.0, -50.0), None, None]
+def idle_poses():
+    lift = (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0)  # a texel is a third of a px
+    jaws = (0.0, 0.15, 0.3, 0.15)
+    poses = [Pose(lift=lift[k], jaws=jaws[k]) for k in range(4)]
+    return [(poses[k], poses[k - 1]) for k in range(4)]
 
 
-def strike_pose(k):
-    pose = base_pose()
-    pose['arc'] = ARC[k]
-    if k == 4:
-        return pose
-    yaw, lean, fwd, drop = [(0.55, 0.12, 0.6, 0.5), (0.95, 0.42, 2.6, 1.6), (0.55, 0.42, 3.0, 1.8),
-                            (-0.45, 0.2, 2.0, 1.0)][k]
-    pose['yaw'], pose['lean'] = yaw, lean
-    pose['pelvis_yaw'] = yaw * 0.35
-    pose['pelvis'] = (-0.2 * fwd, fwd, HIP_Z - drop)  # his weight forward onto his leading, left foot
-    pose['hem']['swing'] = (0.0, 0.6)
-    if k == 0:
-        pose['hands']['r'] = (-3.4, 2.8, 21.2)
-        u = unit((-0.6, -0.8, 0.05))
-        pose['saw'] = (u, unit(sub((0.0, 0.0, 1.0), mul(u, u[2]))))
-        pose['hands']['l'] = (-6.0, -1.5, 22.0)
-    elif k == 3:
-        pose['hands']['r'] = (8.6, -0.6, 17.0)
-        u = unit((0.85, -0.25, -0.45))
-        pose['saw'] = (u, unit(sub((0.0, 0.0, 1.0), mul(u, u[2]))))
-        pose['hands']['l'] = (-5.0, 3.5, 21.0)
+# The walk, a frame at a time: the planted foot's print, px of ground ahead
+# of his point; the swinging foot's, and its lift, px; each foot's pitch,
+# radians toe up; the pivot each planted frame rolls on.
+STRIDE = (8.0, -2.8, -13.6)
+SWING = ((-11.0, 3.2), (-2.5, 3.6), (5.2, 1.6))
+PLANT_PITCH = (0.32, 0.0, -1.3)
+SWING_PITCH = (-0.8, -0.15, 0.25)
+WALK_DROP = (-2.35, -1.55, -2.0)
+WALK_SHIFT = -1.3  # his hips carried behind his point
+WALK_LEAN = 0.06
+ARM_SWING = (-0.32, 0.0, 0.3, 0.32, 0.0, -0.3)  # the flesh arm, forward with the left leg
+CAPE_DRAG = (3.4, 2.6, 4.2)  # the cape's hem behind him, its slimmed units, by the frame before's
+
+
+def foot_at(s, planted, i):
+    """Side `s`'s foot: (its pivot at rest, where it stands, its turn)."""
+    if planted:
+        ahead, pitch = STRIDE[i] * G, PLANT_PITCH[i]
+        pivot = (HEEL, PRINT, TIP)[i][s]
+        if i == 0:
+            ahead -= 2.7
+        elif i == 2:
+            ahead += 2.7
+        return pivot, (pivot[0], ahead, pivot[2]), turn_u(pitch)
+    ahead, raised = SWING[i][0] * G, SWING[i][1]
+    pivot = PRINT[s]
+    return pivot, (pivot[0], ahead, pivot[2] + raised), turn_u(SWING_PITCH[i])
+
+
+def walk_feet(k):
+    right = k < 3
+    i = k % 3
+    return {1: foot_at(1, right, i), -1: foot_at(-1, not right, i)}
+
+
+def rest_of(pose, leg):
+    """A leg's (hip, knee, ankle) in the body's frame at rest."""
+    body = body_rigid(pose)
+    m = tuple(zip(*body.m))
+    return tuple(apply(m, minus(p, body.b)) for p in leg[:3])
+
+
+def walk_poses():
+    poses = []
+    for k in range(6):
+        i = k % 3
+        lean = WALK_LEAN
+        pose = Pose(drop=WALK_DROP[i], shift=(0.25 if k < 3 else -0.25, WALK_SHIFT), lean=lean)
+        pose.legs, _ = legs_for(pose, walk_feet(k))
+        poses.append(pose)
+    for k, pose in enumerate(poses):
+        prev = poses[k - 1]
+        # the leading side: the leg whose knee stands furthest ahead
+        knees = {s: pose.legs[s][1][1] for s in (1, -1)}
+        lead = 1 if knees[1] > knees[-1] else -1
+        trailing = [s for s in (1, -1) if pose.legs[s][1][1] < -2.0]
+        habit = tuple(rest_of(pose, pose.legs[s]) for s in trailing)
+        # the cape streams behind him, dragged furthest a frame after a foot leaves the ground
+        drag = CAPE_DRAG[(k - 1) % 3]
+        pose.cloth = Cloth(hem=6.2, front=1.3, deep=0.3, lead=1.9 * lead, stop=15.0, open0=1.4, slope=0.2,
+                           side=-0.35 * lead, cape_front=-drag, cape_deep=0.3, habit_legs=habit, cape_legs=habit)
+        a = ARM_SWING[k]
+        pose.arm = (turn_u(a), turn_u(a + 0.25 + 0.3 * max(a, 0.0)))
+        b = -0.45 * ARM_SWING[k - 1]
+        pose.iron = (turn_u(b), turn_u(b + 0.1))
+        pose.back = (0.0, 0.0, prev.drop - pose.drop)
+    return [(poses[k], poses[k - 1]) for k in range(6)]
+
+
+# The strike: the upper body's turn, the hips' shift and drop, the lean,
+# the iron hand's bearing from ahead (radians toward his right) and its
+# height, and the arc's sweep, radians toward his right.
+STRIKE = (
+    dict(yaw=0.38, shift=(0.35, -0.35), drop=-0.35, lean=0.0),
+    dict(yaw=0.08, shift=(-0.25, 0.25), drop=-0.7, lean=0.05),
+    dict(yaw=-0.3, shift=(-0.75, 0.55), drop=-1.0, lean=0.09),
+    dict(yaw=-0.42, shift=(-0.7, 0.4), drop=-0.8, lean=0.06),
+)
+SWEEP = math.radians(50.0)
+
+
+def hand_target(pose, bearing_, height, reach):
+    """A point `reach` from his axis at `bearing_` and `height`, in the
+    upper body's frame at rest."""
+    target = (reach * math.sin(bearing_), reach * math.cos(bearing_), height)
+    up = upper_rigid(pose)
+    m = tuple(zip(*up.m))
+    return apply(m, minus(target, up.b))
+
+
+def strike_poses():
+    rest = Pose()
+    poses = []
+    straight = size(minus(IRON_ELBOW, IRON)) + size(minus(IRON_HAND, IRON_ELBOW))
+    for k, fields in enumerate(STRIKE):
+        pose = Pose(**fields)
+        pose.legs, _ = legs_for(pose, rest_feet())
+        if k == 0:
+            # drawn back across his body: the hand at his right hip
+            target = hand_target(pose, math.radians(62.0), 21.5, 6.0)
+            curl = (0.0, -1.0, 0.0)
+            pose.iron = arm_toward(IRON, IRON_ELBOW, IRON_HAND, target, curl, (-1.0, -0.4, 0.0))
+            pose.arm = (turn_u(-0.25), turn_u(-0.1))
+        else:
+            # swept flat at the waist, the arm at its reach, the knuckles leading
+            aim = (math.radians(4.0), -SWEEP, math.radians(-82.0))[k - 1]
+            height = (21.0, 21.0, 22.5)[k - 1]
+            reach = straight - (0.08, 0.08, 1.2)[k - 1]
+            shoulder = upper_rigid(pose)(IRON)
+            target = best_reach(pose, shoulder, aim, height, reach)
+            curl = (math.cos(aim), -math.sin(aim), 0.0)
+            m = tuple(zip(*upper_rigid(pose).m))
+            pose.iron = arm_toward(IRON, IRON_ELBOW, IRON_HAND, target, apply(m, curl), (0.0, 0.0, 1.0))
+            pose.arm = (turn_u(-0.35 - 0.1 * k), turn_u(-0.2))
+            if k in (1, 2):
+                hand = upper_rigid(pose)(arm_hand(pose))
+                inner_reach = math.sqrt(hand[0] * hand[0] + hand[1] * hand[1]) + 1.6
+                start = (SWEEP, math.radians(4.0))[k - 1]
+                pose.arc = (start, aim, inner_reach, height)
+        pose.cloth = Cloth(side=0.0)
+        poses.append(pose)
+    poses.append(rest)
+    lags = [rest] + poses[:-1]
+    return list(zip(poses, lags))
+
+
+def best_reach(pose, shoulder, aim, height, reach):
+    """The point at `height` and bearing `aim` from his axis that lies
+    `reach` from his iron shoulder, in the upper body's frame at rest."""
+    lo, hi = 0.0, 40.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        point = (mid * math.sin(aim), mid * math.cos(aim), height)
+        if size(minus(point, shoulder)) < reach:
+            lo = mid
+        else:
+            hi = mid
+    up = upper_rigid(pose)
+    m = tuple(zip(*up.m))
+    point = (lo * math.sin(aim), lo * math.cos(aim), height)
+    return apply(m, minus(point, up.b))
+
+
+def arm_hand(pose):
+    """The iron hand's centre, in the upper body's frame at rest."""
+    ru, rf = pose.iron
+    elbow = plus(IRON, apply(ru, minus(IRON_ELBOW, IRON)))
+    return plus(elbow, apply(rf, minus(IRON_HAND, IRON_ELBOW)))
+
+
+POSES = {'idle': idle_poses(), 'walk': walk_poses(), 'strike': strike_poses()}
+
+
+# ---- the figure ----
+
+
+class Maps:
+    """A pose's maps from his frame at rest to the model's: `lower` and
+    `upper` the body's, turned to the facing."""
+
+    def __init__(self, face, pose):
+        self.pose = pose
+        self.face = face
+        self.lower = face.after(body_rigid(pose))
+        self.upper = face.after(upper_rigid(pose))
+
+    def low_at(self, z):
+        """The lower body's map for a part at height `z`, lifted as it."""
+        return self.lower.after(shift((0.0, 0.0, self.pose.lift * float(lift_at(z)))))
+
+    def low_back(self, p):
+        q = self.lower.back(p)
+        lift = self.pose.lift
+        if lift:
+            z = q[:, 2]
+            zr = z - lift * lift_at(z)
+            zr = z - lift * lift_at(zr)
+            q = np.stack([q[:, 0], q[:, 1], zr], -1)
+        return q
+
+
+def squash(q):
+    return np.stack([q[:, 0], q[:, 1] / KY, q[:, 2]], -1)
+
+
+class Figure:
+    """One frame's model: his parts posed and turned to `facing`, each with
+    the name of its map back to where it was made (`backs`)."""
+
+    def __init__(self, facing, pose, lag):
+        r, f = trace.facing_axes(facing)
+        self.face = Rigid(((r[0], f[0], 0.0), (r[1], f[1], 0.0), (0.0, 0.0, 1.0)))
+        self.pose, self.lag = pose, lag
+        self.body, self.lagged = Maps(self.face, pose), Maps(self.face, lag)
+        self.model = sdf.Model()
+        self.keys, self.backs, self.seals = [], {}, {}
+        self.cape = self.mantle = self.arc = None
+        self._p, self._got = None, {}
+        self.backs['lower'] = self.body.low_back
+        self.backs['upper'] = self.body.upper.back
+        self.backs['ground'] = self.face.back
+        build(self)
+
+    def local(self, p, which):
+        """`p` in his frame at rest, by the lower or the upper body's map,
+        slimmed or not; the last points' kept."""
+        if p is not self._p:
+            self._p, self._got = p, {}
+        got = self._got.get(which)
+        if got is None:
+            if which == 'lower':
+                got = self.body.low_back(p)
+            elif which == 'upper':
+                got = self.body.upper.back(p)
+            else:
+                got = squash(self.local(p, which[:-5]))
+            self._got[which] = got
+        return got
+
+    def segment(self, key, rigid):
+        self.backs[key] = rigid.back
+        return rigid
+
+    def part(self, material, distance, key, bound=None, group=None, blend=0.0):
+        index = len(self.keys)
+        self.model.add(f'{material}{index}', distance, material, group=group, blend=blend, bound=bound)
+        self.keys.append(key)
+        return index
+
+    # Primitives at points already in the model's terms.
+    def sphere(self, material, key, c, r, **kw):
+        return self.part(material, sdf.sphere(c, r), key, (c, r), **kw)
+
+    def capsule(self, material, key, a, b, r, **kw):
+        return self.part(material, sdf.capsule(a, b, r), key, (mix(a, b, 0.5), size(minus(b, a)) / 2 + r), **kw)
+
+    def cone(self, material, key, a, b, ra, rb, **kw):
+        return self.part(material, sdf.cone(a, b, ra, rb), key,
+                         (mix(a, b, 0.5), size(minus(b, a)) / 2 + max(ra, rb)), **kw)
+
+    def cylinder(self, material, key, a, b, r, round_=0.0, **kw):
+        h = size(minus(b, a)) / 2
+        return self.part(material, sdf.cylinder(a, b, r, round_), key, (mix(a, b, 0.5), math.sqrt(h * h + r * r)), **kw)
+
+    def torus(self, material, key, c, axis, ring, r, **kw):
+        return self.part(material, sdf.torus(c, axis, ring, r), key, (c, ring + r), **kw)
+
+    def box(self, material, key, c, half, round_, rows, **kw):
+        return self.part(material, sdf.box(c, half, round_, rows), key, (c, size(half)), **kw)
+
+    def ellipsoid(self, material, key, c, radii, rows, **kw):
+        return self.part(material, sdf.ellipsoid(c, radii, rows), key, (c, max(radii)), **kw)
+
+    def texture(self, frame):
+        """Each texel's point in his frame at rest, where its part was made."""
+        out = np.zeros_like(frame.point)
+        hit = frame.hit
+        keys = np.array(self.keys + [''], dtype=object)[np.where(frame.part >= 0, frame.part, len(self.keys))]
+        for key in sorted(set(keys[hit].tolist())):
+            on = hit & (keys == key)
+            out[on] = self.backs[key](frame.point[on])
+        return out
+
+
+def build(fig):
+    pose = fig.pose
+    body = fig.body
+    cloth = pose.cloth
+    up = fig.segment('upper', body.upper)
+    turned = [up.turn(axis) for axis in (X, Y, Z)]
+
+    def lower_shape(material, fn, slimmed=True, **kw):
+        which = 'lower_slim' if slimmed else 'lower'
+        return fig.part(material, lambda p: fn(fig.local(p, which), fig.local(p, 'lower')), 'lower', **kw)
+
+    def upper_shape(material, fn, bound, slimmed=False, **kw):
+        def distance(p):
+            q = up.back(p)
+            return fn(squash(q) if slimmed else q)
+        return fig.part(material, distance, 'upper', bound=(up(bound[0]), bound[1]), **kw)
+
+    # -- legs and boots --
+    if pose.legs is None:
+        legs = {s: (HIP[s], KNEE[s], ANKLE[s], Rigid()) for s in (1, -1)}
     else:
-        phi = math.radians({1: 2.0, 2: -50.0}[k])
-        direction = (-math.sin(phi), math.cos(phi), 0.0)
-        tip_z = CUT_Z
-        tip_at = (direction[0] * REACH, direction[1] * REACH, tip_z)
-        shoulder = Figure.torso_point(pose, add(J['shoulder_r'], (-0.6, 0.0, -0.6)))
-        to = sub(tip_at, shoulder)
-        hand = add(tip_at, mul(unit(to), -SAW))
-        pose['hands']['r'] = hand
-        u = unit(sub(tip_at, hand))
-        pose['saw'] = (u, unit(sub((0.0, 0.0, 1.0), mul(u, u[2]))))
-        pose['hands']['l'] = (-5.5, 3.0, 22.0)
-    return pose
+        legs = pose.legs
+    for s in (1, -1):
+        hip, knee, ankle, foot = legs[s]
+        th = Rigid(between(minus(KNEE[s], HIP[s]), minus(knee, hip)), (0.0, 0.0, 0.0))
+        th = fig.segment(f'thigh{s}', fig.face.after(Rigid(th.m, minus(hip, apply(th.m, HIP[s])))))
+        sn = Rigid(between(minus(ANKLE[s], KNEE[s]), minus(ankle, knee)))
+        sn = fig.segment(f'shin{s}', fig.face.after(Rigid(sn.m, minus(knee, apply(sn.m, KNEE[s])))))
+        ft = fig.segment(f'foot{s}', fig.face.after(foot))
+        fig.cone('hose', f'thigh{s}', th(HIP[s]), th(KNEE[s]), 1.9, 1.35)
+        fig.cone('hose', f'shin{s}', sn(KNEE[s]), sn(ANKLE[s]), 1.3, 0.9)
+        a, t, k = ANKLE[s], TOE[s], KNEE[s]
+        f0 = plus(a, (0.0, -0.6, -0.9))
+        fa = unit(minus(t, f0))
+        fig.cone('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 2.6))), sn(a), 1.2, 1.05, group=f'boot{s}', blend=0.6)
+        fig.cone('gunmetal', f'foot{s}', ft(f0), ft(t), 1.05, 0.75, group=f'boot{s}', blend=0.6)
+        fig.torus('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 3.0))), sn.turn(Z), 1.25, 0.32)
+        fig.box('gunmetal', f'shin{s}', sn(plus(a, (0.0, 1.0, 3.0))), (0.92, 0.24, 1.75), 0.18,
+                [sn.turn(row) for row in lay(minus(k, a), Y)])
+        fig.cylinder('iron', f'foot{s}', ft(minus(a, times(X, 1.25))), ft(plus(a, times(X, 1.25))), 0.7, 0.15)
+        for side in (-1, 1):
+            fig.cylinder('steel', f'foot{s}', ft(plus(a, times(X, side * 1.2))), ft(plus(a, times(X, side * 1.38))),
+                         0.45, 0.06)
+        rows = [ft.turn(row) for row in lay(fa, Z)]
+        fig.box('gunmetal', f'foot{s}', ft(plus(minus(t, times(fa, 0.5)), (0.0, 0.0, 0.28))), (0.5, 1.02, 0.9), 0.3,
+                rows)
+        fig.box('gunmetal', f'foot{s}', ft(plus(minus(t, times(fa, 2.0)), (0.0, 0.0, 0.42))), (0.55, 1.06, 0.62),
+                0.28, rows)
+        fig.box('iron', f'foot{s}', ft(PRINT[s]), (0.17, 1.12, 2.7), 0.08, rows)
+        for top, foot_end in (((0.0, -1.3, 3.5), (0.0, -1.2, 0.5)), ((s * 1.35, 0.35, 4.9), (s * 1.3, 0.9, 0.9))):
+            h0, h1 = sn(plus(a, top)), ft(plus(a, foot_end))
+            fig.capsule('gunmetal', f'shin{s}', h0, mix(h0, h1, 0.5), 0.33)
+            fig.capsule('steel', f'shin{s}', h0, h1, 0.19)
+        for side in (-0.55, 0.55):
+            fig.sphere('steel', f'foot{s}', ft(plus(plus(minus(t, times(fa, 0.55)), (0.0, 0.0, 0.82)),
+                                                     times(X, side))), 0.17)
+
+    # -- the habit: the skirt, the torso and the flesh arm's sleeve --
+    sheath_h = sheath(cloth.habit_legs, (2.35, 2.05))
+
+    def habit(qs, q):
+        d = skirt(qs, cloth)
+        if sheath_h is not None:
+            d = sdf.smooth(d, sheath_h(q), 1.4)
+            d = np.maximum(d, (cloth.hem - q[:, 2]) * KY)
+        return d
+    lower_shape('habit', habit, group='habit', blend=1.2)
+    torso = sdf.cone((0.0, -0.2, 23.0), (0.0, -0.3, 31.0), 4.6, 4.9)
+    chest = sdf.cone((0.0, -0.3, 31.0), (0.0, -0.4, 33.6), 4.9, 3.6)
+    lower_shape('habit', lambda qs, q: torso(qs) * KY, group='habit', blend=1.2)
+    lower_shape('habit', lambda qs, q: chest(qs) * KY, group='habit', blend=1.2)
+    ru, rf = pose.arm
+    swung = about(SHOULDER, ru)
+    arm_up = fig.segment('arm_up', up.after(swung))
+    arm_fore = fig.segment('arm_fore', up.after(Rigid(rf, minus(swung(ELBOW), apply(rf, ELBOW)))))
+    fig.cone('habit', 'arm_up', arm_up(SHOULDER), arm_up(ELBOW), 1.95, 1.55, group='habit', blend=0.9)
+    fig.torus('habit', 'arm_up', arm_up(ELBOW), minus(arm_up(ELBOW), arm_up(SHOULDER)), 1.45, 0.55)
+    fig.cone('flesh', 'arm_fore', arm_fore(ELBOW), arm_fore(WRIST), 0.98, 0.7, group='arm', blend=0.4)
+    hand = plus(WRIST, times(unit(minus(WRIST, ELBOW)), 1.2))
+    fig.ellipsoid('flesh', 'arm_fore', arm_fore(hand), (0.95, 0.75, 1.15), [arm_fore.turn(a) for a in (X, Y, Z)],
+                  group='arm', blend=0.4)
+
+    # -- the cincture, the apron, the stole and its medallion, the yoke --
+    belt = sdf.torus((0.0, 0.1, 22.6), Z, 4.85, 0.42)
+    lower_shape('cord', lambda qs, q: belt(qs) * KY)
+    lagged_low = fig.lagged.low_at(18.0)
+    fig.segment('cord_end', lagged_low)
+    end_top = body.low_at(22.4)(slim((1.2, 4.6 + cloth.front * 0.02, 22.4)))
+    end = slim((1.6 + pose.swing[0], 5.4 + cloth.front * 0.45, 15.2))
+    fig.capsule('cord', 'cord_end', end_top, lagged_low(end), 0.36)
+    fig.sphere('cord', 'cord_end', lagged_low(plus(end, (0.0, 0.0, -0.4))), 0.55)
+    lower_shape('apron', lambda qs, q: apron(qs, cloth))
+    strap = sdf.torus((0.0, 0.6, 32.4), (0.0, -0.35, 1.0), 2.9, 0.28)
+    lower_shape('apron', lambda qs, q: strap(qs) * KY)
+    lower_shape('stole', lambda qs, q: stole(qs, cloth))
+    medallion(fig, body, cloth)
+    yoke = fig.segment('yoke', body.low_at(31.6))
+    fig.capsule('stole', 'yoke', yoke(slim((-4.0, -3.7, 31.6))), yoke(slim((4.0, -3.7, 31.6))), 0.38)
+
+    # -- the head, the hood and the mantle --
+    fig.ellipsoid('flesh', 'upper', up(HEAD), (2.75, 3.0, 3.45), turned, group='face', blend=0.5)
+    fig.ellipsoid('flesh', 'upper', up(JAW), (2.0, 1.9, 1.6), turned, group='face', blend=0.7)
+    fig.cone('flesh', 'upper', up((0.0, 3.05, 38.0)), up((0.0, 3.55, 37.0)), 0.45, 0.42, group='face', blend=0.3)
+    upper_shape('cloak', hood, (HOOD, 8.5), group='hood', blend=0.8)
+    fig.mantle = upper_shape('cloak', lambda qs: mantle(qs) * KY, ((0.0, -0.3, 32.0), 9.0), slimmed=True,
+                             group='hood', blend=0.8)
+    upper_shape('trim', lambda qs: np.maximum(mantle(qs, 0.12), qs[:, 2] - 30.25) * KY, ((0.0, -0.3, 31.0), 8.6),
+                slimmed=True)
+    upper_shape('trim', hood_trim, (HOOD, 6.0))
+
+    # -- the face plate, its rivets and its lenses --
+    upper_shape('faceplate', graft, (HEAD, 5.0))
+    for u0, z0 in ((-0.35, 40.7), (-1.9, 40.6), (-2.55, 38.4), (-2.2, 36.9), (-0.4, 36.7)):
+        fig.sphere('steel', 'upper', up((u0, on_plate(u0, z0), z0)), 0.24)
+    eye = (-1.15, on_plate(-1.15, 38.75) + 0.05, 38.75)
+    fig.torus('steel', 'upper', up(eye), up.turn(Y), 0.8, 0.22)
+    fig.sphere('lens', 'upper', up(eye), 0.64)
+    fig.sphere('lens', 'upper', up((-1.45, 3.15, 36.3)), 0.26)
+
+    # -- the cape and its trim --
+    sheath_c = sheath(cloth.cape_legs, (2.6, 2.3))
+    fig.cape = lower_shape('cloak', lambda qs, q: cape(qs, q, cloth, sheath_c, 0.32))
+    lower_shape('trim', lambda qs, q: cape(qs, q, cloth, sheath_c, 0.45, trim=True))
+
+    # -- the iron arm --
+    iron_arm(fig, up)
+
+    # -- the arm on his back --
+    back_arm(fig, up)
+
+    # -- the seals, the clasp, the studs and the skull --
+    clasp_m = up
+    for place, top, c, n, r in seal_places():
+        if place == 'belt':
+            now, then = body.low_at(top[2]), fig.lagged.low_at(c[2])
+        else:
+            now, then = up, fig.lagged.upper
+        key = f'seal{len(fig.keys)}'
+        then = fig.segment(key, then.after(shift(pose.swing)))
+        top_m = now(slim(top))
+        disc = then(slim(c))
+        normal = then.turn(unit((n[0], n[1] / KY, n[2])))
+        fig.capsule('cord', key, top_m, then(slim(plus(c, (0.0, 0.0, r - 0.05)))), 0.12)
+        index = fig.cylinder('lead', key, minus(disc, times(normal, 0.12)), plus(disc, times(normal, 0.12)), r, 0.06)
+        fig.seals[index] = (disc, r)
+    ca = (0.0, 0.84, 0.54)
+    cc = (0.0, 6.15, 32.8)
+    fig.cylinder('brass', 'upper', clasp_m(slim(minus(cc, times(ca, 0.3)))), clasp_m(slim(plus(cc, times(ca, 0.22)))),
+                 1.05, 0.14)
+    z0 = 12.0
+    while z0 < 29.0:
+        reach = (4.75 + 0.1 * (z0 - 22.0) if z0 > 22.0
+                 else 4.5 + 1.9 * float(swell(min(max((22.0 - z0) / 16.4, 0.0), 1.0)))) + 0.9
+        width = 3.1 + 0.07 * (30.5 - z0) - 0.25
+        if reach * reach - width * width > 0:
+            ahead = math.sqrt(reach * reach - width * width) + cloth.front * min(max((22.0 - z0) / (22.0 - cloth.hem), 0.0), 1.0)
+            for s in (-1, 1):
+                c = (s * width - cloth.side, ahead, z0)
+                stud = body.low_at(z0)
+                fig.sphere('brass', 'lower', stud(slim(c)), 0.24)
+        z0 += 2.2
+    then = fig.segment('skull', fig.lagged.low_at(SKULL[2]).after(shift(pose.swing)))
+    s_top = (2.95, math.sqrt(5.75 * 5.75 - 2.95 * 2.95) * KY, 21.8)
+    fig.capsule('cord', 'skull', body.low_at(21.8)(s_top), then(plus(SKULL, (0.0, -0.1, 0.75))), 0.12)
+    fig.part('skull', lambda p: skull(minus_rows(then.back(p), SKULL)), 'skull', bound=(then(SKULL), 1.6))
+
+    # -- the arc of the blow --
+    if pose.arc is not None:
+        start, end_, inner_reach, height = pose.arc
+        fig.arc = fig.part('arc', lambda p: arc(fig.face.back(p), start, end_, inner_reach, height), 'ground',
+                           bound=((0.0, 0.0, height), REACH + 1.0))
 
 
-def _torso_point(pose, p):
-    q = sub(p, PELVIS)
-    q = (q[0], q[1], q[2] + pose['breath'] * max(0.0, min(1.0, (q[2] - 1.0) / 8.0)))
-    q = tip(turn(q, pose['yaw']), pose['lean'])
-    return add(pose['pelvis'], q)
+def minus_rows(q, c):
+    return np.stack([q[:, 0] - c[0], q[:, 1] - c[1], q[:, 2] - c[2]], -1)
 
 
-Figure.torso_point = staticmethod(_torso_point)
-
-POSES = {'idle': idle_pose, 'walk': walk_pose, 'strike': strike_pose}
-
-# ---- tracing a frame ----
-
-SHADE_R = (9.0, 4.5)
-
-
-def arc_hits(hits, clip, figure):
-    """The cut's pale arc as hits: the outer band of the swept blade, a
-    flat sector at the waist's height between its frame's two angles, its
-    outer edge on the reach, widest at its leading end."""
-    arc = figure.pose['arc']
-    if not arc:
-        return {}
-    width, height = clip.size
-    start, end = (math.radians(a) for a in arc)
-    where = {}
-    for y in range(height):
-        for x in range(width):
-            o, d = VIEW.ray(x, y, clip.anchor)
-            if abs(d[2]) < 1e-9:
-                continue
-            s = (CUT_Z - o[2]) / d[2]
-            p = trace.at_ray(o, d, s)
-            lr, lf, _ = figure.local(p)
-            r = math.hypot(lr, lf)
-            phi = math.atan2(-lr, lf)
-            t = (phi - start) / (end - start)  # 0 at its trailing end, 1 at its leading
-            if not 0.0 <= t <= 1.0:
-                continue
-            band = 1.2 + 3.4 * t ** 1.5
-            if REACH - band <= r <= REACH:
-                i = y * width + x
-                if hits[i] is None or hits[i][0] > s:
-                    hits[i] = (s, (0.0, 0.0, 1.0), 'arc', False)
-                    where[i] = t
-    return where
+def medallion(fig, body, cloth):
+    """The stole's medallion: an iron disc, its rim and the Choir's sign
+    raised on it in brass, the bars laid by `house.choir_sign`."""
+    us = -cloth.side
+    tz = min(max((22.0 - ZC) / (22.0 - cloth.hem), 0.0), 1.0)
+    vs = 4.5 + 1.9 * float(swell(tz)) + 1.25 + cloth.front * tz
+    at = fig.segment('medallion', body.low_at(ZC))
+    ahead = at.turn(Y)
+    fig.cylinder('plate', 'medallion', at(slim((us, vs - 0.35, ZC))), at(slim((us, vs + 0.05, ZC))), 1.6, 0.15)
+    fig.torus('stole', 'medallion', at(slim((us, vs - 0.15, ZC))), ahead, 1.62, 0.2)
+    sign = house.choir_sign(5)
+    for column in range(5):
+        rows = [y for (x, y), what in sign.items() if x == column and what == 'bar']
+        if not rows:
+            continue
+        du = (column - 2) * 0.31
+        top = 21.8 - 0.4 * min(rows)
+        fig.capsule('stole', 'medallion', at(slim((us + du, vs + 0.12, ZC - 0.95))),
+                    at(slim((us + du, vs + 0.12, top))), 0.2)
+    ring = at(slim((us, vs + 0.12, ZC + 0.45)))
+    torus = sdf.torus(ring, ahead, 0.95, 0.17)
+    fig.part('stole', lambda p: np.maximum(torus(p), -(p[:, 2] - ring[2]) + 0.1), 'medallion', bound=(ring, 1.2))
 
 
-def render(clip_name, k, facing):
-    """Frame `k` of `clip_name` facing `facing`: (colours, normals, figure)."""
-    clip = CLIPS[clip_name]
-    pose = POSES[clip_name](k)
-    figure = Figure(pose, facing)
-    width, height = clip.size
-    hits = trace.trace(width, height, clip.anchor, figure.shapes, VIEW)
-    arc = arc_hits(hits, clip, figure)
-    ax, ay = clip.anchor
-    under = [SHADE if ((x + 0.5 - ax) / SHADE_R[0]) ** 2 + ((y + 0.5 - ay) / SHADE_R[1]) ** 2 <= 1 else CLEAR
-             for y in range(height) for x in range(width)]
-    colours, normals = trace.shade_frame(hits, width, height, VIEW, RAMPS, RIM, under, unlined=UNLINED)
-    for i, t in arc.items():
-        if colours[i] != RAMPS['arc'][0] + (255,):
-            colours[i] = ARC_STEPS[0] if t > 0.66 else ARC_STEPS[1] if t > 0.3 else ARC_STEPS[2]
-    figure.hits = hits
-    figure.notes['sign_at'] = sign(colours, clip, figure)
-    return colours, normals, figure
+def iron_arm(fig, up):
+    """His left arm, iron: a shoulder dome, bands, two pistons, plates, an
+    elbow hinge with steel caps and a heavy four-fingered hand."""
+    ru, rf = fig.pose.iron
+    ua_seg = fig.segment('iron_up', up.after(about(IRON, ru)))
+    elbow = plus(IRON, apply(ru, minus(IRON_ELBOW, IRON)))
+    fa_seg = fig.segment('iron_fore', up.after(Rigid(rf, minus(elbow, apply(rf, IRON_ELBOW)))))
+    shl, up0, elb, wri = IRON, IRON_TOP, IRON_ELBOW, IRON_WRIST
+    U, F = ua_seg, fa_seg
+    ua = unit(minus(elb, up0))
+    nx = times(X, -1.0)
+    fig.sphere('gunmetal', 'iron_up', U(shl), 1.95)
+    fig.torus('iron', 'iron_up', U(up0), U.turn(ua), 1.32, 0.26)
+    fig.cone('gunmetal', 'iron_up', U(up0), U(elb), 1.25, 1.1)
+    fig.box('gunmetal', 'iron_up', U(minus(mix(up0, elb, 0.5), times(X, 1.05))), (0.26, 0.95, 2.2), 0.2,
+            [U.turn(row) for row in lay(ua, nx)])
+    for dv in (1.55, -1.55):
+        a = plus(up0, (-0.3, dv, -0.4))
+        b = plus(elb, (-0.3, dv * 0.9, 1.0))
+        fig.capsule('iron', 'iron_up', U(a), U(mix(a, b, 0.55)), 0.34)
+        fig.capsule('steel', 'iron_up', U(a), U(b), 0.19)
+    fig.cylinder('gunmetal', 'iron_up', U(minus(elb, times(X, 1.35))), U(plus(elb, times(X, 1.35))), 1.3, 0.2)
+    for s in (-1, 1):
+        fig.cylinder('steel', 'iron_up', U(plus(elb, times(X, s * 1.3))), U(plus(elb, times(X, s * 1.5))), 0.65, 0.08)
+    fa = unit(minus(wri, elb))
+    fig.cone('gunmetal', 'iron_fore', F(elb), F(wri), 1.12, 0.92)
+    fig.box('gunmetal', 'iron_fore', F(minus(mix(elb, wri, 0.5), times(X, 0.95))), (0.24, 0.8, 1.9), 0.2,
+            [F.turn(row) for row in lay(fa, nx)])
+    for s in (0.3, 0.92):
+        fig.torus('iron', 'iron_fore', F(mix(elb, wri, s)), F.turn(fa), 1.1 - 0.15 * s, 0.2)
+    fig.sphere('iron', 'iron_fore', F(wri), 0.95)
+    w_ = unit(cross(fa, X))
+    hand = plus(wri, times(fa, 1.6))
+    fig.box('gunmetal', 'iron_fore', F(hand), (0.55, 1.25, 1.05), 0.32, [F.turn(row) for row in (X, w_, fa)])
+    for s in (-0.95, -0.32, 0.32, 0.95):
+        k0 = plus(plus(hand, times(fa, 1.05)), times(w_, s))
+        k1 = plus(plus(plus(k0, times(fa, 1.35)), times(X, 0.2)), times(w_, s * 0.25))
+        k2 = plus(plus(k1, times(fa, 0.8)), times(X, 0.85))
+        fig.sphere('steel', 'iron_fore', F(k0), 0.4)
+        fig.capsule('gunmetal', 'iron_fore', F(k0), F(k1), 0.36)
+        fig.sphere('steel', 'iron_fore', F(k1), 0.36)
+        fig.capsule('gunmetal', 'iron_fore', F(k1), F(k2), 0.31)
+    t0 = plus(minus(hand, times(w_, 1.2)), times(fa, 0.25))
+    t1 = plus(plus(minus(t0, times(w_, 0.6)), times(fa, 1.1)), times(X, 0.45))
+    fig.capsule('gunmetal', 'iron_fore', F(t0), F(t1), 0.36)
 
 
-def stole_last_row(hits, width):
-    """The stole's last row as traced and the middle of that row's pixels,
-    or None."""
-    rows = {}
-    for i, hit in enumerate(hits):
-        if hit is not None and hit[2] == 'stole':
-            rows.setdefault(i // width, []).append(i % width + 0.5)
-    if not rows:
+def back_arm(fig, up):
+    """The gunmetal arm from a housing between his shoulders: hinges with
+    steel caps, two pistons, plates, a turning wrist and a three-jawed
+    grabber; its conduit over his left shoulder blade to the iron shoulder."""
+    pose = fig.pose
+    B = fig.segment('back', up.after(shift(pose.back)))
+    hs, sh, el, wr = HOUSING, BACK_SHOULDER, BACK_ELBOW, BACK_WRIST
+    fig.box('gunmetal', 'back', B(hs), (1.5, 0.9, 1.4), 0.4, [B.turn(a) for a in (X, Y, Z)])
+    for du, dz in ((-0.95, 0.85), (0.95, 0.85), (-0.95, -0.85), (0.95, -0.85)):
+        fig.sphere('steel', 'back', B(plus(hs, (du, -0.92, dz))), 0.2)
+    hinge = unit(cross(minus(el, sh), minus(wr, el)))
+    ub, fb = unit(minus(el, sh)), unit(minus(wr, el))
+    for j, r in ((sh, 1.3), (el, 1.25)):
+        fig.cylinder('gunmetal', 'back', B(minus(j, hinge)), B(plus(j, hinge)), r, 0.18)
+        for s in (-1, 1):
+            fig.cylinder('steel', 'back', B(plus(j, times(hinge, s * 0.95))), B(plus(j, times(hinge, s * 1.18))),
+                         0.62, 0.06)
+    points = [B(plus(hs, (-1.5, -0.3, 0.2))), B((-2.6, -4.9, 33.6)), B((-4.9, -4.0, 32.6)),
+              up(plus(IRON, (0.6, -1.5, 0.3)))]
+    for a, b in zip(points[:-1], points[1:]):
+        fig.capsule('gunmetal', 'back', a, b, 0.42, group='conduit', blend=0.2)
+    for c in points[1:-1]:
+        fig.sphere('iron', 'back', c, 0.55)
+    fig.cone('gunmetal', 'back', B(sh), B(el), 1.08, 0.9)
+    fig.box('gunmetal', 'back', B(plus(mix(sh, el, 0.5), times(X, 0.95))), (0.24, 0.95, 3.0), 0.2,
+            [B.turn(row) for row in lay(ub, X)])
+    side = unit(cross(ub, hinge))
+    for s in (1, -1):
+        a = plus(plus(plus(sh, times(hinge, s * 1.05)), times(side, 0.5)), times(ub, 0.9))
+        b = minus(plus(plus(el, times(hinge, s * 1.05)), times(side, 0.5)), times(ub, 1.2))
+        fig.capsule('iron', 'back', B(a), B(mix(a, b, 0.55)), 0.27)
+        fig.capsule('steel', 'back', B(a), B(b), 0.15)
+    fig.cone('gunmetal', 'back', B(el), B(wr), 0.9, 0.74)
+    fig.box('gunmetal', 'back', B(plus(mix(el, wr, 0.5), (0.0, 0.0, 0.6))), (0.7, 0.2, 2.2), 0.18,
+            [B.turn(row) for row in lay(fb, hinge)])
+    fig.torus('iron', 'back', B(mix(el, wr, 0.3)), B.turn(fb), 0.78, 0.18)
+    gax = unit(plus(fb, (0.0, 0.0, -0.8)))
+    fig.cylinder('iron', 'back', B(minus(wr, times(fb, 0.5))), B(plus(wr, times(gax, 0.9))), 0.9, 0.15)
+    hub = plus(wr, times(gax, 1.35))
+    fig.cylinder('gunmetal', 'back', B(plus(wr, times(gax, 0.85))), B(plus(hub, times(gax, 0.25))), 1.3, 0.2)
+    e1 = unit(cross(gax, hinge))
+    e2 = cross(gax, e1)
+    for th in (0.35, 0.35 + 2.094, 0.35 + 4.189):
+        rd = plus(times(e1, math.cos(th)), times(e2, math.sin(th)))
+        b0 = plus(plus(hub, times(gax, 0.25)), times(rd, 0.9))
+        k1 = plus(plus(b0, times(gax, 1.7)), times(rd, 0.8))
+        t1 = minus(plus(k1, times(gax, 1.4)), times(rd, 1.1 + pose.jaws))
+        fig.cone('gunmetal', 'back', B(b0), B(k1), 0.47, 0.39, group='jaws', blend=0.1)
+        fig.cone('steel', 'back', B(k1), B(t1), 0.39, 0.16, group='jaws', blend=0.1)
+        fig.sphere('iron', 'back', B(k1), 0.46)
+
+
+# ---- his cloth and his head, in his frame at rest ----
+
+C13, S13 = math.cos(1.3), math.sin(1.3)
+C06, S06 = math.cos(0.6), math.sin(0.6)
+C04, S04 = math.cos(0.4), math.sin(0.4)
+
+
+def sheath(legs, radii):
+    """The cloth's tent over each leg in `legs`: a smooth union of
+    capsules round the thigh and the shin, or None."""
+    if not legs:
         return None
-    last = max(rows)
-    return last, sum(rows[last]) / len(rows[last])
+    shapes = []
+    for hip, knee, ankle in legs:
+        shapes.append(sdf.capsule(hip, knee, radii[0]))
+        shapes.append(sdf.capsule(knee, ankle, radii[1]))
+
+    def distance(q):
+        d = shapes[0](q)
+        for shape in shapes[1:]:
+            d = sdf.smooth(d, shape(q), 0.6)
+        return d
+    return distance
 
 
-def sign_cells(figure, clip, left, top):
-    """The sign's cells from its top left as (x, y, its colour, whether the
-    apron lies under it, whether the apron is the nearest hit there)."""
-    width, height = clip.size
-    cells = []
-    for cx, cy in house.choir_sign(5):
-        x, y = left + cx, top + cy
-        inside = 0 <= x < width and 0 <= y < height
-        under = inside and figure.notes['apron'].hit(*VIEW.ray(x, y, clip.anchor))
-        hit = figure.hits[y * width + x] if inside else None
-        cells.append((x, y, SIGN_LIT if (cy < 2 or cx < 2) else SIGN_DARK, bool(under) and under[2] == 'apron',
-                      hit is not None and hit[2] == 'apron'))
+def skirt(qs, cloth):
+    """The habit's skirt, solid, its folds and its split (the mockup's)."""
+    u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
+    top, bot = 22.0, cloth.hem
+    t = sdf.clamp((top - z) / (top - bot))
+    rad = 4.5 + 1.9 * swell(t)
+    sv = 1.0 + cloth.deep * t
+    c, s, rr = heading(u, (v - cloth.front * t) / sv)
+    c4, s4 = turns(c, s, 4)
+    c9, s9 = turns(c, s, 9)
+    sa, ca = s9 * C13 + c9 * S13, c9 * C13 - s9 * S13
+    b = 0.8 * s4
+    fold = sa * wave(b + HALF_PI) + ca * wave(b)
+    folds = (0.3 + 0.38 * t) * fold * soft(t)
+    d = (rr - rad - folds) / np.sqrt(sv)
+    d = np.maximum(d, np.maximum(z - top - 2.0, bot - z))
+    gap = cloth.open0 + (cloth.stop - z) * cloth.slope
+    slot = np.maximum(np.abs(u - cloth.lead * 0.55) - gap, -(v - 1.5))
+    d = np.maximum(d, -np.where(z < cloth.stop, slot, 9.0))
+    return d * KY
+
+
+def apron(qs, cloth):
+    u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
+    t = sdf.clamp((22.0 - z) / (22.0 - cloth.hem))
+    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * swell(t)) + 0.55
+    dv = v - cloth.front * t
+    rr = np.sqrt(u * u + dv * dv)
+    d = np.maximum(np.abs(rr - rad) - 0.32, np.abs(u + cloth.side) - (3.1 + 0.07 * (30.5 - z)))
+    d = np.maximum(d, np.maximum(z - 30.5, 10.5 - z))
+    return np.maximum(d, -(v - 1.0)) * KY
+
+
+def stole(qs, cloth):
+    u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
+    t = sdf.clamp((22.0 - z) / (22.0 - cloth.hem))
+    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * swell(t)) + 0.95
+    dv = v - cloth.front * t
+    rr = np.sqrt(u * u + dv * dv)
+    d = np.maximum(np.abs(rr - rad) - 0.2, np.abs(u + cloth.side) - 0.62)
+    d = np.maximum(d, np.maximum(z - 33.0, 21.6 - z))
+    return np.maximum(d, -(v - 1.0)) * KY
+
+
+def cape_half(z):
+    """The cape's opening each side of ahead, radians: wide where the arms
+    hang, narrowing below them to the hem."""
+    s = sdf.clamp((17.0 - z) / (17.0 - CAPE_BOT))
+    return np.where(z > 17.0, 1.80 - 0.37 * sdf.clamp((31.0 - z) / 14.0), 1.43 - 0.5 * s)
+
+
+def cape_fields(qs, cloth):
+    """The cape's height, its bell's reach and surface there, and how far
+    a point stands inside its opening (positive inside), the bell's units."""
+    u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
+    t = sdf.clamp((31.0 - z) / (31.0 - CAPE_BOT))
+    rad = 5.1 + 2.1 * flare(t)
+    sv = 1.0 + cloth.cape_deep * t
+    dv = (v - cloth.cape_front * t) / sv
+    c, s, rr = heading(u, dv)
+    c7, s7 = turns(c, s, 7)
+    folds = (0.22 + 0.35 * t) * (s7 * C06 + c7 * S06) * soft(t)
+    half = cape_half(z)
+    inside = wave(half) * dv - wave(half + HALF_PI) * np.abs(u)
+    return z, rr, rad + folds, inside
+
+
+def cape(qs, q, cloth, tent, thick, trim=False):
+    z, rr, surface, inside = cape_fields(qs, cloth)
+    solid = (rr - surface) * KY
+    if tent is not None:
+        solid = sdf.smooth(solid, tent(q), 1.2)
+    d = np.abs(solid) - thick * KY
+    d = np.maximum(d, np.maximum(z - CAPE_TOP, CAPE_BOT - z) * KY)
+    d = np.maximum(d, inside * KY)
+    if trim:
+        edge = -inside
+        band = np.minimum(np.abs(edge - 0.32) - 0.32, np.abs(z - CAPE_BOT - 0.42) - 0.42)
+        d = np.maximum(d, band * KY)
+    return d
+
+
+def mantle(qs, grow=0.0):
+    """The domed mantle over his shoulders, in its slimmed units."""
+    u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
+    dv = v + 0.3
+    c, s, _ = heading(u, dv)
+    c9, s9 = turns(c, s, 9)
+    low = sdf.clamp((33.0 - z) / 3.5)
+    rx = 7.0 + grow + 0.16 * (s9 * C04 + c9 * S04) * low
+    a, b, h = u / rx, dv / rx, (z - 29.5) / (6.8 + grow)
+    return np.maximum((np.sqrt(a * a + b * b + h * h) - 1.0) * 6.8, 29.5 - z)
+
+
+def hood_shell(q, outer_radii):
+    h = minus_rows(q, HOOD)
+    outer = (ell(h, outer_radii) - 1.0) * outer_radii[0]
+    inner_ = (ell(h, (3.05, 3.4, 3.35)) - 1.0) * 3.05
+    shell = np.maximum(outer, -inner_)
+    zt = np.minimum(np.maximum(h[:, 2] / 2.2, -1.0), 1.0)
+    halfw = np.where(h[:, 2] > 0, 2.35 * np.sqrt(np.maximum(1.0 - zt * zt, 0.0)), 2.35)
+    gap = np.maximum(-(h[:, 1] - 0.9), np.abs(h[:, 0]) - halfw)
+    gap = np.maximum(gap, -h[:, 2] - 4.4)
+    return np.maximum(shell, -gap), h, gap
+
+
+HOOD_TIP = sdf.cone(plus(HOOD, (0.0, -2.4, 0.9)), plus(HOOD, (0.0, -6.3, -0.9)), 1.9, 0.3)
+
+
+def hood(q):
+    shell, _, _ = hood_shell(q, (3.75, 4.05, 3.95))
+    return sdf.smooth(shell, HOOD_TIP(q), 0.9)
+
+
+def hood_trim(q):
+    shell, h, gap = hood_shell(q, (3.9, 4.2, 4.1))
+    return np.maximum(shell, np.maximum(np.abs(gap - 0.25) - 0.25, h[:, 2] - 2.4))
+
+
+def on_plate(u, z):
+    zz = (z - HEAD[2]) / 3.7
+    return HEAD[1] + 3.25 * math.sqrt(max(1.0 - (u / 3.0) * (u / 3.0) - zz * zz, 0.0))
+
+
+def graft(q):
+    """The iron plate over the left half of his face and jaw."""
+    h = minus_rows(q, HEAD)
+    d = np.maximum((ell(h, (3.0, 3.25, 3.7)) - 1.0) * 3.0, np.abs(h[:, 2] - 0.1) - 2.55)
+    d = np.maximum(d, -(h[:, 1] - 0.6))
+    j = minus_rows(q, JAW)
+    jaw = np.maximum((ell(j, (2.25, 2.15, 1.85)) - 1.0) * 2.0, j[:, 2] - 1.0)
+    return np.maximum(np.minimum(d, jaw), h[:, 0] + 0.15)
+
+
+def skull(q):
+    """A small skull, `q` from its centre in his frame."""
+    d = (ell(q, (0.8, 0.95, 0.82)) - 1.0) * 0.8
+    face = (ell(minus_rows(q, (0.0, 0.45, -0.45)), (0.62, 0.55, 0.5)) - 1.0) * 0.5
+    d = sdf.smooth(d, face, 0.25)
+    qb = minus_rows(q, (0.0, 0.42, -1.0))
+    ox, oy, oz = np.abs(qb[:, 0]) - 0.42, np.abs(qb[:, 1]) - 0.32, np.abs(qb[:, 2]) - 0.22
+    a, b, c = np.maximum(ox, 0.0), np.maximum(oy, 0.0), np.maximum(oz, 0.0)
+    jaw = np.sqrt(a * a + b * b + c * c) + np.minimum(np.maximum(ox, np.maximum(oy, oz)), 0.0) - 0.1
+    d = sdf.smooth(d, jaw, 0.15)
+    for s in (-1, 1):
+        d = np.maximum(d, -(sdf.length(minus_rows(q, (0.3 * s, 0.85, -0.15))) - 0.25))
+    return np.maximum(d, -(sdf.length(minus_rows(q, (0.0, 0.98, -0.52))) - 0.13))
+
+
+def arc(q, start, end, inner_reach, height):
+    """The blow's pale arc: a thin flat crescent at `height` from bearing
+    `start` to `end` (radians toward his right), out to 34 px of ground,
+    from the hand's reach at `end` narrowing to a sliver at `start`."""
+    u, v, z = q[:, 0], q[:, 1], q[:, 2]
+    middle, half = (start + end) / 2, abs(start - end) / 2
+    cm, sm = math.cos(middle), math.sin(middle)
+    across, ahead = u * cm - v * sm, u * sm + v * cm
+    sector = np.abs(across) * math.cos(half) - ahead * math.sin(half)
+    rr = np.sqrt(u * u + v * v)
+    turned = bearing(u, v)
+    t = sdf.clamp((turned - end) / (start - end))
+    reach_in = inner_reach + (REACH - 1.4 - inner_reach) * t
+    ring = np.maximum(reach_in - rr, rr - REACH)
+    flat = np.abs(z - height) - 0.3
+    return np.maximum(np.maximum(sector, ring) * 0.45, flat)
+
+
+# ---- drawing ----
+
+
+def span(frame, names):
+    """Each texel's move along its ramp that turns `ink`'s whole steps into
+    its material's fractional span: the level `ink` gives it, the same way."""
+    out = np.zeros((frame.height, frame.width))
+    level = ink.lit(frame)
+    view = frame.view_normal()
+    light = frame.light
+    for name in sorted(set(names[frame.hit].tolist())):
+        if name not in LOOKS:
+            continue
+        ramp, lo, hi, grain, scale, gloss, glow = LOOKS[name]
+        on = frame.hit & (names == name)
+        g = 0.0
+        if grain:
+            g = (ink.fbm(frame.point[on], 0.9 * scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (grain * 2.0)
+        seen = view[on]
+        if glow:
+            value = sdf.clamp((0.2 + 0.8 * seen[:, 2] if gloss else 0.6) + g * 2.0)
+        else:
+            value = sdf.clamp(level[on] + g)
+        if gloss:
+            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
+            r = sdf.clamp(2.0 * facing * seen[:, 2] - light[2])
+            r2 = r * r
+            r8 = r2 * r2 * r2 * r2
+            value = sdf.clamp(value + gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
+        out[on] = (lo - whole(lo)) + value * ((hi - lo) - (whole(hi) - whole(lo)))
+    return out
+
+
+def sign_cells():
+    """The Choir's sign across the cape's back: `house.choir_sign`'s cells,
+    each 0.52 units across and 0.6 high, its foot at 24.4 units."""
+    cells = np.zeros((8, 7), bool)
+    for (x, y) in house.choir_sign(7):
+        cells[y, x] = True
     return cells
 
 
-def sign(colours, clip, figure):
-    """The Choir's sign hung from the stole's end, where the apron's front,
-    as it turns, faces the viewer: its top row the row under the stole's
-    last, its middle column under that row's middle, in brass. It is drawn
-    whole or not at all: only where the stole's end shows within a pixel of
-    where the model puts it and every cell lies on the apron, the stole and
-    the stain clear; a cell is left out only where something nearer, the
-    saw as it swings, hides the apron. Its top left cell, or None."""
-    forward = figure.notes['apron_forward']
-    facing_out = dot(unit((forward[0], forward[1], 0.0)), unit((VIEW.toward[0], VIEW.toward[1], 0.0)))
-    if facing_out < 0.5:
-        return None
-    width = clip.size[0]
-    ex, ey = VIEW.project(figure.notes['stole_end'])
-    px, py = clip.anchor[0] + ex, clip.anchor[1] + ey
-    end = stole_last_row(figure.hits, width)
-    if end is None or abs(end[0] + 1 - math.floor(py + 0.5)) > 1 or abs(end[1] - px) > 1.0:
-        return None
-    last, middle = end
-    # two columns' middle falls between two of the sign's: the one nearer the model's
-    left = min((math.floor(middle - 2.5), math.ceil(middle - 2.5)),
-               key=lambda x: (abs(x + 2.5 - middle), abs(x + 2.5 - px)))
-    cells = sign_cells(figure, clip, left, last + 1)
-    if not all(under for _, _, _, under, _ in cells):
-        return None
-    for x, y, colour, _, shown in cells:
-        if shown:
-            colours[y * width + x] = colour
-    return left, last + 1
+SIGN = sign_cells()
+
+
+def paint(fig, frame, names):
+    """The builder's marks over `ink`'s levels: the face's eyes, brow,
+    mouth, stubble and seam; the apron's stain; the sign and the brass
+    thread on the cape; the iron's grime, runs and scuffs; the plate's
+    seam; each seal's stamp; the skull's sockets, nose and teeth; old stains
+    low on the cape; the arc's leading half lighter."""
+    hit = frame.hit
+    q = frame.point
+    u, v, z = q[..., 0], q[..., 1], q[..., 2]
+    d = span(frame, names)
+    painted = np.full(names.shape, '', dtype=object)
+    part = frame.part
+    pose = fig.pose
+    fl = hit & (names == 'flesh') & (z > 33.5)
+    if fl.any():
+        d[fl & (z > 38.0) & (z < 39.6) & (np.abs(np.abs(u) - 1.15) < 0.75)] -= 1.4
+        d[fl & (z >= 39.6)] -= 0.7
+        d[fl & (np.abs(z - 35.85) < 0.16) & (np.abs(u) < 0.95)] -= 1.6
+        d[fl & (z < 36.6) & (ink.fbm(q, 4.0, 41) > 0.55)] -= 0.45
+        d[fl & (z > 36.0) & (z < 41.0) & (np.abs(u + 0.2) < 0.32)] -= 1.2
+    ap = hit & (names == 'apron')
+    if ap.any():
+        stain = ap & (z < 12.6 + 1.2 * ink.fbm(q, 0.8, 3)) & (ink.fbm(q, 1.9, 5) > 0.56)
+        painted[stain] = 'stain'
+    cape = hit & (part == fig.cape)
+    if cape.any():
+        back = cape & (v < -2.4)
+        x = np.floor((u + 3.5 * 0.52) / 0.52).astype(np.int64)
+        y = np.floor((24.4 + 8 * 0.6 - z) / 0.6).astype(np.int64)
+        inside = (x >= 0) & (x < 7) & (y >= 0) & (y < 8)
+        sign = np.zeros(names.shape, bool)
+        sign[inside] = SIGN[y[inside], x[inside]]
+        painted[back & sign] = 'thread'
+        cloth = pose.cloth
+        t = sdf.clamp((31.0 - z) / (31.0 - CAPE_BOT))
+        dv = (v / KY - cloth.cape_front * t) / (1.0 + cloth.cape_deep * t)
+        half = cape_half(z)
+        edge = -(wave(half) * dv - wave(half + HALF_PI) * np.abs(u))
+        hem = CAPE_BOT + 1.2
+        line = cape & (z < 29.3) & (((edge > 1.0) & (edge < 1.28)) | ((z > hem) & (z < hem + 0.28)))
+        painted[line] = 'thread'
+        d[cape & (z < 13.0) & (ink.fbm(q, 1.2, 53) > 0.6)] -= 0.7
+    if fig.mantle is not None:
+        painted[hit & (part == fig.mantle) & (z > 30.55) & (z < 30.8)] = 'thread'
+    metal = hit & np.isin(names, ('gunmetal', 'steel', 'iron', 'faceplate'))
+    if metal.any():
+        grime = ink.fbm(q, 0.55, 81)
+        d[metal & (grime > 0.57)] -= 0.65
+        d[metal & (grime > 0.67)] -= 0.5
+        runs = ink.fbm(q * np.array([1.0, 1.0, 0.18]), 0.8, 83)
+        d[metal & (runs > 0.62)] -= 0.6
+        d[metal & (ink.fbm(q, 1.1, 87) > 0.66) & (grime < 0.6)] += 0.9
+    fp = hit & (names == 'faceplate')
+    if fp.any():
+        d[fp & (ink.fbm(q, 2.5, 51) > 0.62)] -= 0.8
+        d[fp & (np.abs(z - 37.25) < 0.11)] -= 1.3
+    for index, (centre, r) in fig.seals.items():
+        on = hit & (part == index)
+        if on.any():
+            p = frame.model_point
+            dx, dy, dz = p[..., 0] - centre[0], p[..., 1] - centre[1], p[..., 2] - centre[2]
+            reach = np.sqrt(dx * dx + dy * dy + dz * dz)
+            d[on & (np.abs(reach - r * 0.52) < 0.13)] -= 1.6
+    sk = hit & (names == 'skull')
+    if sk.any():
+        qs = q - np.array(SKULL)
+        for s in (-1, 1):
+            a, b, c = qs[..., 0] - 0.3 * s, qs[..., 1] - 0.85, qs[..., 2] + 0.15
+            painted[sk & (a * a + b * b + c * c < 0.36 * 0.36)] = 'socket'
+        a, b, c = qs[..., 0], qs[..., 1] - 0.98, qs[..., 2] + 0.52
+        painted[sk & (a * a + b * b + c * c < 0.22 * 0.22)] = 'socket'
+        d[sk & (np.abs(qs[..., 2] + 0.86) < 0.07) & (qs[..., 1] > 0.5)] -= 1.6
+    if fig.arc is not None:
+        on = hit & (part == fig.arc)
+        start, end, _, _ = pose.arc
+        t = sdf.clamp((bearing(u, v) - end) / (start - end))
+        d[on & (t > 0.45)] -= 0.7
+        d[on & (t <= 0.45)] += 0.3
+    return d, painted
+
+
+def draw(job):
+    """One frame, as `draw_all` asks for it: (image, normal map, glow, notes)."""
+    clip_name, k, facing = job
+    clip = CLIPS[clip_name]
+    pose, lag = POSES[clip_name][k]
+    fig = Figure(facing, pose, lag)
+    frame = sdf.trace(fig.model, clip.size, clip.anchor, texels=TEXELS)
+    frame.model_point = frame.point
+    frame.point = fig.texture(frame)
+    image, normal, glow = ink.ink(frame, MATERIALS, OUTLINE, paint=lambda f, n: paint(fig, f, n))
+    notes = {'arc': None}
+    if fig.arc is not None:
+        on = frame.hit & (frame.part == fig.arc)
+        if on.any():
+            p = frame.model_point[on]
+            notes['arc'] = float(np.sqrt(p[:, 0] * p[:, 0] + p[:, 1] * p[:, 1]).max())
+    return shade_under(image, clip), normal, glow, notes
+
+
+def shade_under(image, clip):
+    """The shade on the ground under him, where nothing of him is drawn."""
+    height, width = image.shape[:2]
+    rows, columns = np.mgrid[0:height, 0:width]
+    ax, ay = clip.anchor[0] * TEXELS, clip.anchor[1] * TEXELS
+    rx, ry = SHADE_R[0] * TEXELS, SHADE_R[1] * TEXELS
+    dx, dy = (columns + 0.5 - ax) / rx, (rows + 0.5 - ay) / ry
+    under = (dx * dx + dy * dy <= 1.0) & (image[..., 3] == 0)
+    out = image.copy()
+    out[under] = SHADE
+    return out
 
 
 # ---- checks ----
 
 
-def border(colours, size_):
-    width, height = size_
-    for y in range(height):
-        for x in (range(width) if y in (0, height - 1) else (0, width - 1)):
-            if colours[y * width + x][3] > 0:
-                return (x, y)
-    return None
+def jobs():
+    return [(clip_name, k, facing) for clip_name, clip in CLIPS.items() for facing in FACINGS
+            for k in range(clip.count)]
 
 
-def off_palette(colours):
-    allowed = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) + ((int(c[7:9], 16),) if len(c) == 9 else (255,))
-               for c in PALETTE}
-    return sorted({c for c in colours if c[3] > 0 and c not in allowed})
+def pose_problems():
+    """What the poses get wrong before anything is drawn: a leg that cannot
+    reach its foot, a print off the stride's numbers, a head that rises and
+    falls more than three texels through the walk."""
+    wrong = []
+    for clip_name in ('walk', 'strike'):
+        for k, (pose, _) in enumerate(POSES[clip_name]):
+            if pose.legs is None:
+                continue
+            for s in (1, -1):
+                hip, knee, ankle, _ = pose.legs[s]
+                past = size(minus(ankle, hip)) - (THIGH + SHIN)
+                if past > 1e-6:
+                    wrong.append(f'{clip_name} frame {k}: the {"right" if s > 0 else "left"} leg falls '
+                                 f'{past:.2f} units short of its foot')
+    heads = []
+    for k, (pose, _) in enumerate(POSES['walk']):
+        right = k < 3
+        for s in (1, -1):
+            planted = right if s > 0 else not right
+            if planted:
+                foot = pose.legs[s][3]
+                at = foot(PRINT[s])
+                want = STRIDE[k % 3] * G
+                if abs(at[1] - want) > 1e-6 and k % 3 == 1:
+                    wrong.append(f'walk frame {k}: the planted print stands at {at[1] / G:.2f} px, '
+                                 f'not {STRIDE[k % 3]}')
+                ends = foot(HEEL[s]) if k % 3 == 0 else foot(TIP[s]) if k % 3 == 2 else foot(PRINT[s])
+                lo = (want - 2.7) if k % 3 == 0 else (want + 2.7) if k % 3 == 2 else want
+                if abs(ends[1] - lo) > 1e-6:
+                    wrong.append(f'walk frame {k}: the planted foot rolls on {ends[1] / G:.2f} px, '
+                                 f'not {lo / G:.2f}')
+        heads.append(upper_rigid(pose)(HEAD)[2])
+    if max(heads) - min(heads) > 1.0 + 1e-9:
+        wrong.append(f'walk: the head rises and falls {max(heads) - min(heads):.2f} px, past three texels')
+    return wrong
 
 
-def boot_print(figure, side):
-    """A boot as traced: its print's middle in ground px along his forward
-    from his ground point, from the sphere it stands on (its heel, its toe,
-    or both when it lies flat) put back where that lies in a flat print;
-    and its sole's height over the ground."""
-    shape = next(s for s in figure.shapes if s.material == 'boot_' + side)
-    heel, toe = figure.local(shape.a), figure.local(shape.b)
-    along = unit((toe[0] - heel[0], toe[1] - heel[1], 0.0))
-    low = min(heel[2], toe[2])
-    ends = [c[1] - along[1] * x for c, x in ((heel, HEEL_C[0]), (toe, TOE_C[0])) if c[2] - low < 0.05]
-    return sum(ends) / len(ends) / G, low - shape.r
-
-
-def stride_problems(made):
-    """A walk's planted foot, frame by frame: on the ground where the
-    stride's numbers put it within a pixel, still on the ground between its
-    frames as he moves 10.8 px a frame, and each leg reaching its foot."""
-    problems = []
-    for k, (_, _, figure) in enumerate(made):
-        side = 'r' if k < 3 else 'l'
-        got, over = boot_print(figure, side)
-        want = PLANTED[k % 3]
-        if abs(got - want) > 1.0:
-            problems.append(f'frame {k}: its planted foot stands {got:.1f} px of ground from his point, not {want}')
-        if abs(over) > 0.05:
-            problems.append(f'frame {k}: its planted foot is {over:.2f} off the ground')
-        for leg, short in figure.notes['stretch'].items():
-            if short > 0.0:
-                problems.append(f'frame {k}: his {leg} leg falls {short:.2f} short of its foot')
-    for first in (0, 3):
-        world = [boot_print(made[first + j][2], 'r' if first == 0 else 'l')[0] + STEP * j for j in range(3)]
-        if max(world) - min(world) > 1.0:
-            slide = max(world) - min(world)
-            problems.append(f'frames {first}-{first + 2}: the planted foot slides {slide:.1f} px of ground')
-    return problems
-
-
-def arc_reach(figure, clip):
-    """The drawn arc's farthest pixel from his ground point, in ground px,
-    from its hits; None with no arc drawn."""
-    width = clip.size[0]
-    far = None
-    for i, hit in enumerate(figure.hits):
-        if hit and hit[2] == 'arc':
-            o, d = VIEW.ray(i % width, i // width, clip.anchor)
-            p = trace.at_ray(o, d, hit[0])
-            far = max(far or 0.0, math.hypot(p[0], p[1]) / G)
-    return far
-
-
-def saw_seen(colours, figure, clip):
-    """The saw's pixels as a frame draws them, {(x, y): colour}."""
-    width = clip.size[0]
-    return {(i % width, i // width): colours[i] for i, hit in enumerate(figure.hits)
-            if hit is not None and hit[2] in SAW_PARTS}
-
-
-def saw_alone(figure, clip):
-    """The saw traced alone in a frame's pose, {(x, y): colour}, and the pixel
-    its grip draws in."""
-    width, height = clip.size
-    hits = trace.trace(width, height, clip.anchor, [s for s in figure.shapes if s.material in SAW_PARTS], VIEW)
-    colours, _ = trace.shade_frame(hits, width, height, VIEW, RAMPS, RIM, unlined=UNLINED)
-    gx, gy = VIEW.project(figure.m(figure.notes['hand_r']))
-    grip = (math.floor(clip.anchor[0] + gx), math.floor(clip.anchor[1] + gy))
-    return {(i % width, i // width): colours[i] for i, hit in enumerate(hits) if hit is not None}, grip
-
-
-def lined(hits, x, y, size_):
-    """Whether a nearer part of him than the saw, beside pixel (x, y), lines
-    it there."""
-    width, height = size_
-    s = hits[y * width + x][0]
-    for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-        if 0 <= nx < width and 0 <= ny < height:
-            other = hits[ny * width + nx]
-            if other is not None and other[2] not in SAW_PARTS and other[0] < s - 3.0:
-                return True
-    return False
-
-
-def saw_held(made, clip, still, where):
-    """A clip's saw, frame by frame: traced alone, frame 0's drawing, in its
-    place when `still` and else moved by whole pixels, two at most across
-    the clip, and drawn as traced wherever no nearer part of him hides or
-    lines it."""
-    problems = []
-    first, at = saw_alone(made[0][2], clip)
-    grips = []
-    for k, (colours, _, figure) in enumerate(made):
-        alone, grip = saw_alone(figure, clip)
-        grips.append(grip)
-        dx, dy = grip[0] - at[0], grip[1] - at[1]
-        if still and (dx, dy) != (0, 0):
-            problems.append(f'{where} frame {k}: its saw moved ({dx}, {dy}) px from frame 0\'s')
-        if {(x - dx, y - dy): c for (x, y), c in alone.items()} != first:
-            problems.append(f'{where} frame {k}: its saw is not frame 0\'s drawing moved by whole pixels')
-        wrong = [p for p, c in saw_seen(colours, figure, clip).items()
-                 if alone.get(p) != c and not lined(figure.hits, *p, clip.size)]
-        if wrong:
-            problems.append(f'{where} frame {k}: its saw drawn otherwise than traced at {len(wrong)} pixels, '
-                            f'{wrong[:3]}')
-    swing = max(max(g[i] for g in grips) - min(g[i] for g in grips) for i in (0, 1))
-    if swing > 2:
-        problems.append(f'{where}: its saw swings {swing} px, past 2')
-    return problems
-
-
-def saw_widths(figure):
-    """Whether the saw's face is within 60 degrees of the view, and how many
-    px across its soot and its toothed edge draw: the soot from the edge to
-    the stretcher's middle, less the stretcher's half over it."""
-    u, v = figure.pose['saw']
-    face, along, across = (figure.m(a) for a in (cross(u, v), u, v))
-    pu, pv = VIEW.project(along), VIEW.project(across)
-    wide = abs(pu[0] * pv[1] - pu[1] * pv[0]) / math.hypot(*pu)  # px a unit across the blade
-    over = STRETCHER_R * math.hypot(*VIEW.project(VIEW.right))
-    return abs(dot(face, VIEW.toward)) >= 0.5, (BLADE - EDGE) * wide - over, EDGE * wide
-
-
-def sign_problems(colours, figure, clip):
-    """A drawn sign's problems: every cell on the apron and drawn but where
-    something nearer hides the apron, its middle within a pixel of the
-    stole's end's middle and its top row the row under the stole's last."""
-    if figure.notes['sign_at'] is None:
-        return []
-    left, top = figure.notes['sign_at']
-    width = clip.size[0]
-    cells = sign_cells(figure, clip, left, top)
-    problems = []
-    off = sum(1 for *_, under, _ in cells if not under)
-    if off:
-        problems.append(f'{off} of its sign\'s cells off the apron')
-    missed = sum(1 for x, y, colour, _, shown in cells if shown and colours[y * width + x] != colour)
-    if missed:
-        problems.append(f'{missed} of its sign\'s cells not drawn')
-    end = stole_last_row(figure.hits, width)
-    if end is None:
-        return problems + ['its sign hangs from no stole']
-    last, middle = end
-    if abs(left + 2.5 - middle) > 1.0 or top != last + 1:
-        problems.append(f'its sign\'s top middle at ({left + 2.5}, {top}), not under the stole\'s end at '
-                        f'({middle}, {last})')
-    return problems
-
-
-def check(frames):
-    """Every frame's problems, as lines naming the frame."""
-    problems = []
-    for (clip_name, facing), made in frames.items():
+def problems(drawn):
+    """What is wrong with the drawn frames, empty when nothing is."""
+    allowed = {colour.rgba(c) for c in PALETTE}
+    lens = {colour.rgba(c) for c in LENS}
+    wrong = []
+    showing = {}
+    for (clip_name, k, facing), (image, normal, glow, notes) in drawn.items():
+        where = f'{clip_name}_{facing} frame {k}'
         clip = CLIPS[clip_name]
-        tops = []
-        for k, (colours, _, figure) in enumerate(made):
-            where = f'{clip_name}_{facing} frame {k}'
-            at = border(colours, clip.size)
-            if at:
-                problems.append(f'{where}: a pixel drawn on its border at {at}')
-            wrong = off_palette(colours)
-            if wrong:
-                problems.append(f'{where}: {len(wrong)} colours off the palette, {wrong[:3]}')
-            if clip_name == 'walk':
-                width = clip.size[0]
-                tops.append(min(i // width for i, c in enumerate(colours) if c[3] >= 128))
-            problems.extend(f'{where}: {line}' for line in sign_problems(colours, figure, clip))
-            broadside, soot, edge = saw_widths(figure)
-            if broadside and (soot < 2.0 or edge < 1.0):
-                problems.append(f'{where}: its saw, broadside, draws its soot {soot:.1f} px across and its edge '
-                                f'{edge:.1f}, not 2 and 1')
-            if figure.pose['arc']:
-                far = arc_reach(figure, clip)
-                if far is None or abs(far - REACH / G) > 1.0:
-                    reach = 'no' if far is None else f'{far:.1f}'
-                    problems.append(f'{where}: its arc reaches {reach} px of ground, not {REACH / G:.0f}')
-        signed = [k for k, (_, _, figure) in enumerate(made) if figure.notes['sign_at'] is not None]
-        if clip.looping and signed and len(signed) < len(made):
-            problems.append(f'{clip_name}_{facing}: its sign shows in frames {signed} of {len(made)}, not all')
-        if clip_name in ('idle', 'walk'):
-            problems.extend(saw_held(made, clip, clip_name == 'idle', f'{clip_name}_{facing}'))
-        if clip_name == 'walk':
-            problems.extend(f'walk_{facing} {line}' for line in stride_problems(made))
-            if max(tops) - min(tops) > 1:
-                problems.append(f'walk_{facing}: the head rises and falls {max(tops) - min(tops)} px, past 1')
-    # the strike's last frame stands as the idle stands: the idle's saw
-    idle, strike = CLIPS['idle'], CLIPS['strike']
-    dx, dy = strike.anchor[0] - idle.anchor[0], strike.anchor[1] - idle.anchor[1]
-    for facing in FACINGS:
-        if ('idle', facing) in frames and ('strike', facing) in frames:
-            colours, _, figure = frames['idle', facing][0]
-            rest = {(x + dx, y + dy): c for (x, y), c in saw_seen(colours, figure, idle).items()}
-            colours, _, figure = frames['strike', facing][-1]
-            if saw_seen(colours, figure, strike) != rest:
-                problems.append(f'strike_{facing} frame {strike.count - 1}: its saw is not the idle\'s')
-    return problems
+        width, height = clip.size[0] * TEXELS, clip.size[1] * TEXELS
+        if image.shape != (height, width, 4):
+            wrong.append(f'{where}: {image.shape[1]} x {image.shape[0]}, not {width} x {height}')
+            continue
+        opaque = image[..., 3] >= 128
+        if not ink.clear_border(np.where(opaque[..., None], image, 0), 2):
+            wrong.append(f'{where}: an opaque texel within two of its border')
+        drawn_ = image[..., 3] > 0
+        colours = {tuple(int(c) for c in pixel) for pixel in np.unique(image[drawn_], axis=0).tolist()}
+        off = sorted(colours - allowed)
+        if off:
+            wrong.append(f'{where}: {len(off)} colours off the palette, the first {off[0]}')
+        cyan = np.zeros(drawn_.shape, bool)
+        for c in lens:
+            cyan |= (image[..., 0] == c[0]) & (image[..., 1] == c[1]) & (image[..., 2] == c[2]) & drawn_
+        if (cyan & ~glow).any():
+            wrong.append(f'{where}: {int(np.count_nonzero(cyan & ~glow))} texels off the lenses in their colours')
+        if (glow & ~cyan).any():
+            wrong.append(f'{where}: a lens texel out of the mask\'s colours')
+        showing.setdefault((clip_name, facing), []).append(bool(cyan.any()))
+        if notes['arc'] is not None and abs(notes['arc'] - REACH) > G / TEXELS:
+            wrong.append(f'{where}: its arc reaches {notes["arc"] / G:.2f} px of ground, not 34')
+        if clip_name == 'strike' and k in (1, 2) and notes['arc'] is None:
+            wrong.append(f'{where}: no arc drawn')
+    for (clip_name, facing), shown in showing.items():
+        if facing in ('s', 'sw', 'w') and not all(shown):
+            wrong.append(f'{clip_name}_{facing}: the lenses do not show in frames '
+                         f'{[k for k, on in enumerate(shown) if not on]}')
+    return wrong
 
 
 # ---- writing ----
 
 
-def build():
-    frames = {}
-    for clip_name, clip in CLIPS.items():
-        for facing in FACINGS:
-            frames[clip_name, facing] = [render(clip_name, k, facing) for k in range(clip.count)]
-    return frames
-
-
-def write(frames, out):
+def write(drawn, out):
     sprites = out / 'assets' / 'sprites' / 'sexton'
     clips = out / 'assets' / 'animations' / 'sexton'
-    sprites.mkdir(parents=True, exist_ok=True)
     clips.mkdir(parents=True, exist_ok=True)
-    for (clip_name, facing), made in frames.items():
-        clip = CLIPS[clip_name]
-        name = f'{clip_name}_{facing}'
-        colours = sheet.sheet([frame[0] for frame in made], clip.size)
-        normals = sheet.sheet([frame[1] for frame in made], clip.size)
-        (sprites / f'{name}.png').write_bytes(png.encode_pixels(*colours))
-        (sprites / f'{name}_n.png').write_bytes(png.encode_pixels(*normals))
-        (clips / f'{name}.json').write_bytes(sheet.clip(f'sexton_{name}', clip.count, clip.ms, clip.looping))
+    for clip_name, clip in CLIPS.items():
+        for facing in FACINGS:
+            made = [drawn[clip_name, k, facing] for k in range(clip.count)]
+            image = np.concatenate([m[0] for m in made], 1)
+            normal = np.concatenate([m[1] for m in made], 1)
+            name = f'{clip_name}_{facing}'
+            ink.write(sprites / f'{name}.png', image, normal)
+            (clips / f'{name}.json').write_bytes(sheet.clip(f'sexton_{name}', clip.count, clip.ms, clip.looping))
 
 
 def main():
@@ -1157,14 +1507,17 @@ def main():
     parser.add_argument('--out', type=pathlib.Path, default=GAME,
                         help="the folder whose assets/ to write, the game's by default")
     args = parser.parse_args()
-    frames = build()
-    problems = check(frames)
-    if problems:
-        for line in problems:
+    wrong = pose_problems()
+    if not wrong:
+        work = jobs()
+        drawn = dict(zip(work, sdf.draw_all(draw, work)))
+        wrong = problems(drawn)
+    if wrong:
+        for line in wrong:
             print(f'sexton: {line}', file=sys.stderr)
         return 1
-    write(frames, args.out)
-    print(f'wrote {len(frames)} sheets, their normal maps and clips to {args.out / "assets"}')
+    write(drawn, args.out)
+    print(f'wrote {len(FACINGS) * len(CLIPS)} sheets, their normal maps and clips to {args.out / "assets"}')
     return 0
 
 
