@@ -26,7 +26,11 @@ his ground point, stands 2.8 behind it a frame later and leaves the ground
 drawn back across the body, a flat cut through 100 degrees at the waist's
 height whose outer edge lies 34 px of ground from his ground point, a pale
 arc on the two fastest frames, the follow-through and the return. A figure
-frame's ground point is (32, 50), the strike's (56, 68).
+frame's ground point is (32, 50), the strike's (56, 68). The saw is one
+drawing a facing at rest and in the walk: it keeps its hang, his saw hand
+draws at one phase within its pixel (`GRIP_PHASE`), so the saw moves only by
+whole pixels, two at most through the walk, and in `idle` that hand and its
+arm stay still as he breathes.
 
 Before it writes anything it checks every frame of every clip and facing:
 no pixel drawn on a frame's border, every drawn pixel a palette colour; the
@@ -37,7 +41,13 @@ pixel; the strike's arc drawn out to the cut's 34 px of ground within a
 pixel; and the Choir's sign, where it is drawn, whole on the apron but where
 the saw hides it, centred under the stole's end within a pixel, its top row
 the next under the stole's last, and in a looping clip drawn in every frame
-of a facing or in none. It fails writing nothing when one does not hold.
+of a facing or in none; the saw, traced alone, one drawing in place through
+a facing's idle and moved only by whole pixels, two at most, through its
+walk, each frame
+drawing it as traced but where a nearer part of him hides or lines it, the
+strike's return drawing the idle's saw, and in every frame whose saw is
+broadside its soot at least 2 px across and its toothed edge 1. It fails
+writing nothing when one does not hold.
 
     python3 -B tools/sexton.py            # write the game's assets/
     python3 -B tools/sexton.py --out DIR  # write DIR/assets/ instead
@@ -185,16 +195,24 @@ BOOT = 1.05
 HEEL_C, TOE_C, ANKLE = (-1.95, BOOT), (1.95, BOOT), (-1.25, 1.75)
 HALF_FOOT = 3.0
 
-# The saw, along its blade from his grip and across it toward its frame
+# The saw, along its blade from his grip and across it toward its back
 # (model units): a frame saw whose bone cheeks stand at `NEAR` and 0.4 short
-# of `SAW`, from `HORN` under the blade's edge to `FRAME` over his grip,
-# joined by a stretcher `STRETCHER` of the way up from the blade's back; its
-# blade `BLADE` deep, its back `BACK` over his grip, soot-dark, its edge a
-# pale band `EDGE` wide behind teeth painted every `TEETH[0]` along a band
-# `TEETH[1]` wide; the bone handle on his grip's line.
+# of `SAW`, from `HORN` under the blade's edge to `POST` over its back, and
+# whose bone stretcher, `STRETCHER_R` thick, lies along the blade's back,
+# `BACK` over his grip, so the frame holds the blade with no gap in it; the
+# blade `BLADE` deep and soot-dark, its edge a band `EDGE` deep of pale teeth
+# every `TEETH[0]`, `TEETH[1]` of each pale; the bone handle on his grip's
+# line. Seen broadside, its face within 60 degrees of the view, the soot
+# draws at least 2 px across and the edge 1 (`saw_widths`).
 SAW = 19.5
-NEAR, BACK, BLADE, FRAME, HORN, STRETCHER = 1.6, 0.6, 2.8, 6.0, 0.6, 0.45
-EDGE, TEETH = 0.8, (2.8, 1.1)
+NEAR, BACK, BLADE, HORN, POST, STRETCHER_R = 1.6, 0.8, 4.9, 0.6, 1.2, 0.55
+EDGE, TEETH = 1.35, (2.8, 0.6)
+# The saw's pixels' materials: its handle and pommel, frame, blade and edge.
+SAW_PARTS = ('bone', 'frame', 'blade', 'edge')
+# The pixel phase his saw hand draws at: the hand that holds the saw moves
+# under half a pixel across the view to it, so the saw, hung at one turn,
+# draws the same pixels wherever the hand carries it, moved by whole pixels.
+GRIP_PHASE = (0.5, 0.5)
 
 # The hood's point behind, from the head's middle (right, forward, up): a
 # chain of capsules, each its first end's radius.
@@ -380,6 +398,17 @@ class Figure:
     def add(self, shape):
         self.shapes.append(shape)
 
+    def on_phase(self, p):
+        """Local point `p` moved under half a pixel across the view, to where
+        it draws at `GRIP_PHASE` within its pixel."""
+        moved = []
+        for got, phase in zip(VIEW.project(self.m(p)), GRIP_PHASE):
+            moved.append(round(got - phase) + phase - got)
+        # a screen px across the view, along its right and its down, in model terms
+        step = 1.0 / math.hypot(*VIEW.project(VIEW.right))
+        t = add(mul(VIEW.right, moved[0] * step), mul(VIEW.down, moved[1] * step))
+        return add(p, self.local(t))
+
     def torso(self, p):
         """A point of the upper body at rest, posed: turned and leaned
         about the pelvis, lifted by the breath over the waist."""
@@ -525,17 +554,21 @@ class Figure:
     def arms(self):
         pose = self.pose
         for side, sign in (('r', 1.0), ('l', -1.0)):
-            shoulder = self.torso(add(J['shoulder_' + side], (-sign * 0.6, 0.0, -0.6)))
+            joint = add(J['shoulder_' + side], (-sign * 0.6, 0.0, -0.6))
+            # the breath lifts his shoulders, not the arm that holds the saw
+            hang = Figure.torso_point(dict(pose, breath=0.0), joint) if side == 'r' else self.torso(joint)
             wrist = pose['hands'][side]
             out = unit((sign * 0.25, -1.0, 0.0))
-            elbow = self.local(rig.knee(self.m(shoulder), self.m(wrist), self.m(out), (UPPER, FORE)))
-            if size(sub(wrist, shoulder)) > UPPER + FORE:
-                wrist = add(shoulder, mul(unit(sub(wrist, shoulder)), UPPER + FORE - 0.01))
-                elbow = add(shoulder, mul(unit(sub(wrist, shoulder)), UPPER))
+            elbow = self.local(rig.knee(self.m(hang), self.m(wrist), self.m(out), (UPPER, FORE)))
+            if size(sub(wrist, hang)) > UPPER + FORE:
+                wrist = add(hang, mul(unit(sub(wrist, hang)), UPPER + FORE - 0.01))
+                elbow = add(hang, mul(unit(sub(wrist, hang)), UPPER))
             fore = unit(sub(wrist, elbow))
             hand = add(wrist, fore, 0.9)
-            self.capsule('habit', shoulder, elbow, 1.65)
-            self.capsule('cuff', add(elbow, mul(unit(sub(elbow, shoulder)), -0.9)), add(elbow, fore, 0.5), 1.85)
+            if side == 'r':
+                hand = self.on_phase(hand)
+            self.capsule('habit', hang, elbow, 1.65)
+            self.capsule('cuff', add(elbow, mul(unit(sub(elbow, hang)), -0.9)), add(elbow, fore, 0.5), 1.85)
             self.capsule('skin', elbow, wrist, 1.0)
             self.add(trace.sphere('skin', self.m(hand), 1.15))
             self.notes['hand_' + side] = hand
@@ -592,20 +625,20 @@ class Figure:
         self.capsule('bone', at(-2.6, 0.0), at(NEAR - 0.4, 0.0), 0.85)
         self.add(trace.sphere('bone', self.m(at(-2.8, 0.0)), 1.0))
         half = ((far - NEAR) / 2, BLADE / 2, 0.3)
-        period, band = TEETH
+        period, pale = TEETH
 
         def blade_paint(local, m):
-            into = local[1] + half[1]  # from the edge toward the back
-            if into < band:
-                return 'edge' if (local[0] + half[0]) % period < 0.45 * period else m
-            return 'edge' if into < band + EDGE else m
+            # the edge's band, pale but for the gaps between its teeth
+            if local[1] + half[1] < EDGE and (local[0] + half[0]) % period < pale * period:
+                return 'edge'
+            return m
 
         axes = (unit(self.m(u)), unit(self.m(v)), unit(self.m(w)))
         self.add(Slab('blade', self.m(at(NEAR + half[0], BACK - half[1])), axes, half, paint=blade_paint))
-        low, bar = BACK - BLADE - HORN, BACK + (FRAME - BACK) * STRETCHER
-        self.capsule('frame', at(NEAR, low), at(NEAR, FRAME), 0.63)
-        self.capsule('frame', at(far, low), at(far, FRAME * 0.96), 0.55)
-        self.capsule('frame', at(NEAR, bar), at(far, bar * 0.96), 0.5)
+        low, top = BACK - BLADE - HORN, BACK + POST
+        self.capsule('frame', at(NEAR, low), at(NEAR, top), 0.63)
+        self.capsule('frame', at(far, low), at(far, top), 0.55)
+        self.capsule('frame', at(NEAR, BACK), at(far, BACK), STRETCHER_R)
 
     # -- the satchel at his left hip --
     def satchel(self):
@@ -663,7 +696,6 @@ def idle_pose(k):
     pose['breath'] = IDLE_BREATH[k]
     pose['lag'] = IDLE_BREATH[k - 1]
     pose['hands']['l'] = (-6.5, 0.4, 18.6 + IDLE_BREATH[k] * 0.5)
-    pose['hands']['r'] = (6.3, 2.6, 20.6 + IDLE_BREATH[k] * 0.5)
     return pose
 
 
@@ -700,10 +732,10 @@ def walk_pose(k):
         pose['feet'][side] = {'mid': mid * G, 'side': 2.2 if side == 'r' else -2.2, 'lift': lift,
                               'pitch': pitch, 'out': 0.08}
     pose['hands']['l'] = (-6.6, 1.5 + 4.0 * math.cos(a), 19.6)
-    pose['hands']['r'] = (6.4, 3.4 - 1.2 * math.cos(a), 20.2)
+    # the saw keeps its hang at rest: his laden hand swings it little, by
+    # whole pixels and two at most
+    pose['hands']['r'] = (6.4, 3.4 - 1.0 * math.cos(a), 20.2)
     prev = 2 * math.pi * (k - 0.5) / 6
-    lag = (0.0, -1.2 * (math.cos(prev) - math.cos(a)) * 1.6, 0.0)
-    pose['saw'] = saw_axes(SAW_HANG[0], SAW_HANG[1] + lag[1] / SAW, SAW_HANG[2])
     # the split turned over the leading knee: toward his right while his right
     # foot leads (against the pelvis's own turn)
     pose['hem'] = {'swing': (0.0, -2.0), 'ripple': k * 1.05, 'split': -0.5 * math.cos(a), 'dip': 0.9}
@@ -949,6 +981,76 @@ def arc_reach(figure, clip):
     return far
 
 
+def saw_seen(colours, figure, clip):
+    """The saw's pixels as a frame draws them, {(x, y): colour}."""
+    width = clip.size[0]
+    return {(i % width, i // width): colours[i] for i, hit in enumerate(figure.hits)
+            if hit is not None and hit[2] in SAW_PARTS}
+
+
+def saw_alone(figure, clip):
+    """The saw traced alone in a frame's pose, {(x, y): colour}, and the pixel
+    its grip draws in."""
+    width, height = clip.size
+    hits = trace.trace(width, height, clip.anchor, [s for s in figure.shapes if s.material in SAW_PARTS], VIEW)
+    colours, _ = trace.shade_frame(hits, width, height, VIEW, RAMPS, RIM, unlined=UNLINED)
+    gx, gy = VIEW.project(figure.m(figure.notes['hand_r']))
+    grip = (math.floor(clip.anchor[0] + gx), math.floor(clip.anchor[1] + gy))
+    return {(i % width, i // width): colours[i] for i, hit in enumerate(hits) if hit is not None}, grip
+
+
+def lined(hits, x, y, size_):
+    """Whether a nearer part of him than the saw, beside pixel (x, y), lines
+    it there."""
+    width, height = size_
+    s = hits[y * width + x][0]
+    for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+        if 0 <= nx < width and 0 <= ny < height:
+            other = hits[ny * width + nx]
+            if other is not None and other[2] not in SAW_PARTS and other[0] < s - 3.0:
+                return True
+    return False
+
+
+def saw_held(made, clip, still, where):
+    """A clip's saw, frame by frame: traced alone, frame 0's drawing, in its
+    place when `still` and else moved by whole pixels, two at most across
+    the clip, and drawn as traced wherever no nearer part of him hides or
+    lines it."""
+    problems = []
+    first, at = saw_alone(made[0][2], clip)
+    grips = []
+    for k, (colours, _, figure) in enumerate(made):
+        alone, grip = saw_alone(figure, clip)
+        grips.append(grip)
+        dx, dy = grip[0] - at[0], grip[1] - at[1]
+        if still and (dx, dy) != (0, 0):
+            problems.append(f'{where} frame {k}: its saw moved ({dx}, {dy}) px from frame 0\'s')
+        if {(x - dx, y - dy): c for (x, y), c in alone.items()} != first:
+            problems.append(f'{where} frame {k}: its saw is not frame 0\'s drawing moved by whole pixels')
+        wrong = [p for p, c in saw_seen(colours, figure, clip).items()
+                 if alone.get(p) != c and not lined(figure.hits, *p, clip.size)]
+        if wrong:
+            problems.append(f'{where} frame {k}: its saw drawn otherwise than traced at {len(wrong)} pixels, '
+                            f'{wrong[:3]}')
+    swing = max(max(g[i] for g in grips) - min(g[i] for g in grips) for i in (0, 1))
+    if swing > 2:
+        problems.append(f'{where}: its saw swings {swing} px, past 2')
+    return problems
+
+
+def saw_widths(figure):
+    """Whether the saw's face is within 60 degrees of the view, and how many
+    px across its soot and its toothed edge draw: the soot from the edge to
+    the stretcher's middle, less the stretcher's half over it."""
+    u, v = figure.pose['saw']
+    face, along, across = (figure.m(a) for a in (cross(u, v), u, v))
+    pu, pv = VIEW.project(along), VIEW.project(across)
+    wide = abs(pu[0] * pv[1] - pu[1] * pv[0]) / math.hypot(*pu)  # px a unit across the blade
+    over = STRETCHER_R * math.hypot(*VIEW.project(VIEW.right))
+    return abs(dot(face, VIEW.toward)) >= 0.5, (BLADE - EDGE) * wide - over, EDGE * wide
+
+
 def sign_problems(colours, figure, clip):
     """A drawn sign's problems: every cell on the apron and drawn but where
     something nearer hides the apron, its middle within a pixel of the
@@ -993,6 +1095,10 @@ def check(frames):
                 width = clip.size[0]
                 tops.append(min(i // width for i, c in enumerate(colours) if c[3] >= 128))
             problems.extend(f'{where}: {line}' for line in sign_problems(colours, figure, clip))
+            broadside, soot, edge = saw_widths(figure)
+            if broadside and (soot < 2.0 or edge < 1.0):
+                problems.append(f'{where}: its saw, broadside, draws its soot {soot:.1f} px across and its edge '
+                                f'{edge:.1f}, not 2 and 1')
             if figure.pose['arc']:
                 far = arc_reach(figure, clip)
                 if far is None or abs(far - REACH / G) > 1.0:
@@ -1001,10 +1107,22 @@ def check(frames):
         signed = [k for k, (_, _, figure) in enumerate(made) if figure.notes['sign_at'] is not None]
         if clip.looping and signed and len(signed) < len(made):
             problems.append(f'{clip_name}_{facing}: its sign shows in frames {signed} of {len(made)}, not all')
+        if clip_name in ('idle', 'walk'):
+            problems.extend(saw_held(made, clip, clip_name == 'idle', f'{clip_name}_{facing}'))
         if clip_name == 'walk':
             problems.extend(f'walk_{facing} {line}' for line in stride_problems(made))
             if max(tops) - min(tops) > 1:
                 problems.append(f'walk_{facing}: the head rises and falls {max(tops) - min(tops)} px, past 1')
+    # the strike's last frame stands as the idle stands: the idle's saw
+    idle, strike = CLIPS['idle'], CLIPS['strike']
+    dx, dy = strike.anchor[0] - idle.anchor[0], strike.anchor[1] - idle.anchor[1]
+    for facing in FACINGS:
+        if ('idle', facing) in frames and ('strike', facing) in frames:
+            colours, _, figure = frames['idle', facing][0]
+            rest = {(x + dx, y + dy): c for (x, y), c in saw_seen(colours, figure, idle).items()}
+            colours, _, figure = frames['strike', facing][-1]
+            if saw_seen(colours, figure, strike) != rest:
+                problems.append(f'strike_{facing} frame {strike.count - 1}: its saw is not the idle\'s')
     return problems
 
 

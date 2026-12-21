@@ -608,34 +608,40 @@ def wall_point(variant, normal, material, u, v, h, x, y, shadowed):
 
 # ---- the ossuary niche ----
 #
-# A round-headed recess in each face, 11 units wide and 2 deep, its arch
+# A round-headed recess in each face, 13 units wide and 2 deep, its arch
 # dressed and its sill a step proud of the face. A ray into the opening
 # runs down and toward the face's back end as deep as the recess, so it
 # meets the recess's floor, its side or the arch's soffit, or its back, and
 # each takes its own light: the floor a step under the face, the back two,
 # the side and the soffit three. On the screen, not sheared with the face,
 # so each reads at 1x: three skulls stacked in a column on the recess's
-# floor, each a cranium, two sockets, a nasal gap and the teeth one pale
-# line; the brass grille in the opening, a bar each side of the column and
-# a ring under the arch, verdigris at the foot of the bar the stub leaves
-# clear; an unlit tallow stub on the sill before the other bar, run down
-# its front. The right face's niche is the left's in
-# the mirror, a step darker, since the right face stands in shadow.
+# floor, each 7 px wide, a rounded cranium wider than its jaw, two sockets
+# with bone between, a nasal gap and the teeth one pale line, parted from
+# the skull under it by its jaw's shadow; the brass grille in the opening,
+# a bar each side of the column, clear of the skulls by a pixel, and a ring
+# under the arch, verdigris at the foot of the bar the stub leaves clear;
+# an unlit tallow stub on the sill before the other bar, run down its
+# front. The right face's niche is the left's in the mirror, a step
+# darker, since the right face stands in shadow.
 NICHE_A = 16.5  # its middle along the face
-NICHE_HALF = 5.5  # half its width
+NICHE_HALF = 6.5  # half its width
 NICHE_SILL = 15.0  # its floor's height
-NICHE_SPRING = 32.0  # where its round head springs
+NICHE_SPRING = 35.5  # where its round head springs
 NICHE_DEEP = 2.0  # its depth
 # A skull, its top left first: `h` the light catching its crown, `c` bone,
-# `s` its shaded side, `o` a socket, `n` the nasal gap, `t` the teeth.
+# `s` its shaded side, `o` a socket, `n` the nasal gap, `t` the teeth, `j`
+# the jaw's shadow, which parts it from the skull under it.
 SKULL = (
-    '.hcc.',
-    'hcccs',
-    'cocos',
-    '.cns.',
-    '.ttt.',
+    '.hhccc.',
+    'hhccccs',
+    'hcccccs',
+    'hoocoos',
+    'coocoos',
+    'sccnccs',
+    '..ttt..',
+    '..jjj..',
 )
-SKULL_STEPS = {'h': 4, 'c': 3, 's': 2, 'o': 0, 'n': 0, 't': 4}
+SKULL_STEPS = {'h': 4, 'c': 3, 's': 2, 'o': 0, 'n': 0, 't': 4, 'j': 0}
 # The tallow stub, its top left first: `k` its wick, `h` its rim catching
 # the light, `c` tallow, `s` its shaded side, `d` the run down the sill.
 STUB = (
@@ -650,8 +656,8 @@ STUB_STEPS = {'h': 4, 'c': 3, 's': 2, 'd': 3}
 # The left face's screen columns: the skulls' middle, the grille's bars,
 # the stub's left column; the right face's are these in the mirror.
 COLUMN_X = 16
-BARS_X = (12, 20)
-STUB_X = 20
+BARS_X = (11, 21)
+STUB_X = 21
 
 
 def in_opening(da, h):
@@ -723,16 +729,21 @@ def ossuary(colours, normals, side):
         its lean across the screen is too."""
         return normal_bytes(across if side == 'left' else -across, down, 1.0)
 
-    # the skulls, a unit behind the opening, on the floor
+    # the skulls, a unit behind the opening, stacked on its floor, each
+    # parted from the one under it by its jaw's shadow
     floor_y = row_at(COLUMN_X, NICHE_SILL, 1.0)
+    tall, wide = len(SKULL), len(SKULL[0])
+    mid_i, mid_j = (wide - 1) / 2, (tall - 1) / 2
     for k in range(3):
-        top = floor_y - 6 * k - 4
+        top = floor_y - tall * (k + 1) + 1
         for j, row in enumerate(SKULL):
             for i, ch in enumerate(row):
                 if ch == '.':
                     continue
-                n = round_normal((i - 2) * 0.45, (j - 2) * 0.45 - 0.2) if ch in 'hcs' else flat_face
-                put(COLUMN_X - 2 + i, top + j, colour(BONE, SKULL_STEPS[ch] - dim if ch != 'o' else 0), n)
+                n = flat_face
+                if ch in 'hcs':
+                    n = round_normal((i - mid_i) / mid_i * 0.9, (j - mid_j) / mid_j * 0.9 - 0.2)
+                put(COLUMN_X - wide // 2 + i, top + j, colour(BONE, SKULL_STEPS[ch] - dim), n)
     # the grille, in the opening's plane: a bar each side of the column up
     # to the arch's spring, and a ring under the arch joining them
     for x in range(WIDTH // 2):
