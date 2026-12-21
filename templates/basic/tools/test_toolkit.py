@@ -1,5 +1,6 @@
-"""The toolkit's tests, on the standard library alone; images compare by
-their pixels and sounds by their samples, never by compressed bytes, since
+"""The toolkit's tests, on the standard library alone but for `sdf`'s and
+`ink`'s, which need numpy and skip without it; images compare by their
+pixels and sounds by their samples, never by compressed bytes, since
 deflate's differ between zlib builds.
 
     python3 -B -m unittest discover -s tools -p 'test_*.py'
@@ -8,6 +9,7 @@ import hashlib
 import json
 import math
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -16,6 +18,13 @@ import zlib
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from toolkit import canvas, colour, noise, png, rig, shapes, sheet, synth, trace  # noqa: E402
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+if np is not None:
+    from toolkit import ink, sdf  # noqa: E402
 
 
 def picture(width=12, height=10):
@@ -406,6 +415,214 @@ class Synth(unittest.TestCase):
         self.assertIn('seam jump', synth.seam_problem('loop', data, {'loop': 6}))
         smooth = synth.encode([0.0, 0.5, 1.0, 0.5])
         self.assertIsNone(synth.seam_problem('loop', smooth, {'loop': 4}))
+
+
+SOOT = ('#0d0d0f', '#19181c', '#28272c', '#3a383e', '#4f4c52', '#68646a', '#858083', '#a39e9f')
+BRASS = ('#1f1a0e', '#3d3116', '#665021', '#8f7230', '#b89848', '#d9c070')
+GAZE = ('#16263a', '#2e4e70', '#5f8fb8', '#a4cde6', '#e4f4ff')
+INK = '#0d0d0f'
+# What the determinism rule keeps off arrays in `sdf` and `ink`: numpy's
+# transcendentals, reductions, matrix products and float32, `@` and `**`.
+UNRULY = re.compile(
+    r'\bnp\.(?:sin|cos|tan|arcsin|arccos|arctan2?|sinh|cosh|tanh|exp2?|expm1|log(?:2|10|1p)?|power'
+    r'|float_power|hypot|sum|nansum|cumsum|prod|mean|average|std|var|dot|vdot|inner|outer|matmul'
+    r'|einsum|tensordot|linalg)\b|\.(?:sum|cumsum|prod|mean|std|var|dot)\(|float32|\s@\s|[\w)\]]\s*\*\*')
+
+
+def block(z=8.0, half=6.0):
+    """A block of `half` ground px each way and `z` px tall, standing on the
+    ground's origin."""
+    g = sdf.GROUND
+    return sdf.box(sdf.ground(0, 0, z / 2), (half * g, half * g, z / 2))
+
+
+def lamp():
+    """A small lamp on a plinth: five parts, two blended, three materials."""
+    g = sdf.GROUND
+    return (sdf.Model()
+            .add('plinth', sdf.box(sdf.ground(0, 0, 3), (3 * g, 3 * g, 3), round_=0.5), 'stone')
+            .add('post', sdf.capsule(sdf.ground(0, 0, 4), sdf.ground(0, 0, 12), 1.5), 'brass', group='lamp', blend=1.0)
+            .add('collar', sdf.torus(sdf.ground(0, 0, 11), (0, 0, 1), 2.0, 0.6), 'brass', group='lamp', blend=1.0)
+            .add('glass', sdf.ellipsoid(sdf.ground(0, 0, 14), (2.2, 2.2, 3.0)), 'glass')
+            .add('cap', sdf.cut(sdf.cone(sdf.ground(0, 0, 16), sdf.ground(0, 0, 19), 2.6, 0.6), (0, 0, -1), -16.5),
+                 'brass'))
+
+
+def lone_texels(image, hit):
+    """The hit texels whose colour none of their three or more hit
+    neighbours shares."""
+    found = 0
+    height, width = hit.shape
+    for y in range(height):
+        for x in range(width):
+            if not hit[y, x]:
+                continue
+            near = [(y + dy, x + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                    if (dy or dx) and 0 <= y + dy < height and 0 <= x + dx < width and hit[y + dy, x + dx]]
+            if len(near) >= 3 and not any((image[at] == image[y, x]).all() for at in near):
+                found += 1
+    return found
+
+
+class Determinism(unittest.TestCase):
+    def test_the_tracer_and_ink_keep_to_the_rule(self):
+        for name in ('sdf.py', 'ink.py'):
+            source = (pathlib.Path(__file__).resolve().parent / 'toolkit' / name).read_text(encoding='utf-8')
+            self.assertEqual(UNRULY.findall(source), [], name)
+        self.assertTrue(UNRULY.search('np.sum(a)') and UNRULY.search('a.mean()') and UNRULY.search('x ** 2'))
+        self.assertFalse(UNRULY.search('def f(**fields): np.sqrt(np.minimum(a, b))'))
+
+
+@unittest.skipIf(np is None, 'sdf and ink need numpy')
+class Sdf(unittest.TestCase):
+    def test_its_view_is_the_iso_views(self):
+        view = trace.View.iso()
+        self.assertEqual((sdf.RIGHT, sdf.DOWN, sdf.TOWARD, sdf.GROUND), (view.right, view.down, view.toward, view.ground))
+        self.assertEqual(sdf.unit(sdf.LIGHT), view.light)
+
+    def test_a_spheres_centre_texel_faces_the_viewer_at_its_depth(self):
+        # Its centre under texel (24, 24)'s centre, 4 px over the ground.
+        model = sdf.Model().add('ball', sdf.sphere((0.0, 0.0, 4.0), 3.0), 'stone')
+        frame = sdf.trace(model, (16, 16), (24.5 / 3, 24.5 / 3 + 4.0), 3)
+        self.assertEqual((frame.width, frame.height, frame.part[24, 24], frame.part[0, 0]), (48, 48, 0, -1))
+        # 300 back along the ray, which meets the ground 8 units past the
+        # centre, less the radius, short by under the march's 0.02.
+        self.assertLess(abs(frame.depth[24, 24] - (300.0 - 8.0 - 3.0)), 0.02)
+        seen = frame.view_normal()[24, 24]
+        for got, want in zip(seen, (0.0, 0.0, 1.0)):
+            self.assertAlmostEqual(float(got), want, places=4)
+
+    def test_draw_all_keeps_its_jobs_order(self):
+        jobs = [-3, 1, -4, 1, -5]
+        self.assertEqual(sdf.draw_all(abs, jobs, workers=8), [3, 1, 4, 1, 5])
+        self.assertEqual(sdf.draw_all(abs, jobs, workers=1), [3, 1, 4, 1, 5])
+
+    def test_a_blended_groups_texel_takes_the_part_nearest_it(self):
+        # At the origin a and b are 0.5 away and c 0.4: a and b's blend,
+        # 0.25, is under all three, so measured against it c would lose.
+        model = sdf.Model()
+        for name, centre in (('a', (-1.5, 0.0, 0.0)), ('b', (1.5, 0.0, 0.0)), ('c', (0.0, 1.4, 0.0))):
+            model.add(name, sdf.sphere(centre, 1.0), 'stone', group='one', blend=1.0)
+        best, which = model.distance(np.zeros((1, 3)), nearest=True)
+        self.assertAlmostEqual(float(best[0]), 0.069375, places=9)
+        self.assertEqual(int(which[0]), 2)
+
+    def test_ends_that_meet_make_a_sphere_or_a_refusal(self):
+        p = np.array([[0.0, 0.0, 0.0], [3.0, 0.0, 4.0]])
+        for distance in (sdf.capsule((0, 0, 0), (0, 0, 0), 2.0), sdf.cone((0, 0, 0), (0, 0, 0), 1.0, 2.0)):
+            self.assertEqual(distance(p).tolist(), [-2.0, 3.0])
+        with self.assertRaisesRegex(ValueError, 'two ends are one point'):
+            sdf.cylinder((1, 2, 3), (1, 2, 3), 1.0)
+
+    def test_axes_along_up_still_make_a_frame(self):
+        for forward, up in (((0, 0, 1), (0, 0, 1)), ((0, 0, -2), (0, 0, 1)), ((1, 0, 0), (1, 0, 0))):
+            rows = sdf.axes(forward, up)
+            self.assertEqual(rows[0], sdf.unit(forward))
+            for i in range(3):
+                for j in range(3):
+                    dot = sum(rows[i][k] * rows[j][k] for k in range(3))
+                    self.assertAlmostEqual(dot, 1.0 if i == j else 0.0, places=12)
+        self.assertEqual(sdf.axes((0, 0, 1))[2], (1.0, 0.0, 0.0))
+
+
+@unittest.skipIf(np is None, 'sdf and ink need numpy')
+class Ink(unittest.TestCase):
+    def test_a_blocks_ink_is_a_texel_on_its_lit_side_and_two_on_its_shadow_side(self):
+        frame = sdf.trace(sdf.Model().add('block', block(16.0), 'stone'), (32, 40), (16, 30), 3)
+        image, _, _ = ink.ink(frame, {'stone': ink.Material(SOOT, 2, 6)}, INK)
+        self.assertTrue(ink.clear_border(image))
+        # Row 66 crosses the block's left face, lit, and its right, in shade.
+        row = frame.hit[66]
+        first, last = row.argmax(), len(row) - 1 - row[::-1].argmax()
+        inked = [tuple(image[66, x]) == colour.rgba(INK) for x in range(len(row))]
+        self.assertEqual(inked[first - 2:first], [False, True])
+        self.assertEqual(inked[last + 1:last + 4], [True, True, False])
+
+    def test_ink_where_a_part_stands_in_front_and_the_crease_along_a_fold(self):
+        g = sdf.GROUND
+        two = (sdf.Model().add('block', block(16.0), 'stone')
+               .add('ball', sdf.sphere(sdf.ground(5, 5, 6), 4.0), 'brass'))
+        frame = sdf.trace(two, (32, 40), (16, 30), 3)
+        materials = {'stone': ink.Material(SOOT, 2, 6), 'brass': ink.Material(BRASS, 1, 5)}
+        image, _, _ = ink.ink(frame, materials, INK)
+        inked = frame.hit & (image == np.array(colour.rgba(INK), np.uint8)).all(-1)
+        # The block, behind the ball, takes the ink at their edge.
+        self.assertGreater(int(np.count_nonzero(inked)), 0)
+        self.assertEqual(set(frame.part[inked].tolist()), {0})
+        # One part folding in front of itself: a block with a taller one at
+        # its front corner takes its crease, a step under its darkest, behind.
+        step = (lambda p: np.minimum(block(8.0, 8.0)(p),
+                                     sdf.box(sdf.ground(4, 4, 10), (4 * g, 4 * g, 10))(p)))
+        frame = sdf.trace(sdf.Model().add('step', step, 'stone'), (40, 48), (20, 36), 3)
+        image, _, _ = ink.ink(frame, {'stone': ink.Material(SOOT, 3, 6)}, INK)
+        creased = frame.hit & (image == np.array(colour.rgba(SOOT[2]), np.uint8)).all(-1)
+        self.assertGreater(int(np.count_nonzero(creased)), 0)
+
+    def test_no_lone_texel_is_left(self):
+        frame = sdf.trace(sdf.Model().add('block', block(16.0, 8.0), 'stone'), (40, 44), (20, 34), 3)
+        grainy = {'stone': ink.Material(SOOT, 1, 7, grain=0.4, scale=2.0)}
+        image, _, _ = ink.ink(frame, grainy, INK)
+        self.assertEqual(lone_texels(image, frame.hit), 0)
+        # The grain leaves lone texels the rule takes.
+        flatten, ink._flatten = ink._flatten, lambda step, *_: step
+        try:
+            speckled, _, _ = ink.ink(frame, grainy, INK)
+        finally:
+            ink._flatten = flatten
+        self.assertGreater(lone_texels(speckled, frame.hit), 0)
+
+    def test_a_tile_dithers_between_two_steps_its_joints_a_step_darker_and_takes_no_ink(self):
+        g = sdf.GROUND
+        slab = sdf.Model().add('slab', sdf.box(sdf.ground(0, 0, -2), (16 * g, 16 * g, 2)), 'stone')
+        frame = sdf.trace(slab, (64, 40), (32, 20), 3)
+        top = frame.hit & (frame.view_normal()[..., 1] < -0.8)
+        level = float(ink.lit(frame)[top][0])
+        # Its top, evenly lit, half way between steps 1 and 2.
+        stone = {'stone': ink.Material(SOOT, 0, 4, bias=0.375 - level)}
+        joints = np.zeros(frame.hit.shape, bool)
+        joints[:, ::12] = True
+        rows, columns = np.nonzero(top)
+        want = np.where(ink.THRESHOLDS[rows % 4, columns % 4] < 0, 1, 2)
+        levels = [colour.rgba(c) for c in SOOT]
+        for marked in (None, joints):
+            image, _, _ = ink.ink(frame, stone, INK, tile=True, joints=marked)
+            got = [levels.index(tuple(pixel)) for pixel in image[rows, columns].tolist()]
+            darker = 0 if marked is None else marked[rows, columns]
+            self.assertEqual(got, (want - darker).tolist())
+            self.assertFalse(((image[..., 3] > 0) & ~frame.hit).any())
+
+    def test_a_glow_keeps_its_colours_and_the_map_comes_beside_the_image(self):
+        frame = sdf.trace(lamp(), (16, 27), (8, 22), 3)
+        materials = {'stone': ink.Material(SOOT, 1, 6), 'brass': ink.Material(BRASS, 1, 5),
+                     'glass': ink.Material(GAZE, 2, 4, glow=True)}
+        image, normal, glow = ink.ink(frame, materials, INK)
+        glass = frame.part == frame.names.index('glass')
+        self.assertTrue(glow.any() and (glow == glass).all())
+        held = {colour.rgba(c) for c in GAZE[2:5]}
+        self.assertTrue({tuple(pixel) for pixel in image[glow].tolist()} <= held)
+        self.assertEqual(tuple(normal[0, 0]), trace.FLAT)
+        with tempfile.TemporaryDirectory() as folder:
+            paths = ink.write(pathlib.Path(folder) / 'lamp.png', image, normal)
+            self.assertEqual([path.name for path in paths], ['lamp.png', 'lamp_n.png'])
+            self.assertEqual(png.decode(paths[1].read_bytes()),
+                             (48, 81, [bytes(normal[y]) for y in range(81)]))
+            self.assertEqual(png.decode(paths[0].read_bytes())[2][40], bytes(image[40]))
+        with self.assertRaises(ValueError):
+            ink.Material(SOOT, 3, 8)
+
+    def test_a_small_lamp_draws_the_same_bits_everywhere(self):
+        # A numpy or a machine that draws another bit fails here first.
+        frame = sdf.trace(lamp(), (16, 27), (8, 22), 3)
+        image, normal, _ = ink.ink(frame, {
+            'stone': ink.Material(SOOT, 1, 6, grain=0.2, scale=1.5),
+            'brass': ink.Material(BRASS, 1, 5, gloss=0.6, grain=0.1),
+            'glass': ink.Material(GAZE, 2, 4, glow=True),
+        }, INK)
+        self.assertTrue(ink.clear_border(image))
+        self.assertEqual(hashlib.sha256(image.tobytes() + normal.tobytes()).hexdigest(), DIGEST)
+
+
+DIGEST = '99cc4c9c3c71bc5cccd5508b43b2dddf7f15ed2e5cf6fbbcafae480fa8935351'
 
 
 if __name__ == '__main__':
