@@ -746,6 +746,7 @@ fn tileset_of(rooms: &RoomRegistry, id: &str, document: &Room) -> Result<Tileset
     match &document.tileset {
         None => Ok(Tileset {
             version: TILESET_VERSION,
+            texels: 1,
             tiles: Vec::new(),
         }),
         Some(name) => rooms.tileset(name).cloned().ok_or_else(|| {
@@ -776,6 +777,7 @@ fn map_write(before: &TilemapData, after: &TilemapData) -> MapWrite {
         after.width,
         after.height,
     ) && before.tileset == after.tileset
+        && before.texels() == after.texels()
         && (0..tiles).all(|tile| {
             let tile = tile as TileIndex;
             before.tile_props(tile) == after.tile_props(tile)

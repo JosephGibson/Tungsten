@@ -1224,3 +1224,28 @@ fn storeyed_a_draw_only_render_floor_is_accepted_and_a_collision_one_refused() {
         "layers[0].floor: floor 2: a room without `floors` puts everything on floor 0"
     );
 }
+
+// Sexton's look: a tileset's `texels`.
+
+#[test]
+fn texels_a_tileset_reads_its_texels_defaults_to_one_and_refuses_zero() {
+    let tileset =
+        Tileset::from_json(r#"{ "version": 1, "tiles": [{ "sprite": "rock" }] }"#).unwrap();
+    assert_eq!(tileset.texels, 1);
+    // At 1 a written file leaves it out.
+    assert!(!tileset.to_canonical().contains("texels"));
+    let tileset =
+        Tileset::from_json(r#"{ "version": 1, "texels": 3, "tiles": [{ "sprite": "rock" }] }"#)
+            .unwrap();
+    assert_eq!(tileset.texels, 3);
+    let canonical = tileset.to_canonical();
+    assert!(canonical.contains(r#""texels": 3"#), "{canonical}");
+    assert_eq!(Tileset::from_json(&canonical).unwrap(), tileset);
+    let err = Tileset::from_json(r#"{ "version": 1, "texels": 0 }"#).unwrap_err();
+    assert_eq!(err.field, "texels");
+    assert!(err.message.contains("whole number from 1"), "{err}");
+    let err = Tileset::from_json(r#"{ "version": 1, "texels": 1.5 }"#).unwrap_err();
+    assert_eq!(err.field, "texels");
+    let texels = &tileset::json_schema()["properties"]["texels"];
+    assert_eq!(texels["minimum"], 1);
+}

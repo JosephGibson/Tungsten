@@ -579,3 +579,30 @@ fn storeyed_a_table_the_layers_refuse_names_its_field_and_places_keep_their_floo
     let hall = compiled.place("hall").unwrap();
     assert_eq!((hall.floor, hall.climb, hall.cutaway), (0, 0.0, true));
 }
+
+// Sexton's look: a tileset's `texels`.
+
+#[test]
+fn texels_the_compile_carries_its_tilesets_texels_into_the_map() {
+    let room =
+        Room::from_json(r#"{ "version": 1, "cell": [16, 16], "size": [4, 4], "tileset": "cave" }"#)
+            .unwrap();
+    // A map built in code, and one compiled at the default, read 1 and
+    // equal each other's terrain.
+    let plain = compile(&room).unwrap().map;
+    assert_eq!(plain.texels(), 1);
+    assert_eq!(TilemapData::new(16, 16, 4, 4).texels(), 1);
+    let mut tileset = tileset();
+    tileset.texels = 3;
+    let map = room.compile("cave", &tileset, &layers()).unwrap().map;
+    assert_eq!(map.texels(), 3);
+    let mut again = plain.clone();
+    again.set_texels(3);
+    assert_eq!(again, map);
+    again.set_texels(1);
+    assert_eq!(again, plain);
+    // A tileset built past its checks at 0 is refused, not compiled.
+    tileset.texels = 0;
+    let err = room.compile("cave", &tileset, &layers()).unwrap_err();
+    assert_eq!(err.field, "tileset.texels");
+}

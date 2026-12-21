@@ -1022,8 +1022,9 @@ fn floor_cursor(world: &World, point: [f32; 2], floor: i8) -> Vec2 {
 }
 
 /// How far the tallest tile of the World's maps rises past its cell under
-/// the isometric view: its sprite's height over the cell's, 0 for none.
-fn tallest_tile_excess(world: &World) -> f32 {
+/// the isometric view: its drawn height (its sprite's over the map's
+/// `texels`) over the cell's, 0 for none.
+pub(crate) fn tallest_tile_excess(world: &World) -> f32 {
     let (Some(tilemaps), Some(assets)) = (
         world.get_resource::<TilemapRegistry>(),
         world.get_resource::<AssetRegistry>(),
@@ -1035,9 +1036,10 @@ fn tallest_tile_excess(world: &World) -> f32 {
         let Some(data) = tilemaps.get(&instance.id) else {
             continue;
         };
+        let texels = data.texels() as f32;
         for sprite in &data.tileset {
             if let Some(asset) = assets.get_sprite(sprite) {
-                excess = excess.max(asset.height as f32 - data.tile_width as f32);
+                excess = excess.max(asset.height as f32 / texels - data.tile_width as f32);
             }
         }
     }

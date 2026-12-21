@@ -5,7 +5,9 @@
 //! file order. A whole tile (S-178) draws at its sprite's own size from its
 //! cell's bottom-left, and the view's cell range widens left and down by
 //! the map's widest and tallest whole tile, so one whose cell is out of view
-//! still draws its part in view.
+//! still draws its part in view. A sprite's own size is its pixels over the
+//! map's `texels` (`TilemapData::texels`), its tileset's: art drawn at three
+//! texels a world px draws the size 1x art does.
 //!
 //! Under the isometric view (redo 8.12, `D-333`) a cell of side `c`, the
 //! map's tile width, is the ground square from `origin + (col, row) × c`,
@@ -70,7 +72,8 @@ pub(crate) struct TileSprite {
     lit: bool,
     uv_min: [f32; 2],
     uv_size: [f32; 2],
-    /// The sprite's own size in pixels, which a whole tile draws at.
+    /// The sprite's own size in world px, its pixels over the map's
+    /// `texels`, which a whole tile and an isometric tile draw at.
     size: [f32; 2],
     /// Whether its quads draw only clear and opaque fragments
     /// (`SpriteAlpha::solid`), tint aside.
@@ -90,13 +93,17 @@ enum TileSlot {
 #[derive(Default)]
 pub(crate) struct TilesetCache {
     slots: Vec<TileSlot>,
+    /// The map's texels a world px, which a sprite's size is divided by.
+    texels: f32,
 }
 
 impl TilesetCache {
-    /// Starts a map whose tileset has `len` entries.
-    fn begin(&mut self, len: usize) {
+    /// Starts a map whose tileset has `len` entries, its sprites holding
+    /// `texels` texels a world px.
+    fn begin(&mut self, len: usize, texels: u32) {
         self.slots.clear();
         self.slots.resize(len, TileSlot::Unresolved);
+        self.texels = texels.max(1) as f32;
     }
 
     /// The sprite of tileset entry `tile`; `resolve` runs on its first use.
@@ -119,7 +126,10 @@ impl TilesetCache {
                         asset.uv.max[0] - asset.uv.min[0],
                         asset.uv.max[1] - asset.uv.min[1],
                     ],
-                    size: [asset.width as f32, asset.height as f32],
+                    size: [
+                        asset.width as f32 / self.texels,
+                        asset.height as f32 / self.texels,
+                    ],
                     solid: asset.alpha.solid(asset.filter),
                 }),
                 None => TileSlot::Missing,
@@ -280,7 +290,7 @@ fn extract_layers(
                 continue;
             }
 
-            tileset.begin(data.tileset.len());
+            tileset.begin(data.tileset.len(), data.texels());
 
             for (index, layer) in data.layers.iter().enumerate() {
                 if layer.kind != LayerKind::Render
@@ -531,7 +541,7 @@ fn isometric_map(
         return;
     }
     let c = data.tile_width as f32;
-    tileset.begin(data.tileset.len());
+    tileset.begin(data.tileset.len(), data.texels());
     // How far a tile's drawn rect reaches past its cell's diamond: half a
     // cell above and below at its bottom corners, and the tallest and widest
     // sprites' excess over a floor's 2c x c.
@@ -970,9 +980,16 @@ fn depth(z: i32, y: f32) -> i32 {
 
 /// How many cells left and below the view a whole tile of `data` can reach
 /// into it from: its widest whole sprite's extra columns and its tallest's
-/// extra rows; `(0, 0)` for a map without whole tiles.
+/// extra rows, its size over the map's `texels`; `(0, 0)` for a map without
+/// whole tiles.
 fn whole_reach(data: &TilemapData, assets: &AssetRegistry) -> (u32, u32) {
-    let cells = |pixels: u32, cell: u32| pixels.div_ceil(cell.max(1)).saturating_sub(1);
+    let texels = data.texels();
+    let cells = |pixels: u32, cell: u32| {
+        pixels
+            .div_ceil(texels)
+            .div_ceil(cell.max(1))
+            .saturating_sub(1)
+    };
     data.whole_tiles()
         .filter_map(|tile: TileIndex| data.tileset.get(tile as usize))
         .filter_map(|sprite| assets.get_sprite(sprite))

@@ -2627,9 +2627,9 @@ fn floors_refusal(world: &World, id: &str) -> Option<String> {
 }
 
 /// How far room `room`'s tallest tile rises past its cell under the
-/// isometric view: its sprite's height over the cell's width, as a
-/// script's fitted camera reads it; 0 for none.
-fn tallest_tile_excess(world: &World, room: &str) -> f32 {
+/// isometric view: its drawn height (its sprite's over the map's `texels`)
+/// over the cell's width, as a script's fitted camera reads it; 0 for none.
+pub(crate) fn tallest_tile_excess(world: &World, room: &str) -> f32 {
     let (Some(rooms), Some(assets)) = (
         world.get_resource::<RoomRegistry>(),
         world.get_resource::<tungsten_core::assets::AssetRegistry>(),
@@ -2639,9 +2639,10 @@ fn tallest_tile_excess(world: &World, room: &str) -> f32 {
     let Some(map) = rooms.compiled(room).map(|compiled| &compiled.map) else {
         return 0.0;
     };
+    let texels = map.texels() as f32;
     (map.tileset.iter())
         .filter_map(|sprite| assets.get_sprite(sprite))
-        .map(|asset| asset.height as f32 - map.tile_width as f32)
+        .map(|asset| asset.height as f32 / texels - map.tile_width as f32)
         .fold(0.0, f32::max)
 }
 

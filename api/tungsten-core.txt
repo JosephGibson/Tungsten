@@ -2523,6 +2523,7 @@ pub type tungsten_core::assets::registry::SpriteAssetId = tungsten_core::assets:
 pub mod tungsten_core::assets::room
 pub mod tungsten_core::assets::room::tileset
 #[non_exhaustive] pub struct tungsten_core::assets::room::tileset::Tileset
+pub tungsten_core::assets::room::tileset::Tileset::texels: u32
 pub tungsten_core::assets::room::tileset::Tileset::tiles: alloc::vec::Vec<tungsten_core::assets::room::tileset::TilesetTile>
 pub tungsten_core::assets::room::tileset::Tileset::version: u32
 impl tungsten_core::assets::room::tileset::Tileset
@@ -3683,6 +3684,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::room::Terrain
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::Terrain
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::Terrain
 #[non_exhaustive] pub struct tungsten_core::assets::room::Tileset
+pub tungsten_core::assets::room::Tileset::texels: u32
 pub tungsten_core::assets::room::Tileset::tiles: alloc::vec::Vec<tungsten_core::assets::room::tileset::TilesetTile>
 pub tungsten_core::assets::room::Tileset::version: u32
 impl tungsten_core::assets::room::tileset::Tileset
@@ -4374,8 +4376,10 @@ pub fn tungsten_core::assets::tilemap::TilemapData::new(u32, u32, u32, u32) -> S
 pub fn tungsten_core::assets::tilemap::TilemapData::pixel_size(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_draw(&mut self, usize, tungsten_core::assets::tilemap::LayerDraw)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_physics(&mut self, usize, tungsten_core::assets::tilemap::LayerPhysics)
+pub fn tungsten_core::assets::tilemap::TilemapData::set_texels(&mut self, u32)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile(&mut self, usize, u32, u32, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile_props(&mut self, tungsten_core::assets::tilemap::TileIndex, tungsten_core::assets::tilemap::TileProps)
+pub fn tungsten_core::assets::tilemap::TilemapData::texels(&self) -> u32
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_at(&self, usize, u32, u32) -> core::option::Option<tungsten_core::assets::tilemap::TileIndex>
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_props(&self, tungsten_core::assets::tilemap::TileIndex) -> &tungsten_core::assets::tilemap::TileProps
 pub fn tungsten_core::assets::tilemap::TilemapData::whole_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = tungsten_core::assets::tilemap::TileIndex> + '_
@@ -7534,8 +7538,10 @@ pub fn tungsten_core::assets::tilemap::TilemapData::new(u32, u32, u32, u32) -> S
 pub fn tungsten_core::assets::tilemap::TilemapData::pixel_size(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_draw(&mut self, usize, tungsten_core::assets::tilemap::LayerDraw)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_physics(&mut self, usize, tungsten_core::assets::tilemap::LayerPhysics)
+pub fn tungsten_core::assets::tilemap::TilemapData::set_texels(&mut self, u32)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile(&mut self, usize, u32, u32, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile_props(&mut self, tungsten_core::assets::tilemap::TileIndex, tungsten_core::assets::tilemap::TileProps)
+pub fn tungsten_core::assets::tilemap::TilemapData::texels(&self) -> u32
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_at(&self, usize, u32, u32) -> core::option::Option<tungsten_core::assets::tilemap::TileIndex>
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_props(&self, tungsten_core::assets::tilemap::TileIndex) -> &tungsten_core::assets::tilemap::TileProps
 pub fn tungsten_core::assets::tilemap::TilemapData::whole_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = tungsten_core::assets::tilemap::TileIndex> + '_
@@ -7644,6 +7650,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::tilemap::TilemapRegist
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap::TilemapRegistry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::TilemapRegistry
 #[non_exhaustive] pub struct tungsten_core::assets::Tileset
+pub tungsten_core::assets::Tileset::texels: u32
 pub tungsten_core::assets::Tileset::tiles: alloc::vec::Vec<tungsten_core::assets::room::tileset::TilesetTile>
 pub tungsten_core::assets::Tileset::version: u32
 impl tungsten_core::assets::room::tileset::Tileset
@@ -27092,8 +27099,10 @@ pub fn tungsten_core::assets::tilemap::TilemapData::new(u32, u32, u32, u32) -> S
 pub fn tungsten_core::assets::tilemap::TilemapData::pixel_size(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_draw(&mut self, usize, tungsten_core::assets::tilemap::LayerDraw)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_layer_physics(&mut self, usize, tungsten_core::assets::tilemap::LayerPhysics)
+pub fn tungsten_core::assets::tilemap::TilemapData::set_texels(&mut self, u32)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile(&mut self, usize, u32, u32, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::set_tile_props(&mut self, tungsten_core::assets::tilemap::TileIndex, tungsten_core::assets::tilemap::TileProps)
+pub fn tungsten_core::assets::tilemap::TilemapData::texels(&self) -> u32
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_at(&self, usize, u32, u32) -> core::option::Option<tungsten_core::assets::tilemap::TileIndex>
 pub fn tungsten_core::assets::tilemap::TilemapData::tile_props(&self, tungsten_core::assets::tilemap::TileIndex) -> &tungsten_core::assets::tilemap::TileProps
 pub fn tungsten_core::assets::tilemap::TilemapData::whole_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = tungsten_core::assets::tilemap::TileIndex> + '_
@@ -27187,6 +27196,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::tilemap::TilemapRegist
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap::TilemapRegistry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::TilemapRegistry
 #[non_exhaustive] pub struct tungsten_core::Tileset
+pub tungsten_core::Tileset::texels: u32
 pub tungsten_core::Tileset::tiles: alloc::vec::Vec<tungsten_core::assets::room::tileset::TilesetTile>
 pub tungsten_core::Tileset::version: u32
 impl tungsten_core::assets::room::tileset::Tileset

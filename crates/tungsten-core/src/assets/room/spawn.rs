@@ -499,6 +499,7 @@ impl World {
         let registry = self.get_resource::<RoomRegistry>().unwrap_or(&empty);
         let blank = Tileset {
             version: super::TILESET_VERSION,
+            texels: 1,
             tiles: Vec::new(),
         };
         let tileset = match &room.tileset {

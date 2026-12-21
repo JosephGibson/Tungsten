@@ -144,11 +144,13 @@ impl Room {
         check_name(id).map_err(|message| RoomError::new("", format!("room ID {message}")))?;
         self.validate()?;
         let props = tileset
-            .props()
+            .check_texels()
+            .and_then(|()| tileset.props())
             .map_err(|err| RoomError::new(format!("tileset.{}", err.field), err.message))?;
         let [cell_w, cell_h] = self.cell;
         let [cols, rows] = self.size;
         let mut map = TilemapData::new(cell_w, cell_h, cols, rows);
+        map.set_texels(tileset.texels);
         for tile in &tileset.tiles {
             map.add_tile(tile.sprite.clone());
         }

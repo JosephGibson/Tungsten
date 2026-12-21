@@ -1,7 +1,9 @@
 //! A room's tileset file (redo 7.12): the tiles every room on it shares,
 //! each named by its sprite, with 7.8's tile properties as the Tiled loader
 //! takes them, `broken` naming a tile by its sprite, `whole`, and `cut`
-//! naming one too (redo 8.12).
+//! naming one too (redo 8.12). Its `texels`, 1 by default, is how many
+//! texels its sprites hold a world px: a tile draws at its sprite's size
+//! over it, so art drawn at three texels a px fills the cell 1x art does.
 //!
 //! ```json
 //! {
@@ -39,6 +41,11 @@ pub const TILESET_VERSION: u32 = 1;
 pub struct Tileset {
     /// The format's version, [`TILESET_VERSION`].
     pub version: u32,
+    /// The whole texels its tiles' sprites hold a world px, 1 by default
+    /// and left out of a written file at 1: a tile draws at its sprite's
+    /// size over it, under the isometric view and not.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub texels: u32,
     /// The tiles, in the order a room's map takes them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<TilesetTile>,
@@ -128,11 +135,10 @@ impl Tileset {
         canonical::to_canonical(self, Arrays::InlineNumbers)
     }
 
-    /// The checks [`Tileset::from_json`] runs past the model's own: each
-    /// sprite named once and not empty, each `broken` and `cut` naming a
-    /// tile, each
-    /// `slope` a slope, the rules [`TileProps`]' fields hold, and one brush
-    /// a style.
+    /// The checks [`Tileset::from_json`] runs past the model's own: a
+    /// `texels` of 1 or more, each sprite named once and not empty, each
+    /// `broken` and `cut` naming a tile, each `slope` a slope, the rules
+    /// [`TileProps`]' fields hold, and one brush a style.
     ///
     /// # Errors
     ///
@@ -147,6 +153,7 @@ impl Tileset {
                 ),
             ));
         }
+        self.check_texels()?;
         for (at, tile) in self.tiles.iter().enumerate() {
             if tile.sprite.is_empty() {
                 return Err(RoomError::new(
@@ -168,6 +175,17 @@ impl Tileset {
             }
         }
         self.props().map(|_| ())
+    }
+
+    /// Its `texels` held to a whole number from 1.
+    pub(crate) fn check_texels(&self) -> Result<(), RoomError> {
+        if self.texels == 0 {
+            return Err(RoomError::new(
+                "texels",
+                "a tileset's texels is a whole number from 1, the texels its sprites hold a world px",
+            ));
+        }
+        Ok(())
     }
 
     /// The tile `sprite` names: its index in the list.
@@ -344,6 +362,13 @@ pub fn json_schema() -> Value {
             (
                 "version",
                 described(json!({ "const": TILESET_VERSION }), "The format's version."),
+            ),
+            (
+                "texels",
+                described(
+                    json!({ "type": "integer", "minimum": 1 }),
+                    "The whole texels its tiles' sprites hold a world px, 1 by default: a tile draws at its sprite's size over it.",
+                ),
             ),
             (
                 "tiles",

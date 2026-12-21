@@ -608,3 +608,29 @@ fn storeyed_a_patch_reassigning_floor_1s_copy_moves_a_surviving_objects_body() {
     assert_eq!(world.get::<Floor>(ball), Some(&Floor(1)));
     assert_eq!(layers_of(&world, ball), 1 << 4);
 }
+
+#[test]
+fn texels_a_tileset_whose_texels_alone_change_inserts_the_map_whole() {
+    let mut world = world();
+    spawn(&mut world, &cave());
+    assert_eq!(maps(&world).get("cave").unwrap().texels(), 1);
+    let cursor = maps(&world).cursor("cave").unwrap();
+    let mut tileset = Tileset::from_json(TILESET).unwrap();
+    tileset.texels = 3;
+    let patches = world
+        .patch_tileset("cave", tileset.clone(), Vec::new())
+        .unwrap();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].map, MapPatch::Inserted);
+    assert_eq!(maps(&world).get("cave").unwrap().texels(), 3);
+    // `texels` is how the tiles draw, outside the fingerprint as `whole`
+    // and `cut` are: physics and navigation read no change.
+    assert!(matches!(
+        maps(&world).changes_since("cave", &cursor),
+        Some(TileChanges::Unchanged)
+    ));
+    assert_eq!(
+        world.resource::<RoomRegistry>().tileset("cave"),
+        Some(&tileset)
+    );
+}

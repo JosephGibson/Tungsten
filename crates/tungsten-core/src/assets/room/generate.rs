@@ -896,6 +896,7 @@ impl World {
         let layers = self.get_resource::<PhysicsLayers>().unwrap_or(&no_names);
         let blank = Tileset {
             version: TILESET_VERSION,
+            texels: 1,
             tiles: Vec::new(),
         };
         let tileset = match &document.tileset {

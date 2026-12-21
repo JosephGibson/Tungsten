@@ -269,7 +269,7 @@ fn tileset_entry_resolves_once_per_map() {
     let ids = ["grass", "unregistered"];
 
     let mut cache = TilesetCache::default();
-    cache.begin(ids.len());
+    cache.begin(ids.len(), 1);
     let mut lookups = 0;
     for tile in [0usize, 1, 0, 0, 1, 2, 2, 0] {
         let sprite = cache.get(tile, || {
@@ -292,7 +292,7 @@ fn tileset_entry_resolves_once_per_map() {
     assert_eq!(lookups, 2);
 
     // The next map starts unresolved.
-    cache.begin(ids.len());
+    cache.begin(ids.len(), 1);
     assert!(
         cache
             .get(0, || {
@@ -611,6 +611,12 @@ fn register_sized(world: &mut World, id: &str, width: u32, height: u32) {
 /// (16 × 16), `arch` (48 × 32) and `tall` (48 × 48), the last two whole
 /// when `whole`, placed at `tiles` (tile, col, row) in one render layer.
 fn whole_world(camera: Vec2, whole: bool, tiles: &[(i32, u32, u32)]) -> World {
+    whole_world_at(camera, whole, tiles, 1)
+}
+
+/// [`whole_world`] with its sprites drawn at `texels` texels a world px and
+/// the map's `texels` set to it.
+fn whole_world_at(camera: Vec2, whole: bool, tiles: &[(i32, u32, u32)], texels: u32) -> World {
     let (width, height) = (200u32, 60u32);
     let mut cells = vec![-1; (width * height) as usize];
     for &(tile, col, row) in tiles {
@@ -622,19 +628,20 @@ fn whole_world(camera: Vec2, whole: bool, tiles: &[(i32, u32, u32)]) -> World {
         width,
         vec![layer("art", LayerKind::Render, cells)],
     );
-    register_sized(&mut world, "rock", 16, 16);
-    register_sized(&mut world, "arch", 48, 32);
-    register_sized(&mut world, "tall", 48, 48);
+    register_sized(&mut world, "rock", 16 * texels, 16 * texels);
+    register_sized(&mut world, "arch", 48 * texels, 32 * texels);
+    register_sized(&mut world, "tall", 48 * texels, 48 * texels);
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
     if whole {
-        let tilemaps = world.resource_mut::<TilemapRegistry>();
-        let mut map = tilemaps.get("map").unwrap().clone();
         for tile in [1, 2] {
             let mut props = tungsten_core::assets::TileProps::default();
             props.whole = true;
             map.set_tile_props(tile, props);
         }
-        tilemaps.insert("map".to_string(), map);
     }
+    map.set_texels(texels);
+    tilemaps.insert("map".to_string(), map);
     world
 }
 
@@ -1353,5 +1360,131 @@ fn in_bands_occlusion_fades_the_focus_floors_walls_alone() {
             ([-32.0, -16.0], [64.0, 112.0], 89, false),
             ([-32.0, -16.0], [64.0, 112.0], 255, true)
         ]
+    );
+}
+
+// Sexton's look: a tileset's `texels`, which a tile's sprite size is
+// divided by wherever the extract, the scripts and the editor read it.
+
+/// `world`'s one map at `texels` texels a world px.
+fn at_texels(mut world: World, texels: u32) -> World {
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").expect("the map").clone();
+    map.set_texels(texels);
+    tilemaps.insert("map".to_string(), map);
+    world
+}
+
+#[test]
+fn texels_an_orthogonal_whole_tile_at_three_draws_the_quad_a_1x_one_draws() {
+    let placed = [(0, 0, 3), (1, 1, 3), (2, 5, 4)];
+    let one = drawn(&whole_world(Vec2::ZERO, true, &placed));
+    assert_eq!(one.len(), 3);
+    assert_eq!(drawn(&whole_world_at(Vec2::ZERO, true, &placed, 3)), one);
+    // The view's widened range reads the sizes over `texels`: the parts
+    // of whole tiles whose cells are out of view draw as at 1x, and no
+    // more cells are visited than reach in.
+    let reaching = [
+        (1, 38, 10),
+        (0, 39, 10),
+        (2, 50, 46),
+        (0, 51, 46),
+        (1, 30, 10),
+        (0, 40, 10),
+    ];
+    let camera = Vec2::new(640.0, 0.0);
+    let one = drawn(&whole_world(camera, true, &reaching));
+    assert_eq!(one.len(), 3);
+    assert_eq!(drawn(&whole_world_at(camera, true, &reaching, 3)), one);
+    // A tile that is not whole draws at its cell's size at any texels.
+    let plain = [(1, 1, 3), (2, 38, 2)];
+    assert_eq!(
+        drawn(&whole_world_at(Vec2::ZERO, false, &plain, 3)),
+        drawn(&whole_world(Vec2::ZERO, false, &plain))
+    );
+}
+
+#[test]
+fn texels_an_isometric_tile_at_three_draws_the_quad_a_1x_one_draws() {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    // A floor on each cell of a 2 x 2 map of 32 px cells, and a wall
+    // standing on cell (1, 1) in a layer with a `z`.
+    let world = |floor: (u32, u32), wall: (u32, u32), texels: u32| {
+        let mut world = isometric_world(
+            CENTRED,
+            (32, 32),
+            &[("floor", floor.0, floor.1), ("wall", wall.0, wall.1)],
+            2,
+            vec![
+                layer("ground", LayerKind::Render, vec![0; 4]),
+                layer("walls", LayerKind::Render, vec![-1, -1, -1, 1]),
+            ],
+        );
+        set_draw(
+            &mut world,
+            1,
+            LayerDraw {
+                z: Some(1),
+                ..LayerDraw::DEFAULT
+            },
+        );
+        at_texels(world, texels)
+    };
+    let one = drawn(&world((64, 32), (64, 96), 1));
+    assert_eq!(one.len(), 5);
+    assert!(one.contains(&([-32.0, -32.0], [64.0, 96.0])), "{one:?}");
+    assert_eq!(drawn(&world((192, 96), (192, 288), 3)), one);
+}
+
+#[test]
+fn texels_a_tall_tiles_excess_under_three_is_a_1x_walls() {
+    // The scripts' fitted camera reads the World's maps.
+    let walls = |size: (u32, u32), texels: u32| {
+        let world = isometric_world(
+            CENTRED,
+            (32, 32),
+            &[("wall", size.0, size.1)],
+            1,
+            vec![layer("walls", LayerKind::Render, vec![0])],
+        );
+        at_texels(world, texels)
+    };
+    assert_eq!(
+        crate::script::tallest_tile_excess(&walls((64, 96), 1)),
+        64.0
+    );
+    assert_eq!(
+        crate::script::tallest_tile_excess(&walls((192, 288), 3)),
+        64.0
+    );
+    // The editor's reads a room compiled on its tileset.
+    let room = |size: (u32, u32), texels: u32| {
+        let mut world = World::new();
+        world.insert_resource(AssetRegistry::new());
+        register_sized(&mut world, "wall", size.0, size.1);
+        let mut rooms = tungsten_core::assets::RoomRegistry::new();
+        let tileset =
+            format!(r#"{{ "version": 1, "texels": {texels}, "tiles": [{{ "sprite": "wall" }}] }}"#);
+        rooms.insert_tileset(
+            "set",
+            tungsten_core::assets::Tileset::from_json(&tileset).unwrap(),
+        );
+        world.insert_resource(rooms);
+        let yard = tungsten_core::assets::Room::from_json(
+            r#"{ "version": 1, "cell": [32, 32], "size": [2, 2], "tileset": "set",
+                 "layers": [{ "name": "walls", "z": 1 }],
+                 "shapes": [{ "id": "wall", "rect": [0, 0, 1, 1], "tile": "wall", "layers": ["walls"] }] }"#,
+        )
+        .unwrap();
+        world.insert_room("yard", yard).unwrap();
+        world
+    };
+    assert_eq!(
+        crate::level_editor::tallest_tile_excess(&room((64, 96), 1), "yard"),
+        64.0
+    );
+    assert_eq!(
+        crate::level_editor::tallest_tile_excess(&room((192, 288), 3), "yard"),
+        64.0
     );
 }

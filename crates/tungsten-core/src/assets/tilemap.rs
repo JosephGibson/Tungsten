@@ -456,6 +456,10 @@ pub(crate) struct TerrainProps {
     /// By layer, a bit per cell in row-major order: the auto cells, which
     /// the auto-tiler re-picks; empty for a layer that never held a brush.
     pub(super) auto: Vec<Vec<u64>>,
+    /// The whole texels its tiles' sprites hold a world px, its tileset's
+    /// (`Tileset::texels`); 0, the default, reads as 1, and 1 is kept as 0
+    /// so a map at the default equals one built in code.
+    pub(super) texels: u32,
 }
 
 impl TerrainProps {
@@ -704,6 +708,28 @@ impl TilemapData {
             .ok()
             .and_then(|tile| self.terrain.tiles.get(tile))
             .unwrap_or(&PLAIN_TILE)
+    }
+
+    /// The whole texels its tiles' sprites hold a world px, 1 by default:
+    /// a tile draws at its sprite's size over it. A room's map takes its
+    /// tileset's (`Tileset::texels`).
+    #[must_use]
+    pub fn texels(&self) -> u32 {
+        self.terrain.texels.max(1)
+    }
+
+    /// Sets the whole texels its tiles' sprites hold a world px.
+    ///
+    /// # Panics
+    ///
+    /// When `texels` is 0.
+    #[track_caller]
+    pub fn set_texels(&mut self, texels: u32) {
+        assert!(
+            texels > 0,
+            "TilemapData::set_texels: texels is a whole number from 1"
+        );
+        self.terrain.texels = if texels == 1 { 0 } else { texels };
     }
 
     /// The tileset entries drawn whole ([`TileProps::whole`]), in order:
@@ -1029,6 +1055,7 @@ impl TilemapData {
                 layers: layer_physics,
                 draws: layer_draws,
                 auto: Vec::new(),
+                texels: 0,
             },
         };
 
