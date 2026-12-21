@@ -1488,3 +1488,104 @@ fn texels_a_tall_tiles_excess_under_three_is_a_1x_walls() {
         64.0
     );
 }
+
+// Sexton's look: `render.pixel_snap`, each tile's quad top-left on whole
+// screen pixels.
+
+/// `world`'s camera at a fractional top-left at zoom 3, `pixel_snap` as
+/// given, and its one map moved to the fractional `origin`.
+fn snapped(mut world: World, pixel_snap: bool, origin: Vec2) -> (World, CameraState) {
+    let camera = CameraState {
+        position: Vec2::new(-639.25, -360.375),
+        zoom: 3.0,
+        pixel_snap,
+        ..CameraState::new()
+    };
+    world.insert_resource(camera);
+    let instance = world
+        .query::<(Entity, &TilemapInstance)>()
+        .map(|(entity, _)| entity)
+        .next()
+        .expect("the map's instance");
+    world.insert(instance, TilemapInstance::new("map", origin));
+    (world, camera)
+}
+
+/// Every tile quad's top-left, sorted.
+fn tile_corners(world: &World) -> Vec<Vec2> {
+    drawn(world)
+        .into_iter()
+        .map(|(position, _)| Vec2::from(position))
+        .collect()
+}
+
+fn assert_on_whole_pixels(camera: &CameraState, corners: &[Vec2]) {
+    assert!(!corners.is_empty());
+    for &corner in corners {
+        let screen = camera.world_to_screen(corner);
+        assert!(
+            (screen - screen.round()).abs().max_element() < 2e-3,
+            "{corner} draws at {screen}"
+        );
+    }
+}
+
+#[test]
+fn pixel_snap_puts_a_tile_at_a_fractional_point_on_whole_screen_pixels() {
+    let origin = Vec2::new(-600.3, -340.7);
+    // Orthogonal: plain cells and a whole tile.
+    let tiles = [(0, 0, 3), (1, 1, 3), (2, 5, 4)];
+    let (world, camera) = snapped(whole_world(Vec2::ZERO, true, &tiles), true, origin);
+    let corners = tile_corners(&world);
+    assert_eq!(corners.len(), 3);
+    assert_on_whole_pixels(&camera, &corners);
+    let (loose, _) = snapped(whole_world(Vec2::ZERO, true, &tiles), false, origin);
+    let unsnapped = tile_corners(&loose);
+    // Off, as it falls: the rock at cell (0, 3), and each moved by at most
+    // half a screen pixel.
+    assert!(unsnapped.contains(&(origin + Vec2::new(0.0, 48.0))));
+    for (a, b) in corners.iter().zip(&unsnapped) {
+        assert!((*a - *b).abs().max_element() <= 0.5 / 3.0 + 1e-4);
+    }
+    // Isometric: a floor on each of 2 x 2 cells.
+    let floors = || {
+        isometric_world(
+            CENTRED,
+            (32, 32),
+            &[("floor", 64, 32)],
+            2,
+            vec![layer("ground", LayerKind::Render, vec![0; 4])],
+        )
+    };
+    // A ground origin whose cells draw inside the camera's view.
+    let iso_origin = Vec2::new(-500.3, 0.7);
+    let (world, camera) = snapped(floors(), true, iso_origin);
+    let corners = tile_corners(&world);
+    assert_eq!(corners.len(), 4);
+    assert_on_whole_pixels(&camera, &corners);
+    let (loose, _) = snapped(floors(), false, iso_origin);
+    for (a, b) in corners.iter().zip(&tile_corners(&loose)) {
+        assert!((*a - *b).abs().max_element() <= 0.5 / 3.0 + 1e-4);
+    }
+}
+
+#[test]
+fn pixel_snap_neighbouring_cells_meet_at_a_zoom_of_fractional_cells() {
+    // 16 px cells at zoom 1.1 are 17.6 screen px: each quad's corners are
+    // rounded, so a cell's right edge is its neighbour's left.
+    let mut world = whole_world(Vec2::ZERO, false, &[(0, 1, 3), (0, 2, 3), (0, 3, 3)]);
+    let camera = CameraState {
+        position: Vec2::new(0.37, 0.0),
+        zoom: 1.1,
+        pixel_snap: true,
+        ..CameraState::new()
+    };
+    world.insert_resource(camera);
+    let quads = drawn(&world);
+    assert_eq!(quads.len(), 3);
+    for pair in quads.windows(2) {
+        let right = camera.world_to_screen(Vec2::from(pair[0].0) + Vec2::from(pair[0].1));
+        let left = camera.world_to_screen(Vec2::from(pair[1].0));
+        assert!((right.x - left.x).abs() < 2e-3, "{right} and {left}");
+    }
+}

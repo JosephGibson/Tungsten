@@ -20,6 +20,13 @@
 //! are unchanged, and a sprite without `ParallaxLayer` extracts byte-identically
 //! to pre-M30.
 //!
+//! Under `render.pixel_snap` (Sexton's look) a quad, placed from its point,
+//! anchor, scale, lifts and flip, has its corners rounded to whole screen
+//! pixels by [`CameraState::snap_rect`] before the shader turns it, a
+//! backdrop's copies too, and the view draws from the camera's rounded
+//! top-left, so a sprite drawn at its texel size covers each texel with one
+//! screen pixel. Off, every position is as it falls.
+//!
 //! Per-sprite cost: one pass over the query writes an instance and a 16-byte
 //! sort key per visible sprite; the keys are sorted (skipped when the query
 //! already yields painter order) and a second pass gathers the instances into
@@ -456,9 +463,11 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
         return Vec::new();
     }
     found.sort_by_key(|&(z_order, entity, ..)| (z_order, entity));
-    let camera = world
+    let drawn = world
         .get_resource::<CameraState>()
-        .map_or(Vec2::ZERO, |camera| camera.position);
+        .copied()
+        .unwrap_or_default();
+    let camera = drawn.position;
     let view = view_bounds(world);
     let elapsed = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
     ExtractScratch::with(world, |buffers| {
@@ -495,15 +504,19 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
                     out.last_mut().unwrap()
                 }
             };
-            let copy = |position: Vec2, size: Vec2, uv_min: Vec2, uv_size: Vec2| SpriteInstance {
-                position: position.to_array(),
-                size: size.to_array(),
-                rotation: 0.0,
-                color: backdrop.tint,
-                uv_min: uv_min.to_array(),
-                uv_size: uv_size.to_array(),
-                z_norm: 1.0,
-                _pad: 0.0,
+            let copy = |position: Vec2, size: Vec2, uv_min: Vec2, uv_size: Vec2| {
+                // On whole screen pixels under `render.pixel_snap`.
+                let (position, size) = drawn.snap_rect(position, size);
+                SpriteInstance {
+                    position: position.to_array(),
+                    size: size.to_array(),
+                    rotation: 0.0,
+                    color: backdrop.tint,
+                    uv_min: uv_min.to_array(),
+                    uv_size: uv_size.to_array(),
+                    z_norm: 1.0,
+                    _pad: 0.0,
+                }
             };
             if backdrop.fill
                 && let Some((min, max)) = view
@@ -880,7 +893,7 @@ fn plain_rows<const KEYED: bool, P: Fn(usize, &Transform) -> Vec2>(
     st: &mut Pass1,
     out: &mut Pass1Out<'_>,
     assets: &AssetRegistry,
-    view: Option<(Vec2, Vec2)>,
+    (view, camera): (Option<(Vec2, Vec2)>, &CameraState),
     unlit: bool,
     last_total: usize,
     (entities, transforms, sprites, visibilities): (
@@ -963,6 +976,9 @@ fn plain_rows<const KEYED: bool, P: Fn(usize, &Transform) -> Vec2>(
         if let Some(anchor) = resolved.anchor {
             position += anchor_offset(anchor, t.scale, size, t.rotation);
         }
+        // On whole screen pixels under `render.pixel_snap`, before the
+        // shader's turn.
+        let (position, size) = camera.snap_rect(position, size);
         let order = painter_order(s.z_order, e.id());
         in_painter_order &= order >= last_order;
         last_order = order;
@@ -1051,9 +1067,11 @@ fn extract_into(
         keyless_frames,
         ..
     } = buffers;
-    let camera_position = world
+    let camera = world
         .get_resource::<CameraState>()
-        .map_or(Vec2::ZERO, |camera| camera.position);
+        .copied()
+        .unwrap_or_default();
+    let camera_position = camera.position;
     // The floors' view, one resource lookup without a table (redo 8.13).
     let floors = FloorView::of(world);
     let floors = floors.as_ref();
@@ -1131,7 +1149,14 @@ fn extract_into(
                 macro_rules! rows {
                     ($keyed:literal, $place:expr) => {
                         plain_rows::<$keyed, _>(
-                            &mut st, &mut out, assets, view, unlit, last_total, columns, $place,
+                            &mut st,
+                            &mut out,
+                            assets,
+                            (view, &camera),
+                            unlit,
+                            last_total,
+                            columns,
+                            $place,
                         )
                     };
                 }
@@ -1268,6 +1293,10 @@ fn extract_into(
                         };
                         position += anchor_offset(anchor, t.scale, size, t.rotation);
                     }
+                    // On whole screen pixels under `render.pixel_snap`,
+                    // after the lifts, the flip and the anchor and before
+                    // the shader's turn.
+                    let (position, size) = camera.snap_rect(position, size);
                     let order = painter_order(band(s.z_order, floor), e.id());
                     st.in_painter_order &= order >= st.last_order;
                     st.last_order = order;

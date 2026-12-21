@@ -2842,3 +2842,130 @@ fn isometric_an_orthogonal_world_extracts_alike_with_or_without_the_resource() {
         assert_same_batches(&with, &without, &format!("seed {seed}"));
     }
 }
+
+// Sexton's look: `render.pixel_snap`, each quad's top-left on whole screen
+// pixels after its anchor, scale, lifts and flip.
+
+/// A 1280 × 720 window under the square scene's camera in Sexton's look
+/// plan, a fractional top-left at zoom 3, with `pixel_snap` as given, and a
+/// 192 × 240 frame anchored at (96, 198) drawn at a third scale, from
+/// fractional points: one plain, one flipped and lifted, so both of pass
+/// 1's loops place a quad.
+fn snapped_world(pixel_snap: bool) -> (World, CameraState) {
+    let mut world = world_with_registry();
+    let registry = world.resource_mut::<AssetRegistry>();
+    registry.register_sprite(
+        "frame".to_string(),
+        FilterMode::Nearest,
+        192,
+        240,
+        PathBuf::from("test/frame.png"),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    registry.set_sprite_frame("frame", None, Some([96.0, 198.0]));
+    let camera = CameraState {
+        position: Vec2::new(-639.25, 1944.375),
+        zoom: 3.0,
+        pixel_snap,
+        ..CameraState::new()
+    };
+    world.insert_resource(camera);
+    world.insert_resource(WindowSize {
+        width: 1280,
+        height: 720,
+    });
+    let id = intern(&mut world, "frame");
+    let third = Vec2::splat(1.0 / 3.0);
+    let plain = world.spawn();
+    let mut transform = Transform::from_position(Vec2::new(-500.13, 2050.37));
+    transform.scale = third;
+    world.insert(plain, transform);
+    world.insert(plain, Sprite::new(id));
+    world.insert(plain, Visibility::default());
+    let flipped = world.spawn();
+    let mut transform = Transform::from_position(Vec2::new(-420.71, 2101.06));
+    transform.scale = third;
+    world.insert(flipped, transform);
+    world.insert(flipped, Sprite::new(id));
+    world.insert(flipped, Visibility::default());
+    world.insert(flipped, tungsten_core::components::SpriteFlip(true));
+    world.insert(flipped, tungsten_core::components::DrawHeight(2.45));
+    (world, camera)
+}
+
+/// Every drawn quad's top-left, in spawn order.
+fn quad_corners(world: &World) -> Vec<Vec2> {
+    let mut corners: Vec<Vec2> = extract_sprites_default(world)
+        .iter()
+        .flat_map(|batch| batch.instances.iter().map(|i| Vec2::from(i.position)))
+        .collect();
+    corners.sort_by(|a, b| a.x.total_cmp(&b.x));
+    corners
+}
+
+#[test]
+fn pixel_snap_puts_a_sprite_at_a_fractional_point_on_whole_screen_pixels() {
+    let (world, camera) = snapped_world(true);
+    let corners = quad_corners(&world);
+    assert_eq!(corners.len(), 2);
+    let (loose, _) = snapped_world(false);
+    for (corner, unsnapped) in corners.iter().zip(quad_corners(&loose)) {
+        let screen = camera.world_to_screen(*corner);
+        assert!(
+            (screen - screen.round()).abs().max_element() < 2e-3,
+            "{corner} draws at {screen}"
+        );
+        // Moved by at most half a screen pixel from where it falls.
+        assert!((*corner - unsnapped).abs().max_element() <= 0.5 / 3.0 + 1e-4);
+    }
+}
+
+#[test]
+fn pixel_snap_off_places_a_sprite_as_today() {
+    let (world, _) = snapped_world(false);
+    let corners = quad_corners(&world);
+    // The plain frame: its point less its anchor at a third, as it falls.
+    let plain = Vec2::new(-500.13, 2050.37) - Vec2::new(96.0, 198.0) / 3.0;
+    assert!(corners.contains(&plain), "{corners:?}");
+    let flipped = Vec2::new(-420.71, 2101.06 - 2.45) - Vec2::new(192.0 - 96.0, 198.0) / 3.0;
+    assert!(corners.contains(&flipped), "{corners:?}");
+}
+
+#[test]
+fn pixel_snap_holds_under_a_scripts_camera() {
+    let mut world = World::new();
+    world.insert_resource(CameraState {
+        pixel_snap: true,
+        ..CameraState::new()
+    });
+    world.insert_resource(WindowSize {
+        width: 1280,
+        height: 720,
+    });
+    let script = tungsten_core::script::Script::parse(
+        r#"{ "version": 1, "frames": 2, "steps": [
+            { "frame": 1, "camera": { "center": [10.1, 20.2], "zoom": 3.0 } } ] }"#,
+    )
+    .unwrap();
+    let mut runner = crate::script::ScriptRunner::new(script, "snap.json", true);
+    runner.before_pre_update(&mut world);
+    runner.before_layout(&mut world, None);
+    let drawn = *world.resource::<CameraState>();
+    assert_eq!(drawn.zoom, 3.0);
+    assert!(drawn.pixel_snap);
+    // Without the game's flag a script's camera draws as it falls.
+    world.resource_mut::<CameraState>().pixel_snap = false;
+    let script = tungsten_core::script::Script::parse(
+        r#"{ "version": 1, "frames": 2, "steps": [
+            { "frame": 1, "camera": { "center": [10.1, 20.2], "zoom": 3.0 } } ] }"#,
+    )
+    .unwrap();
+    let mut runner = crate::script::ScriptRunner::new(script, "loose.json", true);
+    runner.before_pre_update(&mut world);
+    runner.before_layout(&mut world, None);
+    assert!(!world.resource::<CameraState>().pixel_snap);
+}

@@ -501,6 +501,14 @@ pub struct RenderConfig {
     /// (`D-116`). Off by default: text draws only with packaged faces.
     #[serde(default)]
     pub system_fonts: bool,
+    /// Draw on whole screen pixels: the camera's drawn top-left and each
+    /// sprite's and tile's quad top-left round to whole screen pixels, so
+    /// art shown at its texel size samples each texel once wherever the
+    /// camera stands. Off by default, every position as it falls. The
+    /// camera carries it (`CameraState::pixel_snap`), set from here at
+    /// startup.
+    #[serde(default)]
+    pub pixel_snap: bool,
 }
 
 impl RenderConfig {
@@ -534,6 +542,7 @@ impl Default for RenderConfig {
             light_cap: default_light_cap(),
             light_tiles: default_light_tiles(),
             system_fonts: false,
+            pixel_snap: false,
         }
     }
 }

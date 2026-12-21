@@ -7,7 +7,9 @@
 //! the map's widest and tallest whole tile, so one whose cell is out of view
 //! still draws its part in view. A sprite's own size is its pixels over the
 //! map's `texels` (`TilemapData::texels`), its tileset's: art drawn at three
-//! texels a world px draws the size 1x art does.
+//! texels a world px draws the size 1x art does. Under `render.pixel_snap`
+//! each tile's quad has its corners rounded to whole screen pixels
+//! (`CameraState::snap_rect`), as a sprite's has.
 //!
 //! Under the isometric view (redo 8.12, `D-333`) a cell of side `c`, the
 //! map's tile width, is the ground square from `origin + (col, row) × c`,
@@ -243,7 +245,7 @@ fn extract_layers(
                     data,
                     instance.origin,
                     assets,
-                    (view_min, view_max),
+                    (view_min, view_max, &camera),
                     names,
                     raised.as_deref_mut(),
                     &mut out,
@@ -393,6 +395,11 @@ fn extract_layers(
                         } else {
                             ([world_x, world_y], [tw, th])
                         };
+                        // On whole screen pixels under `render.pixel_snap`,
+                        // so neighbouring cells still meet.
+                        let (position, size) =
+                            camera.snap_rect(Vec2::from(position), Vec2::from(size));
+                        let (position, size) = (position.to_array(), size.to_array());
                         if !(sprite.solid && draw.tint[3] == 255) {
                             target[batch].solid = false;
                         }
@@ -528,7 +535,7 @@ fn isometric_map(
     data: &TilemapData,
     origin: Vec2,
     assets: &AssetRegistry,
-    (view_min, view_max): (Vec2, Vec2),
+    (view_min, view_max, camera): (Vec2, Vec2, &CameraState),
     names: Option<&[&str]>,
     mut raised: Option<&mut Vec<RaisedLayer>>,
     out: &mut Vec<SpriteBatch>,
@@ -679,7 +686,9 @@ fn isometric_map(
                         color[3] = (f32::from(color[3]) * fade).round() as u8;
                     }
                 }
-                let [w, h] = sprite.size;
+                // On whole screen pixels under `render.pixel_snap`.
+                let (top_left, size) = camera.snap_rect(top_left, Vec2::from(sprite.size));
+                let [w, h] = size.to_array();
                 if top_left.x > view_max.x
                     || top_left.x + w < view_min.x
                     || top_left.y > view_max.y

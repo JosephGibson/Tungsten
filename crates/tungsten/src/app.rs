@@ -743,7 +743,11 @@ impl App {
         });
         world.insert_resource(ParticleActive::default());
         world.insert_resource(WorldRngSeed::default());
-        world.insert_resource(CameraState::new());
+        // `render.pixel_snap`, which the camera carries from here on.
+        world.insert_resource(CameraState {
+            pixel_snap: config.render.pixel_snap,
+            ..CameraState::new()
+        });
         world.insert_resource(CameraController::default());
         world.insert_resource(PhysicsConfig {
             gravity: config.physics.gravity.into(),

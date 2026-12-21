@@ -672,6 +672,7 @@ impl LevelEditor {
             Some(view) => CameraState {
                 position: view.position,
                 zoom: view.zoom,
+                pixel_snap: game.pixel_snap,
                 ..CameraState::new()
             },
             None => game,

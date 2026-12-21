@@ -1137,7 +1137,8 @@ fn step_lead(
 /// One frame of the camera, as the engine's `camera_update` system runs it
 /// with the window's size in physical pixels and the game clock's `dt`:
 /// the winning rig's view, blended when the winner changed, then the
-/// shake, written into [`CameraState`] with the game's rotation kept.
+/// shake, written into [`CameraState`] with the game's rotation and its
+/// `pixel_snap` kept.
 /// Returns the state it wrote; `None`, writing nothing, without a
 /// `CameraState` or a `CameraController`.
 ///
@@ -1149,7 +1150,9 @@ fn step_lead(
 /// geometrically by the eased share of the blend's time, so the view is a
 /// function of the time since the switch; a pause holds that share.
 pub fn update(world: &mut World, window: Vec2, dt: f32) -> Option<CameraState> {
-    let rotation = world.get_resource::<CameraState>()?.rotation;
+    let (rotation, pixel_snap) = world
+        .get_resource::<CameraState>()
+        .map(|camera| (camera.rotation, camera.pixel_snap))?;
     let mut controller = *world.get_resource::<CameraController>()?;
     let (winner, rig) = pick(world, &mut controller);
     let runtime = &mut controller.runtime;
@@ -1228,6 +1231,7 @@ pub fn update(world: &mut World, window: Vec2, dt: f32) -> Option<CameraState> {
         zoom: drawn_zoom,
         rotation,
         shake,
+        pixel_snap,
     };
     controller.shake_phase = (controller.shake_phase
         + controller.shake_frequency_hz.max(0.0) * TAU * dt)
@@ -1342,6 +1346,15 @@ pub struct CameraState {
     pub rotation: f32,
     /// The shake offset the update added to `position`.
     pub shake: Vec2,
+    /// Whether the frame draws on whole screen pixels
+    /// (`render.pixel_snap`, set at startup and kept by the update): the
+    /// view draws from [`drawn_position`](Self::drawn_position), which the
+    /// two mappings and the culling read too, and the extracts put each
+    /// quad's corners on whole pixels by [`snap_rect`](Self::snap_rect).
+    /// `position` stays as the update wrote it. A writer that puts a camera
+    /// of its own in place keeps it as it keeps `rotation`: one built from
+    /// [`CameraState::new`] draws unsnapped.
+    pub pixel_snap: bool,
 }
 
 impl CameraState {
@@ -1352,7 +1365,48 @@ impl CameraState {
             zoom: 1.0,
             rotation: 0.0,
             shake: Vec2::ZERO,
+            pixel_snap: false,
         }
+    }
+
+    /// `point`, a view point, on whole screen pixels when
+    /// [`pixel_snap`](Self::pixel_snap) is on: rounded, half up, to a
+    /// multiple of 1 / zoom view px, so two points a whole number of pixels
+    /// apart stay that far apart. Off, `point` itself.
+    #[must_use]
+    #[inline]
+    pub fn snap(&self, point: Vec2) -> Vec2 {
+        if self.pixel_snap {
+            let zoom = self.zoom.max(f32::EPSILON);
+            (point * zoom + 0.5).floor() / zoom
+        } else {
+            point
+        }
+    }
+
+    /// The quad from `top_left` over `size`, both in view px, as the
+    /// extracts draw it: under [`pixel_snap`](Self::pixel_snap) its two
+    /// corners through [`snap`](Self::snap), so quads that meet before
+    /// still meet and a size of whole pixels keeps its size; off, as
+    /// given. Returns the top-left and the size.
+    #[must_use]
+    #[inline]
+    pub fn snap_rect(&self, top_left: Vec2, size: Vec2) -> (Vec2, Vec2) {
+        if self.pixel_snap {
+            let corner = self.snap(top_left);
+            (corner, self.snap(top_left + size) - corner)
+        } else {
+            (top_left, size)
+        }
+    }
+
+    /// The top-left the frame draws from: `position` through
+    /// [`snap`](Self::snap), so on whole screen pixels when
+    /// [`pixel_snap`](Self::pixel_snap) is on.
+    #[must_use]
+    #[inline]
+    pub fn drawn_position(&self) -> Vec2 {
+        self.snap(self.position)
     }
 
     /// The view less its shake: what a wrap, a clamp to the view or a
@@ -1366,17 +1420,19 @@ impl CameraState {
         }
     }
 
-    /// View-projection matrix for physical viewport size.
+    /// View-projection matrix for physical viewport size, from the
+    /// [`drawn_position`](Self::drawn_position).
     #[must_use]
     pub fn view_projection(&self, viewport_w: f32, viewport_h: f32) -> Mat4 {
         let zoom = self.zoom.max(f32::EPSILON);
+        let position = self.drawn_position();
         if self.rotation == 0.0 {
             let view_w = viewport_w / zoom;
             let view_h = viewport_h / zoom;
-            let left = self.position.x;
-            let right = self.position.x + view_w;
-            let top = self.position.y;
-            let bottom = self.position.y + view_h;
+            let left = position.x;
+            let right = position.x + view_w;
+            let top = position.y;
+            let bottom = position.y + view_h;
             // WebGPU NDC (right-handed, Z in [0, 1], Y-up): the same matrix the
             // deprecated `Mat4::orthographic_rh` produced.
             return orthographic(left, right, bottom, top, -1.0, 1.0);
@@ -1385,26 +1441,30 @@ impl CameraState {
         let ortho = orthographic(0.0, viewport_w, viewport_h, 0.0, -1.0, 1.0);
         let scale = Mat4::from_scale(Vec3::new(zoom, zoom, 1.0));
         let rotate = Mat4::from_rotation_z(-self.rotation);
-        let translate = Mat4::from_translation(Vec3::new(-self.position.x, -self.position.y, 0.0));
+        let translate = Mat4::from_translation(Vec3::new(-position.x, -position.y, 0.0));
         ortho * scale * rotate * translate
     }
 
-    /// Visible world AABB; rotation returns conservative bounding box.
+    /// Visible world AABB, from the
+    /// [`drawn_position`](Self::drawn_position); rotation returns
+    /// conservative bounding box.
     #[must_use]
     pub fn visible_world_aabb(&self, viewport_w: f32, viewport_h: f32) -> (Vec2, Vec2) {
         let view_size = viewport_size(viewport_w, viewport_h, self.zoom);
         let (offset_min, offset_max) = rotated_view_extents(view_size, self.rotation);
-        (self.position + offset_min, self.position + offset_max)
+        let position = self.drawn_position();
+        (position + offset_min, position + offset_max)
     }
 
     /// The world point drawn at `screen` (physical pixels from the window's
     /// top-left): the inverse of [`view_projection`](Self::view_projection),
-    /// rotation included. The viewport's size does not enter it, since the
-    /// camera is anchored at the top-left.
+    /// rotation included, so through the
+    /// [`drawn_position`](Self::drawn_position). The viewport's size does
+    /// not enter it, since the camera is anchored at the top-left.
     #[must_use]
     pub fn screen_to_world(&self, screen: Vec2) -> Vec2 {
         let zoom = self.zoom.max(f32::EPSILON);
-        self.position + rotate_vec(screen / zoom, self.rotation)
+        self.drawn_position() + rotate_vec(screen / zoom, self.rotation)
     }
 
     /// The screen point, in physical pixels from the window's top-left, at
@@ -1413,7 +1473,7 @@ impl CameraState {
     #[must_use]
     pub fn world_to_screen(&self, world: Vec2) -> Vec2 {
         let zoom = self.zoom.max(f32::EPSILON);
-        rotate_vec(world - self.position, -self.rotation) * zoom
+        rotate_vec(world - self.drawn_position(), -self.rotation) * zoom
     }
 }
 

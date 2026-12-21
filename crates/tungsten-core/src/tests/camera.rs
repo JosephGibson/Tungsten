@@ -278,6 +278,7 @@ fn the_unshaken_view_takes_the_shake_off() {
         zoom: 2.0,
         rotation: 0.25,
         shake: Vec2::new(5.0, -3.0),
+        pixel_snap: false,
     };
     let view = shaken.unshaken();
     assert_eq!(view.position, Vec2::new(100.0, 50.0));
@@ -509,6 +510,7 @@ fn orientation_ground_at_inverts_screen_at() {
         zoom: 2.0,
         rotation: 0.0,
         shake: Vec2::ZERO,
+        pixel_snap: false,
     };
     for ground in [
         Vec2::ZERO,
@@ -776,4 +778,192 @@ fn upstairs_the_view_floor_is_the_nearest_visible_focuss() {
         view_floor(&world, Vec2::new(100.0, 100.0)),
         Some((0, Vec2::ZERO))
     );
+}
+
+// Sexton's look: `render.pixel_snap`, the drawn top-left on whole screen
+// pixels.
+
+/// Whether `value`, a screen coordinate, is a whole number to within float
+/// rounding.
+fn whole(value: f32) -> bool {
+    (value - value.round()).abs() < 2e-3
+}
+
+/// The square scene's camera in Sexton's look plan: a fractional top-left
+/// at zoom 3, snapped or not.
+fn fractional(pixel_snap: bool) -> CameraState {
+    CameraState {
+        position: Vec2::new(-639.25, 1944.375),
+        zoom: 3.0,
+        pixel_snap,
+        ..CameraState::new()
+    }
+}
+
+#[test]
+fn pixel_snap_parses_off_by_default_and_on() {
+    assert!(!crate::config::RenderConfig::default().pixel_snap);
+    let parsed: crate::config::RenderConfig = serde_json::from_str("{}").unwrap();
+    assert!(!parsed.pixel_snap);
+    let parsed: crate::config::RenderConfig =
+        serde_json::from_str(r#"{ "pixel_snap": true }"#).unwrap();
+    assert!(parsed.pixel_snap);
+    assert!(!CameraState::new().pixel_snap);
+}
+
+#[test]
+fn pixel_snap_on_draws_from_whole_screen_pixels() {
+    let camera = fractional(true);
+    let drawn = camera.drawn_position();
+    assert!(whole(drawn.x * 3.0) && whole(drawn.y * 3.0), "{drawn}");
+    assert!((drawn - camera.position).abs().max_element() <= 0.5 / 3.0 + 1e-4);
+    // The follow's own position stays as written.
+    assert_eq!(camera.position, Vec2::new(-639.25, 1944.375));
+    // The matrix's translation is on the grid: the drawn top-left is the
+    // window's corner, and a snapped point lands on a whole pixel.
+    let (width, height) = (1280.0, 720.0);
+    let view_projection = camera.view_projection(width, height);
+    let screen_of = |point: Vec2| {
+        let ndc = view_projection.project_point3(point.extend(0.0));
+        Vec2::new(
+            f32::midpoint(ndc.x, 1.0) * width,
+            f32::midpoint(1.0, -ndc.y) * height,
+        )
+    };
+    let corner = screen_of(drawn);
+    assert!(corner.abs().max_element() < 1e-2, "{corner}");
+    for offset in [Vec2::new(100.1, 50.2), Vec2::new(321.7, 201.3)] {
+        let point = camera.position + offset;
+        let snapped = camera.snap(point);
+        assert!((snapped - point).abs().max_element() <= 0.5 / 3.0 + 1e-4);
+        let screen = screen_of(snapped);
+        assert!(
+            whole(screen.x) && whole(screen.y),
+            "{point} draws at {screen}"
+        );
+        let mapped = camera.world_to_screen(snapped);
+        assert!(whole(mapped.x) && whole(mapped.y), "{mapped}");
+        assert!((camera.screen_to_world(mapped) - snapped).length() < 1e-3);
+    }
+    let (min, max) = camera.visible_world_aabb(width, height);
+    assert_eq!(min, drawn);
+    assert_eq!(max, drawn + Vec2::new(width, height) / 3.0);
+}
+
+#[test]
+fn pixel_snap_off_is_todays_camera_bit_for_bit() {
+    let camera = fractional(false);
+    let point = Vec2::new(10.1, 20.2);
+    assert_eq!(camera.snap(point), point);
+    assert_eq!(camera.drawn_position(), camera.position);
+    let (width, height) = (1280.0, 720.0);
+    let expected = glam::camera::rh::proj::directx::orthographic(
+        -639.25,
+        -639.25 + width / 3.0,
+        1944.375 + height / 3.0,
+        1944.375,
+        -1.0,
+        1.0,
+    );
+    assert_eq!(camera.view_projection(width, height), expected);
+    let screen = Vec2::new(100.0, 50.0);
+    assert_eq!(
+        camera.screen_to_world(screen),
+        camera.position + screen / 3.0
+    );
+}
+
+#[test]
+fn pixel_snap_a_pixel_on_either_side_of_a_cells_drawn_edge_maps_into_the_cell_drawn_there() {
+    // A top-left 0.45 of a screen pixel past the grid on each axis, which
+    // the snap takes back: a mapping through the unrounded top-left would
+    // put the pixel just outside the edge inside it.
+    let camera = CameraState {
+        position: Vec2::new(10.15, 20.15),
+        zoom: 3.0,
+        pixel_snap: true,
+        ..CameraState::new()
+    };
+    let iso = Orientation::Isometric;
+    // Cell (20, 30) of 32 px cells: its diamond's top-left edge runs from
+    // its left vertex, ground (640, 992), to its top, ground (640, 960),
+    // both drawn where the snapped camera puts them.
+    let vertex = |ground: Vec2| camera.world_to_screen(camera.snap(iso.to_view(ground)));
+    let (left, top) = (
+        vertex(Vec2::new(640.0, 992.0)),
+        vertex(Vec2::new(640.0, 960.0)),
+    );
+    assert!(whole(left.x) && whole(left.y) && whole(top.x) && whole(top.y));
+    let middle = ((left + top) * 0.5).round();
+    let cell = |screen: Vec2| (iso.ground_at(&camera, screen) / 32.0).floor();
+    // The two pixel centres nearest the edge, half a pixel's step across
+    // it on either side: the one below it is the cell's, the one above
+    // its neighbour's across x 640.
+    assert_eq!(cell(middle + Vec2::new(-0.5, 0.5)), Vec2::new(20.0, 30.0));
+    assert_eq!(cell(middle + Vec2::new(0.5, -0.5)), Vec2::new(19.0, 30.0));
+    // Unsnapped, the mapping runs 0.45 of a pixel off the drawing.
+    let loose = CameraState {
+        pixel_snap: false,
+        ..camera
+    };
+    let unsnapped = (iso.ground_at(&loose, middle + Vec2::new(0.5, -0.5)) / 32.0).floor();
+    assert_eq!(unsnapped, Vec2::new(20.0, 30.0));
+}
+
+#[test]
+fn pixel_snap_survives_consecutive_follow_updates() {
+    let mut world = isometric_camera();
+    world.resource_mut::<CameraState>().pixel_snap = true;
+    let target = world.spawn_with((Transform::from_position(Vec2::new(1000.3, 500.7)),));
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(target));
+    for _ in 0..3 {
+        let camera = update(&mut world, WINDOW, DT).unwrap();
+        assert!(camera.pixel_snap);
+        assert!(world.resource::<CameraState>().pixel_snap);
+    }
+    // The follow writes its own unrounded corner.
+    let camera = *world.resource::<CameraState>();
+    let centre = Orientation::Isometric.to_view(Vec2::new(1000.3, 500.7));
+    assert_near(camera.position, centre - WINDOW * 0.5, 1e-3);
+    assert_ne!(camera.drawn_position(), camera.position);
+    // Off stays off.
+    world.resource_mut::<CameraState>().pixel_snap = false;
+    assert!(!update(&mut world, WINDOW, DT).unwrap().pixel_snap);
+}
+
+#[test]
+fn pixel_snap_quads_that_meet_still_meet_and_whole_sizes_keep_theirs() {
+    // Two 16 px cells side by side at zoom 1.1, 17.6 screen px each.
+    let camera = CameraState {
+        position: Vec2::new(0.37, 0.0),
+        zoom: 1.1,
+        pixel_snap: true,
+        ..CameraState::new()
+    };
+    for x in [3.3, 3.71, 4.05] {
+        let (a, a_size) = camera.snap_rect(Vec2::new(x, 0.0), Vec2::splat(16.0));
+        let (b, _) = camera.snap_rect(Vec2::new(x + 16.0, 0.0), Vec2::splat(16.0));
+        let (right, left) = (
+            camera.world_to_screen(a + a_size),
+            camera.world_to_screen(b),
+        );
+        assert!((right.x - left.x).abs() < 2e-3, "{right} and {left}");
+        assert!(whole(right.x) && whole(left.x));
+    }
+    // A frame of whole pixels keeps its size wherever it stands: a
+    // 192-texel frame at a third scale is 192 px at zoom 3.
+    let camera = fractional(true);
+    let frame = Vec2::new(192.0, 240.0) * (1.0 / 3.0);
+    for x in [0.1, 0.25, 0.5, 1.0 / 6.0, -0.5 / 3.0, 1234.567] {
+        let (_, size) = camera.snap_rect(Vec2::new(x, -x), frame);
+        let pixels = size * 3.0;
+        assert!(
+            (pixels - Vec2::new(192.0, 240.0)).abs().max_element() < 2e-3,
+            "{pixels}"
+        );
+    }
+    // Off, as given.
+    let off = fractional(false);
+    let quad = (Vec2::new(0.1, 0.2), Vec2::new(3.3, 4.4));
+    assert_eq!(off.snap_rect(quad.0, quad.1), quad);
 }

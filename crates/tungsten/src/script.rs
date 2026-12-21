@@ -981,6 +981,9 @@ impl ScriptRunner {
         let mut camera = CameraState::new();
         camera.zoom = zoom;
         camera.position = center - viewport / (2.0 * zoom);
+        // The game's whole-pixel drawing holds under a script's view too.
+        camera.pixel_snap =
+            (world.get_resource::<CameraState>()).is_some_and(|game| game.pixel_snap);
         Some(camera)
     }
 }
