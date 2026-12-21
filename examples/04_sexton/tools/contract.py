@@ -25,7 +25,7 @@ if name == 'sexton':
         want[f'sheets.sexton_walk_{f}'] = sheet([64, 64], 6, [32, 50])
         want[f'sheets.sexton_strike_{f}'] = sheet([112, 80], 5, [56, 68])
         want[f'animations.sexton_idle_{f}'] = clip(frames=4, duration=240, looping=True)
-        want[f'animations.sexton_walk_{f}'] = clip(frames=6, duration=90, looping=True)
+        want[f'animations.sexton_walk_{f}'] = clip(frames=6, duration=64, looping=True)
         want[f'animations.sexton_strike_{f}'] = clip(frames=5, durations=[60, 50, 50, 80, 110], looping=False)
         for c, n in [('idle', 4), ('walk', 6), ('strike', 5)]:
             plays[f'sexton_{c}_{f}'] = [f'sexton_{c}_{f}_{i}' for i in range(n)]

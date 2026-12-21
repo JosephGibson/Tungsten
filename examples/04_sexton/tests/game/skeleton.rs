@@ -226,7 +226,7 @@ fn wasd_walks_the_sexton_along_the_ground_diagonal() {
     let start_at = harness.world().resource::<Town>().start;
     assert_eq!(at(&harness), start_at, "a new run stands him on the start");
     // Up the screen is ground (-1, -1)/√2; right is (1, -1)/√2, at his
-    // 120 px/s.
+    // 168 px/s.
     for (action, along) in [
         ("move_up", Vec2::new(-1.0, -1.0)),
         ("move_right", Vec2::new(1.0, -1.0)),
@@ -238,8 +238,8 @@ fn wasd_walks_the_sexton_along_the_ground_diagonal() {
             "{action} walks along {along}: {moved}"
         );
         assert!(
-            (55.0..=62.0).contains(&moved.dot(along)),
-            "{action} walks half a second at 120 px/s: {moved}"
+            (77.0..=87.0).contains(&moved.dot(along)),
+            "{action} walks half a second at 168 px/s: {moved}"
         );
     }
     assert_eq!(room(&harness), None, "still in town");

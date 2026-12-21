@@ -80,7 +80,7 @@ fn a_wound_takes_what_its_site_gives() {
     start(&mut harness);
     harness.step(1);
     let whole = (stat(&harness, "move_speed"), stat(&harness, "max_stamina"));
-    assert_eq!(whole, (120.0, 10.0));
+    assert_eq!(whole, (168.0, 10.0));
 
     // Claws until a leg, an arm and a site with neither have each held a
     // wound; after each, what the wounded sites give and no more.

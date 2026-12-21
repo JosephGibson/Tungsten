@@ -18,8 +18,8 @@ family's palette (`house.palette('soot', 'brass', 'bone', 'flesh', 'rust',
 soot's first step and the shade under him `house.SHADE`.
 
 The clips (`tools/families/sexton.json` is the contract): `idle`, 4 frames of
-64 x 64 at 240 ms, looping; `walk`, 6 frames of 64 x 64 at 90 ms, looping,
-drawn for 120 px a second: the planted foot lands 8 px of ground ahead of
+64 x 64 at 240 ms, looping; `walk`, 6 frames of 64 x 64 at 64 ms, looping,
+drawn for 168 px a second: the planted foot lands 8 px of ground ahead of
 his ground point, stands 2.8 behind it a frame later and leaves the ground
 13.6 behind it on the third, 10.8 px of ground a frame, then the other foot;
 `strike`, 5 frames of 112 x 80 at 60, 50, 50, 80 and 110 ms, once: the saw
@@ -77,7 +77,7 @@ class Clip:
 
 CLIPS = {
     'idle': Clip((64, 64), (32, 50), 240, True, 4),
-    'walk': Clip((64, 64), (32, 50), 90, True, 6),
+    'walk': Clip((64, 64), (32, 50), 64, True, 6),
     'strike': Clip((112, 80), (56, 68), [60, 50, 50, 80, 110], False, 5),
 }
 
@@ -711,7 +711,7 @@ STRIDE = [
     (5.2, 1.6, -0.3),
 ]
 PLANTED = (8.0, -2.8, -13.6)
-STEP = 10.8  # ground px a frame at 120 px a second and 90 ms a frame
+STEP = 10.8  # ground px a frame: 168 px a second at 64 ms a frame is 10.75
 # His hips in the walk: lowered, carried a little behind his point and turned
 # with the stride, his heel struck and his toe high as it leaves, so a leg of
 # rig.human's length reaches the landing heel 8 px ahead and the leaving toe

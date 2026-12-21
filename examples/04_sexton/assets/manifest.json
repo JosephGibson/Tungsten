@@ -908,7 +908,7 @@
     },
     "sexton_walk_e": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -916,7 +916,7 @@
     },
     "sexton_walk_n": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -924,7 +924,7 @@
     },
     "sexton_walk_ne": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -932,7 +932,7 @@
     },
     "sexton_walk_nw": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -940,7 +940,7 @@
     },
     "sexton_walk_s": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -948,7 +948,7 @@
     },
     "sexton_walk_se": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -956,7 +956,7 @@
     },
     "sexton_walk_sw": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
@@ -964,7 +964,7 @@
     },
     "sexton_walk_w": {
       "expect": {
-        "duration": 90,
+        "duration": 64,
         "frames": 6,
         "looping": true
       },
