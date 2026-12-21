@@ -218,13 +218,13 @@
     },
     "engine_silent": {
       "anchor": [
-        48,
-        104
+        144,
+        312
       ],
       "expect": {
         "size": [
-          96,
-          128
+          288,
+          384
         ]
       },
       "filter": "nearest",
@@ -1630,8 +1630,8 @@
     },
     "engine_run": {
       "anchor": [
-        48,
-        104
+        144,
+        312
       ],
       "count": 4,
       "emissive_mask": {
@@ -1645,14 +1645,14 @@
         "anchor": true,
         "count": 4,
         "size": [
-          96,
-          128
+          288,
+          384
         ]
       },
       "filter": "nearest",
       "frame": [
-        96,
-        128
+        288,
+        384
       ],
       "normal_map": "sprites/engine_run_n.png",
       "path": "sprites/engine_run.png"
