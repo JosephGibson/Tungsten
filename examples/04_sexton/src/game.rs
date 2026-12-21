@@ -25,6 +25,7 @@ use crate::features::spiral::SpiralPlugin;
 use crate::features::stages::StagesPlugin;
 use crate::features::town::GameplayState;
 use crate::features::trip::{SITES_AT, TripPlugin};
+use crate::features::view::ViewPlugin;
 use crate::shell::{Difficulty, GameInfo, RunStart, ShellPlugin, boot};
 
 /// The game's manifest, relative to its folder.
@@ -63,6 +64,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(ParishPlugin);
     app.add_plugin(PeoplePlugin);
     app.add_plugin(SextonPlugin);
+    app.add_plugin(ViewPlugin);
     app.add_plugin(TripPlugin);
     app.register_generator(site::GENERATOR, site::Site);
     app.add_plugin(HarmPlugin);

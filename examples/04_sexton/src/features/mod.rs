@@ -19,3 +19,4 @@ pub mod spiral;
 pub mod stages;
 pub mod town;
 pub mod trip;
+pub mod view;
