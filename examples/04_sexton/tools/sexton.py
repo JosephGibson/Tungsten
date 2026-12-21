@@ -16,23 +16,31 @@ A pose moves him in three ways. His body moves whole with his hips (a drop,
 a shift and a lean), its upper part from the mantle up turns about his axis
 and lifts with a breath, which fades down the lower part; his legs, his
 arms and the arm on his back move by their joints, the legs by `rig.knee`
-from feet planted where the stride puts them. Each part keeps the map from
-where it stands back to where it was made, and `ink`'s grain and this
-builder's marks read a texel's point there, so a breath, a turn or a swing
-carries its grain and marks with it.
+from feet planted where the stride puts them; the arm on his back turns on
+its base against the strike's twist, so it keeps its facing's bearing.
+Each part keeps the map from where it stands back to where it was made,
+and `ink`'s grain and this builder's marks read a texel's point there, so a
+breath, a turn or a swing carries its grain and marks with it.
 
 He wears a grey habit split at the front, a stained leather apron with
 brass studs, a cincture, a brass stole ending in a medallion with the
 Choir's sign (`house.choir_sign`, which also lays the sign stitched across
 his cape's back), a red hood and a domed oxblood mantle edged in brass over
-a cape to his ankles trimmed in two lines of brass; an iron plate over the
-left half of his face with a cyan lens for its eye and a small one on the
-jaw; an iron left arm with a heavy four-fingered hand; his right arm flesh
-in a grey sleeve; a gunmetal arm from a housing between his shoulders,
-ending in a three-jawed grabber, its conduit over his left shoulder blade to
-the iron shoulder; iron boots; six lead seals stamped with a ring and a
-small bone skull. His iron is in gunmetal's steps, weathered: grime in
-patches, darker runs, scuffs worn bright. The shade lies under him.
+a cape to his ankles trimmed in two lines of brass, the habit kept under
+the mantle above its hem, so the iron shoulder dome alone breaks out of
+it; an iron plate over the left half of his face with a cyan lens for its
+eye and a small one on the jaw; an iron left arm with a heavy four-fingered
+hand; his right arm flesh in a grey sleeve; a gunmetal arm from a housing
+between his shoulders, hinged and rising over his right shoulder to a
+three-jawed grabber, its conduit over his left shoulder blade to the iron
+shoulder; iron boots; six lead seals stamped with a ring and a small bone
+skull. His iron limbs are in gunmetal's steps, iron low, the gunmetal
+between and steel high, so their bands, pistons, plates, hinges, caps,
+knuckles and rivets read at 1x; ink runs along whatever one of their parts
+stands in front of by `PROUD` or more, under `ink`'s own reach, though on
+no steel and round none of their rivets and studs, too small for it; they
+are weathered in their own greys: grime in patches, darker runs, scuffs
+worn bright. The shade lies under him.
 
 The clips (`tools/families/sexton.json` is the contract), each frame 64 x 80
 px with his ground point at (32, 66), the strike's 112 x 80 at (56, 68):
@@ -58,9 +66,15 @@ checks every frame: no opaque texel within two of its border, every drawn
 texel a colour of the family's palette, the lenses' colours on the lenses
 alone and the lenses showing in the facings that turn his face's left half
 to the viewer, each leg reaching its foot, the walk's prints where the
-stride puts them, his head level within three texels through the walk, and
-the strike's arc out to 34 px of ground within a texel; it writes nothing
-when one fails.
+stride puts them, his head level within three texels through the walk, the
+strike's arc out to 34 px of ground within a texel, the arm on his back
+bent on the frame in every pose and facing (its elbow 20 degrees or more
+off straight and off folded, its wrist two px or more off its upper arm's
+line), no texel of the habit above the mantle's hem, iron, gunmetal and
+steel on steps of their own, ink where his iron limbs' parts stand in
+front in every frame, and each working part of the iron arm and the boots
+drawn in its own steps in the facings that show it (`iron_problems`); it
+writes nothing when one fails.
 
     python3 -B tools/sexton.py            # write the game's assets/
     python3 -B tools/sexton.py --out DIR  # write DIR/assets/ instead
@@ -127,16 +141,28 @@ LOOKS = {
     'cloak': (OXBLOOD, 0.2, 3.4, 0.06, 1.4, 0.0, False),
     'trim': (BRASS, 1.4, 4.4, 0.05, 2.0, 0.6, False),
     'faceplate': (GUNMETAL, 2.4, 6.2, 0.03, 2.0, 1.0, False),
-    'gunmetal': (GUNMETAL, 1.5, 6.4, 0.07, 1.2, 0.9, False),
-    'steel': (GUNMETAL, 3.2, 7.4, 0.06, 2.5, 1.4, False),
-    'iron': (GUNMETAL, 0.8, 4.6, 0.04, 1.0, 0.5, False),
+    'rivet': (GUNMETAL, 3.2, 7.4, 0.06, 2.5, 1.4, False),
+    # The iron limbs' three greys, apart on gunmetal's ramp so each part
+    # reads at 1x: iron low, the gunmetal body between, steel high.
+    'iron': (GUNMETAL, 0.8, 2.4, 0.04, 1.0, 0.5, False),
+    'gunmetal': (GUNMETAL, 2.6, 5.4, 0.07, 1.2, 0.9, False),
+    'steel': (GUNMETAL, 5.6, 7.4, 0.06, 2.5, 1.4, False),
     'skull': (BONE, 1.4, 4.8, 0.07, 2.5, 0.0, False),
     'lens': (CYAN, 1.6, 4.0, 0.02, 1.0, 0.6, True),
     'lead': (SOOT, 3.4, 6.4, 0.05, 2.0, 0.5, False),
     'arc': (GUNMETAL, 6.0, 7.0, 0.0, 1.0, 0.0, False),
 }
 # The builder's marks: one step each, painted over a material.
-MARKS = {'stain': (RUST, 1), 'thread': (BRASS, 3), 'socket': (SOOT, 1)}
+MARKS = {'stain': (RUST, 1), 'thread': (BRASS, 3), 'socket': (SOOT, 1), 'seam': (SOOT, 0)}
+PROUD = 0.3  # how much nearer a limb's part stands than the texel it inks
+FLUSH = ('toe rivet', 'housing stud')  # parts too small to ink round: bright dots
+# The iron limbs' working parts the checks count, and the facings that turn
+# them to the viewer: the arm's outer side or front, the boots' fronts.
+ARM_PARTS = ('arm band', 'arm piston', 'arm rod', 'arm plate', 'elbow hinge', 'elbow cap', 'knuckle')
+ARM_SHOWN = ('se', 's', 'sw', 'w', 'nw')
+BOOT_PARTS = ('shin guard', 'ankle hinge', 'ankle cap', 'toe cap', 'toe rivet', 'boot plate', 'boot piston', 'boot rod',
+              'sole')
+BOOTS_SHOWN = ('e', 'se', 's', 'sw', 'w')
 
 
 def whole(x):
@@ -368,13 +394,16 @@ IRON_WRIST = (-7.0, 2.0, 18.4)
 IRON_HAND = plus(IRON_WRIST, times(unit(minus(IRON_WRIST, IRON_ELBOW)), 1.6))
 HOUSING = (1.9, -4.6, 34.0)  # the arm on his back
 BACK_SHOULDER = (2.6, -5.0, 35.8)
-BACK_ELBOW = (6.0, -5.6, 44.0)
-BACK_WRIST = (7.0, 1.4, 41.6)
+BACK_ELBOW = (5.0, -2.0, 43.5)
+BACK_WRIST = (9.0, 2.5, 41.5)
+BACK_DROOP = 1.6  # how far the grabber bends down off the forearm's line
 HEAD = (0.0, 0.5, 38.3)
 JAW = (0.0, 1.55, 36.0)
 HOOD = (0.0, -0.35, 38.9)
 SKULL = (3.15, math.sqrt(5.75 * 5.75 - 3.15 * 3.15) * KY + 1.05, 19.25)
 CAPE_TOP, CAPE_BOT = 32.0, 7.0
+HEM = 29.5  # the mantle's hem, in the upper body's frame
+TUCK = 0.4  # how far inside the mantle the habit is kept above its hem
 ZC = 20.3  # the medallion's height
 
 
@@ -670,18 +699,37 @@ def squash(q):
     return np.stack([q[:, 0], q[:, 1] / KY, q[:, 2]], -1)
 
 
+def facing_rigid(facing):
+    """His frame at rest turned to `facing`, in the model's terms."""
+    r, f = trace.facing_axes(facing)
+    return Rigid(((r[0], f[0], 0.0), (r[1], f[1], 0.0), (0.0, 0.0, 1.0)))
+
+
+def back_turn(pose):
+    """The arm on his back on its base, in the upper body's frame: carried
+    as his back is and turned against the strike's twist, so it keeps the
+    bearing it has in every other frame of its facing."""
+    return shift(pose.back).after(about(BACK_SHOULDER, turn_z(-pose.yaw)))
+
+
+def on_screen(p):
+    """A point in the model's terms on the frame: px right and down of the
+    ground origin."""
+    return ((p[0] - p[1]) / G, (p[0] + p[1]) / (2.0 * G) - p[2])
+
+
 class Figure:
     """One frame's model: his parts posed and turned to `facing`, each with
     the name of its map back to where it was made (`backs`)."""
 
     def __init__(self, facing, pose, lag):
-        r, f = trace.facing_axes(facing)
-        self.face = Rigid(((r[0], f[0], 0.0), (r[1], f[1], 0.0), (0.0, 0.0, 1.0)))
+        self.face = facing_rigid(facing)
         self.pose, self.lag = pose, lag
         self.body, self.lagged = Maps(self.face, pose), Maps(self.face, lag)
         self.model = sdf.Model()
-        self.keys, self.backs, self.seals = [], {}, {}
+        self.keys, self.backs, self.seals, self.labels = [], {}, {}, {}
         self.cape = self.mantle = self.arc = None
+        self.seams = 0
         self._p, self._got = None, {}
         self.backs['lower'] = self.body.low_back
         self.backs['upper'] = self.body.upper.back
@@ -708,10 +756,14 @@ class Figure:
         self.backs[key] = rigid.back
         return rigid
 
-    def part(self, material, distance, key, bound=None, group=None, blend=0.0):
+    def part(self, material, distance, key, bound=None, group=None, blend=0.0, label=None):
+        """A part; `label` names a part of his iron limbs, which `paint`
+        inks where it stands in front and the checks count."""
         index = len(self.keys)
         self.model.add(f'{material}{index}', distance, material, group=group, blend=blend, bound=bound)
         self.keys.append(key)
+        if label is not None:
+            self.labels[index] = label
         return index
 
     # Primitives at points already in the model's terms.
@@ -783,28 +835,30 @@ def build(fig):
         a, t, k = ANKLE[s], TOE[s], KNEE[s]
         f0 = plus(a, (0.0, -0.6, -0.9))
         fa = unit(minus(t, f0))
-        fig.cone('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 2.6))), sn(a), 1.2, 1.05, group=f'boot{s}', blend=0.6)
-        fig.cone('gunmetal', f'foot{s}', ft(f0), ft(t), 1.05, 0.75, group=f'boot{s}', blend=0.6)
-        fig.torus('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 3.0))), sn.turn(Z), 1.25, 0.32)
-        fig.box('gunmetal', f'shin{s}', sn(plus(a, (0.0, 1.0, 3.0))), (0.92, 0.24, 1.75), 0.18,
-                [sn.turn(row) for row in lay(minus(k, a), Y)])
-        fig.cylinder('iron', f'foot{s}', ft(minus(a, times(X, 1.25))), ft(plus(a, times(X, 1.25))), 0.7, 0.15)
+        fig.cone('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 2.6))), sn(a), 1.2, 1.05, group=f'boot{s}', blend=0.6,
+                 label='boot')
+        fig.cone('gunmetal', f'foot{s}', ft(f0), ft(t), 1.05, 0.75, group=f'boot{s}', blend=0.6, label='boot')
+        fig.torus('gunmetal', f'shin{s}', sn(plus(a, (0.0, 0.0, 3.0))), sn.turn(Z), 1.25, 0.32, label='boot cuff')
+        fig.box('gunmetal', f'shin{s}', sn(plus(a, (0.0, 1.0, 2.5))), (0.92, 0.24, 1.35), 0.18,
+                [sn.turn(row) for row in lay(minus(k, a), Y)], label='shin guard')
+        fig.cylinder('iron', f'foot{s}', ft(minus(a, times(X, 1.25))), ft(plus(a, times(X, 1.25))), 0.7, 0.15,
+                     label='ankle hinge')
         for side in (-1, 1):
             fig.cylinder('steel', f'foot{s}', ft(plus(a, times(X, side * 1.2))), ft(plus(a, times(X, side * 1.38))),
-                         0.45, 0.06)
+                         0.45, 0.06, label='ankle cap')
         rows = [ft.turn(row) for row in lay(fa, Z)]
         fig.box('gunmetal', f'foot{s}', ft(plus(minus(t, times(fa, 0.5)), (0.0, 0.0, 0.28))), (0.5, 1.02, 0.9), 0.3,
-                rows)
+                rows, label='toe cap')
         fig.box('gunmetal', f'foot{s}', ft(plus(minus(t, times(fa, 2.0)), (0.0, 0.0, 0.42))), (0.55, 1.06, 0.62),
-                0.28, rows)
-        fig.box('iron', f'foot{s}', ft(PRINT[s]), (0.17, 1.12, 2.7), 0.08, rows)
+                0.28, rows, label='boot plate')
+        fig.box('iron', f'foot{s}', ft(PRINT[s]), (0.17, 1.12, 2.7), 0.08, rows, label='sole')
         for top, foot_end in (((0.0, -1.3, 3.5), (0.0, -1.2, 0.5)), ((s * 1.35, 0.35, 4.9), (s * 1.3, 0.9, 0.9))):
             h0, h1 = sn(plus(a, top)), ft(plus(a, foot_end))
-            fig.capsule('gunmetal', f'shin{s}', h0, mix(h0, h1, 0.5), 0.33)
-            fig.capsule('steel', f'shin{s}', h0, h1, 0.19)
-        for side in (-0.55, 0.55):
+            fig.capsule('iron', f'foot{s}', h1, mix(h1, h0, 0.5), 0.33, label='boot piston')
+            fig.capsule('steel', f'shin{s}', h0, h1, 0.22, label='boot rod')
+        for side in (-0.62, 0.0, 0.62):
             fig.sphere('steel', f'foot{s}', ft(plus(plus(minus(t, times(fa, 0.55)), (0.0, 0.0, 0.82)),
-                                                     times(X, side))), 0.17)
+                                                     times(X, side))), 0.22, label='toe rivet')
 
     # -- the habit: the skirt, the torso and the flesh arm's sleeve --
     sheath_h = sheath(cloth.habit_legs, (2.35, 2.05))
@@ -818,13 +872,23 @@ def build(fig):
     lower_shape('habit', habit, group='habit', blend=1.2)
     torso = sdf.cone((0.0, -0.2, 23.0), (0.0, -0.3, 31.0), 4.6, 4.9)
     chest = sdf.cone((0.0, -0.3, 31.0), (0.0, -0.4, 33.6), 4.9, 3.6)
+
+    def tucked(p):
+        # Above the mantle's hem the habit is kept inside the mantle, so no
+        # grey breaks out of the oxblood there: the iron dome alone does.
+        q = fig.local(p, 'upper')
+        return np.minimum(mantle(squash(q)) * KY + TUCK, q[:, 2] - HEM)
     lower_shape('habit', lambda qs, q: torso(qs) * KY, group='habit', blend=1.2)
-    lower_shape('habit', lambda qs, q: chest(qs) * KY, group='habit', blend=1.2)
+    fig.part('habit', lambda p: np.maximum(chest(fig.local(p, 'lower_slim')) * KY, tucked(p)), 'lower',
+             group='habit', blend=1.2)
     ru, rf = pose.arm
     swung = about(SHOULDER, ru)
     arm_up = fig.segment('arm_up', up.after(swung))
     arm_fore = fig.segment('arm_fore', up.after(Rigid(rf, minus(swung(ELBOW), apply(rf, ELBOW)))))
-    fig.cone('habit', 'arm_up', arm_up(SHOULDER), arm_up(ELBOW), 1.95, 1.55, group='habit', blend=0.9)
+    a, b = arm_up(SHOULDER), arm_up(ELBOW)
+    sleeve = sdf.cone(a, b, 1.95, 1.55)
+    fig.part('habit', lambda p: np.maximum(sleeve(p), tucked(p)), 'arm_up',
+             bound=(mix(a, b, 0.5), size(minus(b, a)) / 2 + 1.95), group='habit', blend=0.9)
     fig.torus('habit', 'arm_up', arm_up(ELBOW), minus(arm_up(ELBOW), arm_up(SHOULDER)), 1.45, 0.55)
     fig.cone('flesh', 'arm_fore', arm_fore(ELBOW), arm_fore(WRIST), 0.98, 0.7, group='arm', blend=0.4)
     hand = plus(WRIST, times(unit(minus(WRIST, ELBOW)), 1.2))
@@ -862,9 +926,9 @@ def build(fig):
     # -- the face plate, its rivets and its lenses --
     upper_shape('faceplate', graft, (HEAD, 5.0))
     for u0, z0 in ((-0.35, 40.7), (-1.9, 40.6), (-2.55, 38.4), (-2.2, 36.9), (-0.4, 36.7)):
-        fig.sphere('steel', 'upper', up((u0, on_plate(u0, z0), z0)), 0.24)
+        fig.sphere('rivet', 'upper', up((u0, on_plate(u0, z0), z0)), 0.24)
     eye = (-1.15, on_plate(-1.15, 38.75) + 0.05, 38.75)
-    fig.torus('steel', 'upper', up(eye), up.turn(Y), 0.8, 0.22)
+    fig.torus('rivet', 'upper', up(eye), up.turn(Y), 0.8, 0.22)
     fig.sphere('lens', 'upper', up(eye), 0.64)
     fig.sphere('lens', 'upper', up((-1.45, 3.15, 36.3)), 0.26)
 
@@ -961,40 +1025,43 @@ def iron_arm(fig, up):
     U, F = ua_seg, fa_seg
     ua = unit(minus(elb, up0))
     nx = times(X, -1.0)
-    fig.sphere('gunmetal', 'iron_up', U(shl), 1.95)
-    fig.torus('iron', 'iron_up', U(up0), U.turn(ua), 1.32, 0.26)
-    fig.cone('gunmetal', 'iron_up', U(up0), U(elb), 1.25, 1.1)
+    fig.sphere('gunmetal', 'iron_up', U(shl), 1.95, label='shoulder dome')
+    fig.torus('iron', 'iron_up', U(up0), U.turn(ua), 1.32, 0.26, label='arm band')
+    fig.cone('gunmetal', 'iron_up', U(up0), U(elb), 1.25, 1.1, label='upper arm')
     fig.box('gunmetal', 'iron_up', U(minus(mix(up0, elb, 0.5), times(X, 1.05))), (0.26, 0.95, 2.2), 0.2,
-            [U.turn(row) for row in lay(ua, nx)])
+            [U.turn(row) for row in lay(ua, nx)], label='arm plate')
     for dv in (1.55, -1.55):
         a = plus(up0, (-0.3, dv, -0.4))
         b = plus(elb, (-0.3, dv * 0.9, 1.0))
-        fig.capsule('iron', 'iron_up', U(a), U(mix(a, b, 0.55)), 0.34)
-        fig.capsule('steel', 'iron_up', U(a), U(b), 0.19)
-    fig.cylinder('gunmetal', 'iron_up', U(minus(elb, times(X, 1.35))), U(plus(elb, times(X, 1.35))), 1.3, 0.2)
+        fig.capsule('iron', 'iron_up', U(a), U(mix(a, b, 0.55)), 0.34, label='arm piston')
+        fig.capsule('steel', 'iron_up', U(a), U(b), 0.23, label='arm rod')
+    fig.cylinder('gunmetal', 'iron_up', U(minus(elb, times(X, 1.35))), U(plus(elb, times(X, 1.35))), 1.3, 0.2,
+                 label='elbow hinge')
     for s in (-1, 1):
-        fig.cylinder('steel', 'iron_up', U(plus(elb, times(X, s * 1.3))), U(plus(elb, times(X, s * 1.5))), 0.65, 0.08)
+        fig.cylinder('steel', 'iron_up', U(plus(elb, times(X, s * 1.3))), U(plus(elb, times(X, s * 1.5))), 0.65, 0.08,
+                     label='elbow cap')
     fa = unit(minus(wri, elb))
-    fig.cone('gunmetal', 'iron_fore', F(elb), F(wri), 1.12, 0.92)
+    fig.cone('gunmetal', 'iron_fore', F(elb), F(wri), 1.12, 0.92, label='forearm')
     fig.box('gunmetal', 'iron_fore', F(minus(mix(elb, wri, 0.5), times(X, 0.95))), (0.24, 0.8, 1.9), 0.2,
-            [F.turn(row) for row in lay(fa, nx)])
+            [F.turn(row) for row in lay(fa, nx)], label='arm plate')
     for s in (0.3, 0.92):
-        fig.torus('iron', 'iron_fore', F(mix(elb, wri, s)), F.turn(fa), 1.1 - 0.15 * s, 0.2)
-    fig.sphere('iron', 'iron_fore', F(wri), 0.95)
+        fig.torus('iron', 'iron_fore', F(mix(elb, wri, s)), F.turn(fa), 1.1 - 0.15 * s, 0.2, label='arm band')
+    fig.sphere('iron', 'iron_fore', F(wri), 0.95, label='wrist')
     w_ = unit(cross(fa, X))
     hand = plus(wri, times(fa, 1.6))
-    fig.box('gunmetal', 'iron_fore', F(hand), (0.55, 1.25, 1.05), 0.32, [F.turn(row) for row in (X, w_, fa)])
+    fig.box('gunmetal', 'iron_fore', F(hand), (0.55, 1.25, 1.05), 0.32, [F.turn(row) for row in (X, w_, fa)],
+            label='hand')
     for s in (-0.95, -0.32, 0.32, 0.95):
         k0 = plus(plus(hand, times(fa, 1.05)), times(w_, s))
         k1 = plus(plus(plus(k0, times(fa, 1.35)), times(X, 0.2)), times(w_, s * 0.25))
         k2 = plus(plus(k1, times(fa, 0.8)), times(X, 0.85))
-        fig.sphere('steel', 'iron_fore', F(k0), 0.4)
-        fig.capsule('gunmetal', 'iron_fore', F(k0), F(k1), 0.36)
-        fig.sphere('steel', 'iron_fore', F(k1), 0.36)
-        fig.capsule('gunmetal', 'iron_fore', F(k1), F(k2), 0.31)
+        fig.sphere('steel', 'iron_fore', F(k0), 0.5, label='knuckle')
+        fig.capsule('gunmetal', 'iron_fore', F(k0), F(k1), 0.36, label='hand')
+        fig.sphere('steel', 'iron_fore', F(k1), 0.45, label='knuckle')
+        fig.capsule('gunmetal', 'iron_fore', F(k1), F(k2), 0.31, label='hand')
     t0 = plus(minus(hand, times(w_, 1.2)), times(fa, 0.25))
     t1 = plus(plus(minus(t0, times(w_, 0.6)), times(fa, 1.1)), times(X, 0.45))
-    fig.capsule('gunmetal', 'iron_fore', F(t0), F(t1), 0.36)
+    fig.capsule('gunmetal', 'iron_fore', F(t0), F(t1), 0.36, label='hand')
 
 
 def back_arm(fig, up):
@@ -1002,41 +1069,44 @@ def back_arm(fig, up):
     steel caps, two pistons, plates, a turning wrist and a three-jawed
     grabber; its conduit over his left shoulder blade to the iron shoulder."""
     pose = fig.pose
-    B = fig.segment('back', up.after(shift(pose.back)))
+    H = fig.segment('back', up.after(shift(pose.back)))
+    B = fig.segment('back_arm', up.after(back_turn(pose)))
     hs, sh, el, wr = HOUSING, BACK_SHOULDER, BACK_ELBOW, BACK_WRIST
-    fig.box('gunmetal', 'back', B(hs), (1.5, 0.9, 1.4), 0.4, [B.turn(a) for a in (X, Y, Z)])
+    fig.box('gunmetal', 'back', H(hs), (1.5, 0.9, 1.4), 0.4, [H.turn(a) for a in (X, Y, Z)], label='housing')
     for du, dz in ((-0.95, 0.85), (0.95, 0.85), (-0.95, -0.85), (0.95, -0.85)):
-        fig.sphere('steel', 'back', B(plus(hs, (du, -0.92, dz))), 0.2)
+        fig.sphere('steel', 'back', H(plus(hs, (du, -0.92, dz))), 0.2, label='housing stud')
     hinge = unit(cross(minus(el, sh), minus(wr, el)))
     ub, fb = unit(minus(el, sh)), unit(minus(wr, el))
     for j, r in ((sh, 1.3), (el, 1.25)):
-        fig.cylinder('gunmetal', 'back', B(minus(j, hinge)), B(plus(j, hinge)), r, 0.18)
+        fig.cylinder('gunmetal', 'back_arm', B(minus(j, hinge)), B(plus(j, hinge)), r, 0.18, label='back hinge')
         for s in (-1, 1):
-            fig.cylinder('steel', 'back', B(plus(j, times(hinge, s * 0.95))), B(plus(j, times(hinge, s * 1.18))),
-                         0.62, 0.06)
-    points = [B(plus(hs, (-1.5, -0.3, 0.2))), B((-2.6, -4.9, 33.6)), B((-4.9, -4.0, 32.6)),
+            fig.cylinder('steel', 'back_arm', B(plus(j, times(hinge, s * 0.95))), B(plus(j, times(hinge, s * 1.18))),
+                         0.62, 0.06, label='back cap')
+    points = [H(plus(hs, (-1.5, -0.3, 0.2))), H((-2.6, -4.9, 33.6)), H((-4.9, -4.0, 32.6)),
               up(plus(IRON, (0.6, -1.5, 0.3)))]
     for a, b in zip(points[:-1], points[1:]):
-        fig.capsule('gunmetal', 'back', a, b, 0.42, group='conduit', blend=0.2)
+        fig.capsule('gunmetal', 'back', a, b, 0.42, group='conduit', blend=0.2, label='conduit')
     for c in points[1:-1]:
-        fig.sphere('iron', 'back', c, 0.55)
-    fig.cone('gunmetal', 'back', B(sh), B(el), 1.08, 0.9)
-    fig.box('gunmetal', 'back', B(plus(mix(sh, el, 0.5), times(X, 0.95))), (0.24, 0.95, 3.0), 0.2,
-            [B.turn(row) for row in lay(ub, X)])
+        fig.sphere('iron', 'back', c, 0.55, label='conduit clamp')
+    fig.cone('gunmetal', 'back_arm', B(sh), B(el), 1.08, 0.9, label='back arm')
+    fig.box('gunmetal', 'back_arm', B(plus(mix(sh, el, 0.5), times(X, 0.95))), (0.24, 0.95, 3.0), 0.2,
+            [B.turn(row) for row in lay(ub, X)], label='back plate')
     side = unit(cross(ub, hinge))
     for s in (1, -1):
         a = plus(plus(plus(sh, times(hinge, s * 1.05)), times(side, 0.5)), times(ub, 0.9))
         b = minus(plus(plus(el, times(hinge, s * 1.05)), times(side, 0.5)), times(ub, 1.2))
-        fig.capsule('iron', 'back', B(a), B(mix(a, b, 0.55)), 0.27)
-        fig.capsule('steel', 'back', B(a), B(b), 0.15)
-    fig.cone('gunmetal', 'back', B(el), B(wr), 0.9, 0.74)
-    fig.box('gunmetal', 'back', B(plus(mix(el, wr, 0.5), (0.0, 0.0, 0.6))), (0.7, 0.2, 2.2), 0.18,
-            [B.turn(row) for row in lay(fb, hinge)])
-    fig.torus('iron', 'back', B(mix(el, wr, 0.3)), B.turn(fb), 0.78, 0.18)
-    gax = unit(plus(fb, (0.0, 0.0, -0.8)))
-    fig.cylinder('iron', 'back', B(minus(wr, times(fb, 0.5))), B(plus(wr, times(gax, 0.9))), 0.9, 0.15)
+        fig.capsule('iron', 'back_arm', B(a), B(mix(a, b, 0.55)), 0.27, label='back piston')
+        fig.capsule('steel', 'back_arm', B(a), B(b), 0.15, label='back rod')
+    fig.cone('gunmetal', 'back_arm', B(el), B(wr), 0.9, 0.74, label='back arm')
+    fig.box('gunmetal', 'back_arm', B(plus(mix(el, wr, 0.5), (0.0, 0.0, 0.6))), (0.7, 0.2, 2.2), 0.18,
+            [B.turn(row) for row in lay(fb, hinge)], label='back plate')
+    fig.torus('iron', 'back_arm', B(mix(el, wr, 0.3)), B.turn(fb), 0.78, 0.18, label='back band')
+    gax = unit(plus(fb, (0.0, 0.0, -BACK_DROOP)))
+    fig.cylinder('iron', 'back_arm', B(minus(wr, times(fb, 0.5))), B(plus(wr, times(gax, 0.9))), 0.9, 0.15,
+                 label='back wrist')
     hub = plus(wr, times(gax, 1.35))
-    fig.cylinder('gunmetal', 'back', B(plus(wr, times(gax, 0.85))), B(plus(hub, times(gax, 0.25))), 1.3, 0.2)
+    fig.cylinder('gunmetal', 'back_arm', B(plus(wr, times(gax, 0.85))), B(plus(hub, times(gax, 0.25))), 1.3, 0.2,
+                 label='grabber hub')
     e1 = unit(cross(gax, hinge))
     e2 = cross(gax, e1)
     for th in (0.35, 0.35 + 2.094, 0.35 + 4.189):
@@ -1044,9 +1114,9 @@ def back_arm(fig, up):
         b0 = plus(plus(hub, times(gax, 0.25)), times(rd, 0.9))
         k1 = plus(plus(b0, times(gax, 1.7)), times(rd, 0.8))
         t1 = minus(plus(k1, times(gax, 1.4)), times(rd, 1.1 + pose.jaws))
-        fig.cone('gunmetal', 'back', B(b0), B(k1), 0.47, 0.39, group='jaws', blend=0.1)
-        fig.cone('steel', 'back', B(k1), B(t1), 0.39, 0.16, group='jaws', blend=0.1)
-        fig.sphere('iron', 'back', B(k1), 0.46)
+        fig.cone('gunmetal', 'back_arm', B(b0), B(k1), 0.47, 0.39, group='jaws', blend=0.1, label='jaw')
+        fig.cone('steel', 'back_arm', B(k1), B(t1), 0.39, 0.16, group='jaws', blend=0.1, label='jaw tip')
+        fig.sphere('iron', 'back_arm', B(k1), 0.46, label='jaw knuckle')
 
 
 # ---- his cloth and his head, in his frame at rest ----
@@ -1164,8 +1234,8 @@ def mantle(qs, grow=0.0):
     c9, s9 = turns(c, s, 9)
     low = sdf.clamp((33.0 - z) / 3.5)
     rx = 7.0 + grow + 0.16 * (s9 * C04 + c9 * S04) * low
-    a, b, h = u / rx, dv / rx, (z - 29.5) / (6.8 + grow)
-    return np.maximum((np.sqrt(a * a + b * b + h * h) - 1.0) * 6.8, 29.5 - z)
+    a, b, h = u / rx, dv / rx, (z - HEM) / (6.8 + grow)
+    return np.maximum((np.sqrt(a * a + b * b + h * h) - 1.0) * 6.8, HEM - z)
 
 
 def hood_shell(q, outer_radii):
@@ -1330,7 +1400,7 @@ def paint(fig, frame, names):
         d[cape & (z < 13.0) & (ink.fbm(q, 1.2, 53) > 0.6)] -= 0.7
     if fig.mantle is not None:
         painted[hit & (part == fig.mantle) & (z > 30.55) & (z < 30.8)] = 'thread'
-    metal = hit & np.isin(names, ('gunmetal', 'steel', 'iron', 'faceplate'))
+    metal = hit & np.isin(names, ('gunmetal', 'steel', 'iron', 'faceplate', 'rivet'))
     if metal.any():
         grime = ink.fbm(q, 0.55, 81)
         d[metal & (grime > 0.57)] -= 0.65
@@ -1364,7 +1434,33 @@ def paint(fig, frame, names):
         t = sdf.clamp((bearing(u, v) - end) / (start - end))
         d[on & (t > 0.45)] -= 0.7
         d[on & (t <= 0.45)] += 0.3
+    seam = proud_edges(fig, frame) & ~np.isin(names, ('lens', 'steel'))
+    painted[seam] = 'seam'
+    fig.seams = int(np.count_nonzero(seam))
     return d, painted
+
+
+def neighbour(a, dy, dx, fill):
+    """`a` read at each texel's neighbour (dy, dx) away, `fill` past the edge."""
+    height, width = a.shape[:2]
+    out = np.full_like(a, fill)
+    out[max(0, -dy):min(height, height - dy), max(0, -dx):min(width, width - dx)] = \
+        a[max(0, dy):min(height, height + dy), max(0, dx):min(width, width + dx)]
+    return out
+
+
+def proud_edges(fig, frame):
+    """The texels a part of his iron limbs stands in front of, by `PROUD`
+    units or more, on another part: `ink`'s line where one part stands in
+    front of another, for the limbs' bands, pistons, plates, caps and
+    knuckles, which stand too little proud for `ink`'s own."""
+    limb = np.isin(frame.part, sorted(i for i, label in fig.labels.items() if label not in FLUSH))
+    edges = np.zeros(frame.hit.shape, bool)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        nearer = neighbour(frame.depth, dy, dx, np.inf) < frame.depth - PROUD
+        other = neighbour(frame.part, dy, dx, -1)
+        edges |= frame.hit & neighbour(limb, dy, dx, False) & (other != frame.part) & nearer
+    return edges
 
 
 def draw(job):
@@ -1377,13 +1473,45 @@ def draw(job):
     frame.model_point = frame.point
     frame.point = fig.texture(frame)
     image, normal, glow = ink.ink(frame, MATERIALS, OUTLINE, paint=lambda f, n: paint(fig, f, n))
-    notes = {'arc': None}
+    notes = {'arc': None, 'habit': habit_over_hem(fig, frame), 'parts': part_texels(fig, frame, image),
+             'seams': fig.seams}
     if fig.arc is not None:
         on = frame.hit & (frame.part == fig.arc)
         if on.any():
             p = frame.model_point[on]
             notes['arc'] = float(np.sqrt(p[:, 0] * p[:, 0] + p[:, 1] * p[:, 1]).max())
     return shade_under(image, clip), normal, glow, notes
+
+
+def part_texels(fig, frame, image):
+    """How many texels each labelled part of his iron limbs draws in its own
+    material's steps: its ink, creases and any other part's steps left out."""
+    code = (image[..., 0].astype(np.int64) * 65536 + image[..., 1].astype(np.int64) * 256
+            + image[..., 2].astype(np.int64))
+    own = {}
+    counts = {}
+    for index, label in sorted(fig.labels.items()):
+        name = frame.materials[index]
+        if name not in own:
+            m = MATERIALS[name]
+            steps = [colour.rgba(c) for c in m.ramp[m.lo:m.hi + 1]]
+            own[name] = np.isin(code, [r * 65536 + g * 256 + b for r, g, b, _ in steps])
+        on = frame.hit & (frame.part == index) & own[name]
+        counts[label] = counts.get(label, 0) + int(np.count_nonzero(on))
+    return counts
+
+
+def habit_over_hem(fig, frame):
+    """How many texels of the grey habit, its sleeve's included, show above
+    the mantle's hem in his upper body's frame: there the oxblood mantle
+    covers it, so each is grey breaking out of the mantle."""
+    names = np.array(list(frame.materials) + [''], dtype=object)[
+        np.where(frame.part >= 0, frame.part, len(frame.materials))]
+    habit = frame.hit & (names == 'habit')
+    if not habit.any():
+        return 0
+    q = fig.body.upper.back(frame.model_point[habit])
+    return int(np.count_nonzero(q[:, 2] > HEM + 0.05))
 
 
 def shade_under(image, clip):
@@ -1442,6 +1570,28 @@ def pose_problems():
         heads.append(upper_rigid(pose)(HEAD)[2])
     if max(heads) - min(heads) > 1.0 + 1e-9:
         wrong.append(f'walk: the head rises and falls {max(heads) - min(heads):.2f} px, past three texels')
+    return wrong + back_arm_problems()
+
+
+def back_arm_problems():
+    """The arm on his back read on the frame in every pose and facing: its
+    elbow bent at least 20 degrees off straight and off folded flat, its
+    wrist two px or more off the upper arm's line, so it never folds end-on
+    into one straight bar."""
+    wrong = []
+    for clip_name, poses in POSES.items():
+        for k, (pose, _) in enumerate(poses):
+            for facing in FACINGS:
+                arm = Maps(facing_rigid(facing), pose).upper.after(back_turn(pose))
+                (sx, sy), (ex, ey), (wx, wy) = (on_screen(arm(p)) for p in (BACK_SHOULDER, BACK_ELBOW, BACK_WRIST))
+                ax, ay, bx, by = ex - sx, ey - sy, wx - ex, wy - ey
+                la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+                bend = math.degrees(math.acos(max(-1.0, min(1.0, -(ax * bx + ay * by) / (la * lb)))))
+                t = max(0.0, min(1.0, ((wx - sx) * ax + (wy - sy) * ay) / (la * la)))
+                off = math.hypot(wx - sx - ax * t, wy - sy - ay * t)
+                if not 20.0 <= bend <= 160.0 or off < 2.0:
+                    wrong.append(f'{clip_name}_{facing} frame {k}: the arm on his back bends {bend:.0f} degrees '
+                                 f'on the frame, its wrist {off:.1f} px off its upper arm\'s line')
     return wrong
 
 
@@ -1478,10 +1628,47 @@ def problems(drawn):
             wrong.append(f'{where}: its arc reaches {notes["arc"] / G:.2f} px of ground, not 34')
         if clip_name == 'strike' and k in (1, 2) and notes['arc'] is None:
             wrong.append(f'{where}: no arc drawn')
+        if notes['habit']:
+            wrong.append(f'{where}: {notes["habit"]} texels of the habit show above the mantle\'s hem')
     for (clip_name, facing), shown in showing.items():
         if facing in ('s', 'sw', 'w') and not all(shown):
             wrong.append(f'{clip_name}_{facing}: the lenses do not show in frames '
                          f'{[k for k, on in enumerate(shown) if not on]}')
+    return wrong + iron_problems(drawn)
+
+
+def iron_problems(drawn):
+    """His iron limbs at 1x: iron, gunmetal and steel on steps of their own,
+    low to high; ink in every frame where their parts stand in front; and each
+    working part drawn in its own steps, two texels or more: the arm's in
+    every idle frame and in a frame of the walk and of the strike, in each
+    facing that shows its outer side or front, the boots' in a frame of some
+    clip in each facing that shows their fronts."""
+    wrong = []
+    iron, body, steel = (MATERIALS[name] for name in ('iron', 'gunmetal', 'steel'))
+    if not (iron.hi < body.lo and body.hi < steel.lo):
+        wrong.append(f'iron {iron.lo}-{iron.hi}, gunmetal {body.lo}-{body.hi} and steel {steel.lo}-{steel.hi} '
+                     f'share steps of the ramp')
+    parts = {}
+    for (clip_name, k, facing), (_, _, _, notes) in drawn.items():
+        parts.setdefault((clip_name, facing), []).append(notes['parts'])
+        if not notes['seams']:
+            wrong.append(f'{clip_name}_{facing} frame {k}: no ink where his iron limbs\' parts stand in front')
+    for facing in ARM_SHOWN:
+        for clip_name in CLIPS:
+            frames = parts.get((clip_name, facing), [])
+            for label in ARM_PARTS:
+                counts = [f.get(label, 0) for f in frames]
+                shown, where = (min(counts), 'in a frame') if clip_name == 'idle' else (max(counts), 'at most')
+                if frames and shown < 2:
+                    wrong.append(f'{clip_name}_{facing}: the iron arm\'s {label} draws {shown} texels in its own '
+                                 f'steps {where}')
+    for facing in BOOTS_SHOWN:
+        frames = [f for clip_name in CLIPS for f in parts.get((clip_name, facing), [])]
+        for label in BOOT_PARTS:
+            shown = max(f.get(label, 0) for f in frames) if frames else 2
+            if shown < 2:
+                wrong.append(f'{facing}: the boots\' {label} draws {shown} texels in its own steps at most')
     return wrong
 
 

@@ -34,10 +34,11 @@ fire, with its handle and hinges; over the barrel a rank of five brass choir
 pipes of uneven height, the middle one tallest, each mouth low on its front
 and shaped as parted lips round a dark slot; on the step toward the rows a
 cold pool of spilt tallow, and a smaller one on the step below. Soot
-streaks down the iron from the lid's rim and down the pipes from their
-mouths, rust runs along the barrel's seams and under its rivets, and
-verdigris sits under the pipes' joints. The shade lies on the ground under
-it.
+streaks down the iron from the lid's rim, and from each pipe's mouth in
+soot's own greys, a smudge under its lips and two runs down its front, over
+the manifold and the ring and out onto the lid; rust runs along the
+barrel's seams and under its rivets, and verdigris sits under the pipes'
+joints. The shade lies on the ground under it.
 
 Every number is elementwise float64 arithmetic on arrays and Python scalars,
 a sine on an array a polynomial (`wave`) and an angle there another
@@ -46,11 +47,14 @@ a sine on an array a polynomial (`wave`) and an angle there another
 lies within two of its border; that every drawn texel is a colour of the
 family's palette, the shade aside opaque; that amber's upper three steps
 stand in each running frame's firelight alone, which they fill, and no
-amber at all in the still; that each running frame breathes vapour from
-every pipe, its pattern climbing a whole number of texels a frame so the
-loop runs on; and that the still is the rest frame's drawing, colour and
-normal, wherever neither firelight nor vapour falls. It writes nothing when
-one fails.
+amber at all in the still; that the running frames' firelight holds each
+of the three, and that each frame's is not its neighbour's, a fifth of it
+or more moved a step; that each running frame breathes vapour from every
+pipe, its pattern climbing a whole number of texels a frame so the loop
+runs on; that soot is drawn under every pipe's mouth, on the pipe and in
+front of it, in every image; and that the still is the rest frame's
+drawing, colour and normal, wherever neither firelight nor vapour falls. It
+writes nothing when one fails.
 
     python3 -B tools/engine.py            # write the game's assets/
     python3 -B tools/engine.py --out DIR  # write DIR/assets/ instead
@@ -110,7 +114,12 @@ LOOKS = {
 # The fire stopped: the gaps, the grate and the lips dark.
 COLD = (SOOT, 0.0, 1.0, 0.0, 1.0, 0.0, False)
 # The builder's marks: one step each, painted over a material.
-MARKS = {'rust': (RUST, 1), 'verdigris': (VERDIGRIS, 1), 'lash': (BONE, 1), 'lip_shadow': (BRASS, 0)}
+MARKS = {'rust': (RUST, 1), 'verdigris': (VERDIGRIS, 1), 'lash': (BONE, 1), 'lip_shadow': (BRASS, 0),
+         'soot': (SOOT, 1), 'soot_thin': (SOOT, 2)}
+SOOTS = ('soot', 'soot_thin')
+# Each running frame's firelight moved up or down its steps, over a noise
+# that moves on each frame, so it flickers through amber's upper three.
+FLICKER = (0.0, -0.4, 0.3, -0.15)
 
 
 def whole(x):
@@ -579,8 +588,8 @@ def mask_marks(q):
 
 
 def pipe_marks(q, k, top):
-    """Pipe `k`'s marks, (shift, mark): a light tarnish, soot streaked
-    down from its mouth, verdigris under its top's joint."""
+    """Pipe `k`'s marks, (shift, mark): a light tarnish, darker under its
+    mouth, verdigris under its top's joint."""
     foot = pipe_foot(k)
     rel = q - point(foot)
     lateral = sdf.along(rel, ALONG)
@@ -600,12 +609,52 @@ def pipe_marks(q, k, top):
     return shift, mark
 
 
-def paint(frame, names, f, cold):
+SOOT_SEED = 71
+UNDER_PIPES = ('manifold', 'ring', 'lid')  # what lies under the pipes' mouths
+MANIFOLD_R = 9.5  # the manifold's radius, where the lid shows past it
+
+
+def soot_runs(k):
+    """Pipe `k`'s runs of soot, each (its middle across the mouth, half its
+    width, how far it runs out over the lid past the manifold): a long one
+    and a short one, from hashes."""
+    return [((hashed(k, 40 + i) - 0.5) * 1.3 * MOUTH_HALF, 0.24 + 0.14 * hashed(k, 50 + i),
+             4.0 + 3.5 * hashed(k, 60 + i) if i == 0 else 1.0 + 2.0 * hashed(k, 60 + i)) for i in range(2)]
+
+
+def soot_streak(q, k, own):
+    """Pipe `k`'s soot at points `q`, 'soot', 'soot_thin' or '' each, `own`
+    where a point is on the pipe: a smudge under its mouth's lower lip, and
+    its runs from there down the pipe's front, over the manifold and the ring
+    in front of it and out over the lid, wavering, narrowing and thinning to
+    their ends."""
+    foot = pipe_foot(k)
+    rel = q - point(foot)
+    lateral = sdf.along(rel, ALONG)
+    ahead = sdf.along(rel, FRONT)
+    start = foot[2] + mouth_height(k) - 1.5
+    beyond = np.where(own, -1.0, radial(q) - MANIFOLD_R)
+    waver = 0.3 * (ink.noise(q * DOWN_RUN, 0.8, SOOT_SEED + k) - 0.5)
+    mark = np.full(len(q), '', dtype=object)
+    mark[own & (q[:, 2] < start) & (q[:, 2] > start - 1.4) & (ahead > 0.0)
+         & (np.abs(lateral) < MOUTH_HALF * 0.8)] = 'soot_thin'
+    for middle, half, reach in soot_runs(k):
+        t = sdf.clamp(beyond / reach)
+        run = ((np.abs(lateral + waver - middle) < half * (1.0 - 0.5 * t)) & (q[:, 2] < start) & (ahead > 0.0)
+               & (beyond < reach))
+        mark[run] = 'soot'
+        mark[run & (t > 0.55)] = 'soot_thin'
+    return mark
+
+
+def paint(frame, names, f, cold, notes=None):
     """The builder's marks over `ink`'s levels: soot down the iron from the
     lid's rim, the seams and rust run down from the rivets; the mask's
-    closed eyes and nostrils; the brass's tarnish, soot down the pipes from
-    their mouths, verdigris under their joints, and the fire's flicker on
-    running frame `f`."""
+    closed eyes and nostrils; the brass's tarnish, verdigris under the pipes'
+    joints, soot down from their mouths over the pipes, the manifold, the
+    ring and the lid; and the fire's flicker on running frame `f`. `notes`,
+    when given, takes each texel's pipe its soot is from, -1 for none, as
+    'soot', and whether that soot is on the pipe, as 'on_pipe'."""
     looks = dict(LOOKS, fire=COLD) if cold else LOOKS
     hit = frame.hit
     q = frame.point
@@ -639,9 +688,23 @@ def paint(frame, names, f, cold):
         marks = np.full(int(np.count_nonzero(ring)), '', dtype=object)
         marks[ink.fbm(q[ring], 1.2, 63) > 0.62] = 'verdigris'
         painted[ring] = marks
+    from_pipe = np.full(names.shape, -1, np.int64)
+    on_pipe = np.zeros(names.shape, bool)
+    under = hit & np.isin(parts, UNDER_PIPES)
+    for k in range(len(HEIGHTS)):
+        own = hit & np.isin(parts, [f'pipe{k}', f'pipe{k}_foot'])
+        on = own | under
+        mark = soot_streak(q[on], k, own[on])
+        sooted = np.zeros(names.shape, bool)
+        sooted[on] = mark != ''
+        painted[sooted] = mark[mark != '']
+        from_pipe[sooted] = k
+        on_pipe |= sooted & own
+    if notes is not None:
+        notes['soot'], notes['on_pipe'] = from_pipe, on_pipe
     fire = hit & (names == 'fire')
     if fire.any() and not cold:
-        d[fire] += 0.9 * (ink.noise(q[fire] + f * 3.1, 0.9, 23) - 0.5)
+        d[fire] += FLICKER[f] + 1.8 * (ink.noise(q[fire] + f * 3.1, 0.9, 23) - 0.5)
     return d, painted
 
 
@@ -730,10 +793,23 @@ def draw(job):
     out = {}
     for f in wanted:
         cold = f == 'cold'
+        notes = {}
         image, normal, glow = ink.ink(frame, materials(cold), OUTLINE,
-                                      paint=lambda fr, n: paint(fr, n, 0 if cold else f, cold))
-        out[f] = (image, normal, glow, fire)
+                                      paint=lambda fr, n: paint(fr, n, 0 if cold else f, cold, notes))
+        out[f] = (image, normal, glow, fire, soot_drawn(image, notes))
     return out
+
+
+def soot_drawn(image, notes):
+    """Each pipe's soot as drawn, (on the pipe, under it): its texels that
+    still show a soot mark's colour once `ink` has drawn."""
+    shown = np.zeros(image.shape[:2], bool)
+    for name in SOOTS:
+        ramp, step = MARKS[name]
+        shown |= np.all(image == np.array(colour.rgba(ramp[step]), np.uint8), -1)
+    shown &= notes['soot'] >= 0
+    return [(int(np.count_nonzero(shown & (notes['soot'] == k) & notes['on_pipe'])),
+             int(np.count_nonzero(shown & (notes['soot'] == k) & ~notes['on_pipe']))) for k in range(len(HEIGHTS))]
 
 
 def jobs():
@@ -751,7 +827,7 @@ def compose(drawn):
     vapour)}."""
     made = {}
     for f in range(FRAMES):
-        image, normal, glow, fire = drawn[f]
+        image, normal, glow, fire, soot = drawn[f]
         image = shade_under(image)
         normal = normal.copy()
         wisp = np.zeros(fire.shape, bool)
@@ -760,12 +836,13 @@ def compose(drawn):
                 image[row, col] = colour.rgba(tone)
                 normal[row, col] = ink.FLAT
                 wisp[row, col] = True
-        made[f'engine_run_{f}'] = (image, normal, glow, fire, wisp)
+        made[f'engine_run_{f}'] = (image, normal, glow, fire, wisp, soot)
     rest = FLEX.index(0.0)
-    image, normal, glow, fire = drawn[rest]
-    cold, _, _, _ = drawn['cold']
+    image, normal, glow, fire, soot = drawn[rest]
+    cold = drawn['cold'][0]
     still = shade_under(np.where(fire[..., None], cold, image))
-    made['engine_silent'] = (still, normal.copy(), np.zeros(fire.shape, bool), fire, np.zeros(fire.shape, bool))
+    made['engine_silent'] = (still, normal.copy(), np.zeros(fire.shape, bool), fire, np.zeros(fire.shape, bool),
+                             soot)
     return made
 
 
@@ -779,7 +856,7 @@ def problems(made):
     ambers = [colour.rgba(c) for c in AMBER]
     width, height = SIZE[0] * TEXELS, SIZE[1] * TEXELS
     wrong = []
-    for name, (image, normal, glow, fire, wisp) in made.items():
+    for name, (image, normal, glow, fire, wisp, soot) in made.items():
         if image.shape != (height, width, 4) or normal.shape != (height, width, 4):
             wrong.append(f'{name}: {image.shape[1]} x {image.shape[0]}, not {width} x {height}')
             continue
@@ -819,17 +896,57 @@ def problems(made):
     if VAPOUR_PERIOD % FRAMES:
         wrong.append(f'the vapour climbs {VAPOUR_PERIOD / FRAMES} texels a frame, not a whole number, '
                      'so its loop jumps at the wrap')
+    wrong += flicker_problems(made, fire_colours) + soot_problems(made)
     still, still_n = made['engine_silent'][0], made['engine_silent'][1]
     rest = FLEX.index(0.0)
     for f in range(FRAMES):
         if FLEX[f] != FLEX[rest]:
             continue
-        image, normal, _, fire, wisp = made[f'engine_run_{f}']
+        image, normal, _, fire, wisp, _ = made[f'engine_run_{f}']
         free = ~fire & ~wisp
         differ = free & (np.any(image != still, -1) | np.any(normal != still_n, -1))
         if differ.any():
             wrong.append(f'engine_silent: {int(np.count_nonzero(differ))} texels differ from running frame {f} '
                          'where neither firelight nor vapour falls')
+    return wrong
+
+
+def flicker_problems(made, fire_colours):
+    """The firelight flickering: each of amber's upper three steps in the
+    running frames' firelight, 20 texels or more of it in all, and each
+    frame's firelight not its neighbour's, a fifth or more of the texels lit
+    in both a step apart, the last frame's against the first's."""
+    steps = []
+    for f in range(FRAMES):
+        image = made[f'engine_run_{f}'][0]
+        step = np.full(image.shape[:2], -1, np.int64)
+        for i, c in enumerate(fire_colours):
+            step[np.all(image == np.array(c, np.uint8), -1)] = i
+        steps.append(step)
+    wrong = []
+    for i, c in enumerate(FIRE):
+        count = sum(int(np.count_nonzero(step == i)) for step in steps)
+        if count < 20:
+            wrong.append(f'the running frames\' firelight holds {count} texels of {c}')
+    for f in range(FRAMES):
+        a, b = steps[f], steps[(f + 1) % FRAMES]
+        both = int(np.count_nonzero((a >= 0) & (b >= 0)))
+        moved = int(np.count_nonzero((a >= 0) & (b >= 0) & (a != b)))
+        if moved * 5 < both:
+            wrong.append(f'engine_run_{(f + 1) % FRAMES}: its firelight is frame {f}\'s in {both - moved} of '
+                         f'{both} texels, under a fifth of it moved')
+    return wrong
+
+
+def soot_problems(made):
+    """Soot down from every pipe's mouth in the running frames and the
+    still: six texels or more of it drawn on the pipe under its mouth and six
+    on the manifold, the ring and the lid in front of it."""
+    wrong = []
+    for name, made_ in made.items():
+        for k, (on_pipe, under) in enumerate(made_[5]):
+            if on_pipe < 6 or under < 6:
+                wrong.append(f'{name}: pipe {k}\'s soot draws {on_pipe} texels on it and {under} under it')
     return wrong
 
 
