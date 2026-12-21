@@ -1,630 +1,422 @@
-"""The `lamp` family's builder: a prayer-lamp, one sprite, drawn to
-`tools/direction.md` and the family's notes.
+"""The prayer-lamp, the `lamp` family's builder: one signed-distance model
+traced by the toolkit's `sdf` at three texels a px under the iso view and
+shaded and inked by `ink` in treatment D, one sprite, `lamp.png`, 32 x 72 px,
+96 x 216 texels, with its ground point, the middle of its foot, at (16, 66)
+px, (48, 198) texels, and its normal map baked beside it as `lamp_n.png`.
 
-`lamp.png` is 32 x 72, its ground point, the middle of its foot, at
-(16, 66), and its normal map is baked as a file beside it, `lamp_n.png`.
-From the ground up: a stepped stone foot of two steps; an iron post, a
-collar at its foot and another over its stouter lowest length, and on it a
-reliquary knuckle, a bone the size of a fist in a brass band; a capital
-under an iron drip pan, a drip of pale tallow run down the post from it;
-at the head a brass cage, four ribs rooted in the pan's rim and bent at a
-knuckle to a point, like fingers closed round a globe, holding a lens of
-thick glass in gaze's steps, sooted over its crown; and a brass finial 60
-px over the ground. Verdigris sits under the cage's joints.
+The model is the mockup's lamp ported: lengths in model units, a unit a px
+of rise and √1.5 of them a px of ground, its ground point at the origin.
+From the ground up: a stepped foot of two squared stones; a slender iron
+post, flared at its root, 2.1 units thick, so it stands eight texels wide;
+on it a reliquary knuckle, a bone the size of a fist with a knob, in two
+brass bands; under the head an iron drip pan with a rolled rim, and a run of
+tallow down the post from it ending in a bead; at the head a globe of thick
+glass held by four brass fingers that rise from the pan's rim, swell round
+the glass and close over it like a hand, a knuckle in each; and a brass
+finial 60 px over the ground. Soot films the glass's crown, the brass
+tarnishes in patches, verdigris sits under the fingers' roots and the lower
+band, and the shade lies on the ground round the foot.
 
-The solids are traced along `View.iso()`, as example 03's brazier and the
-engine's plinth are: each pixel takes what lies under its centre, a step of
-its material's ramp by its normal against the direction's light from the
-screen's top left, so a top is the lightest face, a left face the middle and
-a right face the darkest, one step down where a part overhangs another. The
-cage's ribs are lines a pixel wide drawn on the screen along their curves,
-which turn a little about the post as they rise, as fingers do, before or
-behind the glass by their depth, so each reads at 1x. The lens does not
-glow and holds no amber: its face is gaze's fourth step and its third, its
-shaded edge the second and a glint of the fifth, painted for one lamp's
-light and for two, and its normal map leans toward the viewer, so the
-lamp's light from its foot and a neighbour's keep its drawing. The stone
-foot and the post's lowest 10 px keep to soot's first four steps, since
-they stand where the light is strongest. A rim one pixel wide in soot's
-first step runs unbroken outside the lamp, a line of a part's darkest step
-lies where a nearer part stands before it, and the shade lies on the
-ground under it.
+The globe does not glow: the sprite has no emissive mask, and its glass is
+gaze's steps, its face the third and the fourth, its shaded edge round its
+right and lower side the second with the light gathered inside that edge
+the fourth, a glint of the fifth a few texels wide and the soot over its
+crown the first. Its normals
+lean toward the viewer and down the frame in the map (`LEAN`, `DOWN`), so
+the lamp's own light from its foot and a neighbour's light its painted face
+evenly and the drawing keeps under one lamp and two. The stone foot and the
+post's lowest 10 px keep to soot's first four steps, since they stand where
+the lamp's light is strongest.
 
-Every drawn pixel is a colour of the family's palette, read from `house.py`
-(`house.palette('soot', 'brass', 'verdigris', 'bone', 'gaze', 'shade')`).
-Every random choice is the toolkit's `rand` of whole numbers, so each run
-writes the same pixels.
-
-Before it writes, it draws the lamp twice and checks that the two agree
-pixel for pixel; that each image is 32 x 72; that every pixel is clear or a
-colour of the palette and none is amber; that no pixel is drawn on the
-frame's border; that the rim is unbroken; that the finial's top stands 60
-px over the ground point's row within a pixel and the foot's middle is the
-ground point; that the lens's pixels are gaze's steps and soot over them
-alone, its face its third and fourth, its fifth a glint of at most a few
-pixels, two wide at most; that brass's top step is glints alone and
-verdigris at most a tenth of the brass; and that the foot and the post's
-lowest 10 px keep to soot's first four steps. It writes nothing when one
-fails.
+Every number is elementwise float64 arithmetic on arrays and Python
+scalars, the fingers' points `math`'s sines and cosines of Python floats,
+so a build draws the same bits on any machine and numpy from 1.26. Before
+it writes it checks that each image is 96 x 216; that no texel is drawn
+within two of its border; that every drawn texel is an opaque colour of the
+family's palette or the shade; that the globe is gaze's steps alone, but
+for ink where a finger stands before it, and gaze is drawn nowhere else;
+that most of the globe's clear glass is its face, its shaded edge is drawn
+and its glint is 2 to 12 texels, at most four across and four down; that
+brass's top step lies in glints of at most six texels and verdigris covers
+at most a tenth of the brass; that the foot and the post's lowest 10 px
+keep to soot's first four steps; that the finial's top stands 60 px over
+the ground point within a px and the foot is centred on the ground point's
+column; and that the post stands at least six texels wide from its flare to
+the pan. It writes nothing when one fails.
 
     python3 -B tools/lamp.py            # write the game's assets/
     python3 -B tools/lamp.py --out DIR  # write DIR/assets/ instead
 
 It is the builder of `tools/families/lamp.json`, which `tungsten asset
-build` runs.
+build` runs, and needs numpy, as `sdf` and `ink` do.
 """
 import argparse
 import math
 import pathlib
 import sys
+import zlib
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import numpy as np  # noqa: E402
+
 import house  # noqa: E402
-from toolkit import png  # noqa: E402
-from toolkit.colour import rgba  # noqa: E402
-from toolkit.noise import rand  # noqa: E402
-from toolkit.trace import FLAT, Box, Ellipsoid, Lathe, View, at_ray, dot, normal_bytes, sphere, trace, unit  # noqa: E402
+from toolkit import colour, ink, sdf  # noqa: E402
 
 GAME = TOOLS.parent
-WIDTH, HEIGHT = 32, 72
-ANCHOR = (16, 66)  # the ground point, the middle of the foot
-TALL = 60  # from the ground to the finial's top, px
-VIEW = View.iso()
-G = VIEW.ground  # model units in a ground unit
-LIGHT = VIEW.light
-CLEAR = (0, 0, 0, 0)
-SEED = 9133
+TEXELS = 3
+SIZE = (32, 72)  # px
+ANCHOR = (16, 66)  # px: the ground point, the middle of the foot
+TALL = 60.0  # px from the ground to the finial's top
+G = sdf.GROUND  # model units a px of ground
 
-SOOT = house.rgb('soot')
-BRASS = house.rgb('brass')
-VERDIGRIS = house.rgb('verdigris')
-BONE = house.rgb('bone')
-GAZE = house.rgb('gaze')
-SHADE = house.shade()
+# ---- colours ----
+
+SOOT, BRASS, VERDIGRIS, BONE, GAZE = (house.ramp(name) for name in ('soot', 'brass', 'verdigris', 'bone', 'gaze'))
 PALETTE = house.palette('soot', 'brass', 'verdigris', 'bone', 'gaze', 'shade')
-BLACK = SOOT[0] + (255,)
-UP = (0.0, 0.0, 1.0)
+OUTLINE = SOOT[0]
+SHADE = colour.rgba(house.SHADE)
 
-
-def colour(ramp, level, low=0, high=None):
-    """The step of `ramp` nearest `level`, held to [low, high], opaque."""
-    high = len(ramp) - 1 if high is None else high
-    return ramp[max(low, min(high, math.floor(level + 0.5)))] + (255,)
-
-
-def bake(normal):
-    """The baked light on a model normal, not held at 0, so a turn away from
-    the light still darkens."""
-    return dot(VIEW.to_view(unit(normal)), LIGHT)
-
-
-def ramp_level(b, anchors):
-    """A ramp level by the baked light `b`, piecewise linear through
-    `anchors`, each (bake, level), in order of bake, held at the ends."""
-    if b <= anchors[0][0]:
-        return anchors[0][1]
-    for (b0, l0), (b1, l1) in zip(anchors, anchors[1:]):
-        if b <= b1:
-            return l0 + (l1 - l0) * (b - b0) / (b1 - b0)
-    return anchors[-1][1]
-
-
-BAKE = {'top': bake(UP), 'left': bake((0.0, 1.0, 0.0)), 'front': bake((1.0, 1.0, 0.0)),
-        'right': bake((1.0, 0.0, 0.0))}
-
-
-def faces(right, front, left, top):
-    """A material's levels on the four faces a block shows, by their bake."""
-    return ((BAKE['right'], right), (BAKE['front'], front), (BAKE['left'], left), (BAKE['top'], top))
-
-
-def model(u, v, h):
-    return (u * G, v * G, h)
-
-
-def turned(segments):
-    """A turned solid's frusta from (h0, h1, r0, r1) with r in ground units."""
-    return [(h0, h1, r0 * G, r1 * G) for h0, h1, r0, r1 in segments]
-
-
-# ---- the solids ----
-#
-# Ground units (u, v) and height h in px: u runs toward the screen's lower
-# right and v toward its lower left, so a face whose normal is +v is a left
-# face and +u a right face. A model point is (u G, v G, h); a radius in
-# ground units is r G in the model, and draws r √2 px to each side of the
-# post on the frame. The post stands on the ground point's vertical, x 16
-# on the frame, so it and every part turned about it are an even number of
-# pixels wide.
-
-FOOT = ((4.5, 0.0, 3.2), (3.0, 3.2, 6.0))  # each step's half side, foot and top
-FOOT_TOP = FOOT[-1][2]
-FOOT_ARRIS = (0.8, 0.9)  # the arris under each step's top: its lift in steps, its height in px
-LOW = FOOT_TOP + 10.0  # the post's lowest 10 px end here
-# The post: a collar on the foot, a stouter length, a collar, the shaft and a
-# capital flaring under the pan, each (h0, h1, r0, r1).
-POST = ((6.0, 7.4, 1.6, 1.6), (7.4, 13.8, 1.3, 1.15), (13.8, 15.2, 1.85, 1.85),
-        (15.2, 36.4, 0.72, 0.72), (36.4, 38.4, 0.72, 1.3), (38.4, 39.4, 1.3, 1.3))
-# The reliquary knuckle: a bone the size of a fist on the post, its two knobs
-# either side of a brass band round its waist.
-KNUCKLE_H = 25.0
-KNOBS = ((KNUCKLE_H + 2.2, 1.75, 2.0), (KNUCKLE_H - 2.3, 2.0, 2.4))  # (h, radius, half height)
-BAND = (KNUCKLE_H - 0.7, KNUCKLE_H + 0.7, 1.75)  # its foot, its top, its radius, round the waist
-# The drip pan: a shallow iron dish under the cage, wider than the globe.
-PAN = ((39.4, 41.4, 1.2, 3.6), (41.4, 44.2, 3.6, 4.8), (44.2, 45.2, 5.0, 5.0))
-PAN_TOP = PAN[-1][1]
-PAN_RIM = 3.4  # the dish's inside within this radius, the rim's top outside it
-# The lens: a globe of thick glass sitting in the pan, its middle 50 px up.
-LENS_H = 50.0
-LENS_R = 5.4  # model units
-# The cage: four ribs rooted in the pan's rim, rising onto the globe's curve
-# RIB_OFF off its surface to their knuckle, bent there in to the apex, where
-# the finial's collar joins them; each turns RIB_TWIST about the post from
-# root to apex, as closing fingers do.
-RIB_OFF = 0.5
-RIB_ANGLES = (0.0, 90.0, 180.0, 270.0)  # +u, +v, -u, -v at their roots
-RIB_TWIST = 45.0
-RIB_ROOT = (4.6, PAN_TOP + 0.2)  # (radius in ground units, h) on the pan's rim
-RIB_LOW = 105.0  # where a rib meets the globe's curve, degrees from its top
-RIB_BEND = 38.0  # its knuckle
-APEX = 58.0
-FINIAL = ((57.4, 58.4, 1.2, 1.2), (58.4, 59.2, 0.8, 0.8), (59.2, TALL, 0.8, 0.45))
-
-
-def shapes():
-    """The lamp's solids, the ribs aside."""
-    out = [Box('foot', model(-half, -half, z0), model(half, half, z1)) for half, z0, z1 in FOOT]
-    out.append(Lathe('post', (0.0, 0.0), turned(POST)))
-    for h, r, half in KNOBS:
-        out.append(Ellipsoid('bone', (0.0, 0.0, h), ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
-                             (r * G, r * G, half)))
-    h0, h1, r = BAND
-    out.append(Lathe('band', (0.0, 0.0), turned([(h0, h1, r, r)])))
-    out.append(Lathe('pan', (0.0, 0.0), turned(PAN)))
-    out.append(sphere('lens', (0.0, 0.0, LENS_H), LENS_R))
-    out.append(Lathe('finial', (0.0, 0.0), turned(FINIAL)))
-    return out
-
-
-# ---- a drawing ----
-
-class Drawing:
-    """A frame being drawn: per pixel its colour, its normal in the normal
-    map's terms (x right, y down, z toward the viewer), the part it shows,
-    and for a solid's or a rib's pixel its nearness, larger nearer."""
-
-    def __init__(self):
-        n = WIDTH * HEIGHT
-        self.colour = [CLEAR] * n
-        self.normal = [(0.0, 0.0, 1.0)] * n
-        self.part = [None] * n
-        self.near = [None] * n
-
-    def put(self, x, y, c, normal=None, part=None):
-        i = y * WIDTH + x
-        self.colour[i] = c
-        if normal is not None:
-            self.normal[i] = normal
-        if part is not None:
-            self.part[i] = part
-
-    def at(self, x, y):
-        return self.part[y * WIDTH + x] if 0 <= x < WIDTH and 0 <= y < HEIGHT else None
-
-
-LEVELS = {
-    'foot': faces(1.0, 1.5, 2.0, 3.0),
-    'post': ((-0.6, 1.0), (0.17, 2.0), (0.55, 3.0), (0.8, 3.5)),
-    'pan': ((-0.6, 1.0), (0.17, 1.8), (0.55, 2.8), (0.8, 3.6)),
-    'bone': ((-0.6, 0.8), (0.17, 1.4), (0.55, 2.0), (0.8, 2.7)),
-    'band': ((-0.6, 1.0), (0.17, 1.8), (0.55, 2.8), (0.8, 3.2)),
-    'finial': ((-0.6, 1.5), (0.17, 2.3), (0.55, 3.2), (0.8, 3.8)),
-    'rib': ((-0.6, 1.6), (0.0, 2.2), (0.5, 3.0), (0.85, 3.8)),
+# Each material: its ramp; the place on it of its darkest and its lightest
+# lit level, in steps and their fractions; the steps it is held between;
+# its grain, the grain's scale and its gloss. `ink` maps a level onto the
+# held steps, so `places` moves each texel to its place on the look's.
+LOOKS = {
+    'stone': (SOOT, 0.6, 3.4, (1, 3), 0.1, 1.2, 0.0),
+    'iron': (SOOT, 0.6, 4.4, (1, 4), 0.04, 1.0, 0.4),
+    'brass': (BRASS, 1.2, 4.3, (1, 5), 0.05, 1.0, 0.9),
+    'bone': (BONE, 0.8, 3.2, (1, 3), 0.06, 1.6, 0.0),
+    'glass': (GAZE, 1.0, 4.0, (1, 3), 0.03, 0.8, 0.0),
+    'tallow': (BONE, 2.0, 3.8, (2, 4), 0.04, 1.0, 0.0),
 }
-# Each part's ramp and the steps it keeps to.
-STEPS = {'foot': (SOOT, 0, 3), 'post': (SOOT, 1, 4), 'low': (SOOT, 0, 3), 'pan': (SOOT, 1, 4),
-         'bone': (BONE, 1, 3), 'band': (BRASS, 1, 3), 'finial': (BRASS, 1, 4),
-         'rib': (BRASS, 2, 4), 'lens': (GAZE, 1, 4)}
+# The builder's marks: one step each, painted over a material.
+MARKS = {'verdigris': (VERDIGRIS, 1), 'film': (GAZE, 0), 'glint': (GAZE, 4)}
+LOW_TOP = 3  # the foot's and the low post's highest step: soot's fourth
+
+MATERIALS ={name: ink.Material(ramp, held[0], held[1], grain=grain, scale=scale, gloss=gloss)
+             for name, (ramp, lo, hi, held, grain, scale, gloss) in LOOKS.items()}
+MATERIALS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
+
+# ---- the model ----
 
 
-def surface(material, normal, u, v, h, x, y, shadowed):
-    """A traced pixel's colour and part."""
-    b = bake(normal)
-    grain = rand(SEED, x, y, 1)
-    if material == 'foot':
-        level = ramp_level(b, LEVELS['foot'])
-        top = FOOT[0][2] if h < FOOT[0][2] else FOOT[1][2]
-        if normal[2] < 0.5 and h > top - FOOT_ARRIS[1]:
-            level += FOOT_ARRIS[0]  # the arris under a step's top catches the light
-        elif normal[1] > 0.5 and h < FOOT[0][2] and abs(u - 0.6) < 0.5:
-            level -= 1.0  # the joint between the lower step's two stones
-        part = 'foot'
-    elif material == 'post':
-        level = ramp_level(b, LEVELS['post']) + (0.5 if grain < 0.05 else -0.6 if grain > 0.95 else 0.0)
-        part = 'low' if h < LOW else 'post'
-    elif material == 'pan':
-        if normal[2] > 0.9 and math.hypot(u, v) < PAN_RIM:
-            level = 1.0  # the dish's inside, round the globe's foot, in its shadow
-            part = 'pan'
-        else:
-            level = ramp_level(b, LEVELS['pan'])
-            if normal[2] > 0.9 and u + v > 0:
-                level += 0.6  # the rim's front, toward the light and the viewer
-            part = 'pan'
-    elif material == 'lens':
-        return GAZE[3] + (255,), 'lens'  # painted after, by `lens_paint`
-    else:
-        level = ramp_level(b, LEVELS[material])
-        if material == 'bone':
-            level += (0.5 if grain < 0.1 else -0.5 if grain > 0.9 else 0.0)
-        part = material
-    if shadowed and b > 0.05:
-        level -= 1.0  # a part overhanging it hides it from the light
-    ramp, lo, hi = STEPS[part]
-    return colour(ramp, level, lo, hi), part
+def at(z, x=0.0, y=0.0):
+    """The model point over ground px (x, y) at z px of rise."""
+    return sdf.ground(x, y, z)
 
 
-def traced():
-    """The solids traced and shaded, a line of a part's darkest step where a
-    nearer part stands before it."""
-    hits = trace(WIDTH, HEIGHT, ANCHOR, shapes(), VIEW, shadows=True)
-    d = Drawing()
-    for i, hit in enumerate(hits):
-        if hit is None:
+FOOT = ((1.2, 4.4, 1.2, 0.35), (3.3, 3.2, 1.0, 0.3))  # each stone: its middle's height, half side (ground px), half height, rounding
+FOOT_TOP = 4.3
+LOW = FOOT_TOP + 10.0  # the post's lowest 10 px end here
+POST_R = 1.05
+POST_TOP = 42.7
+KNUCKLE = 21.0
+BANDS = ((18.6, 1.45), (23.6, 1.3))  # each brass band's height and ring
+PAN = (42.1, 43.1, 3.3)  # the drip pan's foot, its top and its radius
+GLOBE = (49.9, 4.05)  # the glass's middle's height and its radius
+FINGER = (43.3, 14.4, 0.36)  # a finger's root's height, its rise and its thickness
+FINIAL = (57.1, 59.9, 0.8, 0.12)  # its foot, its tip, their radii
+
+
+def finger_points(k):
+    """Finger `k`'s eight points from its root on the pan's rim up round
+    the glass to the apex: it swells out to clear the globe's girth and
+    closes over its crown."""
+    a = math.pi / 4 + k * math.pi / 2
+    points = []
+    for i in range(8):
+        s = i / 7
+        z = FINGER[0] + s * FINGER[1]
+        r = (4.15 + math.sin(math.pi * min(s * 1.08, 1.0)) - 3.9 * max(s - 0.72, 0.0) / 0.28
+             - 0.75 * max(0.25 - s, 0.0) / 0.25)
+        r = max(r, 0.15)
+        points.append((math.cos(a) * r, math.sin(a) * r, z))
+    return points
+
+
+def lamp():
+    """The lamp's model."""
+    m = sdf.Model()
+    for i, (z, half, tall, round_) in enumerate(FOOT):
+        m.add(f'stone{i}', sdf.box(at(z), (half * G, half * G, tall), round_), 'stone')
+    m.add('flare', sdf.cone(at(FOOT_TOP), at(9.5), 1.9, 1.15), 'iron', group='post', blend=0.4)
+    m.add('post', sdf.cylinder(at(FOOT_TOP), at(POST_TOP), POST_R), 'iron', group='post', blend=0.4)
+    m.add('knuckle', sdf.ellipsoid(at(KNUCKLE), (1.95, 1.85, 2.4)), 'bone', group='knuckle', blend=0.5)
+    m.add('knob', sdf.sphere(at(KNUCKLE + 1.3, 0.6, 0.5), 1.3), 'bone', group='knuckle', blend=0.5)
+    for i, (z, ring) in enumerate(BANDS):
+        m.add(f'band{i}', sdf.torus(at(z), (0.0, 0.0, 1.0), ring, 0.4), 'brass')
+    m.add('pan', sdf.cylinder(at(PAN[0]), at(PAN[1]), PAN[2], 0.3), 'iron')
+    m.add('rim', sdf.torus(at(PAN[1]), (0.0, 0.0, 1.0), PAN[2] - 0.1, 0.32), 'iron')
+    m.add('drip', sdf.capsule(at(PAN[0] - 0.2, 0.92, 0.4), at(PAN[0] - 7.1, 0.96, 0.44), 0.3), 'tallow')
+    m.add('bead', sdf.sphere(at(PAN[0] - 7.3, 0.96, 0.44), 0.45), 'tallow')
+    m.add('globe', sdf.sphere(at(GLOBE[0]), GLOBE[1]), 'glass')
+    for k in range(4):
+        points = finger_points(k)
+        for i, (p0, p1) in enumerate(zip(points, points[1:])):
+            m.add(f'finger{k}_{i}', sdf.capsule(p0, p1, FINGER[2]), 'brass', group='cage')
+        m.add(f'joint{k}', sdf.sphere(points[3], 0.5), 'brass', group='cage', blend=0.25)
+    m.add('finial', sdf.cone(at(FINIAL[0]), at(FINIAL[1]), FINIAL[2], FINIAL[3]), 'brass')
+    return m
+
+
+# ---- drawing ----
+
+
+def places(frame, names):
+    """Each texel's place on its ramp as its look gives it, and the place
+    `ink` gives it by its material's whole steps, the same way: their
+    difference is the shift `ink` takes."""
+    want = np.zeros((frame.height, frame.width))
+    base = np.zeros((frame.height, frame.width))
+    level = ink.lit(frame)
+    view = frame.view_normal()
+    light = frame.light
+    for name in sorted(set(names[frame.hit].tolist())):
+        if name not in LOOKS:
             continue
-        s, normal, material, shadowed = hit
-        x, y = i % WIDTH, i // WIDTH
-        o, ray = VIEW.ray(x, y, ANCHOR)
-        p = at_ray(o, ray, s)
-        c, part = surface(material, normal, p[0] / G, p[1] / G, p[2], x, y, shadowed)
-        d.colour[i], d.normal[i], d.part[i] = c, VIEW.to_view(normal), part
-        d.near[i] = dot(p, VIEW.toward)
-    lined(d)
-    return d
+        ramp, lo, hi, (floor, top), grain, scale, gloss = LOOKS[name]
+        on = frame.hit & (names == name)
+        g = 0.0
+        if grain:
+            g = (ink.fbm(frame.point[on], 0.9 * scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (grain * 2.0)
+        value = sdf.clamp(level[on] + g)
+        if gloss:
+            seen = view[on]
+            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
+            r = sdf.clamp(2.0 * facing * seen[:, 2] - light[2])
+            r2 = r * r
+            r8 = r2 * r2 * r2 * r2
+            value = sdf.clamp(value + gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
+        want[on] = lo + value * (hi - lo)
+        base[on] = floor + value * (top - floor)
+    return want, base
 
 
-def lined(d, gap=2.0):
-    """A line of a part's darkest step on its pixels beside another part
-    that stands nearer by more than `gap`; the glass takes none."""
-    lines = []
-    for i, near in enumerate(d.near):
-        part = d.part[i]
-        if near is None or part == 'lens':
-            continue
-        x, y = i % WIDTH, i // WIDTH
-        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-            if 0 <= nx < WIDTH and 0 <= ny < HEIGHT:
-                j = ny * WIDTH + nx
-                if d.near[j] is not None and d.part[j] != part and d.near[j] > near + gap:
-                    lines.append(i)
-                    break
-    for i in lines:
-        ramp, lo, _ = STEPS[d.part[i]]
-        d.colour[i] = ramp[lo] + (255,)
+RIM =0.86  # the globe's shaded edge from here out, a share of its radius on the screen
+GATHER = (0.28, 0.9)  # where the light gathers inside it: outside a circle this far toward the light, this large
+GLINT = 0.965  # the glint where the light's reflection meets the viewer this nearly
+FILM = 0.88  # the soot film over the crown from this rise, a share of the radius
+TARNISH = 0.8  # how far the brass's tarnish darkens it in patches, steps
 
 
-# ---- the lens ----
-#
-# Thick glass in gaze's steps, painted for the light baked from the screen's
-# top left: its face the fourth step where it turns to the light and the
-# third where it turns away, a crescent of the fourth inside its far edge,
-# where light through thick glass gathers; its shaded edge, low on its
-# right, the second; a glint of the fifth high on its left; and soot over
-# its crown, ragged, under the cage's apex.
-
-LENS_CENTRE = (ANCHOR[0], ANCHOR[1] - LENS_H)
-LENS_SCREEN_R = LENS_R * 2 / 3 ** 0.5
-LENS_EDGE = 0.2  # the shaded edge's bake, under which the rim's last px is the second step
-LENS_FACE = 0.22  # the face's turn from the fourth step to the third
-LENS_LEAN = 0.2  # how much of the globe's curve the mapped normals keep
-LENS_DOWN = 0.3  # and how far they lean down the frame, toward the lamp's foot, where its light lies
-SOOT_DEPTH = 2.2  # rows of soot down the middle column, before the rag
-SOOT_RAG = 0.9
-SOOT_STREAK = 0.3  # the share of columns streaked further down
-
-
-def lens_paint(d):
-    cx, cy = LENS_CENTRE
-    lens = [i for i, part in enumerate(d.part) if part == 'lens']
-    for i in lens:
-        x, y = i % WIDTH, i // WIDTH
-        dx, dy = (x + 0.5 - cx) / LENS_SCREEN_R, (y + 0.5 - cy) / LENS_SCREEN_R
-        r = math.hypot(dx, dy)
-        n = d.normal[i]
-        b = dot(n, LIGHT)
-        away = abs(math.degrees(math.atan2(dy, dx)) - 45.0)  # from the lower right
-        if r > 0.78 and b < LENS_EDGE:
-            c = GAZE[1]
-        elif 0.5 < r <= 0.72 and away < 30.0:
-            c = GAZE[3]  # the gathered light inside the far edge
-        elif b < LENS_FACE:
-            c = GAZE[2]
-        else:
-            c = GAZE[3]
-        d.colour[i] = c + (255,)
-        # the mapped normal leans toward the viewer and a little down, so the
-        # lamp's light from its foot and a neighbour's keep the drawing
-        k = LENS_LEAN
-        d.normal[i] = unit((n[0] * k, n[1] * k + LENS_DOWN * (1 - k), n[2] * k + (1 - k)))
-    # soot over the crown, down each column from the glass's top in it,
-    # deepest under the apex and thinning to the sides, ragged, a few
-    # columns streaked a pixel or two further down
-    columns = {}
-    for i in lens:
-        columns.setdefault(i % WIDTH, []).append(i // WIDTH)
-    sooted = set()
-    for x, ys in columns.items():
-        c = abs(x + 0.5 - cx) / LENS_SCREEN_R
-        depth = math.floor(SOOT_DEPTH * (1 - c * c) + SOOT_RAG * rand(SEED, x, 21))
-        if rand(SEED, x, 22) < SOOT_STREAK:
-            depth += 1 + math.floor(2 * rand(SEED, x, 23))
-        first = min(ys)
-        for y in ys:
-            if y - first < depth:
-                i = y * WIDTH + x
-                d.colour[i] = (SOOT[1] if y - first < min(depth - 1, 2) else SOOT[2]) + (255,)
-                sooted.add(i)
-    # the glint: the clear glass that faces the light most, under the soot
-    inner = [i for i in lens if i not in sooted
-             and math.hypot(i % WIDTH + 0.5 - cx, i // WIDTH + 0.5 - cy) < 0.72 * LENS_SCREEN_R]
-    best = max(inner, key=lambda i: (dot(d.normal[i], LIGHT), -i))
-    d.colour[best] = GAZE[4] + (255,)
+def paint(frame, names):
+    """The builder's marks over `ink`'s levels: the foot and the post's
+    lowest 10 px held to soot's first four steps; on the globe its shaded
+    edge round its right and lower side, the light through thick glass
+    gathered inside that edge, its glint and the soot film over its crown,
+    ragged; the brass's tarnish in patches and verdigris under the fingers'
+    roots and the lower band."""
+    hit = frame.hit
+    q = frame.point
+    z = q[..., 2]
+    want, base = places(frame, names)
+    painted = np.full(names.shape, '', dtype=object)
+    low = hit & (((names == 'iron') & (z < LOW)) | (names == 'stone'))
+    want[low] = np.minimum(want[low], LOW_TOP + 0.45)
+    glass = hit & (names == 'glass')
+    if glass.any():
+        g = q[glass]
+        v = frame.view_normal()[glass]
+        light = frame.light
+        rho = np.sqrt(v[:, 0] * v[:, 0] + v[:, 1] * v[:, 1])
+        away = (v[:, 0] + v[:, 1]) / (math.sqrt(2.0) * np.maximum(rho, 1e-9))
+        place = want[glass]
+        ox, oy = v[:, 0] + GATHER[0], v[:, 1] + GATHER[0]
+        gather = (ox * ox + oy * oy > GATHER[1] * GATHER[1]) & (away > 0.0)
+        place = np.where(gather, 3.0, place)
+        place = np.where((rho > RIM) & (away > -0.3), 1.0, place)
+        want[glass] = place
+        facing = v[:, 0] * light[0] + v[:, 1] * light[1] + v[:, 2] * light[2]
+        reflect = 2.0 * facing * v[:, 2] - light[2]
+        rise = (g[:, 2] - GLOBE[0]) / GLOBE[1]
+        rag = 0.08 * (ink.fbm(g, 1.1, 71) - 0.5) * 2.0
+        marks = np.full(len(g), '', dtype=object)
+        film = rise > FILM + rag
+        marks[film] = 'film'
+        marks[~film & (reflect > GLINT) & (frame.shadow[glass] > 0.5)] = 'glint'
+        painted[glass] = marks
+    brass = hit & (names == 'brass')
+    if brass.any():
+        b = q[brass]
+        bz = b[:, 2]
+        want[brass] -= TARNISH * sdf.clamp((ink.fbm(b, 0.6, 19) - 0.4) * 3.0)
+        near = (np.abs(bz - (FINGER[0] + 0.4)) < 1.3) | (np.abs(bz - BANDS[0][0]) < 0.6)
+        green = np.full(len(b), '', dtype=object)
+        green[near & (ink.fbm(b, 1.5, 11) > 0.6)] = 'verdigris'
+        painted[brass] = green
+    return want - base, painted
 
 
-# ---- the ribs ----
+# The glass's normals in the map: `LEAN` of the globe's curve kept, the rest
+# toward the viewer and `DOWN` down the frame, toward the foot.
+LEAN = 0.35
+DOWN = 0.3
 
-def rib_profile(steps=240):
-    """A rib's curve in its plane as (radius in model units, h, how far
-    along it from 0 to 1, its place: 'root', 'knuckle', 'apex' or None),
-    from its root in the pan's rim up onto the globe's curve, round it to
-    the knuckle and bent there straight in to the apex."""
-    rr = LENS_R + RIB_OFF
-    root = (RIB_ROOT[0] * G, RIB_ROOT[1])
-    arc = [(rr * math.sin(math.radians(a)), LENS_H + rr * math.cos(math.radians(a)))
-           for a in (RIB_LOW + (RIB_BEND - RIB_LOW) * k / (steps // 2) for k in range(steps // 2 + 1))]
-    rise = [(root[0] + (arc[0][0] - root[0]) * k / (steps // 6), root[1] + (arc[0][1] - root[1]) * k / (steps // 6))
-            for k in range(steps // 6)]
-    bend = arc[-1]
-    tip = [(bend[0] * (1 - k / (steps // 3)), bend[1] + (APEX - bend[1]) * k / (steps // 3))
-           for k in range(1, steps // 3 + 1)]
-    points = rise + arc + tip
-    knuckle = len(rise) + len(arc) - 1
-    out = []
-    for i, (r, h) in enumerate(points):
-        place = 'root' if i == 0 else 'knuckle' if i == knuckle else 'apex' if i == len(points) - 1 else None
-        out.append((r, h, i / (len(points) - 1), place))
+
+def lean(frame, normal):
+    """`normal` with the glass's normals leaned toward the viewer and down,
+    so the light from the lamp's foot and a neighbour's falls evenly on its
+    painted face."""
+    names = np.array(list(frame.materials) + [''], dtype=object)[
+        np.where(frame.part >= 0, frame.part, len(frame.materials))]
+    glass = frame.hit & (names == 'glass')
+    v = frame.view_normal()[glass]
+    x = v[:, 0] * LEAN
+    y = v[:, 1] * LEAN + DOWN * (1.0 - LEAN)
+    z = v[:, 2] * LEAN + (1.0 - LEAN)
+    size = np.sqrt(x * x + y * y + z * z)
+    leaned = np.stack([x / size, y / size, z / size], -1)
+    out = normal.copy()
+    out[glass, :3] = np.minimum(np.maximum(np.floor((leaned + 1.0) * 127.5 + 0.5), 0.0), 255.0).astype(np.uint8)
     return out
 
 
-def rib_line(theta):
-    """Rib `theta`'s pixels in order from root to apex, a line a pixel wide
-    with no corner doubled: [((x, y), nearness, model normal, place)]."""
-    line = []
-    for r, h, t, place in rib_profile():
-        a = math.radians(theta + RIB_TWIST * t)
-        c, s = math.cos(a), math.sin(a)
-        p = (r * c, r * s, h)
-        sx, sy = VIEW.project(p)
-        px = (math.floor(ANCHOR[0] + sx), math.floor(ANCHOR[1] + sy))
-        # the rib's face toward the viewer: out from the globe's middle,
-        # leaned toward the viewer
-        out = unit((p[0], p[1], p[2] - LENS_H)) if h > PAN_TOP + 1.0 else unit((c, s, 0.4))
-        n = unit(tuple(out[k] * 0.75 + VIEW.toward[k] * 0.45 for k in range(3)))
-        near = dot(p, VIEW.toward)
-        if line and line[-1][0] == px:
-            if near > line[-1][1] or place:
-                line[-1] = (px, max(near, line[-1][1]), n, place or line[-1][3])
-            continue
-        line.append((px, near, n, place))
-    kept = []
-    for item in line:
-        while len(kept) >= 2:
-            a, b, c2 = kept[-2][0], kept[-1][0], item[0]
-            if abs(a[0] - c2[0]) == 1 and abs(a[1] - c2[1]) == 1 and (b[0] == a[0] or b[1] == a[1]):
-                place = kept[-1][3]
-                kept.pop()
-                if place:
-                    item = (item[0], item[1], item[2], item[3] or place)
-                continue
-            break
-        kept.append(item)
-    return kept
+SHADE_REACH = 5.0  # ground px each way from the ground point: the foot's 4.4 and a little round it
 
 
-def ribs(d):
-    """The cage's four ribs on the frame where they stand before the solids,
-    the nearer rib where two cross, brass by their turn to the light.
-    Returns the joints drawn, [(x, y, place)]."""
-    drawn, joints = {}, []
-    for theta in RIB_ANGLES:
-        for (x, y), near, n, place in rib_line(theta):
-            if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
-                continue
-            i = y * WIDTH + x
-            if d.near[i] is not None and d.near[i] > near and d.part[i] != 'finial':
-                continue  # behind the glass or the pan
-            if (x, y) in drawn and drawn[(x, y)][0] >= near:
-                continue
-            drawn[(x, y)] = (near, n, place)
-    for (x, y), (near, n, place) in drawn.items():
-        level = ramp_level(bake(n), LEVELS['rib'])
-        ramp, lo, hi = STEPS['rib']
-        d.put(x, y, colour(ramp, level, lo, hi), VIEW.to_view(n), 'rib')
-        d.near[y * WIDTH + x] = near
-        if place in ('root', 'knuckle'):
-            joints.append((x, y, place))
-    return joints
-
-
-def verdigris(d, joints):
-    """The joints lit and verdigris run under them: the nearest knuckle a
-    step lighter, kept clean, since it lies over the glass; each root that
-    shows lit and verdigris on the pan's rim under it; and verdigris on a
-    rib under the apex's collar."""
-    knuckles = sorted((j for j in joints if j[2] == 'knuckle'), key=lambda j: -d.near[j[1] * WIDTH + j[0]])
-    for x, y, _ in knuckles[:1]:
-        d.put(x, y, BRASS[4] + (255,))
-    for x, y, place in joints:
-        if place == 'root':
-            d.put(x, y, BRASS[3] + (255,))
-            if d.at(x, y + 1) == 'pan':
-                d.put(x, y + 1, VERDIGRIS[1] + (255,), part='verdigris')
-    collar = [i for i, p in enumerate(d.part) if p == 'finial']
-    low = max(i // WIDTH for i in collar)
-    under = [(x, low + 1) for x in range(WIDTH) if d.at(x, low + 1) == 'rib']
-    for x, y in under[:1]:
-        d.put(x, y, VERDIGRIS[2] + (255,), part='verdigris')
-
-
-def glints(d):
-    """Brass's top step as glints: a pixel on the finial's lit side and one
-    where a front rib turns most to the light."""
-    ribs_ = [i for i, p in enumerate(d.part) if p == 'rib']
-    if ribs_:
-        best = max(ribs_, key=lambda i: (dot(d.normal[i], LIGHT), -i))
-        d.colour[best] = BRASS[5] + (255,)
-    fin = [i for i, p in enumerate(d.part) if p == 'finial']
-    best = max(fin, key=lambda i: (dot(d.normal[i], LIGHT), -i))
-    d.colour[best] = BRASS[4] + (255,)
-
-
-# ---- the tallow drip ----
-
-DRIP_N = (-0.6, -0.35, 0.75)  # its normal: the post's lit side, a little up
-
-
-def drip(d):
-    """The tallow run down from the pan's foot along the post's lit side, a
-    bead swelling at its end, standing out of the post by a pixel."""
-    x = ANCHOR[0] - 1
-    column = [y for y in range(HEIGHT) if d.at(x, y) == 'post']
-    start = min(column)
-    length = 6
-    for j in range(length):
-        d.put(x, start + j, BONE[3 if j == 0 else 2] + (255,), DRIP_N, 'drip')
-    d.put(x, start + length, BONE[3] + (255,), (DRIP_N[0], DRIP_N[1] - 0.1, DRIP_N[2]), 'drip')
-    d.put(x - 1, start + length, BONE[2] + (255,), (-0.9, -0.1, 0.6), 'drip')
-    d.put(x, start + length + 1, BONE[1] + (255,), (-0.2, 0.8, 1.0), 'drip')
-
-
-# ---- the rim and the shade ----
-
-SHADE_R = (11.5, 5.2)
-
-
-def in_shade(x, y):
-    """Whether pixel (x, y) lies in the shade on the ground under it."""
-    ax, ay = ANCHOR
-    return (((x + 0.5 - ax) / SHADE_R[0]) ** 2 + ((y + 0.5 - ay) / SHADE_R[1]) ** 2 <= 1
-            and 0 < x < WIDTH - 1 and 0 < y < HEIGHT - 1)
-
-
-def rimmed(d):
-    """The rim one pixel wide in soot's first step outside the lamp, its
-    normal leaning out, and the shade on the ground under it."""
-    inside = [c[3] == 255 for c in d.colour]
-    for y in range(HEIGHT):
-        for x in range(WIDTH):
-            i = y * WIDTH + x
-            if inside[i]:
-                continue
-            out = [(dx, dy) for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))
-                   if 0 <= x + dx < WIDTH and 0 <= y + dy < HEIGHT and inside[(y + dy) * WIDTH + x + dx]]
-            if out:
-                d.put(x, y, BLACK, (-sum(dx for dx, _ in out), -sum(dy for _, dy in out), 1.2), 'rim')
-            elif in_shade(x, y):
-                d.put(x, y, SHADE, (0.0, 0.0, 1.0), 'shade')
+def shade_under(image):
+    """The shade on the ground under it, where nothing of it is drawn: the
+    foot's footprint and a little round it."""
+    height, width = image.shape[:2]
+    rows, columns = np.mgrid[0:height, 0:width]
+    sx = (columns + 0.5) / TEXELS - ANCHOR[0]
+    sy = (rows + 0.5) / TEXELS - ANCHOR[1]
+    gx, gy = sy + sx / 2.0, sy - sx / 2.0
+    under = (np.abs(gx) < SHADE_REACH) & (np.abs(gy) < SHADE_REACH) & (image[..., 3] == 0)
+    out = image.copy()
+    out[under] = SHADE
+    return out
 
 
 def draw():
-    """The lamp, drawn whole."""
-    d = traced()
-    lens_paint(d)
-    joints = ribs(d)
-    verdigris(d, joints)
-    glints(d)
-    drip(d)
-    rimmed(d)
-    return d
+    """The lamp traced and drawn: (image, normal map, frame, material names)."""
+    frame = sdf.trace(lamp(), SIZE, ANCHOR, texels=TEXELS)
+    image, normal, _ = ink.ink(frame, MATERIALS, OUTLINE, paint=paint)
+    names = np.array(list(frame.materials) + [''], dtype=object)[
+        np.where(frame.part >= 0, frame.part, len(frame.materials))]
+    return shade_under(image), lean(frame, normal), frame, names
 
 
-def encoded(d):
-    """The image's pixels and its normal map's."""
-    return list(d.colour), [normal_bytes(*n) if d.colour[i][3] else FLAT for i, n in enumerate(d.normal)]
+# ---- checks ----
 
 
-# ---- the checks ----
-
-def where(places):
-    places = sorted(places, key=lambda p: (p[1], p[0]))
-    return f'at {places[0]}' + (f' and {len(places) - 1} more' if len(places) > 1 else '')
-
-
-def problems(d, files):
-    """Each way the lamp breaks the family's rules, as a message."""
-    out = []
-    for name, (w, h, px) in files.items():
-        if (w, h) != (WIDTH, HEIGHT) or len(px) != w * h:
-            out.append(f'{name}.png is {w} x {h} with {len(px)} pixels, not {WIDTH} x {HEIGHT}')
-    every = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)]
-    colours = files['lamp'][2]
-    at = {p: colours[p[1] * WIDTH + p[0]] for p in every}
-    off = {c for c in at.values() if c[3]} - {rgba(c) for c in PALETTE}
-    if off:
-        out.append(f'lamp draws {len(off)} colours off the palette, {sorted(off)[0]} first')
-    ambers = {rgba(c) for c in house.RAMPS['amber']}
-    amber = [p for p in every if at[p] in ambers]
-    if amber:
-        out.append(f'lamp holds amber {where(amber)}')
-    edge = [(x, y) for x, y in every if (x in (0, WIDTH - 1) or y in (0, HEIGHT - 1)) and at[(x, y)][3]]
-    if edge:
-        out.append(f'lamp draws on its border {where(edge)}')
-    solid = {p for p in every if at[p][3] == 255 and d.at(*p) != 'rim'}
-    gaps = {(x + dx, y + dy) for x, y in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
-            if (x + dx, y + dy) not in solid and d.at(x + dx, y + dy) != 'rim'}
-    if gaps:
-        out.append(f"lamp's rim is broken {where(gaps)}")
-    rim = [p for p in every if d.at(*p) == 'rim' and at[p] != BLACK]
-    if rim:
-        out.append(f"lamp's rim is not soot's first step {where(rim)}")
-    if solid:
-        top = min(y for _, y in solid)
-        if abs(top - (ANCHOR[1] - TALL)) > 1:
-            out.append(f"the finial's top is row {top}, {ANCHOR[1] - top} px over the ground point, not {TALL}")
-    foot = [p for p in every if d.at(*p) == 'foot']
-    xs = [x for x, _ in foot]
-    if not foot or min(xs) + max(xs) + 1 != 2 * ANCHOR[0] or max(y for _, y in foot) <= ANCHOR[1]:
-        out.append(f'the foot is not about the ground point {ANCHOR}')
-    lens = [p for p in every if d.at(*p) == 'lens']
-    allowed = {c + (255,) for c in GAZE} | {c + (255,) for c in SOOT}
-    stray = [p for p in lens if at[p] not in allowed]
-    if stray:
-        out.append(f"the lens holds colours not gaze's or soot's {where(stray)}")
-    face = [p for p in lens if at[p] in (GAZE[2] + (255,), GAZE[3] + (255,))]
-    if len(face) * 2 < len(lens):
-        out.append(f"the lens's face is {len(face)} px of gaze's third and fourth steps in {len(lens)}, not most")
-    glint = [p for p in lens if at[p] == GAZE[4] + (255,)]
-    if not 1 <= len(glint) <= 3:
-        out.append(f"the lens's glint of gaze's fifth step is {len(glint)} px, not 1 to 3")
-    if any(sum(1 for q in glint if q[1] == y) > 2 for _, y in glint):
-        out.append("the lens's glint is more than two pixels wide")
-    brass = [p for p in every if at[p][3] and at[p][:3] in BRASS]
-    tops = {p for p in brass if at[p][:3] == BRASS[-1]}
-    wide = [(x, y) for x, y in tops if (x - 1, y) in tops and ((x + 1, y) in tops or (x, y + 1) in tops)]
-    if wide or len(tops) > 3:
-        out.append(f"brass's top step is a face, not a glint: {len(tops)} px")
-    green = [p for p in every if at[p][3] and at[p][:3] in VERDIGRIS]
-    if len(green) * 10 > len(brass):
-        out.append(f'verdigris covers {len(green)} px against {len(brass)} of brass, past a tenth')
-    low_row = ANCHOR[1] - math.floor(LOW)
-    soot4 = {c + (255,) for c in SOOT[:4]}
-    low = [(x, y) for x, y in every if at[(x, y)][3] == 255 and at[(x, y)] not in soot4
-           and (y >= low_row or d.at(x, y) in ('foot', 'low'))]
-    if low:
-        out.append(f"the foot and the post's lowest 10 px leave soot's first four steps {where(low)}")
+def shifted(a, dy, dx, fill):
+    """`a` read at each texel's neighbour (dy, dx) away, `fill` past the edge."""
+    height, width = a.shape[:2]
+    out = np.full_like(a, fill)
+    out[max(0, -dy):min(height, height - dy), max(0, -dx):min(width, width - dx)] = \
+        a[max(0, dy):min(height, height + dy), max(0, dx):min(width, width + dx)]
     return out
+
+
+def holds(image, colours):
+    """Where `image` is one of `colours`, opaque."""
+    on = np.zeros(image.shape[:2], bool)
+    for c in colours:
+        r, g, b, a = colour.rgba(c)
+        on |= (image[..., 0] == r) & (image[..., 1] == g) & (image[..., 2] == b) & (image[..., 3] == a)
+    return on
+
+
+def clusters(mask):
+    """The 8-connected groups of `mask`'s texels, each a list of (row, column)."""
+    seen = np.zeros(mask.shape, bool)
+    out = []
+    for start in zip(*np.nonzero(mask)):
+        if seen[start]:
+            continue
+        group, todo = [], [start]
+        seen[start] = True
+        while todo:
+            y, x = todo.pop()
+            group.append((int(y), int(x)))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < mask.shape[0] and 0 <= nx < mask.shape[1] and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        todo.append((ny, nx))
+        out.append(group)
+    return out
+
+
+def problems(image, normal, frame, names):
+    """What is wrong with the drawn lamp, empty when nothing is."""
+    width, height = SIZE[0] * TEXELS, SIZE[1] * TEXELS
+    if image.shape != (height, width, 4) or normal.shape != (height, width, 4):
+        return [f'{image.shape[1]} x {image.shape[0]}, not {width} x {height}']
+    wrong = []
+    alpha = image[..., 3]
+    if not ink.clear_border(image, 2):
+        wrong.append('a texel drawn within two of its border')
+    drawn = alpha > 0
+    allowed = holds(image, PALETTE)
+    if (drawn & ~allowed).any():
+        first = image[drawn & ~allowed][0].tolist()
+        wrong.append(f'{int(np.count_nonzero(drawn & ~allowed))} texels off the palette or half clear, {first} first')
+    hit = frame.hit
+    glass = hit & (names == 'glass')
+    gaze = holds(image, GAZE)
+    inked = holds(image, [OUTLINE])
+    nearer = np.zeros(hit.shape, bool)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        other = shifted(frame.part, dy, dx, -1)
+        near = shifted(frame.depth, dy, dx, np.inf)
+        nearer |= hit & (other >= 0) & (other != frame.part) & (near < frame.depth - 1.2)
+    stray = glass & ~gaze & ~(inked & nearer)
+    if stray.any():
+        wrong.append(f"{int(np.count_nonzero(stray))} of the globe's texels neither gaze's steps nor ink at an overlap")
+    if (gaze & ~glass).any():
+        wrong.append(f"gaze drawn off the globe on {int(np.count_nonzero(gaze & ~glass))} texels")
+    clear = glass & gaze
+    steps = [glass & holds(image, [step]) for step in GAZE]
+    face = int(np.count_nonzero(steps[2] | steps[3]))
+    if face * 2 <= int(np.count_nonzero(clear)):
+        wrong.append(f"the globe's face is {face} of its {int(np.count_nonzero(clear))} glass texels, not most")
+    if not steps[1].any():
+        wrong.append("the globe's shaded edge, gaze's second step, is not drawn")
+    glint = steps[4]
+    count = int(np.count_nonzero(glint))
+    if not 2 <= count <= 12:
+        wrong.append(f"the globe's glint is {count} texels, not 2 to 12")
+    elif any(int(axis.max()) - int(axis.min()) >= 4 for axis in np.nonzero(glint)):
+        wrong.append("the globe's glint is more than four texels across or down")
+    brass = holds(image, BRASS)
+    for group in clusters(holds(image, [BRASS[-1]])):
+        if len(group) > 6:
+            wrong.append(f"brass's top step is a face of {len(group)} texels at {group[0]}, not a glint")
+            break
+    green = int(np.count_nonzero(holds(image, VERDIGRIS)))
+    if green * 10 > int(np.count_nonzero(brass)):
+        wrong.append(f'verdigris covers {green} texels against {int(np.count_nonzero(brass))} of brass, past a tenth')
+    z = frame.point[..., 2]
+    low = hit & (((names == 'iron') & (z < LOW)) | (names == 'stone'))
+    if (low & ~holds(image, SOOT[:4])).any():
+        wrong.append(f"the foot and the post's lowest 10 px leave soot's first four steps on "
+                     f"{int(np.count_nonzero(low & ~holds(image, SOOT[:4])))} texels")
+    rows = np.nonzero(hit.any(1))[0]
+    top = (ANCHOR[1] * TEXELS - (rows[0] + 0.5)) / TEXELS
+    if abs(top - TALL) > 1.0:
+        wrong.append(f"the finial's top stands {top:.2f} px over the ground point, not {TALL:.0f}")
+    foot = np.nonzero((hit & (names == 'stone')).any(0))[0]
+    if foot.size == 0 or foot[0] + foot[-1] + 1 != 2 * ANCHOR[0] * TEXELS:
+        wrong.append(f"the foot is not centred on the ground point's column, {ANCHOR[0] * TEXELS} texels in")
+    narrow = []
+    for row in range(int(math.ceil((ANCHOR[1] - PAN[0]) * TEXELS)), int((ANCHOR[1] - 9.5) * TEXELS)):
+        left = right = ANCHOR[0] * TEXELS - 1
+        while left > 0 and hit[row, left - 1]:
+            left -= 1
+        while right < width - 1 and hit[row, right + 1]:
+            right += 1
+        if not hit[row, ANCHOR[0] * TEXELS - 1] or right - left + 1 < 6:
+            narrow.append(row)
+    if narrow:
+        wrong.append(f'the post is under six texels wide on rows {narrow[:3]}')
+    return wrong
+
+
+# ---- writing ----
 
 
 def main():
@@ -632,21 +424,14 @@ def main():
     parser.add_argument('--out', type=pathlib.Path, default=GAME,
                         help="the folder whose assets/ to write, the game's by default")
     args = parser.parse_args()
-    d = draw()
-    colours, normals = encoded(d)
-    files = {'lamp': (WIDTH, HEIGHT, colours), 'lamp_n': (WIDTH, HEIGHT, normals)}
-    errors = problems(d, files)
-    if encoded(draw()) != (colours, normals):
-        errors.append('two draws of the lamp differ')
-    if errors:
-        for message in errors:
-            print(f'lamp: {message}', file=sys.stderr)
+    image, normal, frame, names = draw()
+    wrong = problems(image, normal, frame, names)
+    if wrong:
+        for line in wrong:
+            print(f'lamp: {line}', file=sys.stderr)
         return 1
-    sprites = args.out / 'assets' / 'sprites'
-    sprites.mkdir(parents=True, exist_ok=True)
-    for name, (w, h, px) in files.items():
-        (sprites / f'{name}.png').write_bytes(png.encode_pixels(w, h, px))
-    print(f'wrote lamp.png and lamp_n.png to {sprites}')
+    written = ink.write(args.out / 'assets' / 'sprites' / 'lamp.png', image, normal)
+    print(f'wrote {", ".join(path.name for path in written)} to {written[0].parent}')
     return 0
 
 

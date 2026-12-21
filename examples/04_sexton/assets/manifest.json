@@ -49,13 +49,13 @@
     },
     "lamp": {
       "anchor": [
-        16,
-        66
+        48,
+        198
       ],
       "expect": {
         "size": [
-          32,
-          72
+          96,
+          216
         ]
       },
       "filter": "nearest",
