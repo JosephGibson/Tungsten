@@ -544,11 +544,14 @@ pub(crate) fn scenes_read(checks: &Checks) -> Vec<String> {
 }
 
 /// Runs the family's `checks` on its items, `subjects`, and its scenes'
-/// stills, `stills`, one for each scene it has; `palette` is the family's.
-/// The error names a pattern that matches no item, or a scene it lacks.
+/// stills, `stills`, one for each scene it has; `palette` is the family's,
+/// and its art holds `texels` pixels a world px, which `stand`, `anchors`
+/// and `lit` read their lengths in. The error names a pattern that matches
+/// no item, or a scene it lacks.
 pub(crate) fn run(
     checks: &Checks,
     palette: &[String],
+    texels: u32,
     subjects: &[Subject],
     stills: &[Stills],
 ) -> Result<Report, String> {
@@ -587,10 +590,12 @@ pub(crate) fn run(
             ),
             Settings::Loops => keyed(judged.iter().map(|subject| loops(subject)).collect()),
             Settings::Tiles(tiles) => keyed(geometry::tiles(&judged, &tiles)),
-            Settings::Stand(stand) => keyed(geometry::stand(&judged, &stand)),
-            Settings::Anchors(anchors) => keyed(geometry::anchors(&judged, subjects, &anchors)),
+            Settings::Stand(stand) => keyed(geometry::stand(&judged, &stand, texels)),
+            Settings::Anchors(anchors) => {
+                keyed(geometry::anchors(&judged, subjects, &anchors, texels))
+            }
             Settings::Hurtbox(hurtbox) => keyed(geometry::hurtbox(&judged, &hurtbox)),
-            Settings::Lit(lit) => keyed(light::lit(&judged, &lit, &mut report.images)),
+            Settings::Lit(lit) => keyed(light::lit(&judged, &lit.at(texels), &mut report.images)),
             Settings::Overlay(overlay) => {
                 keyed(light::overlay(&judged, &overlay, &mut report.images))
             }

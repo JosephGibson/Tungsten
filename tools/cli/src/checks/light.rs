@@ -1,7 +1,8 @@
 //! The review's light checks (redo 8.16): `lit`, `overlay` and `seams`.
 //! `lit` lights each frame that has a normal map on the CPU as the lit
 //! sprite shader does (`assets/shaders/lit_sprite.wgsl`): unflipped,
-//! untinted and its ground ratio 1, under the ambient and one point light;
+//! untinted and its ground ratio 1, under the ambient and one point light
+//! whose radius and place are world px, each the family's `texels` pixels;
 //! it reads a clipped channel on the lit surface, its glow aside, since a
 //! glow is meant bright, and a dark pixel with its glow. Its shares, and
 //! `overlay`'s most lift, have no default, since the art's look sets them:
@@ -32,7 +33,8 @@ const AGREE: f64 = 0.03;
 const CHANNELS: [&str; 3] = ["red", "green", "blue"];
 
 /// `lit`'s point light: its colour, linear, its intensity, its radius in
-/// pixels and where it is, in pixels from the frame's middle, y down.
+/// world px and where it is, in world px from the frame's middle, y down;
+/// [`Lit::at`] turns them into a frame's pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Light {
     pub(super) color: [f64; 3],
@@ -53,6 +55,16 @@ pub(super) struct Lit {
 }
 
 impl Lit {
+    /// The settings for art at `texels` pixels a world px: the light's
+    /// radius and place in the frame's pixels.
+    pub(super) fn at(&self, texels: u32) -> Self {
+        let scale = f64::from(texels);
+        let mut lit = self.clone();
+        lit.light.radius *= scale;
+        lit.light.at = lit.light.at.map(|at| at * scale);
+        lit
+    }
+
     /// The settings read; the error names the field.
     pub(super) fn read(settings: &Map<String, Value>) -> Result<Self, String> {
         let (Some(ambient), Some(light)) = (settings.get("ambient"), settings.get("light")) else {

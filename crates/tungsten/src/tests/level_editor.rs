@@ -1614,6 +1614,31 @@ fn a_ghost_shows_where_place_will_put_its_prefab() {
 }
 
 #[test]
+fn a_ghost_shows_a_prefab_at_a_third_scale_at_a_third_of_its_sprite() {
+    // The lamp at a third scale, as art at three texels a px is shown.
+    let third = |dir: &Path| {
+        let path = dir.join("prefabs/lamp.json");
+        let mut lamp: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        lamp["scale"] = json!([0.333_333_34, 0.333_333_34]);
+        fs::write(&path, lamp.to_string()).unwrap();
+    };
+    let (_dir, mut harness) = editor_with(Config::default(), third, "cave");
+    open(&mut harness);
+    click(&mut harness, "item_lamp");
+    harness.pointer_to(cell(3, 19).x, cell(3, 19).y);
+    harness.step(1);
+    // A third of the lamp's 8 by 16 px sprite, from the cell's top-left.
+    let min = Vec2::new(48.0, 304.0);
+    let size = Vec2::new(8.0, 16.0) * Vec2::splat(1.0 / 3.0);
+    assert!(
+        boxed(&harness, min, min + size),
+        "{:?}",
+        overlay(&harness).marks
+    );
+    assert!(!boxed(&harness, min, min + Vec2::new(8.0, 16.0)));
+}
+
+#[test]
 fn fit_shows_the_room_beside_the_panel() {
     let (_dir, mut harness) = editor();
     open(&mut harness);

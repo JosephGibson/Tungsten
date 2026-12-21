@@ -146,6 +146,20 @@ fn each_refusal_names_its_field() {
 }
 
 #[test]
+fn texels_a_family_reads_its_texels_defaults_to_one_and_refuses_zero_and_a_fraction() {
+    assert_eq!(parse("crate", CRATE).unwrap().texels, 1);
+    assert_eq!(parse("crate", r#"{"texels": 3}"#).unwrap().texels, 3);
+    for texels in ["0", "1.5", "-3", "\"3\"", "4294967296"] {
+        let text = format!(r#"{{"texels": {texels}}}"#);
+        let error = parse("crate", &text).expect_err(&text);
+        assert!(
+            error.starts_with("texels: must be a whole number from 1"),
+            "{text}: {error}"
+        );
+    }
+}
+
+#[test]
 fn load_reads_the_folder_and_names_each_file() {
     let game = Game::new(
         "load",

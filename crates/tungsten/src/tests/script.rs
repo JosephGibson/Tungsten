@@ -382,6 +382,115 @@ fn a_sheet_holds_moving_prefabs_at_their_cells_with_interpolation_on_and_off() {
     }
 }
 
+/// Registers a `size` sprite `name` anchored at `anchor`.
+fn register_anchored(world: &mut World, name: &str, size: [u32; 2], anchor: [f32; 2]) {
+    let registry = world.resource_mut::<AssetRegistry>();
+    registry.register_sprite(
+        name.to_string(),
+        FilterMode::Nearest,
+        size[0],
+        size[1],
+        PathBuf::from(format!("__test__/{name}.png")),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    registry.set_sprite_frame(name, None, Some(anchor));
+}
+
+/// Each drawn quad's top-left and size.
+fn drawn_quads(harness: &Harness) -> Vec<(Vec2, Vec2)> {
+    harness
+        .draw()
+        .expect("a frame ran")
+        .sprites
+        .iter()
+        .flat_map(|batch| batch.instances.iter())
+        .map(|instance| (instance.position.into(), instance.size.into()))
+        .collect()
+}
+
+/// A sheet of `items`, for its layout.
+fn sheet_of(items: &[(SheetKind, &str)]) -> SheetStep {
+    SheetStep {
+        items: (items.iter())
+            .map(|(kind, id)| SheetItem {
+                kind: *kind,
+                id: (*id).to_owned(),
+            })
+            .collect(),
+        columns: None,
+        cell: None,
+        labels: true,
+    }
+}
+
+fn near(a: Vec2, b: Vec2) -> bool {
+    (a - b).abs().max_element() < 1e-3
+}
+
+#[test]
+fn a_sheet_lays_an_anchored_item_inside_its_cell() {
+    let mut app = app();
+    // A 16 × 32 post anchored at its foot, near its frame's bottom.
+    register_anchored(app.world_mut(), "post", [16, 32], [8.0, 30.0]);
+    register_sprite(app.world_mut(), "dot");
+    let mut harness = Harness::new(app);
+    let report = harness.run_script(&script(
+        5,
+        &json!([{ "frame": 1, "sheet": { "items": ["sprite:post", "sprite:dot"] } }]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let sheet = sheet_of(&[(SheetKind::Sprite, "post"), (SheetKind::Sprite, "dot")]);
+    let post = Vec2::new(16.0, 32.0);
+    let layout = SheetLayout::new(&sheet, &[Some(post), Some(Vec2::splat(16.0))]);
+    let quads = drawn_quads(&harness);
+    let &(top_left, size) = (quads.iter())
+        .find(|(_, size)| *size == post)
+        .expect("the post draws");
+    // Its frame's box, not its anchor, centres on its cell's centre, so the
+    // whole frame lies inside its cell, which is the grid's first.
+    assert!(near(top_left, layout.center(0) - post * 0.5), "{quads:?}");
+    assert!(
+        top_left.cmpge(Vec2::ZERO).all() && (top_left + size).cmple(layout.cell).all(),
+        "{top_left} + {size} inside {}",
+        layout.cell
+    );
+}
+
+#[test]
+fn a_sheet_lays_a_prefab_at_a_third_scale_at_a_third_of_its_sprite() {
+    let mut app = app();
+    let world = app.world_mut();
+    register_anchored(world, "post", [48, 96], [24.0, 90.0]);
+    let dir = tempdir();
+    let path = dir.join("small.json");
+    let prefab = json!({ "sprite": { "asset_id": "post" }, "scale": [0.333_333_34, 0.333_333_34] });
+    fs::write(&path, prefab.to_string()).unwrap();
+    let mut manifest = ResolvedManifest::default();
+    (manifest.prefabs).insert("small".to_owned(), ResolvedPrefab::new(path));
+    asset_loader::load_prefabs(&manifest, world).expect("the prefab loads");
+    let mut harness = Harness::new(app);
+    let report = harness.run_script(&script(
+        5,
+        &json!([{ "frame": 1, "sheet": { "items": ["prefab:small"] } }]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let third = Vec2::new(48.0, 96.0) * Vec2::splat(1.0 / 3.0);
+    let layout = SheetLayout::new(&sheet_of(&[(SheetKind::Prefab, "small")]), &[Some(third)]);
+    // The cell fits a third of the sprite, which draws centred in it.
+    assert_eq!(layout.cell, (third * 1.25 + Vec2::splat(8.0)).round());
+    let quads = drawn_quads(&harness);
+    assert_eq!(quads.len(), 1, "{quads:?}");
+    assert_eq!(quads[0].1, third);
+    assert!(
+        near(quads[0].0, layout.center(0) - third * 0.5),
+        "{quads:?}"
+    );
+}
+
 #[test]
 fn the_game_camera_reads_the_same_after_an_overridden_run() {
     let steps = json!([

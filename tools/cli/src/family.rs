@@ -12,6 +12,7 @@
 //!   "inputs": ["tools/crate.py", "tools/sprites.py"],
 //!   "assets": { "sprites": { "crate": { "path": "sprites/crate.png", "expect": { "size": [24, 24] } } } },
 //!   "palette": ["#2b2118", "#9c7a4b"],
+//!   "texels": 1,
 //!   "notes": "Oak planks with iron corners.",
 //!   "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }],
 //!   "checks": { "expect": { "loudness": { "peak": [-6, -1] } } }
@@ -22,9 +23,9 @@
 //! file and the field: an unknown field, a builder that is empty, a name
 //! outside `[a-z][a-z0-9_]*`, a use that is no family, the family itself
 //! or a cycle, an absolute input, an `expect` key outside the contract's
-//! sections, an entry core's manifest parse refuses, a scene whose name
-//! repeats or whose arguments `tungsten render` refuses, and a check
-//! [`crate::checks::parse`] refuses.
+//! sections, an entry core's manifest parse refuses, a `texels` that is no
+//! whole number from 1, a scene whose name repeats or whose arguments
+//! `tungsten render` refuses, and a check [`crate::checks::parse`] refuses.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -80,8 +81,9 @@ pub(crate) const CONTRACT_SECTIONS: [&str; 6] = [
 ];
 
 /// A family file's fields.
-const FIELDS: [&str; 10] = [
-    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "notes", "scenes", "checks",
+const FIELDS: [&str; 11] = [
+    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "texels", "notes",
+    "scenes", "checks",
 ];
 
 /// One family, as its file states it.
@@ -107,6 +109,9 @@ pub(crate) struct Family {
     pub(crate) expect: BTreeMap<String, Value>,
     /// Its colours, `#rrggbb` or `#rrggbbaa`, which its review shows.
     pub(crate) palette: Vec<String>,
+    /// The texels its art holds a world px, a whole number from 1, 1 by
+    /// default: its checks' px are world px, each times this.
+    pub(crate) texels: u32,
     /// Its brief's words, which its review shows.
     pub(crate) notes: String,
     /// The scenes its review shoots.
@@ -404,6 +409,13 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
             "palette: `{colour}` is no colour: #rrggbb or #rrggbbaa"
         ));
     }
+    let texels = match fields.get("texels") {
+        None => 1,
+        Some(texels) => (texels.as_u64())
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n >= 1)
+            .ok_or("texels: must be a whole number from 1, the texels the art holds a world px")?,
+    };
     let notes = match fields.get("notes") {
         None => String::new(),
         Some(Value::String(notes)) => notes.clone(),
@@ -434,6 +446,7 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
         assets,
         expect,
         palette,
+        texels,
         notes,
         scenes,
         checks,
@@ -700,6 +713,11 @@ pub(crate) fn json_schema() -> Value {
                 "description": "The family's colours, shown on its review page.",
                 "type": "array",
                 "items": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" }
+            },
+            "texels": {
+                "description": "The texels its art holds a world px, 1 by default: the px of `stand`, `anchors` and `lit` are world px, each this many of the art's.",
+                "type": "integer",
+                "minimum": 1
             },
             "notes": {
                 "description": "The brief's notes, shown on its review page.",

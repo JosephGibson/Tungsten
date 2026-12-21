@@ -393,8 +393,14 @@ pub(crate) fn review_with(
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let mut report = checks::run(&family.checks, &family.palette, &subjects, &stills)
-            .map_err(|e| anyhow!("{}: {e}", family.file))?;
+        let mut report = checks::run(
+            &family.checks,
+            &family.palette,
+            family.texels,
+            &subjects,
+            &stills,
+        )
+        .map_err(|e| anyhow!("{}: {e}", family.file))?;
         let mut check_images = Vec::new();
         for shown in std::mem::take(&mut report.images) {
             let zoom = zoom(shown.image.size);

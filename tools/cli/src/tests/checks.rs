@@ -24,7 +24,13 @@ fn checks(value: &Value, palette: &[String]) -> Checks {
 
 /// The checks on `subjects`, the family having no scene.
 fn run(checks: &Checks, palette: &[String], subjects: &[Subject]) -> Result<Report, String> {
-    super::run(checks, palette, subjects, &[])
+    super::run(checks, palette, 1, subjects, &[])
+}
+
+/// The checks on `subjects` of art at `texels` pixels a world px, the
+/// family having no palette and no scene.
+fn run_at(checks: &Checks, texels: u32, subjects: &[Subject]) -> Result<Report, String> {
+    super::run(checks, &[], texels, subjects, &[])
 }
 
 /// A sound at `key`: its peak in dBFS, whether it loops and its samples,
@@ -712,6 +718,110 @@ fn a_prop_floating_3_px_misses_stand() {
 }
 
 #[test]
+fn texels_a_foot_5_texels_under_its_anchor_stands_at_three_and_misses_at_one() {
+    let anchored = |key: &str, image: Rgba, at: [f32; 2]| {
+        let mut frame = frame(key.split_once('.').unwrap().1, image);
+        frame.anchor = Some(at);
+        item(key, frame)
+    };
+    // A body down to row 20, anchored 5 rows over its foot's end.
+    let post = anchored(
+        "sprites.post",
+        block([24, 24], [6, 2, 12, 18]),
+        [12.0, 15.0],
+    );
+    // A wide body on a toe 2 rows tall, x 6 to 8, the anchor over the body.
+    let mut toe = block([24, 24], [6, 2, 12, 16]);
+    for (x, y) in [(6, 18), (7, 18), (6, 19), (7, 19)] {
+        toe.set(x, y, RED);
+    }
+    let toe = anchored("sprites.toe", toe, [12.0, 20.0]);
+    let stand = checks(&json!({ "stand": { "ids": ["sprites.*"] } }), &[]);
+    let items = [post, toe];
+    let one = run_at(&stand, 1, &items).unwrap();
+    assert_eq!(
+        one.misses,
+        [
+            "stand sprites.post: its foot ends 5 px under its anchor, past 2, at post",
+            "stand sprites.toe: its foot, x 6 to 8, leaves its anchor's x, 12, at toe",
+        ]
+    );
+    // At three texels a px the gap is 6 and the foot's band 6 rows tall.
+    let three = run_at(&stand, 3, &items).unwrap();
+    assert_eq!(three.misses, Vec::<String>::new());
+    assert_eq!(count(&three, "stand"), (2, 0));
+}
+
+#[test]
+fn texels_a_20_texel_jump_passes_anchors_at_three_and_misses_at_one() {
+    let frames = [2.0, 22.0].map(|x| {
+        let mut frame = frame(&format!("swing_{x}"), Rgba::filled([32, 8], RED));
+        frame.points.insert("hand".to_owned(), [x, 4.0]);
+        frame
+    });
+    let swing = Subject {
+        key: "animations.swing".to_owned(),
+        clips: vec![marked_clip("swing", false, frames.to_vec())],
+        ..Subject::default()
+    };
+    // A point 2 px off its art.
+    let mut orb = frame("orb", block([8, 8], [0, 0, 2, 2]));
+    orb.points.insert("glow".to_owned(), [4.0, 1.0]);
+    let items = [swing, item("sprites.orb", orb)];
+    let one = run_at(&Checks::default(), 1, &items).unwrap();
+    assert_eq!(
+        one.misses,
+        [
+            "anchors animations.swing: point `hand` moves 20 px from frame 0 to frame 1, past 8, in swing",
+            "anchors sprites.orb: point `glow` at (4, 1) has no opaque pixel within 1 px, at orb",
+        ]
+    );
+    // At three texels a px the step is 24 and the nearness 3.
+    let three = run_at(&Checks::default(), 3, &items).unwrap();
+    assert_eq!(three.misses, Vec::<String>::new());
+    assert_eq!(count(&three, "anchors"), (2, 0));
+}
+
+#[test]
+fn texels_lit_on_a_frame_upscaled_three_times_at_three_reads_the_originals_shares_at_one() {
+    // A grey, flat frame under no ambient and a strong light at its left
+    // edge's middle, 2 world px across: what it reaches clips, the rest
+    // stays dark, a quarter and three quarters of a row 8 px long.
+    let lit = |share: Value| {
+        let mut settings = json!({
+            "ambient": [0, 0, 0],
+            "light": { "intensity": 10000, "radius": 2, "at": [-4, 0] }
+        });
+        settings
+            .as_object_mut()
+            .unwrap()
+            .extend(share.as_object().unwrap().clone());
+        checks(&json!({ "lit": settings }), &[])
+    };
+    let lamp = |size: [u32; 2]| {
+        let mut frame = frame("lamp", Rgba::filled(size, [128, 128, 128, 255]));
+        frame.normal = Some(Rc::new(Rgba::filled(size, [128, 128, 255, 255])));
+        item("sprites.lamp", frame)
+    };
+    for (share, miss) in [
+        (
+            json!({ "clip": 0.1 }),
+            "lit sprites.lamp: 0.25 of its opaque pixels reach 255 in a channel, over 0.1, at lamp",
+        ),
+        (
+            json!({ "dark": 0.5 }),
+            "lit sprites.lamp: 0.75 of its opaque pixels stay under 0.02 luminance, over 0.5, at lamp",
+        ),
+    ] {
+        let lit = lit(share);
+        assert_eq!(run_at(&lit, 1, &[lamp([8, 1])]).unwrap().misses, [miss]);
+        assert_eq!(run_at(&lit, 3, &[lamp([24, 3])]).unwrap().misses, [miss]);
+        // Read at one, the 3x frame's light reaches a twelfth of it.
+        assert_ne!(run_at(&lit, 1, &[lamp([24, 3])]).unwrap().misses, [miss]);
+    }
+}
+
+#[test]
 fn a_point_jumping_past_step_or_off_its_mirror_misses() {
     // Clips of 24 × 8 opaque frames, a `hand` point at each x.
     let step = geometry::STEP as f32;
@@ -1122,7 +1232,7 @@ fn a_72_percent_column_misses_seams_and_the_crates_seam_rows_pass() {
         &json!({ "seams": { "scenes": ["hud", "yard", "title"] } }),
         &[],
     );
-    let report = super::run(&seams, &[], &[], &stills).unwrap();
+    let report = super::run(&seams, &[], 1, &[], &stills).unwrap();
     assert_eq!(
         report.misses,
         [
@@ -1135,7 +1245,7 @@ fn a_72_percent_column_misses_seams_and_the_crates_seam_rows_pass() {
     // naming none, is refused.
     let longer = checks(&json!({ "seams": { "scenes": ["hud"], "least": 21 } }), &[]);
     assert_eq!(
-        count(&super::run(&longer, &[], &[], &stills).unwrap(), "seams"),
+        count(&super::run(&longer, &[], 1, &[], &stills).unwrap(), "seams"),
         (1, 0)
     );
     for (value, error) in [
@@ -1150,7 +1260,7 @@ fn a_72_percent_column_misses_seams_and_the_crates_seam_rows_pass() {
     ] {
         let named = checks(&value, &[]);
         assert_eq!(
-            super::run(&named, &[], &[], &stills).unwrap_err(),
+            super::run(&named, &[], 1, &[], &stills).unwrap_err(),
             error,
             "{value}"
         );

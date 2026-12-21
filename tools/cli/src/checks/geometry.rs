@@ -1,8 +1,9 @@
 //! The review's geometry checks (redo 8.16): `tiles`, `stand`, `anchors`
 //! and `hurtbox`. Each reads a frame's opaque pixels, alpha [`OPAQUE`] or
 //! more as example 01's placement reads them, and its marks, in source
-//! pixels from its top-left. An item of many frames misses on one line: its
-//! first miss and how many more.
+//! pixels from its top-left. `stand`'s and `anchors`' lengths are world px,
+//! each the family's `texels` source pixels. An item of many frames misses
+//! on one line: its first miss and how many more.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -20,15 +21,15 @@ pub(super) const SEAM: u32 = 2;
 /// may be (01's `validate_backdrops`).
 pub(super) const WRAP: usize = 3;
 /// How far a foot may end from its anchor or its frame's bottom, or a top
-/// start from its, in pixels (01's `GAP`).
+/// start from its, in world px (01's `GAP`); its band is twice as tall.
 pub(super) const GAP: f64 = 2.0;
-/// How far a point may move between a clip's frames, in pixels, when
+/// How far a point may move between a clip's frames, in world px, when
 /// `step` is left out: 03's walker's marks hold still and 01's fuse moves
 /// at most 3.2 px a quarter, so a jump past 8 is a mark set on the wrong
 /// frame, and a swing that needs more says so.
 pub(super) const STEP: f64 = 8.0;
 /// How near a point lies to an opaque pixel, and a twin's mark to its
-/// mirror, in pixels.
+/// mirror, in world px.
 pub(super) const NEAR: f64 = 1.0;
 /// `hurtbox`'s box and its least opaque share, when the settings leave
 /// them out. Its least share of a frame's opaque pixels, `cover`, has no
@@ -321,8 +322,9 @@ impl Stand {
 }
 
 /// `stand` on the family's items: each frame of an item `ids` names on its
-/// foot, of one `hang` names from its top.
-pub(super) fn stand(subjects: &[&Subject], stand: &Stand) -> Vec<Option<Vec<String>>> {
+/// foot, of one `hang` names from its top, its art `texels` pixels a world
+/// px.
+pub(super) fn stand(subjects: &[&Subject], stand: &Stand, texels: u32) -> Vec<Option<Vec<String>>> {
     (subjects.iter())
         .map(|subject| {
             let named = |list: &[String]| list.iter().any(|pattern| matches(pattern, &subject.key));
@@ -333,10 +335,10 @@ pub(super) fn stand(subjects: &[&Subject], stand: &Stand) -> Vec<Option<Vec<Stri
             let mut misses = Vec::new();
             for frame in &subject.frames {
                 if feet {
-                    misses.extend(rests(frame, false));
+                    misses.extend(rests(frame, false, texels));
                 }
                 if tops {
-                    misses.extend(rests(frame, true));
+                    misses.extend(rests(frame, true, texels));
                 }
             }
             Some(condensed(misses))
@@ -347,8 +349,10 @@ pub(super) fn stand(subjects: &[&Subject], stand: &Stand) -> Vec<Option<Vec<Stri
 /// Where `frame`'s foot, its lowest opaque row and the row over it as 01's
 /// `stands` reads them, or with `top` its highest and the row under it,
 /// meets its anchor, else its frame's edge: a miss past [`GAP`] either way,
-/// or for one that leaves its anchor's x.
-fn rests(frame: &Frame, top: bool) -> Option<String> {
+/// or for one that leaves its anchor's x. At `texels` pixels a world px the
+/// gap is `texels` times [`GAP`] pixels and the foot's rows `texels` times
+/// two.
+fn rests(frame: &Frame, top: bool, texels: u32) -> Option<String> {
     let image = &frame.image;
     let [width, height] = image.size;
     let opaque = |x: u32, y: u32| image.get(x, y)[3] >= OPAQUE;
@@ -358,14 +362,18 @@ fn rests(frame: &Frame, top: bool) -> Option<String> {
     let (Some(&high), Some(&low)) = (rows.first(), rows.last()) else {
         return Some(format!("no opaque pixel, at {}", frame.id));
     };
+    let limit = GAP * f64::from(texels);
+    // The band's rows past its edge row, inside the frame.
+    let beyond = texels.max(1).saturating_mul(2) - 1;
     let (part, verb, edge, band) = if top {
-        ("top", "starts", f64::from(high), [high, high + 1])
+        let under = high.saturating_add(beyond).min(height - 1);
+        ("top", "starts", f64::from(high), [high, under])
     } else {
         (
             "foot",
             "ends",
             f64::from(low + 1),
-            [low.saturating_sub(1), low],
+            [low.saturating_sub(beyond), low],
         )
     };
     let line = match frame.anchor {
@@ -375,7 +383,7 @@ fn rests(frame: &Frame, top: bool) -> Option<String> {
     };
     // Short of its line is positive: a foot over it, a top under it.
     let gap = if top { edge - line } else { line - edge };
-    if gap.abs() > GAP + EPSILON {
+    if gap.abs() > limit + EPSILON {
         let side = if (gap > 0.0) == top { "under" } else { "over" };
         let to = match (frame.anchor, top) {
             (Some(_), _) => "its anchor",
@@ -383,8 +391,9 @@ fn rests(frame: &Frame, top: bool) -> Option<String> {
             (None, false) => "its frame's bottom",
         };
         return Some(format!(
-            "its {part} {verb} {} px {side} {to}, past {GAP}, at {}",
+            "its {part} {verb} {} px {side} {to}, past {}, at {}",
             number(gap.abs()),
+            number(limit),
             frame.id
         ));
     }
@@ -434,11 +443,14 @@ impl Anchors {
 /// `anchors` on the family's items: those with points, a `<name>_left`
 /// twin whose pair has marks, and with `facings` those with anchors.
 /// `all` holds the items `skip` leaves out too, a twin's pair among them.
+/// Its art is `texels` pixels a world px, its step and nearness world px.
 pub(super) fn anchors(
     subjects: &[&Subject],
     all: &[Subject],
     anchors: &Anchors,
+    texels: u32,
 ) -> Vec<Option<Vec<String>>> {
+    let [step, within] = [anchors.step, NEAR].map(|px| px * f64::from(texels));
     (subjects.iter())
         .map(|subject| {
             let pair = (subject.key.strip_suffix("_left"))
@@ -468,11 +480,11 @@ pub(super) fn anchors(
             let mut misses = Vec::new();
             for frame in &frames {
                 for (name, at) in &frame.points {
-                    misses.extend(near(frame, name, *at));
+                    misses.extend(near(frame, name, *at, within));
                 }
             }
             for clip in &subject.clips {
-                steps(clip, anchors.step, &mut misses);
+                steps(clip, step, &mut misses);
             }
             if let Some(pair) = paired {
                 let (mine, theirs) = (subject.frames.len(), pair.frames.len());
@@ -480,22 +492,23 @@ pub(super) fn anchors(
                     misses.push(format!("{mine} frames, where {} has {theirs}", pair.key));
                 }
                 for (frame, their_frame) in subject.frames.iter().zip(&pair.frames) {
-                    mirror(frame, their_frame, &mut misses);
+                    mirror(frame, their_frame, within, &mut misses);
                 }
             }
             if anchors.facings {
-                facings(subject, &mut misses);
+                facings(subject, within, &mut misses);
             }
             Some(condensed(misses))
         })
         .collect()
 }
 
-/// Point `name` at `at` with no opaque pixel of `frame` within [`NEAR`] px.
-fn near(frame: &Frame, name: &str, at: [f32; 2]) -> Option<String> {
+/// Point `name` at `at` with no opaque pixel of `frame` within `within`
+/// pixels, [`NEAR`] world px.
+fn near(frame: &Frame, name: &str, at: [f32; 2], within: f64) -> Option<String> {
     let image = &frame.image;
     let [x, y] = [f64::from(at[0]), f64::from(at[1])];
-    let reach = NEAR.ceil() + 1.0;
+    let reach = within.ceil() + 1.0;
     let span = |centre: f64, size: u32| {
         let low = (centre - reach).floor().max(0.0) as u32;
         let high = ((centre + reach).ceil().max(0.0) as u32).min(size);
@@ -507,14 +520,14 @@ fn near(frame: &Frame, name: &str, at: [f32; 2]) -> Option<String> {
                 .max(x - f64::from(column + 1))
                 .max(0.0);
             let dy = (f64::from(row) - y).max(y - f64::from(row + 1)).max(0.0);
-            image.get(column, row)[3] >= OPAQUE && dx.hypot(dy) <= NEAR + EPSILON
+            image.get(column, row)[3] >= OPAQUE && dx.hypot(dy) <= within + EPSILON
         })
     });
     (!found).then(|| {
         format!(
             "point `{name}` at {} has no opaque pixel within {} px, at {}",
             spot([x, y]),
-            number(NEAR),
+            number(within),
             frame.id
         )
     })
@@ -562,8 +575,8 @@ fn steps(clip: &ClipSubject, step: f64, misses: &mut Vec<String>) {
 }
 
 /// With `facings`: each clip facing e, ne or se against its twin facing
-/// w, nw or sw, frame by frame.
-fn facings(subject: &Subject, misses: &mut Vec<String>) {
+/// w, nw or sw, frame by frame, each mark within `within` pixels.
+fn facings(subject: &Subject, within: f64, misses: &mut Vec<String>) {
     for clip in &subject.clips {
         for (east, west) in FACINGS {
             let Some(stem) = clip.id.strip_suffix(&format!("_{east}")) else {
@@ -585,7 +598,7 @@ fn facings(subject: &Subject, misses: &mut Vec<String>) {
             }
             for ((_, _, frame), (_, _, their_frame)) in twin.frames.iter().zip(&clip.frames) {
                 if let (Some(frame), Some(their_frame)) = (frame, their_frame) {
-                    mirror(frame, their_frame, misses);
+                    mirror(frame, their_frame, within, misses);
                 }
             }
         }
@@ -594,8 +607,8 @@ fn facings(subject: &Subject, misses: &mut Vec<String>) {
 
 /// `frame`'s marks against its twin's, `theirs`, mirrored: the anchor
 /// about the frame's middle, the points about the anchor, else the
-/// middle; each within [`NEAR`] px.
-fn mirror(frame: &Frame, theirs: &Frame, misses: &mut Vec<String>) {
+/// middle; each within `within` pixels, [`NEAR`] world px.
+fn mirror(frame: &Frame, theirs: &Frame, within: f64, misses: &mut Vec<String>) {
     let middle = |of: &Frame| {
         [
             f64::from(of.image.size[0]) / 2.0,
@@ -610,7 +623,14 @@ fn mirror(frame: &Frame, theirs: &Frame, misses: &mut Vec<String>) {
     match (frame.anchor, theirs.anchor) {
         (Some(anchor), Some(their_anchor)) => {
             let want = mirrored(place(their_anchor), middle(theirs), middle(frame));
-            misses.extend(off(frame, "its anchor", place(anchor), want, their_id));
+            misses.extend(off(
+                frame,
+                "its anchor",
+                place(anchor),
+                want,
+                their_id,
+                within,
+            ));
         }
         (None, Some(_)) => misses.push(format!("no anchor, where {their_id} has one, at {id}")),
         (Some(_), None) => misses.push(format!("an anchor, where {their_id} has none, at {id}")),
@@ -627,6 +647,7 @@ fn mirror(frame: &Frame, theirs: &Frame, misses: &mut Vec<String>) {
                     place(*mine),
                     want,
                     their_id,
+                    within,
                 ));
             }
             None => misses.push(format!(
@@ -641,11 +662,18 @@ fn mirror(frame: &Frame, theirs: &Frame, misses: &mut Vec<String>) {
     }
 }
 
-/// A mark of `frame` at `at` more than [`NEAR`] px from `want`, where its
-/// twin's mirrored lies.
-fn off(frame: &Frame, what: &str, at: [f64; 2], want: [f64; 2], their_id: &str) -> Option<String> {
+/// A mark of `frame` at `at` more than `within` pixels from `want`, where
+/// its twin's mirrored lies.
+fn off(
+    frame: &Frame,
+    what: &str,
+    at: [f64; 2],
+    want: [f64; 2],
+    their_id: &str,
+    within: f64,
+) -> Option<String> {
     let distance = (at[0] - want[0]).hypot(at[1] - want[1]);
-    (distance > NEAR + EPSILON).then(|| {
+    (distance > within + EPSILON).then(|| {
         format!(
             "{what} at {} lies {} px from {their_id}'s mirrored, {}, at {}",
             spot(at),

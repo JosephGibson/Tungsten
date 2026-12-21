@@ -888,18 +888,20 @@ impl ScriptRunner {
         sheet: &SheetStep,
         owner: StateId,
     ) -> Result<(), String> {
-        let sizes: Vec<Option<Vec2>> = sheet
+        let boxes: Vec<Option<ItemBox>> = sheet
             .items
             .iter()
-            .map(|item| item_size(world, item.kind, &item.id))
+            .map(|item| item_box(world, item.kind, &item.id))
             .collect();
+        let sizes: Vec<Option<Vec2>> = boxes.iter().map(|drawn| drawn.map(|b| b.size)).collect();
         let layout = SheetLayout::new(sheet, &sizes);
         let mut errors = Vec::new();
         for (index, item) in sheet.items.iter().enumerate() {
             let centre = layout.center(index);
-            // A sprite draws from its top-left at the entity's point, so a
-            // sized item sits half its size up and left of its cell's centre.
-            let at = centre - sizes[index].unwrap_or(Vec2::ZERO) * 0.5;
+            // A sprite draws with its anchor, else its top-left, at the
+            // entity's point, so the point sits where that puts the item's
+            // drawn box centred on its cell's centre.
+            let at = boxes[index].map_or(centre, |drawn| centre - drawn.size * 0.5 + drawn.anchor);
             let name = format!("{}:{}", item.kind.name(), item.id);
             match spawn_item(world, item.kind, &item.id, at, owner) {
                 Ok(entity) => {
@@ -1069,27 +1071,44 @@ fn kit_overlay(_world: &mut World, _on: bool) -> Result<(), String> {
     Err("the kit's overlay needs the umbrella's `kit` feature".to_owned())
 }
 
-/// A sheet item's sprite size in world pixels, when it has one.
-fn item_size(world: &World, kind: SheetKind, id: &str) -> Option<Vec2> {
+/// A sheet item's drawn box in world pixels: its sprite's size and anchor
+/// times its scale, a prefab's `scale` and else 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ItemBox {
+    size: Vec2,
+    /// From the box's top-left; zero for a sprite without an anchor, which
+    /// draws from its top-left at the entity's point.
+    anchor: Vec2,
+}
+
+/// A sheet item's drawn box, when it has a sprite: an animation's is its
+/// first frame's.
+fn item_box(world: &World, kind: SheetKind, id: &str) -> Option<ItemBox> {
     let registry = world.get_resource::<AssetRegistry>()?;
-    let size = |sprite: &SpriteAsset| Vec2::new(sprite.width as f32, sprite.height as f32);
+    let drawn = |sprite: &SpriteAsset, scale: Vec2| ItemBox {
+        size: Vec2::new(sprite.width as f32, sprite.height as f32) * scale,
+        anchor: sprite
+            .anchor
+            .map_or(Vec2::ZERO, |anchor| Vec2::from(anchor) * scale),
+    };
     match kind {
         SheetKind::Prefab => {
-            let sprite = world
-                .get_resource::<PrefabRegistry>()?
-                .get(id)?
-                .sprite
-                .as_ref()?;
-            registry.get_sprite(&sprite.asset_id).map(size)
+            let prefab = world.get_resource::<PrefabRegistry>()?.get(id)?;
+            let sprite = registry.get_sprite(&prefab.sprite.as_ref()?.asset_id)?;
+            Some(drawn(sprite, Vec2::from(prefab.scale)))
         }
-        SheetKind::Sprite => registry.get_sprite(id).map(size),
+        SheetKind::Sprite => registry
+            .get_sprite(id)
+            .map(|sprite| drawn(sprite, Vec2::ONE)),
         SheetKind::Animation => {
             let first = world
                 .get_resource::<AnimationRegistry>()?
                 .get(id)?
                 .frames
                 .first()?;
-            registry.sprite(first.sprite).map(size)
+            registry
+                .sprite(first.sprite)
+                .map(|sprite| drawn(sprite, Vec2::ONE))
         }
         SheetKind::Particles => None,
     }

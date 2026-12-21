@@ -2685,19 +2685,17 @@ fn line(from: [i64; 2], to: [i64; 2]) -> Vec<[i64; 2]> {
         .collect()
 }
 
-/// The size of prefab `prefab`'s sprite in pixels: the box Place's ghost
-/// draws at the cell. `None` for a prefab with no sprite, or one whose
-/// sprite is not registered.
+/// The size prefab `prefab`'s sprite draws at in pixels, its own times the
+/// prefab's `scale`: the box Place's ghost draws at the cell. `None` for a
+/// prefab with no sprite, or one whose sprite is not registered.
 fn prefab_size(world: &World, prefab: &str) -> Option<Vec2> {
-    let name = &world
+    let prefab = world
         .get_resource::<tungsten_core::assets::PrefabRegistry>()?
-        .get(prefab)?
-        .sprite
-        .as_ref()?
-        .asset_id;
+        .get(prefab)?;
+    let name = &prefab.sprite.as_ref()?.asset_id;
     let sprites = world.get_resource::<tungsten_core::assets::AssetRegistry>()?;
     let sprite = sprites.sprite(sprites.sprite_id(name)?)?;
-    Some(Vec2::new(sprite.width as f32, sprite.height as f32))
+    Some(Vec2::new(sprite.width as f32, sprite.height as f32) * Vec2::from(prefab.scale))
 }
 
 /// The registered prefab IDs, sorted.

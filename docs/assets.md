@@ -84,6 +84,7 @@ A game's asset families are its `tools/families/<name>.json` files, outside `ass
 | `assets` | a manifest fragment: its entries, each with its `expect` block |
 | `expect` | blocks for entries its builder writes, keyed `<section>.<id>` |
 | `palette`, `notes` | its colours (`#rrggbb` or `#rrggbbaa`) and the brief's notes, shown on its review |
+| `texels` | the texels its art holds a world px, a whole number from 1, 1 when absent: the px of `stand`, `anchors` and `lit` are world px, each `texels` of its art's pixels |
 | `scenes` | what its review shoots: a `name`, `tungsten render`'s arguments without `-o` as `render`, and an optional `env`; a file a scene names sits in `tools/families/<name>/` |
 | `checks` | what its review holds its items to: each of the [ten checks](#checks) `false`, `true` or its settings; one left out runs as its default |
 
@@ -91,7 +92,7 @@ A build keeps the last stamps in `target/tungsten/stamps.json` and each builder'
 
 ### Checks
 
-`tungsten asset review` runs a family's checks on its items before writing its page. `checks` maps a check's name to `false`, `true` or its settings, each with `skip`, the items it leaves out by `<section>.<id>`, a trailing `*` allowed; a check left out runs as its default, and one that needs settings refuses `true`. A pattern that matches no item, a scene the family lacks and an unknown check or setting are refused by name. A miss is a line `<check> <section>.<id>: <what>`, a frame check's naming its first frame that misses and how many more: the review prints it, the page's Checks table and the round's `review.json` hold it, and the review exits 1 once its page is written. A pixel is opaque from alpha 128.
+`tungsten asset review` runs a family's checks on its items before writing its page. `checks` maps a check's name to `false`, `true` or its settings, each with `skip`, the items it leaves out by `<section>.<id>`, a trailing `*` allowed; a check left out runs as its default, and one that needs settings refuses `true`. A pattern that matches no item, a scene the family lacks and an unknown check or setting are refused by name. A miss is a line `<check> <section>.<id>: <what>`, a frame check's naming its first frame that misses and how many more: the review prints it, the page's Checks table and the round's `review.json` hold it, and the review exits 1 once its page is written. A pixel is opaque from alpha 128. The px of `stand`, `anchors` and `lit` are world px, each the family's `texels` pixels of its art, and a miss prints them in its art's pixels; every other check's, `expect`'s sizes among them, are the files' own.
 
 | Check | Runs | What misses |
 | --- | --- | --- |
