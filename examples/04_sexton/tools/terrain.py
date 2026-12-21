@@ -1,58 +1,59 @@
 """The `terrain` family's builder: the parish's paved ground and its wall,
-one terrain, drawn to `tools/direction.md` and the family's notes.
+one terrain, drawn at three texels a px in treatment D to
+`tools/direction.md` and the family's notes.
 
-Seven tiles, each with its normal map baked as a file beside it,
+Two tiles, each with its normal map baked as a file beside it,
 `<name>_n.png`:
 
-- `town_ground` and its variants `_b`, `_c` and `_d`, a cell's 64 x 32
-  diamond of worn flagstones in soot's first five steps. The slabs lie in two
-  courses along the ground's u axis, their head joints staggered, so the
-  joints cross a cell's edges at points every ground shares and a slab runs
-  on into the next cell. The band 2 px inside all four edges is the same in
-  every ground and plain. Inside it, `town_ground` is plain flag, `_b` a
-  cracked slab with a chipped corner, `_c` soot and a pale tallow drip
-  pooled in a joint and `_d` a brass drain grille with verdigris under its
-  rim. A ground's normal map is flat but for its joints and its story, so
-  no cell's edge shows as a lit line.
-- `town_wall` and its variants `_b` and `_c`, a storey of coursed ashlar
-  64 x 96 on its cell's diamond, traced as boxes along `View.iso()`: four
-  courses with staggered head joints under a coping capped in tarnished
-  brass, soot streaked down both faces from it, its top the lightest face,
-  its left face the middle and its right face the darkest. The band 2 px
-  inside each face's two upright edges and the coping's profile are the
-  same in every wall and plain, and so is the cap, a riveted brass plate
-  weathered only at its rims and seams, so any two join in a run. `_b` adds
-  a shallow buttress to each face, up to the coping; `_c` sets an ossuary
-  niche in each face, three skulls stacked behind a brass grille and an
-  unlit tallow stub on its sill.
+- `town_ground`, 192 x 96 texels, one cell's diamond of worn flags that
+  repeats alone across the town: two courses a cell along the diamond's x
+  axis, three flags whose head joints stagger, every joint along one of the
+  diamond's axes and crossing its edges at the same points on all four
+  sides, so each edge joins its neighbour's. Each flag is its own quiet tone
+  of soot's first five steps and one carries a short crack, which keeps out
+  of the band six texels inside the edges. Its normal map is flat but for
+  its joints, so no cell's edge shows as a lit line.
+- `town_wall`, 192 x 288 texels, a storey of coursed ashlar on its cell's
+  diamond, 64 px of rise: four courses with staggered head joints, a narrow
+  rail of tarnished brass riveted every 8 px under the coping's lip with
+  verdigris at its joints, the coping one stone band over its drip line,
+  soot run down both faces from under the rail, each run its own length,
+  and damp at the foot; its top the lightest face, its left face the
+  middle and its right face the darkest.
 
-A tile is drawn in ground terms, as example 03's crypt is: a pixel of a
-ground or of a wall's top is a ground point (u, v) of its cell, 0 to 32
-each way, u toward the diamond's right corner and v toward its left; a
-pixel of a wall's face is a point `a` along the face from its back end and
-`h` px up it. A pixel takes what lies under its centre, so a ground is
-opaque exactly on its diamond. The light baked into the colours is the
-direction's, from the screen's top left (`View.iso()`'s): each surface's
-step is turned from its face's by its normal against that light, and the
-normal maps carry the same normals, so a lamp plays over the same joints.
-Nothing in the family glows, and every drawn pixel is a step of the
-family's ramps, read from `house.py`. Every random choice is the toolkit's
-`rand` of whole numbers or its `tiled_fbm`, so each run writes the same
-pixels.
+Each is a signed-distance model (`toolkit.sdf`) traced along the iso view
+one ray at each texel's centre, at three texels a px, and shaded by
+`toolkit.ink`'s tile pass: each texel a step of its material's ramp, the
+wall's by its baked light and the ground's by its flag's tone and its worn
+edges' light, a light 4 x 4 ordered dither between two steps, the joints
+and the crack a step darker, no ink. The ground is a paving whose surface falls
+into its joints, the wall a block whose faces its joints carve. Both repeat
+every cell along the runs they lie in, the ground both ways, the wall's
+left face and top along x and its right face and top along y, so a tile
+meets its neighbours unbroken; each is traced past its cell and cut to its
+exact outline on the frame, the ground's diamond and the wall's prism. The
+band six texels inside each upright edge of the wall's faces is plain, as
+the coping's profile is, so the wall joins itself in a run.
 
-Before it writes, it checks that each ground's rows are the 2, 6, 10 ... 62
-px that meet their neighbours with no gap and no overlap, that each shared
-band equals the first tile's in colour and normal, that each tile is its
-size, and that every pixel is clear or an opaque colour of the palette; it
-writes nothing when one fails.
+Every number is elementwise float64 arithmetic, and every random choice the
+toolkit's `noise.rand` of whole numbers on a lattice that wraps at the
+cell, so a build draws the same bits on any machine and numpy from 1.26.
+
+Before it writes, it checks that the ground's rows are the 2, 6, 10 ... 190
+texels that meet their neighbours' with no gap and no overlap and that the
+band six texels inside its edges is plain, that the wall fills its prism
+and nothing past it and that the bands inside its faces' upright edges are
+plain, and that every texel is clear or an opaque colour of the family's
+palette; it writes nothing when one fails.
 
     python3 -B tools/terrain.py            # write assets/sprites/
     python3 -B tools/terrain.py --out DIR  # write DIR instead
 
 It is the builder of `tools/families/terrain.json`, which `tungsten asset
-build` runs.
+build` runs, and needs numpy, as `sdf` and `ink` do.
 """
 import argparse
+import functools
 import math
 import pathlib
 import sys
@@ -60,778 +61,470 @@ import sys
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import numpy as np  # noqa: E402
+
 import house  # noqa: E402
-from toolkit import png  # noqa: E402
-from toolkit.noise import rand, tiled_fbm  # noqa: E402
-from toolkit.trace import FLAT, Box, View, at_ray, dot, normal_bytes, trace, unit  # noqa: E402
+from toolkit import colour, ink, noise, sdf  # noqa: E402
 
 SPRITES = TOOLS.parent / 'assets' / 'sprites'
-CLEAR = (0, 0, 0, 0)
-CELL = 32  # a cell's side, in ground units
-WIDTH = 64  # every tile's width, its cell's diamond's
-GROUND_H = 32
-WALL_H = 96
-RISE = 64  # a storey, px
-VIEW = View.iso()
-G = VIEW.ground  # model units in a ground unit
-LIGHT = VIEW.light  # the baked light, in the view's terms
-GAIN = 2.6  # ramp steps per unit of baked light a surface turns by
-
-SOOT = house.rgb('soot')
-BRASS = house.rgb('brass')
-VERDIGRIS = house.rgb('verdigris')
-BONE = house.rgb('bone')
+TEXELS = 3
+CELL = 32.0  # a cell's side, px of ground
+RISE = 64.0  # a storey, px
+G = sdf.GROUND  # model units a px of ground
+SOOT = house.ramp('soot')
+BRASS = house.ramp('brass')
+VERDIGRIS = house.ramp('verdigris')
+OUTLINE = SOOT[0]  # `ink`'s ink, which a tile never takes
 PALETTE = house.palette('soot', 'brass', 'verdigris', 'bone', 'rust')
-
-GROUNDS = ('town_ground', 'town_ground_b', 'town_ground_c', 'town_ground_d')
-WALLS = ('town_wall', 'town_wall_b', 'town_wall_c')
-
-
-def colour(ramp, level, low=0, high=None):
-    """The step of `ramp` nearest `level`, held to [low, high], opaque."""
-    high = len(ramp) - 1 if high is None else high
-    return ramp[max(low, min(high, math.floor(level + 0.5)))] + (255,)
+BAND = 6  # texels inside an edge that stay plain
+# A texel's distance from a diamond's edge on the screen, a px of ground
+# across it being 2/sqrt(5) px of the screen.
+ACROSS = TEXELS * 2.0 / math.sqrt(5.0)
 
 
-def bake(normal):
-    """The baked light on a view-terms normal, as `View.bake` gives it but
-    not held at 0, so a turn away from the light still darkens."""
-    return dot(unit(normal), LIGHT)
+def wrap(x, period):
+    """`x` brought into [0, period)."""
+    return x - period * np.floor(x / period)
 
 
-# ---- the grounds ----
+def apart(x, at, period=CELL):
+    """How far `x` lies from the nearest of `at` and its repeats."""
+    d = wrap(x - at, period)
+    return np.minimum(d, period - d)
+
+
+@functools.lru_cache(maxsize=None)
+def corners(seed, across, down):
+    """A lattice's values, `noise.rand(i, j, seed)` at row j and column i."""
+    return np.array([[noise.rand(i, j, seed) for i in range(across)] for j in range(down)])
+
+
+def lattice(x, y, seed, across, down):
+    """Value noise from 0 to 1 at lattice coordinates (x, y), repeating every
+    `across` cells across and `down` down: the toolkit's `noise.noise` on
+    arrays, with its values."""
+    table = corners(seed, across, down)
+    left, top = np.floor(x), np.floor(y)
+    fx, fy = x - left, y - top
+    fx, fy = fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy)
+    x0, x1 = wrap(left, across).astype(np.int64), wrap(left + 1.0, across).astype(np.int64)
+    y0, y1 = wrap(top, down).astype(np.int64), wrap(top + 1.0, down).astype(np.int64)
+    a, b, c, d = table[y0, x0], table[y0, x1], table[y1, x0], table[y1, x1]
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+
+
+def tiled(u, v, seed, size, across=CELL, down=CELL):
+    """Two octaves of `lattice` over px, features about `size` across, as
+    the toolkit's `noise.tiled_fbm`: from 0 to 1, repeating every `across`
+    px along u and `down` along v, each a whole number of `size`s."""
+    cu, cv = int(across // size), int(down // size)
+    return (0.65 * lattice(u / size, v / size, seed, cu, cv)
+            + 0.35 * lattice(2.0 * u / size, 2.0 * v / size, seed + 7, 2 * cu, 2 * cv))
+
+
+def facing(frame):
+    """How squarely each texel's normal faces the baked light."""
+    view, light = frame.view_normal(), frame.light
+    return view[..., 0] * light[0] + view[..., 1] * light[1] + view[..., 2] * light[2]
+
+
+def cut_to(frame, inside):
+    """`frame` with only the texels of `inside` drawn."""
+    fields = dict(frame.__dict__)
+    fields['hit'] = frame.hit & inside
+    fields['part'] = np.where(inside, frame.part, -1)
+    return sdf.Frame(**fields)
+
+
+def screen(size):
+    """Each texel's centre in px of a frame of `size` px: (x, y)."""
+    rows, columns = np.mgrid[0:int(size[1]) * TEXELS, 0:int(size[0]) * TEXELS]
+    return (columns + 0.5) / TEXELS, (rows + 0.5) / TEXELS
+
+
+def worn(inward, sunk, edge):
+    """How far a surface lies under its face, `inward` px in from the edge
+    of its joint: `sunk` in the joint, rounding up to the face over `edge`."""
+    t = sdf.clamp(1.0 - inward / edge)
+    return sunk * t * t
+
+
+def to_line(x, y, points):
+    """Each point's distance from the line through `points`."""
+    best = np.full(np.shape(x), np.inf)
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        dx, dy = bx - ax, by - ay
+        t = sdf.clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+        ex, ey = x - ax - t * dx, y - ay - t * dy
+        best = np.minimum(best, np.sqrt(ex * ex + ey * ey))
+    return best
+
+
+# ---- the ground ----
 #
-# Two courses of slabs along u: the first from v 4 to 19 with head joints at
-# u 6 and 21, the second from v 19 round to 36 (4 in the next cell) with
-# one at u 13, so three slabs a cell and every joint that reaches an edge
-# reaches it at a point all four grounds share. A joint is a groove a unit
-# wide, two pixels a row along a 2:1 line, its slabs' corners worn round
-# where joints meet. The unit beside a joint is the slab's worn edge, leaned
-# toward the joint, so the baked light and a lamp catch the edge that faces
-# them: the edge facing the screen's top left takes a pixel's light, the
-# others a step of shade. The surface is flat, its normal the view's flat
-# one, the ground's own term in the lit shader.
-COURSES = ((4.0, 19.0, (6.0, 21.0)), (19.0, 36.0, (13.0,)))
-BAND = 2.5  # the shared band's depth inside a ground's edges, in ground units (2.2 px)
-GROUND_BASE = 2.55  # the stone's soot step, between #28272c and #3a383e
-CORNER = 1.6  # the radius a slab's corner is worn to
-# The view's directions of +u and +v on the ground, as the flat normal map reads them.
-FLOOR_U, FLOOR_V = (0.8944, 0.4472, 0.0), (-0.8944, 0.4472, 0.0)
-FLAT_UP = (0.0, 0.0, 1.0)
+# The paving in px of ground (gx, gy) from the cell's back corner, repeating
+# every 32 both ways. Two courses a cell run along x, the first over gy 4.5
+# to 20.5 and the second on round to 36.5, its flag a cell long; their head
+# joints stagger, and no joint runs along a cell's edge. A joint wanders a
+# little from its line, wraps with the cell and is a groove; a flag's edge
+# rounds down into it and its corners are worn round where joints meet.
+GROUND_SIZE = (64, 32)  # px, 192 x 96 texels
+GROUND_AT = (32.0, 0.0)  # the cell's back corner on the frame, px
 GROUND_SEED = 4101
+BEDS = (4.5, 20.5)  # the bed joints' lines along y
+HEADS = ((7.0, 22.5), (14.5,))  # each course's head joints along x
+FLAG = 2.95  # a flag's place on soot's ramp, before its tone
+TONES = (0.0, 0.3, -0.3)  # each flag's tone, in ramp steps: the first course's two, the second's
+JOINT = 0.42  # half a joint's width
+EDGE = 1.0  # how far in from its joint a flag's edge rounds down
+CORNER = 1.4  # how far round a flag's corner is worn
+SUNK = 0.6  # a joint's depth, px
+WANDER = 0.3  # how far a joint strays from its line
+# The crack, on the first course's first flag, well inside the band.
+CRACK = ((11.2, 9.0), (12.9, 10.8), (13.6, 12.6), (15.5, 13.9))
+CRACK_WIDTH = 0.22  # half its width
+LIFT = 2.4  # ramp steps a unit of the light's facing turns a flag's worn edge by
+LIT = 0.5  # how far in from its joint the worn edge takes the light, px: under 2 texels across
 
 
-def ground_of(x, y):
-    """The ground point (u, v) under pixel (x, y)'s centre on a 64 x 32
-    diamond whose top corner is (32, 0)."""
-    sx, sy = x + 0.5 - 32, y + 0.5
-    return sy + sx / 2, sy - sx / 2
+def paving(gx, gy):
+    """The paving at ground points: each point's flag (0 and 1 the first
+    course's, 2 the second's) and how far in from its flag's edge it lies,
+    0 or less in a joint."""
+    u = gx + WANDER * 2.0 * (tiled(gx, gy, GROUND_SEED + 1, 8.0) - 0.5)
+    v = gy + WANDER * 2.0 * (tiled(gx, gy, GROUND_SEED + 2, 8.0) - 0.5)
+    first = wrap(v - BEDS[0], CELL) < BEDS[1] - BEDS[0]
+    bed = np.minimum(apart(v, BEDS[0]), apart(v, BEDS[1]))
+    head = np.where(first, np.minimum(apart(u, HEADS[0][0]), apart(u, HEADS[0][1])), apart(u, HEADS[1][0]))
+    flag = np.where(first, np.where(wrap(u - HEADS[0][0], CELL) < HEADS[0][1] - HEADS[0][0], 0, 1), 2)
+    across, along = bed - JOINT, head - JOINT
+    ca, cb = np.maximum(CORNER - across, 0.0), np.maximum(CORNER - along, 0.0)
+    inward = np.where((ca > 0.0) & (cb > 0.0), CORNER - np.sqrt(ca * ca + cb * cb),
+                      np.minimum(across, along))
+    return flag, inward
 
 
-def slab_at(u, v):
-    """The slab under (u, v): its (course, index) and its distances to its
-    -u, +u, -v and +v edges, each taken past the cell where it wraps."""
-    if COURSES[0][0] <= v < COURSES[0][1]:
-        k, (v0, v1, heads) = 0, COURSES[0]
-    else:
-        k, (v0, v1, heads) = 1, COURSES[1]
-        v = v if v >= v0 else v + CELL
-    before = [h for h in heads if h <= u]
-    if before:
-        i = heads.index(before[-1])
-        start, end = before[-1], heads[i + 1] if i + 1 < len(heads) else heads[0] + CELL
-    else:
-        i, start, end = len(heads) - 1, heads[-1] - CELL, heads[0]
-    return (k, i), u - start, end - u, v - v0, v1 - v
+def paving_distance(p):
+    """The paving's surface, z falling into its joints, as a distance: the
+    height over it, at most its slope's share past the true distance."""
+    _, inward = paving(p[..., 0] / G, p[..., 1] / G)
+    return (p[..., 2] + worn(inward, SUNK, EDGE)) * 0.65
 
 
-def toward(du, dv):
-    """The screen direction, in the flat normal map's terms, of a step (du,
-    dv) on the ground."""
-    return (du * FLOOR_U[0] + dv * FLOOR_V[0], du * FLOOR_U[1] + dv * FLOOR_V[1], 0.0)
+def ground_paint(frame, names):
+    """Each flag's place on soot's ramp, its own tone, a fine grain and its
+    worn edges' light, in place of the place the traced light gives it,
+    whose occlusion would lift each flag's middle; the joints' material."""
+    gx, gy = frame.point[..., 0] / G, frame.point[..., 1] / G
+    flag, inward = paving(gx, gy)
+    # A fine grain, under half a step either way.
+    grain = ((tiled(gx, gy, GROUND_SEED + 5, 2.0) - 0.5) * 0.6
+             + (tiled(gx, gy, GROUND_SEED + 6, 1.0) - 0.5) * 0.4)
+    edge = np.where((inward > 0.0) & (inward < LIT), LIFT * (facing(frame) - FLAT_FACING), 0.0)
+    stone = GROUND_MATERIALS['stone']
+    traced = stone.lo + sdf.clamp(ink.lit(frame) + stone.bias) * (stone.hi - stone.lo)
+    shift = FLAG + np.array(TONES)[flag] + grain + edge - traced
+    return np.where(frame.hit, shift, 0.0), np.where(frame.hit & (inward <= 0.0), 'joint', '')
 
 
-def lean_floor(*turns):
-    """The flat normal leaned toward each (screen direction, amount)."""
-    n = [0.0, 0.0, 1.0]
-    for (dx, dy, _), k in turns:
-        n[0] += dx * k
-        n[1] += dy * k
-    return unit(tuple(n))
+def cracked(frame):
+    """The crack's texels: on its flag, out of the flag's worn edge."""
+    gx, gy = frame.point[..., 0] / G, frame.point[..., 1] / G
+    _, inward = paving(gx, gy)
+    return frame.hit & (to_line(wrap(gx, CELL), wrap(gy, CELL), CRACK) < CRACK_WIDTH) & (inward > EDGE)
 
 
-def turned(normal):
-    """How many steps a ground normal's baked light turns it from flat."""
-    return GAIN * (bake(normal) - bake(FLAT_UP))
+# The flat paving's facing to the light, from which a worn edge turns.
+FLAT_FACING = sdf.DOWN[2] * sdf.unit(sdf.LIGHT)[1] + sdf.TOWARD[2] * sdf.unit(sdf.LIGHT)[2]
+GROUND_MATERIALS = {
+    'stone': ink.Material(SOOT, 1, 4),
+    'joint': ink.Material(SOOT, 2, 2),
+}
+# A ground normal's directions on the flat normal map: +x and +y of the
+# ground on the screen, and up toward the viewer.
+FLOOR_X = (2.0 / math.sqrt(5.0), 1.0 / math.sqrt(5.0))
+FLOOR_Y = (-2.0 / math.sqrt(5.0), 1.0 / math.sqrt(5.0))
 
 
-def stone(u, v, x, y):
-    """The flagstone at (u, v): its soot level, its normal and whether it
-    lies in a joint. Joints are a unit wide; a slab's corner is worn round,
-    widening the joint where joints meet; the unit inside a slab's edge
-    leans toward the joint."""
-    slab, du, eu, dv, ev = slab_at(u, v)
-    level = GROUND_BASE + (rand(GROUND_SEED, slab[0], slab[1], 3) - 0.5) * 0.4
-    level += (tiled_fbm(u, v, GROUND_SEED, 8, cell=CELL) - 0.5) * 1.1
-    level += (tiled_fbm(u, v, GROUND_SEED + 5, 4, cell=CELL) - 0.5) * 0.5
-    grain = rand(GROUND_SEED, x, y, 7)
-    level += 0.55 if grain < 0.04 else -0.7 if grain > 0.94 else 0.0
-    # worn smooth toward its middle, where feet pass
-    level += 0.3 * min(1.0, max(0.0, (min(du, eu, dv, ev) - 1.0) / 5.0))
-    # the joint, and the corners worn round where joints meet
-    edges = sorted((du, eu, dv, ev))
-    corner = edges[1] < CORNER and math.hypot(CORNER - edges[0], CORNER - edges[1]) > CORNER - 0.5
-    if edges[0] < 0.5 or corner:
-        deep = edges[1] < 0.5 or corner and edges[0] < 0.5
-        return (0.0 if deep else 0.85), FLAT_UP, True
-    turns = []
-    for d, direction in ((du, toward(-1.0, 0.0)), (eu, toward(1.0, 0.0)),
-                         (dv, toward(0.0, -1.0)), (ev, toward(0.0, 1.0))):
-        if d < 1.5:
-            turns.append((direction, 0.6))
-    if not turns:
-        return level, FLAT_UP, False
-    normal = lean_floor(*turns)
-    level += turned(normal)
-    return level, normal, False
+def diamond():
+    """The texels whose centres lie on the cell's diamond."""
+    x, y = screen(GROUND_SIZE)
+    sx, sy = x - GROUND_AT[0], y - GROUND_AT[1]
+    gx, gy = sy + sx / 2.0, sy - sx / 2.0
+    return (gx > 0.0) & (gx < CELL) & (gy > 0.0) & (gy < CELL), (gx, gy)
 
 
-# Each ground's story, inside the band, on the first course's inner slab
-# (u 6 to 21, v 4 to 19), each drawn a pixel at a time on the screen so it
-# reads at 1x. `_b`: a crack a pixel wide across the slab from joint to
-# joint with a short branch, and its left corner broken away in a ragged
-# bite, the bedding dark in the notch and the broken edge, which faces the
-# light, a step paler. `_c`: soot where a candle stood, darkest where its
-# foot was, and the tallow run off the slab into the joints' meeting at its
-# front corner and pooled there, pale in the groove. `_d`: a brass drain
-# grille, 8 units square on the slab's middle, its rim rolled and a cross
-# over the dark sump, verdigris on the stone under its front rim.
-CRACK = ((29, 8), (30, 9), (31, 9), (32, 10), (33, 11), (34, 11), (35, 12), (36, 13),
-         (37, 14), (38, 14), (39, 15), (40, 16))
-CRACK_BRANCH = ((32, 12), (31, 13))
-CHIP = 4.4  # how far the break runs into the slab from its left corner, in ground units
-SOOT_AT = (32.5, 15.5)  # where the candle stood, on the screen
-# The tallow, on the screen: its run off the slab, its pool in the joints.
-TALLOW = {(33, 16): 2, (33, 17): 2, (33, 18): 3, (33, 19): 4, (32, 19): 3, (34, 19): 3,
-          (34, 20): 3, (35, 19): 2, (35, 20): 2}
-DRAIN = (9.5, 7.5, 8.0)  # its back corner (u, v) and its side
-DRAIN_VERDIGRIS = ((33, 16), (34, 16), (36, 15))  # under its front rim, a tenth of its brass
+def ground_map(frame):
+    """The ground's normal map: the paving's normals with the ground as the
+    sprite's plane, flat on a flag's face and leaning toward its joints."""
+    n = frame.normal
+    x = n[..., 0] * FLOOR_X[0] + n[..., 1] * FLOOR_Y[0]
+    y = n[..., 0] * FLOOR_X[1] + n[..., 1] * FLOOR_Y[1]
+    z = n[..., 2]
+    size = np.maximum(np.sqrt(x * x + y * y + z * z), 1e-9)
+    levels = [np.floor((c / size + 1.0) * 127.5 + 0.5) for c in (x, y, z)]
+    normal = np.zeros(frame.hit.shape + (4,), np.uint8)
+    normal[...] = ink.FLAT
+    for k, level in enumerate(levels):
+        normal[..., k] = np.where(frame.hit, np.minimum(np.maximum(level, 0.0), 255.0), normal[..., k])
+    return normal
 
 
-def ground_point(name, u, v, x, y):
-    """A ground pixel's colour and its normal map's direction."""
-    level, normal, joint = stone(u, v, x, y)
-    story = None
-    if name == 'town_ground_b':
-        story = cracked(x, y, joint)
-    elif name == 'town_ground_c':
-        story = tallow(x, y)
-        if story is None:
-            level += soot_stain(x, y)
-    elif name == 'town_ground_d':
-        story = drain(u, v, x, y)
-    if story:
-        return story
-    return colour(SOOT, level, 0, 4), normal
+def draw_ground():
+    """The ground's image, its normal map and what its checks read."""
+    model = sdf.Model().add('paving', paving_distance, 'stone')
+    inside, (gx, gy) = diamond()
+    frame = cut_to(sdf.trace(model, GROUND_SIZE, GROUND_AT, TEXELS), inside)
+    crack = cracked(frame)
+    _, inward = paving(frame.point[..., 0] / G, frame.point[..., 1] / G)
+    joints = frame.hit & ((inward <= 0.0) | crack)
+    image, _, _ = ink.ink(frame, GROUND_MATERIALS, OUTLINE, tile=True, joints=joints,
+                          paint=ground_paint)
+    edge = np.minimum(np.minimum(gx, gy), np.minimum(CELL - gx, CELL - gy)) * ACROSS
+    return {'image': image, 'normal': ground_map(frame), 'inside': inside,
+            'band': inside & (edge < BAND), 'marks': crack}
 
 
-def cracked(x, y, joint):
-    """The cracked slab's crack and its broken corner, or None off them."""
-    if (x, y) in CRACK:
-        return colour(SOOT, 0), FLAT_UP
-    if (x, y) in CRACK_BRANCH:
-        return colour(SOOT, 1), FLAT_UP
-    if joint:
-        return None
-    bite = chipped(x, y)
-    if bite is not None:
-        # the notch: the bedding in its depth, the broken stone round it
-        return colour(SOOT, 1 if bite < CHIP - 2.0 else 2), FLAT_UP
-    if chipped(x - 1, y) is not None:
-        # the broken edge, a pixel wide, facing the light across the notch
-        return colour(SOOT, 4), lean_floor((toward(-1.0, 1.0), 0.8))
-    return None
-
-
-def chipped(x, y):
-    """How far pixel (x, y) lies into the cracked slab's broken corner, or
-    None where the slab is whole or the pixel is not the slab's: the bite is
-    ragged, a pixel's distance from the corner jittered."""
-    u, v = ground_of(x, y)
-    slab, du, eu, dv, ev = slab_at(u, v)
-    if slab != (0, 0) or min(du, eu, dv, ev) < 0.5:
-        return None
-    bite = math.hypot(du, ev) + (rand(GROUND_SEED, x, y, 13) - 0.5) * 0.9
-    return bite if bite < CHIP else None
-
-
-def soot_stain(x, y):
-    """How far soot darkens the stone under pixel (x, y), in steps: a
-    smudge where a candle stood, darkest at its foot, ragged at its edge."""
-    r = math.hypot((x + 0.5 - SOOT_AT[0]) / 2.0, y + 0.5 - SOOT_AT[1])
-    r += (rand(GROUND_SEED, x, y, 21) - 0.5) * 0.8
-    if r < 1.6:
-        return -2.0
-    return -1.2 if r < 3.2 else 0.0
-
-
-def tallow(x, y):
-    """The tallow's colour and normal at pixel (x, y), or None off it: its
-    pool's back edge catching the light, its far end a step down."""
-    step = TALLOW.get((x, y))
-    if step is None:
-        return None
-    return colour(BONE, step), FLAT_UP
-
-
-def drain(u, v, x, y):
-    """The drain grille: a rolled brass rim, lit on the sides facing the
-    light, and a cross over the dark sump; verdigris on the stone under its
-    front rim; or None off it."""
-    u0, v0, side = DRAIN
-    du, dv = u - u0, v - v0
-    if not (0.0 <= du < side and 0.0 <= dv < side):
-        if (x, y) in DRAIN_VERDIGRIS:
-            return colour(VERDIGRIS, 1), FLAT_UP
-        return None
-    eu, ev = side - du, side - dv
-    if min(du, eu, dv, ev) < 1.0:
-        turns = [(direction, 0.7) for d, direction in (
-            (du, toward(-1.0, 0.0)), (eu, toward(1.0, 0.0)),
-            (dv, toward(0.0, -1.0)), (ev, toward(0.0, 1.0))) if d < 1.0]
-        n = lean_floor(*turns)
-        return colour(BRASS, 2.4 + turned(n), 1, 3), n
-    if abs(du - side / 2) < 0.5 or abs(dv - side / 2) < 0.5:
-        return colour(BRASS, 2), FLAT_UP
-    return colour(SOOT, 0), FLAT_UP
-
-
-def ground_pixels(name):
-    """A ground's colours and normal-map pixels, row-major."""
-    colours, normals = [], []
-    for y in range(GROUND_H):
-        for x in range(WIDTH):
-            u, v = ground_of(x, y)
-            if not (0 < u < CELL and 0 < v < CELL):
-                colours.append(CLEAR)
-                normals.append(FLAT)
-                continue
-            c, n = ground_point(name, u, v, x, y)
-            colours.append(c)
-            normals.append(normal_bytes(*n))
-    return colours, normals
-
-
-def ground_band(x, y):
-    """Whether pixel (x, y) of a ground lies in the band all four share."""
-    u, v = ground_of(x, y)
-    return 0 < u < CELL and 0 < v < CELL and min(u, v, CELL - u, CELL - v) < BAND
-
-
-# ---- the walls ----
+# ---- the wall ----
 #
-# A wall is a block on its cell's diamond, 64 px of rise, traced as boxes
-# along the view from the tile's ground origin at (32, 64): a ray through a
-# pixel's centre meets the nearest face, whose model normal is +u (the
-# right face), +v (the left face) or up (the top). A face's point is `a`
-# along it from its back end, u on the left face and v on the right, and
-# `h` up it. Four courses rise to h 55; over them stands the coping, its
-# drip's shadow from 55 to 57, its stone face from 57 to 61, the shadow of
-# the brass cap's lip and the lip itself, turned down from the cap.
-BEDS = (14.0, 28.0, 42.0)  # the bed joints between the four courses
-HEADS = ((9.0, 25.0), (4.0, 17.0), (11.0, 26.0), (5.0, 19.0))  # each course's head joints, `a`
-COPING = 55.0  # the coping's drip shadow starts here
-DRIP = 57.0  # the coping stone's foot
-LIP = 62.0  # the brass cap turned down the coping's face
-FACE_BAND = 2.0  # the shared band inside each face's upright edges, px
-FACE_BASE = {'left': 4.0, 'right': 3.0}  # each face's soot step
+# A block on its cell's diamond, 64 px of rise, in px of ground (gx, gy)
+# from the cell's back corner and z up. Its left face looks along +y and
+# runs along x, its right face looks along +x and runs along y, and a point
+# of a face is `a` along it and `z` up it. Four courses of stones rise to
+# the joint under the rail; the rail runs to the joint at the coping's lip,
+# its drip line; the coping is one plain band up to the top, which is plain
+# stone. A joint is a groove its stones' edges round down into; the rail is
+# a bar between two of them, its rivets domes on it every 8 px and its
+# joints hairlines. Each face's pattern repeats every 32 px along it and no
+# head joint, rivet, rail joint or mark comes within the band inside its
+# upright edges, so walls in a run meet unbroken.
+WALL_SIZE = (64, 96)  # px, 192 x 288 texels
+WALL_AT = (32.0, 64.0)  # the cell's back corner on the ground, on the frame, px
 WALL_SEED = 5303
-BUTTRESS = (11.0, 21.0, 4.0)  # a buttress's span along its face and its depth
-UP = (0.0, 0.0, 1.0)
+LINES = (13.5, 27.5, 41.5, 54.8, 58.0)  # the joints across a face: three beds, under the rail, the drip line
+HEADS_ON = {
+    'left': ((9.0, 25.0), (4.5, 17.5), (11.0, 27.0), (6.0, 20.0)),
+    'right': ((5.0, 20.5), (12.0, 26.5), (7.5, 22.0), (13.5, 28.0)),
+}
+STONE_JOINT = 0.38  # half a joint's width between stones
+RAIL_JOINT = 0.16  # and between the rail's lengths
+RAIL_JOINTS = (8.0, 24.0)  # along a face
+RIVET_Z = 56.4  # the rivets' line
+RIVET = 0.62  # a rivet's radius
+RIVET_PROUD = 0.28  # how far it stands off the rail
+STONE_EDGE = 0.75  # how far in from a joint a stone's edge rounds down
+STONE_SUNK = 0.5  # a joint's depth
+BACK = 4.0  # how far past the cell's back the block is traced, then cut away
+FOOT = 2.0  # and how far under the ground, so its joints' grooves meet the foot
+# Soot run down a face from under the rail: (a, its length, its width), px.
+STREAKS = {
+    'left': ((8.4, 27.0, 1.8), (15.8, 10.5, 1.4), (23.6, 34.0, 2.0)),
+    'right': ((6.8, 16.0, 1.5), (14.6, 31.0, 2.0), (24.4, 12.0, 1.4)),
+}
+DAMP = 7.0  # how high damp reaches up the foot, px
+# Each face's place on the stone's ramp, and each stone's tone: (course,
+# stone) to ramp steps.
+FACE_SHIFT = {'top': 0.15, 'left': 0.0, 'right': 0.0}
+STONE_TONES = ((0.15, -0.2), (-0.1, 0.25), (0.2, -0.15), (-0.2, 0.1))
 
 
-def model_bake(normal):
-    """The baked light on a model normal."""
-    return bake(VIEW.to_view(unit(normal)))
+def joints_on(a, z, heads):
+    """A face's joints at (a along it, z up it): each point's course, 0 to 3
+    the stones', 4 the rail's and 5 the coping's, its stone along its course,
+    how far in from its stone's or the rail's edge it lies, 0 or less in a
+    joint, and how far from the edge of a joint along it, a head joint or
+    the rail's."""
+    course = np.zeros(np.shape(z), np.int64)
+    across = np.full(np.shape(z), np.inf)
+    for line in LINES:
+        course = course + (z >= line)
+        across = np.minimum(across, np.abs(z - line))
+    along = np.full(np.shape(z), np.inf)
+    stone = np.zeros(np.shape(z), np.int64)
+    for c, (first, second) in enumerate(heads):
+        here = course == c
+        along = np.where(here, np.minimum(apart(a, first), apart(a, second)) - STONE_JOINT, along)
+        stone = np.where(here & (wrap(a - first, CELL) >= second - first), 1, stone)
+    rail = course == 4
+    along = np.where(rail, np.minimum(apart(a, RAIL_JOINTS[0]), apart(a, RAIL_JOINTS[1])) - RAIL_JOINT, along)
+    across = across - STONE_JOINT
+    ca, cb = np.maximum(STONE_EDGE - across, 0.0), np.maximum(STONE_EDGE - along, 0.0)
+    inward = np.where((ca > 0.0) & (cb > 0.0), STONE_EDGE - np.sqrt(ca * ca + cb * cb),
+                      np.minimum(across, along))
+    return course, stone, inward, along
 
 
-def face_frame(side):
-    """A face's model normal and its +a direction."""
-    return ((0.0, 1.0, 0.0), (1.0, 0.0, 0.0)) if side == 'left' else ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+def rivets(a, z):
+    """How far the rail's rivets stand off it at (a, z)."""
+    da, dz = apart(a, 4.0, 8.0), z - RIVET_Z
+    r = sdf.clamp(1.0 - (da * da + dz * dz) / (RIVET * RIVET))
+    return RIVET_PROUD * r * r
 
 
-def leaned(normal, *turns):
-    """A model normal turned toward each (direction, amount)."""
-    n = list(normal)
-    for direction, k in turns:
-        for i in range(3):
-            n[i] += direction[i] * k
-    return unit(tuple(n))
+def carved(a, z, heads):
+    """How far a face lies under its plane at (a, z): its joints' grooves,
+    less its rivets."""
+    _, _, inward, _ = joints_on(a, z, heads)
+    return worn(inward, STONE_SUNK, STONE_EDGE) - rivets(a, z)
 
 
-def course_of(h):
-    c = 0
-    while c < len(BEDS) and h >= BEDS[c]:
-        c += 1
-    return c
+def wall_distance(p):
+    """The block, its faces carved, as a distance: the farthest of its six
+    planes, at most its carving's slope's share past the true distance. Its
+    back stands `BACK` past the cell and its foot `FOOT` under the ground, so
+    its faces run on past their ends and its grooves down past its foot."""
+    gx, gy, z = p[..., 0] / G, p[..., 1] / G, p[..., 2]
+    left = (gy - CELL + carved(gx, z, HEADS_ON['left'])) * G
+    right = (gx - CELL + carved(gy, z, HEADS_ON['right'])) * G
+    back = -(np.minimum(gx, gy) + BACK) * G
+    return np.maximum(np.maximum(np.maximum(left, right), np.maximum(z - RISE, -z - FOOT)), back) * 0.5
 
 
-STREAK_SEEDS = {'town_wall': 0, 'town_wall_b': 101, 'town_wall_c': 211}
+def faces(frame):
+    """Each texel's face, whether the top and whether the left, the corner
+    at the frame's middle parting the two faces, with its (a, z) and its
+    ground point (gx, gy)."""
+    gx, gy, z = frame.point[..., 0] / G, frame.point[..., 1] / G, frame.point[..., 2]
+    x = np.broadcast_to((np.arange(frame.hit.shape[1]) + 0.5) / TEXELS, frame.hit.shape)
+    top = (z > RISE - 0.5) & (frame.normal[..., 2] > 0.7)
+    left = ~top & (x < WALL_AT[0])
+    return top, left, np.where(left, gx, gy), z, (gx, gy)
 
 
-def soot(side, a, h, variant):
-    """How far the coping's soot darkens a face at (a, h), in steps: a grime
-    under the drip, ragged at its foot, and streaks a pixel wide hanging
-    from it, each its own length, thinning to a broken tail. None reaches
-    the band inside the face's edges."""
-    if not 3.0 <= a < CELL - 3.0 or h >= COPING:
-        return 0.0
-    col = math.floor(a)
-    seed = WALL_SEED + (17 if side == 'right' else 0) + STREAK_SEEDS[variant]
-    below = COPING - h
-    dark = 0.0
-    grime = 2.0 + 3.0 * tiled_fbm(a, 0.0, seed + 3, 4, wrap_v=False, cell=CELL)
-    if below < grime:
-        dark = -0.75
-    if rand(seed, col, 1) < 0.32:
-        length = 5.0 + 30.0 * rand(seed, col, 2) ** 1.6
-        if below < length:
-            fade = below / length
-            if fade < 0.7 or rand(seed, col, round(h), 5) > (fade - 0.7) / 0.3:
-                dark = min(dark, -1.25 + 0.6 * fade)
+def streaked(a, z, streaks, seed):
+    """How far soot darkens a face at (a, z), in ramp steps, and where:
+    each run hangs from under the rail, thinning, and breaks up toward its
+    end."""
+    dark = np.zeros(np.shape(a))
+    top = LINES[3] - STONE_JOINT
+    for k, (at, length, width) in enumerate(streaks):
+        t = (top - z) / length
+        bend = 0.35 * (lattice(z / 6.0 + 16.0, at, seed + k, 32, 32) - 0.5)
+        half = width * (1.0 - 0.45 * sdf.clamp(t)) / 2.0
+        on = (np.abs(a - at - bend) < half) & (t >= 0.0) & (t <= 1.0)
+        kept = lattice(z / 1.5 + 64.0, at * 3.0, seed + 40 + k, 128, 128) > (t - 0.65) / 0.35
+        dark = np.where(on & kept, np.minimum(dark, -1.0 + 0.4 * t), dark)
     return dark
 
 
-def face_point(side, a, h, x, y, variant, shadowed=False, heads=None):
-    """A face pixel's colour and model normal, at `a` along the face and `h`
-    up it; `heads` the head joints along it, each course's own when None and
-    none when empty, one stone a course."""
-    normal, along = face_frame(side)
-    base = FACE_BASE[side]
-    a = a % CELL
-    face_bake = model_bake(normal)
-    if h >= LIP:
-        # the cap's lip, turned down over the coping's arris and tarnished as
-        # the cap is: its rounded top row worn a step up here and there on the
-        # lit face, its lower row grimed
-        worn = rand(WALL_SEED, math.floor(a), 43)
-        if h >= LIP + 1.0:
-            step = (3 if worn < 0.3 else 2) if side == 'left' else (2 if worn < 0.3 else 1)
-        else:
-            step = 2 if side == 'left' and worn > 0.7 else 1
-        return colour(BRASS, step), leaned(normal, (UP, 0.8 if h >= LIP + 1.0 else 0.2))
-    if h >= LIP - 1.0:
-        return colour(SOOT, base - 1.0, 1, 5), normal  # the lip's shadow on the coping
-    if h >= DRIP:
-        level = base + 0.35 + (tiled_fbm(a, h, WALL_SEED + 3, 8, wrap_v=False, cell=CELL) - 0.5) * 0.5
-        n = normal
-        if h < DRIP + 1.0:
-            n = leaned(normal, (UP, -0.6))
-            level = base + GAIN * (model_bake(n) - face_bake)
-        return colour(SOOT, level, 1, 5), n
-    if h >= COPING:
-        return colour(SOOT, base - 1.2, 1, 5), leaned(normal, (UP, -0.4))  # the drip's shadow
-    course = course_of(h)
-    lo = 0.0 if course == 0 else BEDS[course - 1]
-    hi = BEDS[course] if course < len(BEDS) else COPING
-    heads = HEADS[course] if heads is None else heads
-    if heads:
-        left = min((a - j) % CELL for j in heads)  # to the joint at its -a end
-        right = min((j - a) % CELL for j in heads)  # to the joint at its +a end
-        stone_id = min(range(len(heads)), key=lambda i: (a - heads[i]) % CELL)
-    else:
-        left, right, stone_id = CELL, CELL, 7
-    level = base + (rand(WALL_SEED, course, stone_id, 1 if side == 'left' else 2) - 0.5) * 0.5
-    level += (tiled_fbm(a, h, WALL_SEED + 1, 8, wrap_v=False, cell=CELL) - 0.5) * 0.7
-    grain = rand(WALL_SEED, x, y, 7)
-    level += 0.5 if grain < 0.04 else -0.6 if grain > 0.95 else 0.0
-    bed = (course > 0 and h - lo < 0.5) or (course < len(BEDS) and hi - h < 0.5)
-    if bed or left < 0.5 or right < 0.5:
-        return colour(SOOT, base - 2.0, 1, 5), normal
-    turns = []
-    if course < len(BEDS) and hi - h < 1.5:
-        turns.append((UP, 0.7))
-    elif course > 0 and h - lo < 1.5:
-        turns.append((UP, -0.7))
-    if left < 1.5:
-        turns.append((tuple(-c for c in along), 0.7))
-    elif right < 1.5:
-        turns.append((along, 0.7))
-    n = leaned(normal, *turns) if turns else normal
-    level += GAIN * (model_bake(n) - face_bake)
-    if h < 1.0:
-        level -= 1.0  # the foot, seated on the ground
-    level += soot(side, a, h, variant)
-    if shadowed:
-        level -= 1.0
-    return colour(SOOT, level, 1, 5), n
+def wall_paint(frame, names):
+    """The faces' places, each stone's tone, grain, soot, damp and the
+    rail's brass, verdigris and glints."""
+    top, left, a, z, (gx, gy) = faces(frame)
+    hit = frame.hit
+    shift = np.zeros(hit.shape)
+    painted = np.full(hit.shape, '', dtype=object)
+    for side, on in (('left', left & ~top), ('right', ~left & ~top)):
+        course, stone, inward, _ = joints_on(a, z, HEADS_ON[side])
+        tone = np.zeros(hit.shape)
+        for c, tones in enumerate(STONE_TONES):
+            tone = np.where((course == c) & (stone == 0), tones[0], np.where((course == c) & (stone == 1), tones[1], tone))
+        tone = np.where(course == 5, 0.2, tone)
+        grain = ((tiled(a, z + 16.0, WALL_SEED + (3 if side == 'left' else 4), 4.0, CELL, 128.0) - 0.5) * 0.6
+                 + (tiled(a, z + 16.0, WALL_SEED + (5 if side == 'left' else 6), 2.0, CELL, 128.0) - 0.5) * 0.3)
+        soot = streaked(a, z, STREAKS[side], WALL_SEED + (10 if side == 'left' else 20))
+        rise = DAMP + 2.5 * (tiled(a, z, WALL_SEED + (30 if side == 'left' else 31), 4.0, CELL, 128.0) - 0.5)
+        damp = -1.1 * sdf.clamp((rise - z) / DAMP)
+        rail = course == 4
+        glint = np.where(rail, 1.6 * rivets(a, z) / RIVET_PROUD, 0.0)
+        here = FACE_SHIFT[side] + np.where(rail, glint, tone + grain + soot + damp)
+        shift = np.where(on, here, shift)
+        green = rail & ((apart(a, RAIL_JOINTS[0]) < 0.6) | (apart(a, RAIL_JOINTS[1]) < 0.6))
+        name = np.where(green, 'verdigris', np.where(rail, 'brass', np.where(inward <= 0.0, 'joint', '')))
+        painted = np.where(on & hit, name, painted)
+    grain = ((tiled(gx, gy, WALL_SEED + 50, 4.0) - 0.5) * 0.6 + (tiled(gx, gy, WALL_SEED + 51, 2.0) - 0.5) * 0.3)
+    shift = np.where(top, FACE_SHIFT['top'] + grain, shift)
+    return np.where(hit, shift, 0.0), painted
 
 
-# The cap: a brass plate over each wall's coping, old and tarnished, the
-# same on every wall, so a run of walls is a run of plates, each groove
-# meeting its neighbour's half at the join and the rivet rows keeping their
-# spacing across it. A plate's rims are turned up: those facing the light
-# (its -u and +v sides) are polished where weather rubs them, worn patches a
-# step up reaching in past them; those facing away hold grime in brass's
-# first step, and soot washed against them stains the plate in tongues. The
-# field is brass's second step, dull and pitted; verdigris sits in stretches
-# of the grooves and at three rivets, under a tenth of the brass; two rivet
-# heads glint a step up. Nothing in the field is a shape of its own, since
-# the cap repeats along every wall.
-CAP_SEED = WALL_SEED + 31
+WALL_MATERIALS = {
+    'stone': ink.Material(SOOT, 1, 5, bias=0.15),
+    'joint': ink.Material(SOOT, 2, 4, bias=-0.1),
+    'brass': ink.Material(BRASS, 1, 3, bias=-0.15),
+    'verdigris': ink.Material(VERDIGRIS, 1, 2),
+}
 
 
-def cap_rivets():
-    """The cap's rivets on the screen: each pixel and what it shows, a head
-    (`head`, `glint`) or the shadow it casts (`shadow`, `green`). Two sit by
-    each edge, a hand in from it, every 16 units along a run."""
-    marks = {}
-    near, far = 2.75, CELL - 2.75
-    spots = []
-    for t_near, t_far in ((8.25, 7.75), (24.25, 23.75)):
-        spots += [(near, t_near), (far, t_far), (t_near, near), (t_far, far)]
-    for k, (u, v) in enumerate(spots):
-        x, y = int(31.5 + u - v), int((u + v - 1) / 2)
-        marks[(x, y)] = 'glint' if k in (0, 5) else 'head'
-        marks.setdefault((x + 1, y), 'green' if k in (2, 3, 7) else 'shadow')
-    return marks
+def prism():
+    """The texels whose centres lie on the wall's prism, seen from the view:
+    its top's diamond and its two faces."""
+    x, y = screen(WALL_SIZE)
+    middle = WALL_AT[0]
+    over = np.where(x < middle, 16.0 - x / 2.0, (x - middle) / 2.0)
+    under = np.where(x < middle, 80.0 + x / 2.0, 96.0 - (x - middle) / 2.0)
+    return (y > over) & (y < under), x
 
 
-CAP_RIVETS = cap_rivets()
+def draw_wall():
+    """The wall's image, its normal map and what its checks read."""
+    model = sdf.Model().add('block', wall_distance, 'stone')
+    inside, x = prism()
+    frame = cut_to(sdf.trace(model, WALL_SIZE, WALL_AT, TEXELS), inside)
+    top, left, a, z, _ = faces(frame)
+    joints = np.zeros(frame.hit.shape, bool)
+    marks = np.zeros(frame.hit.shape, bool)
+    for side, on in (('left', left & ~top), ('right', ~left & ~top)):
+        course, _, inward, along = joints_on(a, z, HEADS_ON[side])
+        joints |= on & (inward <= 0.0) & (course != 4)
+        soot = streaked(a, z, STREAKS[side], WALL_SEED + (10 if side == 'left' else 20)) < 0.0
+        head = (course < 4) & (inward <= 0.0) & (along < STONE_EDGE)
+        rail = course == 4
+        studs = rail & (rivets(a, z) > 0.0)
+        green = rail & ((apart(a, RAIL_JOINTS[0]) < 0.6) | (apart(a, RAIL_JOINTS[1]) < 0.6))
+        marks |= on & frame.hit & (soot | head | studs | green | (rail & (along <= 0.0)))
+    image, normal, _ = ink.ink(frame, WALL_MATERIALS, OUTLINE, tile=True, joints=joints & frame.hit,
+                               paint=wall_paint)
+    # The bands inside each face's two upright edges: its back end at the
+    # frame's side, its front end at the corner, x 32.
+    upright = np.minimum(np.minimum(x, WALL_SIZE[0] - x), np.abs(x - WALL_AT[0])) * TEXELS
+    face = inside & ~(top & frame.hit)
+    return {'image': image, 'normal': normal, 'inside': inside,
+            'band': face & (upright < BAND), 'marks': marks}
 
 
-def cap_point(u, v, x, y):
-    """The cap's pixel at ground point (u, v): its colour and model normal."""
-    mark = CAP_RIVETS.get((x, y))
-    if mark in ('head', 'glint'):
-        return colour(BRASS, 4 if mark == 'glint' else 3), leaned(UP, ((-1.0, 1.0, 0.0), 0.6))
-    if mark == 'shadow':
-        return colour(BRASS, 1), UP
-    if mark == 'green':
-        return colour(VERDIGRIS, 1), UP
-    lit = min(u, CELL - v)     # how far in from the rims facing the light
-    away = min(CELL - u, v)    # and from those facing away
-    grime = tiled_fbm(u, v, CAP_SEED + 6, 4, cell=CELL)
-    wear = tiled_fbm(u, v, CAP_SEED + 16, 4, cell=CELL)
-    stain = tiled_fbm(u, v, CAP_SEED + 12, 8, cell=CELL)
-    grain = rand(CAP_SEED, x, y, 3)
-    if min(lit, away) < 0.5:
-        # the groove at the plate's edge: grime, verdigris along stretches
-        if grime > 0.64:
-            return colour(VERDIGRIS, 1), UP
-        return (colour(SOOT, 1) if grain < 0.35 else colour(BRASS, 1)), UP
-    if lit < 1.5 and lit <= away:
-        n = leaned(UP, ((-1.0, 0.0, 0.0) if u < 1.5 else (0.0, 1.0, 0.0), 0.5))
-        return colour(BRASS, 3 if wear > 0.26 else 2), n
-    if away < 1.5:
-        n = leaned(UP, ((1.0, 0.0, 0.0) if CELL - u < 1.5 else (0.0, -1.0, 0.0), 0.5))
-        if stain > 0.6:
-            return colour(SOOT, 2), n
-        return colour(BRASS, 1 if grime > 0.3 else 2), n
-    if lit < away and lit - 1.5 < 6.0 * (wear - 0.34):
-        return colour(BRASS, 3), UP  # worn bright past the rim
-    if away < lit:
-        if away - 1.5 < 6.5 * (stain - 0.42):
-            return (colour(SOOT, 3) if grain < 0.6 else colour(BRASS, 1)), UP
-        if away - 1.5 < 2.2 * (grime - 0.35):
-            return colour(BRASS, 1), UP
-    if grain < 0.04:
-        return colour(BRASS, 1), UP  # a pit
-    return colour(BRASS, 2), UP
-
-
-def wall_shapes(variant):
-    """The traced boxes of a wall: the block and, for `_b`, a buttress on
-    each face up to the coping."""
-    shapes = [Box('block', (0.0, 0.0, 0.0), (CELL * G, CELL * G, RISE))]
-    if variant == 'town_wall_b':
-        a0, a1, depth = BUTTRESS
-        shapes.append(Box('buttress', (a0 * G, CELL * G, 0.0), (a1 * G, (CELL + depth) * G, COPING)))
-        shapes.append(Box('buttress', (CELL * G, a0 * G, 0.0), ((CELL + depth) * G, a1 * G, COPING)))
-    return shapes
-
-
-def wall_pixels(variant):
-    """A wall's colours and normal-map pixels, row-major."""
-    anchor = (32, 64)
-    hits = trace(WIDTH, WALL_H, anchor, wall_shapes(variant), VIEW, shadows=True)
-    colours, normals = [], []
-    for i, hit in enumerate(hits):
-        x, y = i % WIDTH, i // WIDTH
-        if hit is None:
-            colours.append(CLEAR)
-            normals.append(FLAT)
-            continue
-        s, normal, material, shadowed = hit
-        o, d = VIEW.ray(x, y, anchor)
-        p = at_ray(o, d, s)
-        c, n = wall_point(variant, normal, material, p[0] / G, p[1] / G, p[2], x, y, shadowed)
-        colours.append(c)
-        normals.append(normal_bytes(*VIEW.to_view(n)))
-    return colours, normals
-
-
-def wall_point(variant, normal, material, u, v, h, x, y, shadowed):
-    """A wall pixel's colour and model normal, by the face it lies on."""
-    if normal[2] > 0.5:
-        if material == 'buttress':
-            # the buttress's weathered top, sloping back under the drip
-            if v > CELL:
-                n = leaned(UP, ((0.0, 1.0, 0.0), 1.0))
-                return colour(SOOT, 5.0, 1, 5), n
-            n = leaned(UP, ((1.0, 0.0, 0.0), 1.0))
-            return colour(SOOT, 3.4, 1, 5), n
-        return cap_point(u, v, x, y)
-    side = 'left' if normal[1] > 0.5 else 'right'
-    if material == 'buttress':
-        a0, a1, depth = BUTTRESS
-        if side == 'right' and u < CELL - 0.01:
-            # the left face's buttress, its side toward +u: a right face,
-            # the arris nearest the light a step up
-            return face_point('right', a0 + (v - CELL), h, x, y, variant, heads=())
-        if side == 'left' and v < CELL - 0.01:
-            # the right face's buttress, its side toward +v: a left face
-            return face_point('left', a0 + (u - CELL), h, x, y, variant, heads=())
-        a = u if side == 'left' else v
-        c, n = face_point(side, a, h, x, y, variant, heads=())
-        if side == 'left' and a - a0 < 1.0 and h < COPING:
-            n = leaned(n, ((-1.0, 0.0, 0.0), 0.8))  # its arris toward the light
-            c = colour(SOOT, FACE_BASE['left'] + 1.0, 1, 5)
-        return c, n
-    a = u if side == 'left' else v
-    if variant == 'town_wall_c':
-        found = niche(side, a, h)
-        if found:
-            return found
-    return face_point(side, a, h, x, y, variant, shadowed and side == 'left')
-
-
-# ---- the ossuary niche ----
-#
-# A round-headed recess in each face, 13 units wide and 2 deep, its arch
-# dressed and its sill a step proud of the face. A ray into the opening
-# runs down and toward the face's back end as deep as the recess, so it
-# meets the recess's floor, its side or the arch's soffit, or its back, and
-# each takes its own light: the floor a step under the face, the back two,
-# the side and the soffit three. On the screen, not sheared with the face,
-# so each reads at 1x: three skulls stacked in a column on the recess's
-# floor, each 7 px wide, a rounded cranium wider than its jaw, two sockets
-# with bone between, a nasal gap and the teeth one pale line, parted from
-# the skull under it by its jaw's shadow; the brass grille in the opening,
-# a bar each side of the column, clear of the skulls by a pixel, and a ring
-# under the arch, verdigris at the foot of the bar the stub leaves clear;
-# an unlit tallow stub on the sill before the other bar, run down its
-# front. The right face's niche is the left's in the mirror, a step
-# darker, since the right face stands in shadow.
-NICHE_A = 16.5  # its middle along the face
-NICHE_HALF = 6.5  # half its width
-NICHE_SILL = 15.0  # its floor's height
-NICHE_SPRING = 35.5  # where its round head springs
-NICHE_DEEP = 2.0  # its depth
-# A skull, its top left first: `h` the light catching its crown, `c` bone,
-# `s` its shaded side, `o` a socket, `n` the nasal gap, `t` the teeth, `j`
-# the jaw's shadow, which parts it from the skull under it.
-SKULL = (
-    '.hhccc.',
-    'hhccccs',
-    'hcccccs',
-    'hoocoos',
-    'coocoos',
-    'sccnccs',
-    '..ttt..',
-    '..jjj..',
-)
-SKULL_STEPS = {'h': 4, 'c': 3, 's': 2, 'o': 0, 'n': 0, 't': 4, 'j': 0}
-# The tallow stub, its top left first: `k` its wick, `h` its rim catching
-# the light, `c` tallow, `s` its shaded side, `d` the run down the sill.
-STUB = (
-    '.k',
-    'hc',
-    'cs',
-    'cs',
-    'd.',
-    'd.',
-)
-STUB_STEPS = {'h': 4, 'c': 3, 's': 2, 'd': 3}
-# The left face's screen columns: the skulls' middle, the grille's bars,
-# the stub's left column; the right face's are these in the mirror.
-COLUMN_X = 16
-BARS_X = (11, 21)
-STUB_X = 21
-
-
-def in_opening(da, h):
-    """Whether (da, h), `da` from the niche's middle, lies in its opening."""
-    head = h - NICHE_SPRING
-    return abs(da) < NICHE_HALF and h >= NICHE_SILL and (head < 0 or da * da + head * head < NICHE_HALF ** 2)
-
-
-def niche(side, a, h):
-    """The niche's pixel at (a, h) on a face: its colour and model normal,
-    or None outside it."""
-    normal, along = face_frame(side)
-    base = FACE_BASE[side]
-    da = a - NICHE_A
-    head = h - NICHE_SPRING
-    if in_opening(da, h):
-        t = 0.0
-        while t < NICHE_DEEP:
-            t += 0.05
-            if h - t < NICHE_SILL:
-                return colour(SOOT, base - 1.0, 1, 5), UP  # the floor
-            if not in_opening(da - t, h - t):
-                return colour(SOOT, base - 3.0, 1, 5), along  # the side or the soffit
-        return colour(SOOT, base - 2.0, 1, 5), normal  # the back
-    if abs(da) < NICHE_HALF + 1.0 and h >= NICHE_SILL and (
-            head < 0 or da * da + head * head < (NICHE_HALF + 1.0) ** 2):
-        # the opening's dressed splay, turned toward its middle: its colour
-        # by its normal against the light, a half step paler for the tooling
-        if head > 0 and da * da + head * head > NICHE_HALF ** 2 and abs(da) < head * 1.5:
-            n = leaned(normal, (UP, -0.7))
-        else:
-            n = leaned(normal, (along, 0.7 if da < 0 else -0.7))
-        level = base + 0.5 + GAIN * (model_bake(n) - model_bake(normal))
-        return colour(SOOT, level, 1, 5), n
-    if NICHE_SILL - 3.0 <= h < NICHE_SILL and abs(da) < NICHE_HALF + 1.0:
-        # the sill: its top lit, its front, and its shadow on the face under it
-        if h >= NICHE_SILL - 1.0:
-            n = leaned(normal, (UP, 1.2))
-            return colour(SOOT, base + GAIN * (model_bake(n) - model_bake(normal)), 1, 5), n
-        if h >= NICHE_SILL - 2.0:
-            return colour(SOOT, base, 1, 5), normal
-        return colour(SOOT, base - 1.0, 1, 5), normal
-    return None
-
-
-def ossuary(colours, normals, side):
-    """The skulls, the grille and the stub, drawn over a face's niche on
-    the screen."""
-    normal, along = face_frame(side)
-    flat_face = normal_bytes(*VIEW.to_view(normal))
-    dim = 0 if side == 'left' else 1  # the right face's, a step darker
-
-    def column(x):
-        return x if side == 'left' else WIDTH - 1 - x
-
-    def row_at(x, h, depth=0.0):
-        """The row of the left face's point at screen column x, `h` up and
-        `depth` behind the face."""
-        return math.floor(80 + (x + 0.5 - depth) / 2 - depth / 2 - h)
-
-    def put(x, y, c, n=flat_face):
-        x = column(x)
-        colours[y * WIDTH + x] = c
-        normals[y * WIDTH + x] = n
-
-    def round_normal(across, down):
-        """A rounded piece's normal by its pixel's place in the piece as
-        the left face draws it: the right face's columns are mirrored, so
-        its lean across the screen is too."""
-        return normal_bytes(across if side == 'left' else -across, down, 1.0)
-
-    # the skulls, a unit behind the opening, stacked on its floor, each
-    # parted from the one under it by its jaw's shadow
-    floor_y = row_at(COLUMN_X, NICHE_SILL, 1.0)
-    tall, wide = len(SKULL), len(SKULL[0])
-    mid_i, mid_j = (wide - 1) / 2, (tall - 1) / 2
-    for k in range(3):
-        top = floor_y - tall * (k + 1) + 1
-        for j, row in enumerate(SKULL):
-            for i, ch in enumerate(row):
-                if ch == '.':
-                    continue
-                n = flat_face
-                if ch in 'hcs':
-                    n = round_normal((i - mid_i) / mid_i * 0.9, (j - mid_j) / mid_j * 0.9 - 0.2)
-                put(COLUMN_X - wide // 2 + i, top + j, colour(BONE, SKULL_STEPS[ch] - dim), n)
-    # the grille, in the opening's plane: a bar each side of the column up
-    # to the arch's spring, and a ring under the arch joining them
-    for x in range(WIDTH // 2):
-        for y in range(WALL_H):
-            a, h = x + 0.5, 80 + (x + 0.5) / 2 - (y + 0.5)
-            da, head = a - NICHE_A, h - NICHE_SPRING
-            if not in_opening(da, h):
-                continue
-            bar = x in BARS_X and head < 0.0
-            ring = head >= 0.0 and abs(math.hypot(da, head) - abs(BARS_X[0] + 0.5 - NICHE_A)) < 0.5
-            if bar or ring:
-                put(x, y, colour(BRASS, 3 - dim), flat_face)
-    # verdigris at the foot of the bar the stub leaves clear: the stub
-    # stands before the other's
-    for x in BARS_X:
-        if x != STUB_X:
-            put(x, row_at(x, NICHE_SILL - 0.5), colour(VERDIGRIS, 1 - dim))
-    # the stub, on the sill in front of the grille
-    base_y = row_at(STUB_X, NICHE_SILL) - 3
-    for j, row in enumerate(STUB):
-        for i, ch in enumerate(row):
-            if ch == '.':
-                continue
-            if ch == 'k':
-                put(STUB_X + i, base_y + j, colour(SOOT, 0))
-                continue
-            n = round_normal((i - 0.5) * 0.8, -0.2)
-            put(STUB_X + i, base_y + j, colour(BONE, STUB_STEPS[ch] - dim), n)
+DRAW = {'town_ground': draw_ground, 'town_wall': draw_wall}
+SIZES = {'town_ground': GROUND_SIZE, 'town_wall': WALL_SIZE}
 
 
 def draw(name):
-    """A tile's (width, height, colours, normals)."""
-    if name in GROUNDS:
-        colours, normals = ground_pixels(name)
-        return WIDTH, GROUND_H, colours, normals
-    colours, normals = wall_pixels(name)
-    if name == 'town_wall_c':
-        for side in ('left', 'right'):
-            ossuary(colours, normals, side)
-    return WIDTH, WALL_H, colours, normals
+    """One tile drawn, as `draw_all` asks for it."""
+    return DRAW[name]()
 
 
-def wall_band(x, y):
-    """Whether pixel (x, y) of a wall lies in what all three share: the cap,
-    the coping's profile and the band inside each face's upright edges."""
-    px, py = x + 0.5, y + 0.5
-    if abs(px - 32) / 32 + abs(py - 16) / 16 < 1:
-        return True
-    if px < 32:
-        a, h = px, 80 + px / 2 - py
-    else:
-        a, h = 64 - px, 80 + 32 - px / 2 - py
-    return 0 < h < RISE and (h >= COPING or a < FACE_BAND or a > CELL - FACE_BAND)
-
-
-def problems(images):
+def problems(drawn):
     """What is wrong with the drawn tiles, empty when nothing is."""
-    allowed = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) + (255,) for c in PALETTE}
+    allowed = {colour.rgba(c) for c in PALETTE}
     wrong = []
-    for name, (width, height, colours, normals) in images.items():
-        want = (WIDTH, GROUND_H) if name in GROUNDS else (WIDTH, WALL_H)
-        if (width, height) != want or len(colours) != width * height or len(normals) != width * height:
-            wrong.append(f'{name}: {width} x {height}, not {want[0]} x {want[1]}')
+    for name, tile in drawn.items():
+        image, inside = tile['image'], tile['inside']
+        width, height = SIZES[name][0] * TEXELS, SIZES[name][1] * TEXELS
+        if image.shape != (height, width, 4) or tile['normal'].shape != (height, width, 4):
+            wrong.append(f'{name}: {image.shape[1]} x {image.shape[0]}, not {width} x {height}')
             continue
-        off = [i for i, c in enumerate(colours) if c != CLEAR and tuple(c) not in allowed]
+        alpha = image[..., 3]
+        half = (alpha > 0) & (alpha < 255)
+        if half.any():
+            wrong.append(f'{name}: {int(np.count_nonzero(half))} texels neither clear nor opaque')
+        drawn_texels = alpha == 255
+        off = [tuple(int(v) for v in pixel) for pixel in image[drawn_texels].tolist()
+               if tuple(pixel) not in allowed]
         if off:
-            i = off[0]
-            wrong.append(f'{name}: pixel ({i % width}, {i // width}) is {colours[i]}, '
-                         f'no colour of the palette, and {len(off) - 1} more')
-        if name in GROUNDS:
-            for y in range(height):
-                drawn = [colours[y * width + x][3] == 255 for x in range(width)]
-                run = 4 * min(y, 31 - y) + 2
-                left = (width - run) // 2
-                if drawn != [left <= x < left + run for x in range(width)]:
-                    wrong.append(f"{name}: row {y} is not the diamond's {run} px")
-                    break
-    for names, band, size in ((GROUNDS, ground_band, (WIDTH, GROUND_H)), (WALLS, wall_band, (WIDTH, WALL_H))):
-        first = images[names[0]]
-        for name in names[1:]:
-            other = images[name]
-            for y in range(size[1]):
-                differs = [x for x in range(size[0]) if band(x, y) and (
-                    first[2][y * size[0] + x] != other[2][y * size[0] + x]
-                    or first[3][y * size[0] + x] != other[3][y * size[0] + x])]
-                if differs:
-                    wrong.append(f"{name}: its shared band differs from {names[0]}'s at ({differs[0]}, {y})")
-                    break
+            wrong.append(f'{name}: {len(off)} texels of no colour of the palette, the first {off[0]}')
+        if (drawn_texels != inside).any():
+            missed = int(np.count_nonzero(drawn_texels != inside))
+            wrong.append(f'{name}: {missed} texels differ from its outline')
+        if tile['marks'][tile['band']].any():
+            wrong.append(f'{name}: {int(np.count_nonzero(tile["marks"] & tile["band"]))} marked texels '
+                         f'in the band {BAND} texels inside its edges')
+    ground = drawn['town_ground']['image'][..., 3] == 255
+    for y in range(ground.shape[0]):
+        run = 4 * min(y, ground.shape[0] - 1 - y) + 2
+        left = (ground.shape[1] - run) // 2
+        want = np.zeros(ground.shape[1], bool)
+        want[left:left + run] = True
+        if (ground[y] != want).any():
+            wrong.append(f"town_ground: row {y} is not the diamond's {run} texels")
+            break
     return wrong
 
 
@@ -840,17 +533,17 @@ def main():
     parser.add_argument('--out', type=pathlib.Path, default=SPRITES,
                         help='the folder to write, assets/sprites/ by default')
     args = parser.parse_args()
-    images = {name: draw(name) for name in GROUNDS + WALLS}
-    wrong = problems(images)
+    names = list(DRAW)
+    drawn = dict(zip(names, sdf.draw_all(draw, names)))
+    wrong = problems(drawn)
     if wrong:
         for line in wrong:
             print(f'terrain: {line}', file=sys.stderr)
         return 1
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name, (width, height, colours, normals) in images.items():
-        (args.out / f'{name}.png').write_bytes(png.encode_pixels(width, height, colours))
-        (args.out / f'{name}_n.png').write_bytes(png.encode_pixels(width, height, normals))
-    print(f'wrote {2 * len(images)} images to {args.out}')
+    written = []
+    for name, tile in drawn.items():
+        written += ink.write(args.out / f'{name}.png', tile['image'], tile['normal'])
+    print(f'wrote {len(written)} images to {args.out}')
     return 0
 
 

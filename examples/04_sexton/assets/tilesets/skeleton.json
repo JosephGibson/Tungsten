@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "texels": 3,
   "tiles": [
     { "sprite": "town_ground" },
     { "sprite": "town_wall" },

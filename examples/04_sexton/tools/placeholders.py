@@ -13,10 +13,13 @@ whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
-on every pixel of the screen. A ground diamond is sampled at its pixels'
-middles, which gives rows 2, 6, 10 ... 62 px wide: neighbours meet with no
-gap and no overlap. Each run checks that, each sprite's size and that a
-standing sprite's lowest row is drawn, and writes nothing when one fails.
+on every pixel of the screen. The cells' stand-ins, the two grounds and the
+wall, are drawn at three texels a px, as the tileset shows its tiles, so
+each stands where it stood at one: a ground diamond is sampled at its
+texels' middles, which gives rows 2, 6, 10 ... 190 texels wide, and
+neighbours meet with no gap and no overlap. Each run checks that, that
+every texel is clear or opaque and that a standing sprite's lowest row is
+drawn, and writes nothing when one fails.
 
     python3 -B tools/placeholders.py                 # write assets/sprites/
     python3 -B tools/placeholders.py --out DIR town  # one family, to DIR
@@ -36,6 +39,7 @@ from toolkit import png  # noqa: E402
 from toolkit.shapes import box, circle, polygon, render  # noqa: E402
 
 SPRITES = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'sprites'
+TEXELS = 3  # a cell's stand-in's texels a px, the tileset's
 
 
 def both(first, second):
@@ -48,27 +52,34 @@ def rgb(text):
     return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
 
 
+def at_texels(width, height, layers):
+    """A drawing of `width` x `height` px at `TEXELS` texels a px, each
+    shape read at its texels' middles."""
+    return width * TEXELS, height * TEXELS, [
+        (lambda x, y, shape=shape: shape(x / TEXELS, y / TEXELS), colour) for shape, colour in layers]
+
+
 def diamond(top=0):
-    """A cell's 64 x 32 diamond, its top corner at row `top`."""
+    """A cell's 64 x 32 px diamond, its top corner at row `top`."""
     return polygon((32, top), (64, top + 16), (32, top + 32), (0, top + 16))
 
 
 def ground(fill, rim):
-    """A cell's diamond in `fill`, its two near edges one row of `rim`."""
-    return 64, 32, [
+    """A cell's diamond in `fill`, its two near edges a px of `rim`."""
+    return at_texels(64, 32, [
         (diamond(), rgb(rim)),
         (both(diamond(), diamond(-1)), rgb(fill)),
-    ]
+    ])
 
 
 def wall(top, left, right, rim):
     """A block one cell high on a cell's diamond: its top and two faces."""
-    return 64, 64, [
+    return at_texels(64, 64, [
         (polygon((0, 16), (32, 32), (32, 64), (0, 48)), rgb(left)),
         (polygon((32, 32), (64, 16), (64, 48), (32, 64)), rgb(right)),
         (diamond(), rgb(rim)),
         (both(diamond(), diamond(-1)), rgb(top)),
-    ]
+    ])
 
 
 def person():
@@ -221,13 +232,13 @@ def problem(name, stands, image):
             return f'{name}: row {y} holds a pixel neither clear nor opaque'
     if stands and not any(opaque(rows[-1])):
         return f'{name}: its lowest row is empty, so it would not stand on it'
-    if name.endswith('_ground'):
+    if name.endswith(('_ground', '_blight')):
         for y, row in enumerate(rows):
             drawn = opaque(row)
-            run = 4 * min(y, 31 - y) + 2
+            run = 4 * min(y, len(rows) - 1 - y) + 2
             left = (width - run) // 2
             if drawn != [left <= x < left + run for x in range(width)]:
-                return f'{name}: row {y} is not the diamond\'s {run} px'
+                return f'{name}: row {y} is not the diamond\'s {run} texels'
     return None
 
 
