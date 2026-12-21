@@ -3,17 +3,22 @@
 `direction.md` is the game's direction; this file holds the parts of it a
 builder needs as values, so the families share one copy:
 
-- the eight ramps of its Palette line by name, darkest first, as `#rrggbb`
+- the eleven ramps of its Palette line by name, darkest first, as `#rrggbb`
   text (`RAMPS`), as (r, g, b) levels (`rgb`) and as a family file's
   `palette` (`palette`), in the direction's order;
 - the shade, the one translucent colour, the shadow a figure or a prop lays
   on the ground under it (`SHADE`);
+- what glows (`GLOW`), the upper three steps of amber, gaze and cyan, for
+  an entry's `emissive_mask`;
 - the Choir's sign (`choir_sign`), three upright bars, the middle one
   tallest, under a half ring: the one function that draws it.
 
 `test_house.py` keeps the ramps equal to the direction's Palette line and
 holds every family file's `palette` to them, so a colour changes in
-`direction.md` and here together, with the art that follows from it. A
+`direction.md` and here together, with the art that follows from it. It
+also reads this file's source, and every script's here that draws on numpy,
+for what the determinism rule refuses: no numpy transcendental, reduction,
+product or single-precision array, so a texel repeats on CI's numpy. A
 builder imports it as it imports the toolkit, bytecode off first, and its
 family lists `tools/house.py` among its inputs, so a change here rebuilds it.
 A helper two families use (soot streaks, tallow drips) belongs here; one a
@@ -36,12 +41,16 @@ RAMPS = {
     'rust': ('#2a0f0c', '#52201a', '#80372a', '#a8563a'),
     'amber': ('#5a2406', '#a04a0c', '#e0861a', '#ffb84a', '#ffe2a0'),
     'gaze': ('#16263a', '#2e4e70', '#5f8fb8', '#a4cde6', '#e4f4ff'),
+    'oxblood': ('#1c0709', '#3a0d10', '#5c1418', '#801c1e', '#a02a26'),
+    'gunmetal': ('#0d1013', '#161b20', '#20272e', '#2c353e', '#3a4550', '#4c5864', '#617080', '#7d8c9a'),
+    'cyan': ('#03222a', '#06485a', '#0c86a0', '#2ccbe6', '#a8f6ff'),
 }
 # The one translucent colour: the shadow under a figure or a prop.
 SHADE = '#0d0d0f59'
-# What glows: the upper three steps of amber and of gaze, for an entry's
-# `emissive_mask`, which matches a drawn colour exactly.
-GLOW = {name: RAMPS[name][-3:] for name in ('amber', 'gaze')}
+# What glows: the upper three steps of amber, of gaze and of cyan, the
+# Sexton's lenses alone, for an entry's `emissive_mask`, which matches a
+# drawn colour exactly.
+GLOW = {name: RAMPS[name][-3:] for name in ('amber', 'gaze', 'cyan')}
 
 # The sign's two sizes, a stroke a cell: `o` the half ring, `|` a bar.
 SIGNS = {
