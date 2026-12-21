@@ -4,8 +4,8 @@ The `skeleton`, `town` and `outside` families build their sprites here
 until the art steps draw them, so a tester can read the screen: the site's
 ground and the town's blighted ground are plain diamonds of a cell with a
 faint rim, the site's wall a block of three flat faces, a townsperson a
-russet tunic over legs, and the town's lamp, cot and refectory board each a
-few boxes in their own colours; outside, a gaunt is bone-pale with long
+russet tunic over legs, and the town's cot and refectory board each a few
+boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. They
 are not art: no direction holds them and an art step replaces each one
@@ -85,17 +85,6 @@ def person():
         (circle(16, 10.5, 6.5), line),
         (head, rgb('#d8b08c')),
         (both(head, lambda x, y: y < 8.5), rgb('#3a2a1e')),
-    ]
-
-
-def lamp():
-    """A lantern on a post, its foot at row 31."""
-    iron = rgb('#32353c')
-    return 16, 32, [
-        (box(4, 29, 12, 32), iron),
-        (box(7, 10, 9, 30), iron),
-        (box(3, 1, 13, 11), iron),
-        (box(5, 3, 11, 9), rgb('#e8c15a')),
     ]
 
 
@@ -204,7 +193,6 @@ FAMILIES = {
         'site_wall': (lambda: wall('#8f8862', '#5e5a43', '#4a4735', '#7c7655'), False),
     },
     'town': {
-        'lamp': (lamp, True),
         'cot': (cot, False),
         'board': (board, False),
     },

@@ -49,19 +49,17 @@
     },
     "lamp": {
       "anchor": [
-        8,
-        31
+        16,
+        66
       ],
       "expect": {
         "size": [
-          16,
-          32
+          32,
+          72
         ]
       },
       "filter": "nearest",
-      "normal_map": {
-        "derive": "bevel"
-      },
+      "normal_map": "sprites/lamp_n.png",
       "path": "sprites/lamp.png"
     },
     "board": {

@@ -3,7 +3,7 @@
   "components": {
     "tags": ["lamp"],
     "depth_sort": {},
-    "light": { "kind": "point", "radius": 160, "color": [1.0, 0.78, 0.5], "intensity": 0 },
+    "light": { "kind": "point", "radius": 160, "color": [0.72, 0.86, 1.0], "intensity": 0 },
     "smart_object": {
       "adverts": [
         {

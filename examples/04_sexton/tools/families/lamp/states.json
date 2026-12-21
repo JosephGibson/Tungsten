@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "frames": 115,
+  "resolution": [1280, 720],
+  "steps": [
+    { "frame": 2, "action": "start_run" },
+    { "frame": 8, "action": "sim_skip", "args": { "until": 75600000 } },
+    { "frame": 60, "assert": { "probe": "sim_time", "path": "/hour", "op": "~=", "value": 21.0, "tolerance": 0.2 } },
+    { "frame": 60, "assert": { "probe": "parish", "path": "/engine/silent", "op": "==", "value": false } },
+    { "frame": 60, "assert": { "probe": "parish", "path": "/lamps_lit", "op": ">", "value": 0 } },
+    { "frame": 61, "action": "spoil", "args": { "to": 0 } },
+    { "frame": 112, "assert": { "probe": "parish", "path": "/engine/silent", "op": "==", "value": true } },
+    { "frame": 112, "assert": { "probe": "parish", "path": "/lamps_lit", "op": "==", "value": 0 } }
+  ]
+}

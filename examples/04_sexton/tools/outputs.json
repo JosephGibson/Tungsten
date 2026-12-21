@@ -25,6 +25,16 @@
     ],
     "placeholders": []
   },
+  "lamp": {
+    "entries": [
+      "sprites.lamp"
+    ],
+    "files": [
+      "assets/sprites/lamp.png",
+      "assets/sprites/lamp_n.png"
+    ],
+    "placeholders": []
+  },
   "outside": {
     "entries": [
       "sprites.gaunt",
@@ -236,13 +246,11 @@
   "town": {
     "entries": [
       "sprites.board",
-      "sprites.cot",
-      "sprites.lamp"
+      "sprites.cot"
     ],
     "files": [
       "assets/sprites/board.png",
-      "assets/sprites/cot.png",
-      "assets/sprites/lamp.png"
+      "assets/sprites/cot.png"
     ],
     "placeholders": []
   }
