@@ -33,8 +33,9 @@
 //! and whose `tip` point is its icon's; the duelist's points from a map;
 //! and a strider facing eight ways from five clips, the west side
 //! mirrored. Sexton's step 8, items for a body: a brass arm, a graft with
-//! no tag of its own, rolled by its donor's; and a piston blow whose heat
-//! locks the next, its mana whole, until it has cooled.
+//! no tag of its own, rolled by its donor's; a piston blow whose heat
+//! locks the next, its mana whole, until it has cooled; and a brand whose
+//! hit on a dockhand names the arm it struck.
 
 use std::collections::BTreeMap;
 
@@ -3014,5 +3015,55 @@ fn an_overheated_arm_locks_its_blow_and_spares_the_mana() {
         assert!(!hot(&harness), "dt {dt}: cooled");
         assert_eq!(blow(&mut harness), Used::Used, "dt {dt}: unlocked");
         assert_eq!(mana(&harness), 80.0, "dt {dt}");
+    }
+}
+
+/// Sexton's step 8, the struck site: a brand held to the left arm names
+/// it, on its hit's part and in the hit's record; one with no `hit_site`
+/// names the site the plan's covers draw.
+#[test]
+fn a_brand_names_the_arm_it_struck() {
+    use crate::kit::KitExplain;
+    use crate::kit::build::explain_hit;
+    use crate::kit::sim::HitSite;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let dockhand = spawn(&mut harness, "dockhand", [0.0, 0.0]);
+        // The site each hit's part names, and its record's.
+        let struck = |harness: &mut Recipe| {
+            let mut part = None;
+            for _ in 0..3 {
+                harness.step(1);
+                let named = harness
+                    .events::<DamagedPart>()
+                    .find(|part| part.entity == dockhand)
+                    .map(|part| part.site(harness.world()).map(str::to_owned));
+                part = part.or(named);
+            }
+            let record = explain_hit(harness.world(), dockhand, 0).expect("its record");
+            (part.expect("one hit"), record)
+        };
+        let brand = spawn(&mut harness, "ember_brand", [4.0, 0.0]);
+        let (part, record) = struck(&mut harness);
+        assert_eq!(part.as_deref(), Some("arm.left"), "dt {dt}");
+        assert_eq!(record.site, part, "dt {dt}: {record}");
+        assert!(
+            record.to_string().contains(" at arm.left from "),
+            "dt {dt}: {record}"
+        );
+        harness.world_mut().despawn(brand);
+        // Swung at nothing in particular, it lands where the covers draw.
+        let loose = spawn(&mut harness, "ember_brand", [4.0, 0.0]);
+        harness.world_mut().remove_component::<HitSite>(loose);
+        let (part, record) = struck(&mut harness);
+        assert_eq!(record.site, part, "dt {dt}: {record}");
+        let site = part.expect("a site of the trunk");
+        println!("dt {dt}: the loose brand struck {site}");
+        assert!(
+            ["arm.left", "arm.right", "torso"].contains(&site.as_str()),
+            "dt {dt}: {site}"
+        );
     }
 }

@@ -1,0 +1,21 @@
+{
+  "tag": "ember_brand",
+  "components": {
+    "hitbox": {
+      "shape": {
+        "circle": 6
+      },
+      "damage": {
+        "elemental.fire": 4
+      },
+      "filter": {
+        "all": [
+          "body.flesh"
+        ]
+      }
+    },
+    "hit_site": {
+      "site": "arm.left"
+    }
+  }
+}

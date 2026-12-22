@@ -6,6 +6,7 @@ use tungsten_core::{CommandBuffer, DataRef, EventQueue, Schedule, Stage, Time};
 
 use crate::chemistry::queue::{Entry, Receiver, Settings, Stimulus, keyed};
 use crate::chemistry::{Chemistry, ChemistryPlugin, Interaction};
+use crate::damage::defense::Resist;
 use crate::damage::effects::{
     Applied, Effect, EffectRequest, Effects, EffectsPlugin, FactorAt, end_effect_at,
     holder_factor_at, impairment,
@@ -14,6 +15,7 @@ use crate::damage::health::{DamagedPart, Health, HealthPlugin};
 use crate::damage::kinds::DamageTypes;
 use crate::damage::pipeline::{DamagePart, DamageRequest, Resolver};
 use crate::foundation::curve::Curve;
+use crate::foundation::explain::{HitRecord, KitExplain};
 use crate::foundation::lines::Read;
 use crate::foundation::stats::{StatBoundsList, StatId, Stats, StatsPlugin};
 use crate::foundation::tags::{Tags, TagsPlugin};
@@ -423,6 +425,202 @@ fn a_hit_lands_at_its_hitters_site_or_one_drawn_by_cover() {
     }
     Resolver::default().run(&mut world);
     assert_eq!(part_sites(&world), [(target, 2); 4]);
+}
+
+/// The last hit's record and the last part's event, after `request` has
+/// resolved.
+fn resolved(world: &mut World, request: DamageRequest) -> (HitRecord, DamagedPart) {
+    request.apply(world);
+    (
+        world.resource::<KitExplain>().last_hit().unwrap(),
+        *world
+            .resource::<EventQueue<DamagedPart>>()
+            .iter()
+            .last()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn a_struck_part_names_its_site_given_or_drawn() {
+    let (mut world, _) = rig();
+    let pell = body_holder(&mut world, Stats::new());
+    let golem = world.spawn_with((Health::new(100.0),));
+    let glass = world.spawn_with((HitSite::new("foot.left"),));
+    let stick = world.spawn();
+    let names = |world: &World| -> Vec<Option<String>> {
+        world
+            .resource::<EventQueue<DamagedPart>>()
+            .iter()
+            .map(|part| part.site(world).map(str::to_owned))
+            .collect()
+    };
+    blow(&mut world, glass, pell);
+    Resolver::default().run(&mut world);
+    assert_eq!(
+        names(&world),
+        [Some("foot.left".to_owned())],
+        "the hitter's"
+    );
+    let given = *world
+        .resource::<EventQueue<DamagedPart>>()
+        .iter()
+        .next()
+        .unwrap();
+    // With none given, the one its plan's covers draw.
+    world.flush_events();
+    world.flush_events();
+    let mut rng = world.get_resource::<KitRng>().cloned().unwrap_or_default();
+    let plan = plan_of_value(humanoid());
+    let mut expected = Vec::new();
+    for _ in 0..8 {
+        blow(&mut world, stick, pell);
+        let at = plan.drawn(f64::from(rng.unit()));
+        expected.push(Some(plan.site(at).unwrap().name.clone()));
+    }
+    Resolver::default().run(&mut world);
+    assert_eq!(names(&world), expected);
+    // On a target with no body, or one gone, none.
+    world.flush_events();
+    world.flush_events();
+    blow(&mut world, glass, golem);
+    Resolver::default().run(&mut world);
+    assert_eq!(names(&world), [None]);
+    world.despawn(pell);
+    assert_eq!(given.site(&world), None);
+}
+
+#[test]
+fn a_hits_record_names_the_site_its_parts_carry() {
+    let (mut world, _) = rig();
+    world.insert_resource(KitExplain::new());
+    let pell = body_holder(&mut world, Stats::new());
+    let stick = world.spawn();
+    let hit = |target: Entity| DamageRequest::new(target, 5.0).with_source(stick);
+    let mut seen = std::collections::BTreeSet::new();
+    for site in [2, 0, 0, 0, 0, 0, 0, 0, 0] {
+        let (record, part) = resolved(&mut world, hit(pell).at_site_index(site));
+        let name = record.site.clone().expect("a hit on a body has a site");
+        assert_eq!(part.site(&world), Some(name.as_str()));
+        if site == 2 {
+            assert_eq!(name, "foot.left", "its request's");
+        }
+        assert!(
+            record
+                .to_string()
+                .starts_with(&format!("hit on {pell} at {name} from {stick}: 5.00")),
+            "{record}"
+        );
+        seen.insert(name);
+    }
+    assert!(seen.len() > 2, "drawn among the plan's sites: {seen:?}");
+    // A record is read long after its hit: it keeps the name when its plan
+    // gains a site sorting before the one struck.
+    let (record, _) = resolved(&mut world, hit(pell).at_site_index(2));
+    let mut wider = humanoid();
+    wider["sites"]["antenna"] = json!({ "cover": 0.1 });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("humanoid", plan_of_value(wider));
+    assert_eq!(
+        world.resource::<KitExplain>().last_hit(),
+        Some(record.clone())
+    );
+    assert_eq!(record.site.as_deref(), Some("foot.left"));
+    // A hit on no body reads as it did.
+    let golem = world.spawn_with((Health::new(100.0),));
+    let (record, _) = resolved(&mut world, hit(golem));
+    assert_eq!(record.site, None);
+    assert!(
+        record
+            .to_string()
+            .starts_with(&format!("hit on {golem} from {stick}: 5.00")),
+        "{record}"
+    );
+}
+
+#[test]
+fn a_hit_on_no_body_periodic_or_all_immune_names_no_site_of_its_own() {
+    let (mut world, _) = rig();
+    world.insert_resource(KitExplain::new());
+    let pell = body_holder(&mut world, Stats::new());
+    let golem = world.spawn_with((Health::new(100.0),));
+    let warded = body_holder(&mut world, Stats::new());
+    world.insert(warded, Resist::new().with_factor("cut", 0.0));
+    let cut = |target: Entity| DamageRequest::new(target, 5.0).with_tags(Tags::new(["cut"]));
+    // No body: none, whatever its request gave.
+    for site in [0, 2] {
+        let (record, part) = resolved(&mut world, cut(golem).at_site_index(site));
+        assert_eq!((record.site.as_deref(), part.site(&world)), (None, None));
+    }
+    // Periodic: its request's, an effect's at its own site, or none.
+    for (site, name) in [(0, None), (2, Some("foot.left"))] {
+        let (record, part) = resolved(
+            &mut world,
+            cut(pell).with_periodic(true).at_site_index(site),
+        );
+        assert!(record.periodic);
+        assert_eq!((record.site.as_deref(), part.site(&world)), (name, name));
+    }
+    // Every part immune: the record alone, no part and no draw.
+    let sent = world.resource::<EventQueue<DamagedPart>>().iter().count();
+    let draws = world.get_resource::<KitRng>().map_or(0, KitRng::draws);
+    for (site, name) in [(0, None), (2, Some("foot.left"))] {
+        let (record, _) = resolved(&mut world, cut(warded).at_site_index(site));
+        assert_eq!((record.target, record.amount), (warded, 0.0));
+        assert_eq!(record.site.as_deref(), name);
+    }
+    assert_eq!(
+        world.resource::<EventQueue<DamagedPart>>().iter().count(),
+        sent
+    );
+    assert_eq!(
+        world.get_resource::<KitRng>().map_or(0, KitRng::draws),
+        draws
+    );
+}
+
+#[test]
+fn naming_the_site_moves_no_draw() {
+    // A hit whose crit is drawn, on a body or not, its record kept or not,
+    // in a World with the parts' queue or none: the stream after it.
+    let after = |body: bool, explained: bool, queue: bool| {
+        let mut world = if queue {
+            rig().0
+        } else {
+            let mut world = World::new();
+            let mut data = DataRegistry::new();
+            data.register::<BodyPlan>(BODY_PLANS);
+            data.insert("humanoid", plan_of_value(humanoid()));
+            world.insert_resource(data);
+            world
+        };
+        world.insert_resource(KitRng::seeded(7));
+        if explained {
+            world.insert_resource(KitExplain::new());
+        }
+        let brand = world.spawn_with((Stats::new().with(Stats::CRIT_CHANCE, 0.5),));
+        let target = world.spawn_with((Health::new(100.0),));
+        if body {
+            world.insert(target, Body::new("humanoid"));
+        }
+        DamageRequest::new(target, 5.0)
+            .with_source(brand)
+            .apply(&mut world);
+        assert_eq!(world.has_event::<DamagedPart>(), queue);
+        world.resource::<KitRng>().clone()
+    };
+    for (body, queue) in [(true, true), (false, true), (true, false)] {
+        assert_eq!(
+            after(body, true, queue),
+            after(body, false, queue),
+            "body {body}, queue {queue}: the record draws nothing"
+        );
+    }
+    let bare = after(false, true, true);
+    assert_eq!(bare.draws(), 1, "the crit's own");
+    assert_eq!(after(true, true, true).draws(), 2, "and the site's, last");
+    assert_eq!(after(true, true, false), bare, "no queue, no site drawn");
 }
 
 #[test]

@@ -12,7 +12,7 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
     describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::rng::KitRng;
@@ -624,6 +624,7 @@ impl Plugin for BodyPlugin {
             ))
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(ARPG)
             .sample(r#"{ "plan": "humanoid" }"#)
             .roundtrip(round_trip::<BodyDef>),
         );
@@ -640,6 +641,7 @@ impl Plugin for BodyPlugin {
             ))
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(ARPG)
             .sample(r#"{ "site": "foot.left" }"#)
             .roundtrip(round_trip::<HitSite>),
         );

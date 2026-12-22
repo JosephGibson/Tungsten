@@ -1,0 +1,19 @@
+{
+  "tag": "dockhand",
+  "components": {
+    "tags": [
+      "body.flesh"
+    ],
+    "health": {
+      "max": 40
+    },
+    "hurtbox": {
+      "shape": {
+        "circle": 10
+      }
+    },
+    "body": {
+      "plan": "trunk"
+    }
+  }
+}

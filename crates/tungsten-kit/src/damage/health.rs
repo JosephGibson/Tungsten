@@ -537,6 +537,40 @@ impl DamagedPart {
         }
     }
 
+    /// The site of the target's body it struck, by its plan's name
+    /// (Sexton's step 8): the hitter's
+    /// [`HitSite`](crate::sim::HitSite), else one the plan's covers drew.
+    /// `None` when the target has no [`Body`](crate::sim::Body) or is
+    /// gone, and for a periodic part whose effect sits at none.
+    ///
+    /// Read it in the step the event goes out: the event holds the site by
+    /// its place in the plan, which a reloaded plan may number anew. A
+    /// [`HitRecord`](crate::HitRecord) keeps the name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_core::{DataRegistry, EventQueue, Plugin, Schedule, World};
+    /// use tungsten_kit::sim::{Body, BodyPlan, BodyPlugin};
+    /// use tungsten_kit::{DamagedPart, Health, HealthPlugin, damage};
+    ///
+    /// let mut world = World::new();
+    /// let mut schedule = Schedule::new();
+    /// HealthPlugin.build(&mut schedule, &mut world);
+    /// BodyPlugin.build(&mut schedule, &mut world);
+    /// let plan: BodyPlan = serde_json::from_str(r#"{ "sites": { "torso": { "cover": 1 } } }"#)?;
+    /// world.resource_mut::<DataRegistry>().insert("trunk", plan);
+    /// let slime = world.spawn_with((Health::new(10.0), Body::new("trunk")));
+    /// damage(&mut world, slime, 2.0);
+    /// let part = *world.resource::<EventQueue<DamagedPart>>().iter().next().unwrap();
+    /// assert_eq!(part.site(&world), Some("torso"));
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
+    #[must_use]
+    pub fn site<'w>(&self, world: &'w World) -> Option<&'w str> {
+        crate::sim::body::site_name(world, self.entity, self.site)
+    }
+
     /// The event, landing at the site numbered `site` of the target's body
     /// plan (redo 8.9).
     #[must_use]

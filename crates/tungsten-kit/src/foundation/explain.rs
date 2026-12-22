@@ -557,6 +557,12 @@ pub struct HitRecord {
     pub lethal: bool,
     /// The sheet its delivery carried, recorded at the use.
     pub sheet: Option<Box<SheetRecord>>,
+    /// The site of its target's body it struck, by name, as
+    /// [`DamagedPart::site`](crate::DamagedPart::site) reads it (Sexton's
+    /// step 8). A periodic hit, one every part of which was immune, and one
+    /// in a World with no `DamagedPart` queue draw no site: each has one
+    /// only when its request gave it.
+    pub site: Option<String>,
 }
 
 impl HitRecord {
@@ -573,6 +579,7 @@ impl HitRecord {
             killed: false,
             lethal: false,
             sheet: None,
+            site: None,
         }
     }
 }
@@ -839,6 +846,9 @@ impl fmt::Display for SheetRecord {
 impl fmt::Display for HitRecord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "hit on {}", self.target)?;
+        if let Some(site) = &self.site {
+            write!(f, " at {site}")?;
+        }
         if let Some(source) = self.source {
             write!(f, " from {source}")?;
         }

@@ -1,0 +1,13 @@
+{
+  "sites": {
+    "arm.left": {
+      "cover": 0.2
+    },
+    "arm.right": {
+      "cover": 0.2
+    },
+    "torso": {
+      "cover": 0.6
+    }
+  }
+}

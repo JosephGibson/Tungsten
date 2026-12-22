@@ -180,8 +180,9 @@ impl PartialEq for Parts {
 /// 7. A [`DamagedPart`] goes out per part, in part order, with its amount
 ///    after the resistances and its [`DamageKinds`], then one [`Damaged`]
 ///    with the total and the parts' kinds together, each with the source,
-///    the position, the periodic flag and the crit flag; the trace records
-///    each part, the hit and any kill.
+///    the position, the periodic flag and the crit flag, the parts with the
+///    site of the target's body they struck ([`DamagedPart::site`]); the
+///    trace records each part, the hit and any kill.
 /// 8. The outcome is [`Hit::Killed`], [`Hit::Hurt`] or [`Hit::Absorbed`]
 ///    (the shield took it all), and on the last two the knockback goes
 ///    through [`knock_back`](crate::knock_back). A kill of a health with a
@@ -2095,7 +2096,7 @@ fn resolve(
         send_immune(world, request, immune, crit);
     }
     if landed.is_empty() {
-        keep(world, notes);
+        keep(world, notes, request.site_index());
         push_ignored(world, request);
         return Hit::Ignored;
     }
@@ -2114,24 +2115,28 @@ fn resolve(
     if killed && world.get::<Health>(target).is_some_and(Health::disarms) {
         disarm(world, target);
     }
-    if let Some(mut notes) = notes {
-        notes.amount = amount;
-        notes.killed = killed;
-        keep(world, Some(notes));
-    }
     if !request.is_periodic() {
         start_flash_as(world, target, absorbed > 0.0 && rest <= 0.0);
     }
-    if world.has_event::<DamagedPart>() {
-        // A hit on a body lands at its site, else at one its plan's covers
-        // draw after the hit's own draws; a periodic one, which chemistry
-        // never reads, draws none (redo 8.9).
-        let site = match request.site_index() {
-            0 if !request.is_periodic() && world.has::<crate::sim::body::Body>(target) => {
-                crate::sim::body::draw_site(world, target)
-            }
-            site => site,
-        };
+    let sends_parts = world.has_event::<DamagedPart>();
+    // A hit on a body lands at its site, else at one its plan's covers draw
+    // after the hit's own draws; a periodic one, which chemistry never
+    // reads, draws none (redo 8.9), nor one whose parts go to no queue.
+    let site = match request.site_index() {
+        0 if sends_parts
+            && !request.is_periodic()
+            && world.has::<crate::sim::body::Body>(target) =>
+        {
+            crate::sim::body::draw_site(world, target)
+        }
+        site => site,
+    };
+    if let Some(notes) = &mut notes {
+        notes.amount = amount;
+        notes.killed = killed;
+    }
+    keep(world, notes, site);
+    if sends_parts {
         let queue = world.resource_mut::<EventQueue<DamagedPart>>();
         for part in landed.iter() {
             let mut event = DamagedPart::new(target, part.amount)
@@ -2191,11 +2196,13 @@ fn resolve(
     if rest > 0.0 { Hit::Hurt } else { Hit::Absorbed }
 }
 
-/// Puts a hit's record in the world's [`KitExplain`], while one is kept.
-fn keep(world: &World, notes: Option<HitRecord>) {
-    if let Some(notes) = notes
+/// Puts a hit's record in the world's [`KitExplain`], while one is kept,
+/// naming the site of its target's plan at `site`.
+fn keep(world: &World, notes: Option<HitRecord>, site: u8) {
+    if let Some(mut notes) = notes
         && let Some(explain) = world.get_resource::<KitExplain>()
     {
+        notes.site = crate::sim::body::site_name(world, notes.target, site).map(str::to_owned);
         explain.push(ExplainRecord::Hit(notes));
     }
 }

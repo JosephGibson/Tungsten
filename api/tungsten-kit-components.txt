@@ -37,7 +37,7 @@ component blueprint: A tile to be: hauls deliver the items its needs lack, it is
   sample: { "tile": { "layer": "walls", "tile": "rock" }, "needs": [{ "tags": { "all": ["item.log"] }, "count": 2 }] }
 component body: A holder's body: its plan, and the site each sited status instance sits at.
   field plan: body_plans ID or entry — the `body_plans` entry it follows; the load checks it
-  genres: top_down, rpg
+  genres: top_down, rpg, arpg
   sample: { "plan": "humanoid" }
 component camera_rig: A camera rig on its entity; exactly one of `follow`, `fixed` and `scripted`. The highest live rig wins, a tie going to the latest raised, and a switch blends over the incoming rig's `blend`.
   field follow: shape camera_follow — follows the entity itself
@@ -227,7 +227,7 @@ component hit_flash: A flash of colour on the sprite when `damage` hits the enti
   sample: {}
 component hit_site: The site a hazard's hits land at, on the hitter beside its hitbox.
   field site: text — a site name; on a target whose plan lacks it, the hit lands at a site the covers draw
-  genres: top_down, rpg
+  genres: top_down, rpg, arpg
   sample: { "site": "foot.left" }
 component hitbox: Hits the hurtboxes its shape meets over each step, each target once per activation, through the damage pipeline.
   field shape: shape hit_shape = null — its circle or box

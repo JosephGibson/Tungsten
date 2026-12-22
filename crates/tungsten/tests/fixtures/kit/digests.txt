@@ -1,3 +1,5 @@
+arpg::a_brand_names_the_arm_it_struck#0 cde411bd0626e4ed
+arpg::a_brand_names_the_arm_it_struck#1 cc39ffbad6c4458a
 arpg::a_brass_arm_rolls_what_its_donor_carried#0 35f36a2fa8ec85bb
 arpg::a_fen_brutes_life_follows_its_level#0 5137da8baeda8cb0
 arpg::a_fen_brutes_life_follows_its_level#1 5137da8baeda8cb0
@@ -318,6 +320,8 @@ rpg::a_seen_theft_sends_one_witnessed_each_seen_or_told#0 3d2a4cee8b55f59a
 rpg::a_seen_theft_sends_one_witnessed_each_seen_or_told#1 a021b41f82b6f2d9
 rpg::a_seen_theft_turns_the_constable#0 d1898a7e45beb16f
 rpg::a_seen_theft_turns_the_constable#1 d1898a7e45beb16f
+rpg::a_snares_cut_sits_where_its_hit_landed#0 bf5738c622d418c8
+rpg::a_snares_cut_sits_where_its_hit_landed#1 a1f5b41ab8ea901b
 rpg::a_sturdy_charm_is_named_by_its_affix#0 454997e0d3adbc05
 rpg::a_third_wisp_culls_the_first_with_a_poof#0 8fbd69819bbb7be7
 rpg::a_third_wisp_culls_the_first_with_a_poof#1 84d719c5ebd4128f

@@ -86,6 +86,12 @@
     },
     "pell": {
       "path": "prefabs/pell.json"
+    },
+    "dockhand": {
+      "path": "prefabs/dockhand.json"
+    },
+    "ember_brand": {
+      "path": "prefabs/ember_brand.json"
     }
   },
   "data": {
@@ -133,6 +139,11 @@
     "effects": {
       "overheated": {
         "path": "data/effects/overheated.json"
+      }
+    },
+    "body_plans": {
+      "trunk": {
+        "path": "data/body_plans/trunk.json"
       }
     },
     "item_bases": {

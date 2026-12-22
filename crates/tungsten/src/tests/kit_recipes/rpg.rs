@@ -34,7 +34,8 @@
 //! drinker walks off; the pilferer's theft is one `Witnessed` for each who
 //! saw it and one, told, for the gossip, each with the theft's world time.
 //! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
-//! be hardy, a monster's affix.
+//! be hardy, a monster's affix; and thorns whose cut sits at the site their
+//! hit names.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2145,6 +2146,47 @@ fn a_linen_wrap_used_on_a_companions_arm_eases_its_cut() {
         assert_eq!(site.as_deref(), Some("arm.left"), "dt {dt}");
         let after = falls_an_hour(&harness, companion, cut);
         assert!((after - 0.15).abs() < 1e-6, "dt {dt}: {after}");
+    }
+}
+
+/// Sexton's step 8, the struck site: the snare's hit names the arm its
+/// `hit_site` gives, and a bare thorn's the site its pilgrim's covers drew,
+/// where the cut each leaves sits.
+#[test]
+fn a_snares_cut_sits_where_its_hit_landed() {
+    use crate::kit::{DamageRequest, DamagedPart};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "bramble_snare", [0.0, 0.0]);
+        let caught = spawn(&mut harness, "pilgrim", [4.0, 0.0]);
+        let pricked: Vec<Entity> = (1..=4)
+            .map(|i| spawn(&mut harness, "pilgrim", [i as f32 * 100.0, 0.0]))
+            .collect();
+        for &pilgrim in &pricked {
+            DamageRequest::new(pilgrim, 2.0)
+                .with_tags(Tags::new(["thorn"]))
+                .queue(harness.world_mut());
+        }
+        // Each pilgrim's one hit, and the site it names.
+        let mut struck: Vec<(Entity, Option<String>)> = Vec::new();
+        for _ in 0..2 {
+            harness.step(1);
+            for part in harness.events::<DamagedPart>() {
+                if struck.iter().all(|(pilgrim, _)| *pilgrim != part.entity) {
+                    let site = part.site(harness.world()).map(str::to_owned);
+                    struck.push((part.entity, site));
+                }
+            }
+        }
+        assert_eq!(struck.len(), 5, "dt {dt}: {struck:?}");
+        let given = (caught, Some("arm.left".to_owned()));
+        assert!(struck.contains(&given), "dt {dt}: {struck:?}");
+        for (pilgrim, site) in &struck {
+            assert!(site.is_some(), "dt {dt}: a pilgrim has a body");
+            assert_eq!(&sited(&harness, *pilgrim, "snare_cut").1, site, "dt {dt}");
+        }
+        let sites: Vec<_> = struck.iter().flat_map(|(_, site)| site).collect();
+        println!("dt {dt}: {sites:?}");
     }
 }
 

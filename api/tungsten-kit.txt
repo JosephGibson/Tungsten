@@ -2279,6 +2279,7 @@ pub tungsten_kit::prelude::DamagedPart::source: core::option::Option<tungsten_co
 pub tungsten_kit::prelude::DamagedPart::status_effect: f32
 impl tungsten_kit::DamagedPart
 pub fn tungsten_kit::DamagedPart::new(tungsten_core::ecs::entity::Entity, f32) -> Self
+pub fn tungsten_kit::DamagedPart::site<'w>(&self, &'w tungsten_core::ecs::world::World) -> core::option::Option<&'w str>
 pub fn tungsten_kit::DamagedPart::with_crit(self, bool) -> Self
 pub fn tungsten_kit::DamagedPart::with_depth(self, u8) -> Self
 pub fn tungsten_kit::DamagedPart::with_dot_base(self, f32) -> Self
@@ -9770,6 +9771,7 @@ pub tungsten_kit::DamagedPart::source: core::option::Option<tungsten_core::ecs::
 pub tungsten_kit::DamagedPart::status_effect: f32
 impl tungsten_kit::DamagedPart
 pub fn tungsten_kit::DamagedPart::new(tungsten_core::ecs::entity::Entity, f32) -> Self
+pub fn tungsten_kit::DamagedPart::site<'w>(&self, &'w tungsten_core::ecs::world::World) -> core::option::Option<&'w str>
 pub fn tungsten_kit::DamagedPart::with_crit(self, bool) -> Self
 pub fn tungsten_kit::DamagedPart::with_depth(self, u8) -> Self
 pub fn tungsten_kit::DamagedPart::with_dot_base(self, f32) -> Self
@@ -10714,6 +10716,7 @@ pub tungsten_kit::HitRecord::parts: alloc::vec::Vec<tungsten_kit::HitPartRecord>
 pub tungsten_kit::HitRecord::periodic: bool
 pub tungsten_kit::HitRecord::pierced: u32
 pub tungsten_kit::HitRecord::sheet: core::option::Option<alloc::boxed::Box<tungsten_kit::SheetRecord>>
+pub tungsten_kit::HitRecord::site: core::option::Option<alloc::string::String>
 pub tungsten_kit::HitRecord::source: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::HitRecord::target: tungsten_core::ecs::entity::Entity
 impl core::clone::Clone for tungsten_kit::HitRecord
