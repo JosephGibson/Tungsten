@@ -34,5 +34,8 @@
       "count": 3,
       "interval": 0.08
     }
-  }
+  },
+  "blocked_by": [
+    "status.jammed"
+  ]
 }

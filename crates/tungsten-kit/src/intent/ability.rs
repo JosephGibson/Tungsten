@@ -675,7 +675,8 @@ struct Charges {
 /// speed, a dynamic body or a `linear_motion` when it lobs), each effect and each target's tags.
 /// A `weapon` block adds a bloom, a burst, a spin-up and charge levels
 /// ([`Weapon`]), and `charges`' `reload` names a slot that reloads the
-/// magazine.
+/// magazine. `"blocked_by": ["status.overheated"]` refuses a use while its
+/// user carries any of those tags ([`Used::Blocked`]).
 ///
 /// # Examples
 ///
@@ -720,16 +721,20 @@ pub struct Ability {
     skill: Option<Box<Skill>>,
     /// Its weapon block, when it has one.
     weapon: Option<Box<Weapon>>,
-    /// Its icon and its use's clip, shared: the ticker's clone of an inline
+    /// What few abilities have, shared: the ticker's clone of an inline
     /// ability copies the pointer.
-    look: Option<Arc<AbilityLook>>,
+    shared: Option<Arc<AbilityShared>>,
 }
 
-/// An ability's look: the sprite a bar shows and the clip a use plays.
+/// An ability's parts behind its one pointer: the sprite a bar shows, the
+/// clip a use plays and the tags on its user that block it (Sexton's step
+/// 8).
 #[derive(Debug, Clone, Default, PartialEq)]
-struct AbilityLook {
+struct AbilityShared {
     icon: Option<String>,
     clip: Option<Clips>,
+    /// Sorted, each once.
+    blocked_by: Vec<String>,
 }
 
 impl Default for Ability {
@@ -756,15 +761,20 @@ impl Ability {
             tags: Vec::new(),
             skill: None,
             weapon: None,
-            look: None,
+            shared: None,
         }
+    }
+
+    /// Its shared parts, to change.
+    fn shared_mut(&mut self) -> &mut AbilityShared {
+        Arc::make_mut(self.shared.get_or_insert_with(Arc::default))
     }
 
     /// The ability, with `icon`, a manifest sprite ID, for a bar to show
     /// ([`Abilities::icon`]); the load checks it.
     #[must_use]
     pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
-        Arc::make_mut(self.look.get_or_insert_with(Arc::default)).icon = Some(icon.into());
+        self.shared_mut().icon = Some(icon.into());
         self
     }
 
@@ -773,20 +783,76 @@ impl Ability {
     /// ([`play`](CharacterAnimator::play)).
     #[must_use]
     pub fn with_clip(mut self, clips: impl Into<Clips>) -> Self {
-        Arc::make_mut(self.look.get_or_insert_with(Arc::default)).clip = Some(clips.into());
+        self.shared_mut().clip = Some(clips.into());
+        self
+    }
+
+    /// The ability, blocked while its user carries any of `tags` too
+    /// (Sexton's step 8): a use is refused [`Used::Blocked`] before its
+    /// cooldown is asked, and spends nothing. A burst or a wind-up already
+    /// begun runs on.
+    ///
+    /// # Panics
+    ///
+    /// When a name is not a tag name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_core::{DataRef, Plugin, Schedule, World};
+    /// use tungsten_kit::{Abilities, AbilitiesPlugin, Ability, Payload, Tags, Used, use_ability};
+    ///
+    /// let mut world = World::new();
+    /// let mut schedule = Schedule::new();
+    /// AbilitiesPlugin.build(&mut schedule, &mut world);
+    /// let blow = Ability::new()
+    ///     .with_blocked_by(["status.overheated"])
+    ///     .with_payload(Payload::Hitbox(0.2));
+    /// let smith = world.spawn_with((
+    ///     Abilities::new().with(DataRef::inline(blow)),
+    ///     Tags::new(["status.overheated"]),
+    /// ));
+    /// assert_eq!(use_ability(&mut world, smith, "#0"), Used::Blocked);
+    /// world.get_mut::<Tags>(smith).unwrap().remove("status.overheated");
+    /// assert_eq!(use_ability(&mut world, smith, "#0"), Used::Used);
+    /// ```
+    #[must_use]
+    #[track_caller]
+    pub fn with_blocked_by(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let mut names: Vec<String> = tags.into_iter().map(Into::into).collect();
+        for tag in &names {
+            assert!(
+                valid_tag(tag),
+                "Ability::with_blocked_by: `{tag}` is not a tag name (`[a-z][a-z0-9_]*` segments joined by dots)"
+            );
+        }
+        names.extend_from_slice(self.blocked_by());
+        names.sort();
+        names.dedup();
+        if !names.is_empty() {
+            self.shared_mut().blocked_by = names;
+        }
         self
     }
 
     /// Its icon, a manifest sprite ID, when it has one.
     #[must_use]
     pub fn icon(&self) -> Option<&str> {
-        self.look.as_ref()?.icon.as_deref()
+        self.shared.as_ref()?.icon.as_deref()
     }
 
     /// The clip a use plays on its user, when it has one.
     #[must_use]
     pub fn clip(&self) -> Option<&Clips> {
-        self.look.as_ref()?.clip.as_ref()
+        self.shared.as_ref()?.clip.as_ref()
+    }
+
+    /// The tags on its user that block it, sorted.
+    #[must_use]
+    pub fn blocked_by(&self) -> &[String] {
+        self.shared
+            .as_ref()
+            .map_or(&[], |shared| shared.blocked_by.as_slice())
     }
 
     /// The ability, in the context `tags` (`skill.spell`), which a skill's
@@ -1204,6 +1270,9 @@ impl Ability {
         for (i, tag) in self.tags.iter().enumerate() {
             check_declared(world, &format!("tags.{i}"), tag)?;
         }
+        for (i, tag) in self.blocked_by().iter().enumerate() {
+            check_declared(world, &format!("blocked_by.{i}"), tag)?;
+        }
         if let Some(skill) = &self.skill {
             skill.check(world, "skill")?;
         }
@@ -1311,6 +1380,8 @@ struct AbilityDef {
     icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clip: Option<Clips>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocked_by: Vec<String>,
 }
 
 /// `{}`: a form that takes no value.
@@ -1798,10 +1869,12 @@ impl TryFrom<AbilityDef> for Ability {
                 "charges.reload: a reload refills a magazine, charges with `all`".to_string(),
             );
         }
-        if let Some(name) = def.tags.iter().find(|name| !valid_tag(name)) {
-            return Err(format!(
-                "tags: `{name}` is not a tag name (`[a-z][a-z0-9_]*` segments joined by dots)"
-            ));
+        for (field, names) in [("tags", &def.tags), ("blocked_by", &def.blocked_by)] {
+            if let Some(name) = names.iter().find(|name| !valid_tag(name)) {
+                return Err(format!(
+                    "{field}: `{name}` is not a tag name (`[a-z][a-z0-9_]*` segments joined by dots)"
+                ));
+            }
         }
         if let Some(i) = def
             .payload
@@ -1829,15 +1902,16 @@ impl TryFrom<AbilityDef> for Ability {
         let mut tags = def.tags;
         tags.sort();
         tags.dedup();
-        let look = (def.icon.is_some() || def.clip.is_some()).then(|| {
-            Arc::new(AbilityLook {
-                icon: def.icon,
-                clip: def.clip,
-            })
-        });
+        let mut shared = AbilityShared {
+            icon: def.icon,
+            clip: def.clip,
+            blocked_by: def.blocked_by,
+        };
+        shared.blocked_by.sort();
+        shared.blocked_by.dedup();
         Ok(Self {
             tags,
-            look,
+            shared: (shared != AbilityShared::default()).then(|| Arc::new(shared)),
             skill: def.skill.map(Box::new),
             trigger: match def.trigger {
                 TriggerDef::Manual(_) => Trigger::Manual,
@@ -1879,6 +1953,9 @@ impl TryFrom<AbilityDef> for Ability {
 
 impl From<Ability> for AbilityDef {
     fn from(ability: Ability) -> Self {
+        let shared = ability.shared.map_or_else(Default::default, |shared| {
+            Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone())
+        });
         Self {
             trigger: match ability.trigger {
                 Trigger::Manual => TriggerDef::Manual(Empty {}),
@@ -1917,8 +1994,9 @@ impl From<Ability> for AbilityDef {
             tags: ability.tags,
             skill: ability.skill.map(|skill| *skill),
             weapon: ability.weapon.map(|weapon| WeaponDef::from(*weapon)),
-            icon: ability.look.as_ref().and_then(|look| look.icon.clone()),
-            clip: ability.look.as_ref().and_then(|look| look.clip.clone()),
+            icon: shared.icon,
+            clip: shared.clip,
+            blocked_by: shared.blocked_by,
         }
     }
 }
@@ -2207,8 +2285,9 @@ impl Abilities {
     /// Whether `name` is owned, its cooldown has passed, a charge is left,
     /// no burst of its weapon is in flight and no timed use holds the owner
     /// ([`busy`](Self::busy)). A timed entry also waits for another
-    /// entry's burst, which this read, without the definitions, does not
-    /// see.
+    /// entry's burst, and an ability may be blocked by a tag its owner
+    /// carries ([`Ability::with_blocked_by`]): this read, with neither the
+    /// definitions nor the World, sees neither.
     #[must_use]
     pub fn ready(&self, name: &str) -> bool {
         self.find(name).is_some_and(|entry| {
@@ -2710,20 +2789,24 @@ pub enum Used {
     NoRoom,
     /// A [`Place`]'s prefab is refused at its [`Cap`](crate::Cap).
     Capped,
+    /// The entity carries a tag the ability is blocked by
+    /// ([`Ability::with_blocked_by`]), asked before everything else.
+    Blocked,
     /// The entity does not own an ability of that name, or its entry is
     /// missing.
     NoAbility,
 }
 
 /// Uses the ability `name` of `entity` now, as a trigger or the `ability`
-/// cue action uses it: its target is resolved first (`nearest` and
-/// `random` over the live, undespawned entities whose tags pass the filter
-/// within range, not dead by a [`Health`]; `aim` and a `spawn` with a speed
-/// or an `impulse` need a direction, from the entity's [`Aim`], else its
-/// [`Intent`]'s aim, or with [`Direction::Movement`] the intent's movement
-/// first), and nothing is spent without one. Then the cost, as
-/// [`Ability::cost_for`] scales it, comes off the stat's base, a charge and the cooldown are spent, the
-/// payloads run in order, [`AbilityUsed`] goes out and the trace records
+/// cue action uses it: refused while the entity carries a tag it is
+/// [blocked by](Ability::with_blocked_by), then its target is resolved
+/// (`nearest` and `random` over the live, undespawned entities whose tags
+/// pass the filter within range, not dead by a [`Health`]; `aim` and a
+/// `spawn` with a speed or an `impulse` need a direction, from the entity's
+/// [`Aim`], else its [`Intent`]'s aim, or with [`Direction::Movement`] the
+/// intent's movement first), and nothing is spent without one. Then the
+/// cost, as [`Ability::cost_for`] scales it, comes off the stat's base, a
+/// charge and the cooldown are spent, the payloads run in order, [`AbilityUsed`] goes out and the trace records
 /// `ability_used`. A payload that cannot run (no `CommandBuffer` for a
 /// spawn, no [`Knockback`](crate::Knockback) for an impulse, no [`Hitbox`]
 /// for a window, no effects queue) is traced and skipped.
@@ -3952,6 +4035,19 @@ fn use_with(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch
     used
 }
 
+/// Whether a tag `entity` carries blocks `ability` (Sexton's step 8), its
+/// user settled first, so a sim status's band has granted or given back its
+/// tag by the hour of the use. One no tag blocks settles nothing.
+fn blocked(world: &mut World, entity: Entity, ability: &Ability) -> bool {
+    if ability.blocked_by().is_empty() {
+        return false;
+    }
+    crate::sim::settle(world, entity);
+    world
+        .get::<Tags>(entity)
+        .is_some_and(|carried| ability.blocked_by().iter().any(|tag| carried.has(tag)))
+}
+
 /// A use's attempt: its checks, its spending and its payloads.
 fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch) -> Used {
     if !world.is_alive(entity) || world.has::<Despawning>(entity) {
@@ -3962,20 +4058,31 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
         .get_mut::<Abilities>(entity)
         .and_then(|abilities| abilities.weapon_state_mut(name))
         .and_then(|state| state.release.take());
+    let Some(entry) = world
+        .get::<Abilities>(entity)
+        .and_then(|abilities| abilities.find(name))
+    else {
+        return Used::NoAbility;
+    };
+    let ability_ref = entry.ability.clone();
+    let Some(ability) = definition(world, &ability_ref).cloned() else {
+        return Used::NoAbility;
+    };
+    // Before the cooldown, so the block is the reason a player is given.
+    if blocked(world, entity, &ability) {
+        return Used::Blocked;
+    }
+    // Read past the block, whose settle may have run a status's outputs.
     let Some(abilities) = world.get::<Abilities>(entity) else {
         return Used::NoAbility;
     };
     let Some(entry) = abilities.find(name) else {
         return Used::NoAbility;
     };
-    let (ability_ref, cooldown_left, charges) =
-        (entry.ability.clone(), entry.cooldown_left, entry.charges);
+    let (cooldown_left, charges) = (entry.cooldown_left, entry.charges);
     let state = abilities.weapon_state(name);
     let bursting = state.is_some_and(|state| state.burst.is_some());
     let hold = state.map_or(0.0, |state| state.hold);
-    let Some(ability) = definition(world, &ability_ref).cloned() else {
-        return Used::NoAbility;
-    };
     // A burst in flight holds the entry as its cooldown does; a timed use
     // holds every entry, and waits for another entry's burst (redo 8.7): a
     // use timed by its own use time, or by the weapon block its share reads
@@ -4991,6 +5098,14 @@ fn describe_abilities(world: &mut World) {
                 "clip",
                 FieldType::Object(CLIPS_FORM),
                 "a clip played once on the user's character animator after a use's payloads; the load checks each ID",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "blocked_by",
+                FieldType::List(Box::new(FieldType::Tag)),
+                "tags on its user, any of which refuses a use before anything else is asked or spent; the load checks each",
             )
             .default("null"),
         )

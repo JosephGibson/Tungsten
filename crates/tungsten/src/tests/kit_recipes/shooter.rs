@@ -24,7 +24,9 @@
 //! in turn, the door opening once they clear. 8.14's first plan: under a
 //! step cap, the troopers in view choosing before those far past it.
 //! 8.14's second plan: a spotter's threat table ranking the nearest of
-//! three runners first, its entries fading as they leave.
+//! three runners first, its entries fading as they leave. Sexton's step 8:
+//! a jam that locks the pulse carbine's held trigger, its magazine whole,
+//! until it clears.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2842,6 +2844,47 @@ fn the_pulse_carbine_bursts_three_and_reloads_its_magazine() {
         assert_eq!(charges(&harness, carbineer), Some(0), "dt {dt}: reloading");
         harness.step(frames_for(0.3, dt));
         assert_eq!(charges(&harness, carbineer), Some(24), "dt {dt}: full");
+    }
+}
+
+/// Sexton's step 8, an ability's `blocked_by`: the jam that holds a squad
+/// locks a carbine too. Its trigger, held down through the 3 s, fires
+/// nothing and keeps the magazine whole, then fires as the jam clears.
+#[test]
+fn a_jammed_carbine_refuses_its_trigger_until_it_clears() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let carbineer = spawn(&mut harness, "carbineer", [0.0, 0.0]);
+        spawn(&mut harness, "wing", [300.0, 0.0]);
+        let charges = |harness: &Harness| {
+            let abilities = harness.world().get::<Abilities>(carbineer).unwrap();
+            abilities.charges("pulse_carbine")
+        };
+        let jammed = |harness: &Harness| {
+            let tags = harness.world().get::<Tags>(carbineer).unwrap();
+            tags.has("status.jammed")
+        };
+        EffectRequest::new(carbineer, DataRef::by_id("jammed")).queue(harness.world_mut());
+        harness.step(1);
+        assert!(jammed(&harness), "dt {dt}");
+        harness.press_action("fire");
+        let mut frames = 0;
+        while jammed(&harness) {
+            assert_eq!(used(&harness, carbineer, "pulse_carbine"), 0, "dt {dt}");
+            assert_eq!(charges(&harness), Some(24), "dt {dt}: none spent");
+            harness.step(1);
+            frames += 1;
+            assert!(frames < frames_for(4.0, dt), "dt {dt}: a 3 s jam");
+        }
+        assert!(frames >= frames_for(2.8, dt), "dt {dt}: {frames} frames");
+        // Held still, it fires within two frames of the jam's end.
+        let mut fired = used(&harness, carbineer, "pulse_carbine");
+        for _ in 0..2 {
+            harness.step(1);
+            fired += used(&harness, carbineer, "pulse_carbine");
+        }
+        assert!(fired > 0, "dt {dt}: cleared, it fires");
+        assert!(charges(&harness) < Some(24), "dt {dt}");
     }
 }
 

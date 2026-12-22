@@ -16,5 +16,6 @@
   "skill.attack",
   "rarity.rare",
   "physical",
-  "body.metal"
+  "body.metal",
+  "status.overheated"
 ]

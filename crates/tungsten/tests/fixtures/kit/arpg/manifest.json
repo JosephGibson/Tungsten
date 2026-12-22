@@ -125,6 +125,14 @@
       },
       "lash": {
         "path": "data/abilities/lash.json"
+      },
+      "piston_blow": {
+        "path": "data/abilities/piston_blow.json"
+      }
+    },
+    "effects": {
+      "overheated": {
+        "path": "data/effects/overheated.json"
       }
     },
     "item_bases": {

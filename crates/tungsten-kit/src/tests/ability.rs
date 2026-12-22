@@ -25,13 +25,23 @@ const STEP: f32 = 1.0 / 60.0;
 /// read: tags, stats (`mana`), health, linear motion, effects, counters,
 /// cues and abilities.
 fn rig() -> (World, Schedule) {
+    rig_with(|_, _| {})
+}
+
+/// [`rig`], with what `more` builds after its plugins.
+fn rig_with(more: impl FnOnce(&mut Schedule, &mut World)) -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
     world.insert_resource(CommandBuffer::new());
     world.insert_resource(KitTrace::default());
     let mut schedule = Schedule::new();
     TagsPlugin::new()
-        .with_tags(["team.enemy", "team.player", "status.swift"])
+        .with_tags([
+            "team.enemy",
+            "team.player",
+            "status.swift",
+            "status.overheated",
+        ])
         .build(&mut schedule, &mut world);
     StatsPlugin::new()
         .with_stat("mana", 0.0, 100.0)
@@ -42,6 +52,7 @@ fn rig() -> (World, Schedule) {
     CountersPlugin.build(&mut schedule, &mut world);
     CuesPlugin.build(&mut schedule, &mut world);
     AbilitiesPlugin.build(&mut schedule, &mut world);
+    more(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     let mut prefabs = PrefabRegistry::new();
     let bolt: PrefabData = serde_json::from_value(json!({
@@ -3473,29 +3484,30 @@ fn an_inline_abilitys_look_is_shared_across_the_tick() {
     let cast = Ability::new()
         .with_payload(puff())
         .with_icon("cinder_icon")
-        .with_clip("caster_cast");
+        .with_clip("caster_cast")
+        .with_blocked_by(["status.overheated"]);
     let caster = at(
         &mut world,
         0.0,
         0.0,
         (Abilities::new().with(DataRef::inline(cast)),),
     );
-    let look = |world: &World| {
+    let shared = |world: &World| {
         world.get::<Abilities>(caster).unwrap().entries[0]
             .ability
             .as_inline()
             .unwrap()
-            .look
+            .shared
             .clone()
             .unwrap()
     };
-    let before = look(&world);
+    let before = shared(&world);
     steps(&mut world, &mut schedule, 2);
     assert!(
-        Arc::ptr_eq(&before, &look(&world)),
+        Arc::ptr_eq(&before, &shared(&world)),
         "the ticker's clone copies the pointer"
     );
-    assert_eq!(std::mem::size_of::<Option<Arc<AbilityLook>>>(), 8);
+    assert_eq!(std::mem::size_of::<Option<Arc<AbilityShared>>>(), 8);
 }
 
 #[test]
@@ -3543,6 +3555,263 @@ fn an_id_backed_look_reads_before_a_tick_and_after_a_reload() {
 #[test]
 fn the_payload_keeps_its_size() {
     assert_eq!(std::mem::size_of::<Payload>(), 32);
+}
+
+// Sexton's step 8 (SX7): a tag on its user blocks an ability.
+
+/// Every puff there is.
+fn puffs(world: &World) -> usize {
+    tagged(world, "puff").len()
+}
+
+/// Puts the lock's tag on `entity`, or takes it off.
+fn heat(world: &mut World, entity: Entity, hot: bool) {
+    let tags = world.get_mut::<Tags>(entity).unwrap();
+    if hot {
+        tags.insert("status.overheated");
+    } else {
+        tags.remove("status.overheated");
+    }
+}
+
+#[test]
+fn a_carried_tag_blocks_a_use_before_its_cooldown_and_spends_nothing() {
+    let (mut world, mut schedule) = rig();
+    let piston = insert(
+        &mut world,
+        "piston",
+        Ability::new()
+            .with_cost("mana", 3.0)
+            .with_cooldown(1.0)
+            .with_charges(2, 10.0, false)
+            .with_blocked_by(["status.swift", "status.overheated"])
+            .with_payload(puff()),
+    );
+    let smith = at(
+        &mut world,
+        0.0,
+        0.0,
+        (
+            Abilities::new().with(piston),
+            Stats::new().with("mana", 10.0),
+            Tags::new(["team.player", "status.overheated"]),
+        ),
+    );
+    steps(&mut world, &mut schedule, 1);
+    let held = |world: &World| {
+        let abilities = world.get::<Abilities>(smith).unwrap();
+        (
+            mana(world, smith),
+            abilities.cooldown_left("piston"),
+            abilities.charges("piston"),
+        )
+    };
+    let whole = (Some(10.0), Some(0.0), Some(2));
+    assert_eq!(held(&world), whole);
+    assert_eq!(use_ability(&mut world, smith, "piston"), Used::Blocked);
+    assert_eq!(held(&world), whole, "nothing spent, no cooldown started");
+    assert!(uses(&world).is_empty());
+    flush(&mut world);
+    assert_eq!(puffs(&world), 0);
+    // `ready` has no World to read the lock from.
+    assert!(world.get::<Abilities>(smith).unwrap().ready("piston"));
+    // The lock lifts with the tag.
+    heat(&mut world, smith, false);
+    assert_eq!(use_ability(&mut world, smith, "piston"), Used::Used);
+    assert_eq!(held(&world), (Some(7.0), Some(1.0), Some(1)));
+    assert_eq!(use_ability(&mut world, smith, "piston"), Used::NotReady);
+    // Both refuse it now: the lock is the reason given.
+    heat(&mut world, smith, true);
+    assert_eq!(use_ability(&mut world, smith, "piston"), Used::Blocked);
+    assert_eq!(held(&world), (Some(7.0), Some(1.0), Some(1)));
+    // Without tags, nothing blocks it.
+    world.remove_component::<Tags>(smith);
+    steps(&mut world, &mut schedule, 61);
+    assert_eq!(use_ability(&mut world, smith, "piston"), Used::Used);
+}
+
+#[test]
+fn a_burst_already_begun_runs_on_under_a_block() {
+    // A burst's later runs, then a timed use's payload past its wind-up,
+    // each with the steps its last leaves within.
+    let burst = Ability::new()
+        .with_payload(puff())
+        .with_weapon(Weapon::new().with_burst(3, 2.0 * STEP));
+    for (ability, runs, within) in [(burst, 3, 5), (timed(), 1, 22)] {
+        let (mut world, mut schedule) = rig();
+        let ability = ability.with_blocked_by(["status.overheated"]);
+        let user = quickened(&mut world, Abilities::new().with(DataRef::inline(ability)));
+        world.insert(user, Tags::default());
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+        heat(&mut world, user, true);
+        steps(&mut world, &mut schedule, within);
+        assert_eq!(puffs(&world), runs);
+        // Over, its next use is refused.
+        steps(&mut world, &mut schedule, 30);
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Blocked);
+        steps(&mut world, &mut schedule, 30);
+        assert_eq!(puffs(&world), runs);
+    }
+}
+
+#[test]
+fn a_charge_released_under_a_block_is_dropped() {
+    let (mut world, mut schedule) = rig();
+    let bow = Ability::new()
+        .with_trigger(Trigger::Held("fire".to_string()))
+        .with_blocked_by(["status.overheated"])
+        .with_weapon(Weapon::new().with_charge_level(2.0 * STEP, [puff()]));
+    let archer = at(
+        &mut world,
+        0.0,
+        0.0,
+        (
+            Abilities::new().with(DataRef::inline(bow)),
+            Intent::default(),
+            Tags::default(),
+        ),
+    );
+    // Holds the bow four steps, then lets go.
+    let mut draw = |world: &mut World| {
+        for i in 1..=5 {
+            world
+                .get_mut::<Intent>(archer)
+                .unwrap()
+                .set_slot("fire", i <= 4, i == 1);
+            steps(world, &mut schedule, 1);
+        }
+        steps(world, &mut schedule, 3);
+    };
+    heat(&mut world, archer, true);
+    draw(&mut world);
+    assert_eq!(puffs(&world), 0, "let go under the lock");
+    // Dropped, not kept for when the lock lifts.
+    heat(&mut world, archer, false);
+    assert_eq!(use_ability(&mut world, archer, "#0"), Used::NotReady);
+    draw(&mut world);
+    assert_eq!(puffs(&world), 1, "the next draw's alone");
+}
+
+#[test]
+fn a_block_reads_a_sim_bands_tag_at_the_hour_of_the_use() {
+    use crate::sim::{SimClock, SimPlugin, SimState};
+    let (mut world, mut schedule) =
+        rig_with(|schedule, world| SimPlugin::new().build(schedule, world));
+    // Heat that rises past the tag's band within half an hour, and heat
+    // that falls out of it.
+    for (id, rate) in [("heating", 1.0), ("cooling", -1.0)] {
+        let effect: Effect = serde_json::from_value(json!({
+            "intensity": { "max": 1, "rate": rate },
+            "bands": [{ "at": 0.5, "grant": ["status.overheated"] }]
+        }))
+        .unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    insert(
+        &mut world,
+        "piston",
+        Ability::new()
+            .with_blocked_by(["status.overheated"])
+            .with_payload(puff()),
+    );
+    let smiths = [("heating", 0.25), ("cooling", 0.9)].map(|(id, amount)| {
+        let smith = at(
+            &mut world,
+            0.0,
+            0.0,
+            (
+                Abilities::new().with(DataRef::by_id("piston")),
+                Stats::new(),
+                SimState::new(),
+                Tags::default(),
+            ),
+        );
+        (smith, id, amount)
+    });
+    steps(&mut world, &mut schedule, 1);
+    for (smith, id, amount) in smiths {
+        EffectRequest::new(smith, DataRef::by_id(id))
+            .with_amount(amount)
+            .apply(&mut world);
+    }
+    steps(&mut world, &mut schedule, 1);
+    let hot = |world: &World| {
+        smiths.map(|(smith, ..)| world.get::<Tags>(smith).unwrap().has("status.overheated"))
+    };
+    assert_eq!(hot(&world), [false, true]);
+    // Half an hour on, as a load of a later clock leaves it: no step has
+    // run, so neither crossing is in the tags yet.
+    let mut clock = serde_json::to_value(world.resource::<SimClock>()).unwrap();
+    clock["now"] = json!(world.resource::<SimClock>().now() + 1_800_000);
+    *world.resource_mut::<SimClock>() = serde_json::from_value(clock).unwrap();
+    assert_eq!(hot(&world), [false, true]);
+    let used = smiths.map(|(smith, ..)| use_ability(&mut world, smith, "piston"));
+    assert_eq!(used, [Used::Blocked, Used::Used]);
+    assert_eq!(hot(&world), [true, false], "each settled at its use");
+}
+
+#[test]
+fn blocked_by_round_trips_and_its_tags_are_declared() {
+    let (world, _) = rig();
+    let piston: Ability = serde_json::from_value(json!({
+        "blocked_by": ["status.swift", "status.overheated", "status.swift"],
+        "payload": [{ "hitbox": 0.1 }]
+    }))
+    .unwrap();
+    assert_eq!(piston.blocked_by(), ["status.overheated", "status.swift"]);
+    assert_eq!(
+        piston,
+        Ability::new()
+            .with_payload(Payload::Hitbox(0.1))
+            .with_blocked_by(["status.swift"])
+            .with_blocked_by(["status.overheated", "status.swift"]),
+        "sorted, each once, a second call adding to the first"
+    );
+    piston.check(&world).unwrap();
+    let data = serde_json::to_value(&piston).unwrap();
+    assert_eq!(
+        data["blocked_by"],
+        json!(["status.overheated", "status.swift"])
+    );
+    assert_eq!(serde_json::from_value::<Ability>(data).unwrap(), piston);
+    // One with none writes none, an icon beside it or not.
+    let plain = Ability::new().with_payload(puff());
+    for ability in [plain.clone(), plain.clone().with_icon("cinder_icon")] {
+        assert!(ability.blocked_by().is_empty());
+        let data = serde_json::to_value(&ability).unwrap();
+        assert!(data.get("blocked_by").is_none(), "{data}");
+    }
+    let none: Ability = serde_json::from_value(json!({
+        "blocked_by": [],
+        "payload": [{ "spawn": { "prefab": "puff" } }]
+    }))
+    .unwrap();
+    assert_eq!(none, plain);
+    // A name that is no tag's, at the parse; one undeclared, at the load.
+    let error = serde_json::from_value::<Ability>(json!({
+        "blocked_by": ["status.swift", "Overheated"],
+        "payload": [{ "hitbox": 0.1 }]
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.starts_with("blocked_by: `Overheated` is not a tag name"),
+        "{error}"
+    );
+    let error = plain
+        .with_blocked_by(["status.overheated", "status.unheard"])
+        .check(&world)
+        .unwrap_err();
+    assert_eq!(
+        (error.field.as_str(), error.id.as_str()),
+        ("blocked_by.1", "status.unheard")
+    );
+}
+
+#[test]
+fn an_ability_keeps_its_size_with_a_block() {
+    // Beside the icon and the clip, behind their one pointer.
+    assert_eq!(std::mem::size_of::<Ability>(), 296);
 }
 
 // 7.13c: a scaled prefab's centred spawn, by its drawn centre.

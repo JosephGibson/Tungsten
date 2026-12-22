@@ -4280,6 +4280,72 @@ mod ability_events {
         }
     }
 
+    /// Sexton's step 8 (SX7): a locked use cues `blocked`, the last code
+    /// its three bits hold, which no other reason's rule passes.
+    #[test]
+    fn a_blocked_use_cues_its_reason() {
+        let (mut world, mut schedule) = rig(true);
+        let count =
+            |name: &str| json!([{ "counter": { "name": name, "add": 1, "target": "game" } }]);
+        let locks: CueRules = serde_json::from_value(json!([
+            { "on": "ability_refused", "reason": "blocked", "do": count("locked") },
+            { "on": "ability_refused", "reason": ["not_ready", "no_charge", "no_cost",
+              "no_target", "no_room", "capped"], "do": count("other") }
+        ]))
+        .unwrap();
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert("locks", locks);
+        data.insert(
+            "piston",
+            Ability::new()
+                .with_blocked_by(["status.overheated"])
+                .with_payload(Payload::Hitbox(0.1)),
+        );
+        let smith = world.spawn_with((
+            Abilities::new().with(DataRef::by_id("piston")),
+            Intent::default(),
+            Counters::new(),
+            Tags::new(["status.overheated"]),
+            // A game event has it use the piston, which the lock refuses.
+            Cues::new().on("cooldown_elapsed", [CueAction::ability("piston")]),
+        ));
+        assert_eq!(use_ability(&mut world, smith, "piston"), Used::Blocked);
+        let pushed: Vec<(&str, Entity, u8)> = world
+            .resource::<KitCues>()
+            .0
+            .iter()
+            .map(|cue| (cue.event, cue.entity, cue.reason))
+            .collect();
+        assert_eq!(pushed, [(ABILITY_REFUSED, smith, 7)]);
+        let game =
+            |world: &World| ["locked", "other"].map(|name| world.resource::<Counters>().get(name));
+        step(&mut world, &mut schedule);
+        assert_eq!(game(&world), [1, 0]);
+        // The action's refusal cues it too, and its skip names the lock.
+        world.register_event::<crate::CooldownElapsed>();
+        world
+            .resource_mut::<EventQueue<crate::CooldownElapsed>>()
+            .send(crate::CooldownElapsed::new(smith));
+        step(&mut world, &mut schedule);
+        step(&mut world, &mut schedule);
+        assert_eq!(game(&world), [2, 0]);
+        let skips: Vec<(&str, &str)> = world
+            .resource::<KitTrace>()
+            .about(smith)
+            .filter_map(|entry| match entry.kind {
+                TraceKind::Skipped { action, why, .. } => Some((action, why)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            skips,
+            [(
+                "ability",
+                "the ability was blocked or not ready, or had no charge, no cost or no target"
+            )]
+        );
+    }
+
     #[test]
     fn a_rule_filters_ability_events_by_name_and_reason() {
         let (mut world, mut schedule) = rig(true);

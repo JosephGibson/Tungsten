@@ -927,6 +927,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::Trigger
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Trigger
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Trigger
 #[non_exhaustive] pub enum tungsten_kit::prelude::Used
+pub tungsten_kit::prelude::Used::Blocked
 pub tungsten_kit::prelude::Used::Capped
 pub tungsten_kit::prelude::Used::NoAbility
 pub tungsten_kit::prelude::Used::NoCharge
@@ -1019,6 +1020,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AbilitiesPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AbilitiesPlugin
 pub struct tungsten_kit::prelude::Ability
 impl tungsten_kit::Ability
+pub fn tungsten_kit::Ability::blocked_by(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::charges(&self) -> core::option::Option<(u32, f32, bool)>
 pub fn tungsten_kit::Ability::clip(&self) -> core::option::Option<&tungsten_kit::Clips>
 pub fn tungsten_kit::Ability::cooldown(&self) -> f32
@@ -1035,6 +1037,7 @@ pub fn tungsten_kit::Ability::tags(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::target(&self) -> &tungsten_kit::AbilityTarget
 pub fn tungsten_kit::Ability::trigger(&self) -> &tungsten_kit::Trigger
 pub fn tungsten_kit::Ability::weapon(&self) -> core::option::Option<&tungsten_kit::Weapon>
+pub fn tungsten_kit::Ability::with_blocked_by(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Ability::with_charges(self, u32, f32, bool) -> Self
 pub fn tungsten_kit::Ability::with_clip(self, impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::Ability::with_cooldown(self, f32) -> Self
@@ -7680,6 +7683,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::UseRefused
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::UseRefused
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::UseRefused
 #[non_exhaustive] pub enum tungsten_kit::Used
+pub tungsten_kit::Used::Blocked
 pub tungsten_kit::Used::Capped
 pub tungsten_kit::Used::NoAbility
 pub tungsten_kit::Used::NoCharge
@@ -7772,6 +7776,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AbilitiesPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AbilitiesPlugin
 pub struct tungsten_kit::Ability
 impl tungsten_kit::Ability
+pub fn tungsten_kit::Ability::blocked_by(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::charges(&self) -> core::option::Option<(u32, f32, bool)>
 pub fn tungsten_kit::Ability::clip(&self) -> core::option::Option<&tungsten_kit::Clips>
 pub fn tungsten_kit::Ability::cooldown(&self) -> f32
@@ -7788,6 +7793,7 @@ pub fn tungsten_kit::Ability::tags(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::target(&self) -> &tungsten_kit::AbilityTarget
 pub fn tungsten_kit::Ability::trigger(&self) -> &tungsten_kit::Trigger
 pub fn tungsten_kit::Ability::weapon(&self) -> core::option::Option<&tungsten_kit::Weapon>
+pub fn tungsten_kit::Ability::with_blocked_by(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Ability::with_charges(self, u32, f32, bool) -> Self
 pub fn tungsten_kit::Ability::with_clip(self, impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::Ability::with_cooldown(self, f32) -> Self

@@ -33,7 +33,8 @@
 //! and whose `tip` point is its icon's; the duelist's points from a map;
 //! and a strider facing eight ways from five clips, the west side
 //! mirrored. Sexton's step 8, items for a body: a brass arm, a graft with
-//! no tag of its own, rolled by its donor's.
+//! no tag of its own, rolled by its donor's; and a piston blow whose heat
+//! locks the next, its mana whole, until it has cooled.
 
 use std::collections::BTreeMap;
 
@@ -2969,5 +2970,49 @@ fn a_strider_shows_eight_facings_from_five_clips_the_west_side_mirrored() {
             shown.push(showing(&harness));
         }
         assert_eq!(shown, want, "dt {dt}");
+    }
+}
+
+/// Sexton's step 8, an ability's `blocked_by`: a piston blow heats its
+/// user for two seconds, and the heat locks the next one, which spends
+/// nothing; cooled, it strikes again.
+#[test]
+fn an_overheated_arm_locks_its_blow_and_spares_the_mana() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Abilities, Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let exile = spawn(&mut harness, "exile", [0.0, 0.0]);
+        harness
+            .world_mut()
+            .get_mut::<Abilities>(exile)
+            .unwrap()
+            .add(DataRef::by_id("piston_blow"));
+        harness.step(1);
+        let blow = |harness: &mut Recipe| use_ability(harness.world_mut(), exile, "piston_blow");
+        let mana = |harness: &Recipe| {
+            let stats = harness.world().get::<Stats>(exile).unwrap();
+            stats.base("mana").unwrap()
+        };
+        let hot = |harness: &Recipe| {
+            let tags = harness.world().get::<Tags>(exile).unwrap();
+            tags.has("status.overheated")
+        };
+        assert_eq!(blow(&mut harness), Used::Used, "dt {dt}: cold");
+        harness.step(1);
+        assert!(hot(&harness), "dt {dt}: its blow heats it");
+        assert_eq!(mana(&harness), 90.0, "dt {dt}: 10 of 100");
+        // Locked while hot, at once and half a second before it cools: the
+        // reason is the heat, and the mana stays.
+        assert_eq!(blow(&mut harness), Used::Blocked, "dt {dt}");
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(blow(&mut harness), Used::Blocked, "dt {dt}: hot still");
+        assert_eq!(mana(&harness), 90.0, "dt {dt}: spared");
+        harness.step(frames_for(0.6, dt));
+        assert!(!hot(&harness), "dt {dt}: cooled");
+        assert_eq!(blow(&mut harness), Used::Used, "dt {dt}: unlocked");
+        assert_eq!(mana(&harness), 80.0, "dt {dt}");
     }
 }

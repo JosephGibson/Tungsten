@@ -3515,8 +3515,9 @@ const REASON_SHIFT: u8 = 5;
 /// A refused use's reason code, which an `ability_refused` occurrence
 /// carries in its top three bits and a rule's `reason` reads: 1 to 4 for
 /// [`Used::NotReady`], [`Used::NoCharge`], [`Used::NoCost`] and
-/// [`Used::NoTarget`], 5 and 6 for [`Used::NoRoom`] and [`Used::Capped`];
-/// 0 for a use, or for no owned ability.
+/// [`Used::NoTarget`], 5 and 6 for [`Used::NoRoom`] and [`Used::Capped`],
+/// 7, the last the bits hold, for [`Used::Blocked`]; 0 for a use, or for no
+/// owned ability.
 pub(crate) fn reason_of(used: Used) -> u8 {
     match used {
         Used::NotReady => 1,
@@ -3525,6 +3526,7 @@ pub(crate) fn reason_of(used: Used) -> u8 {
         Used::NoTarget => 4,
         Used::NoRoom => 5,
         Used::Capped => 6,
+        Used::Blocked => 7,
         _ => 0,
     }
 }
@@ -4070,6 +4072,7 @@ enum ReasonDef {
     NoTarget,
     NoRoom,
     Capped,
+    Blocked,
 }
 
 impl ReasonDef {
@@ -4082,6 +4085,7 @@ impl ReasonDef {
             ReasonDef::NoTarget => Used::NoTarget,
             ReasonDef::NoRoom => Used::NoRoom,
             ReasonDef::Capped => Used::Capped,
+            ReasonDef::Blocked => Used::Blocked,
         })
     }
 }
@@ -5049,16 +5053,16 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// [`Shield`](crate::Shield) took whole and `false` one that hurt; `ability`,
 /// an ability's name, on `ability_used` and the four ability events; and
 /// `reason` on `ability_refused`, one of `not_ready`, `no_charge`, `no_cost`,
-/// `no_target`, `no_room` and `capped`. Its limits come last, so an occurrence a filter turns
-/// away spends neither: `min_interval`, the game seconds a rule waits for a
-/// subject once it ran for it, and `cap`, its runs a step at most. A held
-/// rule is traced as skipped; the limits are the cue system's, unsaved.
-/// Rules naming one `group` run once a subject a step: of the group's rules
-/// that the step's occurrences about the subject pass, the first in load
-/// order alone runs, on the first occurrence it passes, its limits applying
-/// as ever and the others' untouched; a group's rules may be on different
-/// events, so a kill, a blow and a tick choose one sound. The
-/// load checks every event name, tag, damage type, effect, prefab, sound
+/// `no_target`, `no_room`, `capped` and `blocked`. Its limits come last, so
+/// an occurrence a filter turns away spends neither: `min_interval`, the
+/// game seconds a rule waits for a subject once it ran for it, and `cap`,
+/// its runs a step at most. A held rule is traced as skipped; the limits
+/// are the cue system's, unsaved. Rules naming one `group` run once a
+/// subject a step: of the group's rules that the step's occurrences about
+/// the subject pass, the first in load order alone runs, on the first
+/// occurrence it passes, its limits applying as ever and the others'
+/// untouched; a group's rules may be on different events, so a kill, a blow
+/// and a tick choose one sound. The load checks every event name, tag, damage type, effect, prefab, sound
 /// and loot table ID it names, and refuses a filter on an event that
 /// cannot carry it.
 ///
@@ -5293,7 +5297,8 @@ const NO_EFFECTS: &str = "the World has no EffectsPlugin queue";
 const NO_ABILITY: &str = "the entity owns no such ability";
 const NO_ANIMATOR: &str = "the subject has no CharacterAnimator";
 const NO_RIG: &str = "no camera rig holds the ID";
-const NOT_USED: &str = "the ability was not ready, had no charge, no cost or no target";
+const NOT_USED: &str =
+    "the ability was blocked or not ready, or had no charge, no cost or no target";
 const WAITING: &str = "a rule ran for the subject within its min_interval";
 const CAPPED: &str = "a rule ran its cap this step";
 
@@ -8034,7 +8039,7 @@ fn describe_cues(world: &mut World) {
             FieldDescription::new(
                 "reason",
                 FieldType::Object(
-                    "one of not_ready | no_charge | no_cost | no_target | no_room | capped, or a list of them",
+                    "one of not_ready | no_charge | no_cost | no_target | no_room | capped | blocked, or a list of them",
                 ),
                 "why the use was refused, or a list passing any of them; `ability_refused` only",
             )

@@ -1,0 +1,14 @@
+{
+  "cost": {
+    "stat": "mana",
+    "amount": 10
+  },
+  "payload": [
+    {
+      "effect": "overheated"
+    }
+  ],
+  "blocked_by": [
+    "status.overheated"
+  ]
+}
