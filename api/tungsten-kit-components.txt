@@ -290,7 +290,7 @@ component interactor: Whoever interacts: a press of its intent slot uses the nea
   sample: {}
 component inventory: A bag of stacked cells and worn slots: a worn item's lines on its wearer through one equipment status.
   field cells: u32 (>= 1, <= 256) — how many cells the bag has
-  field slots: slot name → slot kind = {} — at most 32 worn slots, each `[a-z][a-z0-9_]*` and the slot kind an item's base names to be worn there
+  field slots: slot name → slot kind, or { kind, site } = {} — at most 32 worn slots, each `[a-z][a-z0-9_]*` and the slot kind an item's base names to be worn there; at a `site` of its wearer's body, a name some `body_plans` entry has, which the load checks, the tags its item grants join interaction rules there alone
   field items: list of shape item = [] — the bag's first cells at spawn: an item, or its base's ID for one of it; the load checks each
   genres: rpg, arpg
   sample: { "cells": 24 }
@@ -1311,7 +1311,7 @@ shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requ
   field stack: u32 (>= 1, <= 9999) = 1 — how many stack in a cell; past 1 refuses `slot` and `weapon`
   field price: u32 = 0 — whole coins a shop asks by default
   field requires: shape condition = null — what its wearer meets to wear it, the wearer the subject with no other
-  field grant: list of tag = [] — at most 8 tags its wearer carries while it is worn; the load checks each
+  field grant: list of tag = [] — at most 8 tags its wearer carries while it is worn, or from a slot at a site of its body, that site alone in interaction rules; the load checks each
   field implicit: list of shape item_line = [] — at most 8 lines every item of it gives, none reading a rolled value
   field weapon: shape weapon_block = null — its block, which local lines fold into; read by an attack whose skill has a `weapon_share`
   field use: list of shape cue_action = [] — at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`

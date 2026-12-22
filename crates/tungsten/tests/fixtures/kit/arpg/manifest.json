@@ -92,6 +92,9 @@
     },
     "ember_brand": {
       "path": "prefabs/ember_brand.json"
+    },
+    "grafted_dockhand": {
+      "path": "prefabs/grafted_dockhand.json"
     }
   },
   "data": {
@@ -139,6 +142,9 @@
     "effects": {
       "overheated": {
         "path": "data/effects/overheated.json"
+      },
+      "seared": {
+        "path": "data/effects/seared.json"
       }
     },
     "body_plans": {

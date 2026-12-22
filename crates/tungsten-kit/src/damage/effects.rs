@@ -27,7 +27,7 @@ use crate::chemistry::queue::{Receiver, StatusList};
 use crate::chemistry::rules::check_stimulus;
 use crate::chemistry::stimuli::{Named, emit_from};
 use crate::chemistry::{CHEMISTRY, Chemistry, Output, queue_status_list_at};
-use crate::damage::defense::Resist;
+use crate::damage::defense::{Resist, ResistPlaces};
 use crate::damage::health::Health;
 use crate::damage::pipeline::{DAMAGE_RESOLVE, DamagePart, DamageRequest, HealRequest};
 use crate::foundation::curve::{CURVES, Curve, register_curves};
@@ -39,7 +39,9 @@ use crate::foundation::inspect::register_rows_with;
 use crate::foundation::lines::{Line, Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::{OrderKeys, order_of};
-use crate::foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, check_at_use, value_f64};
+use crate::foundation::stats::{
+    Modifier, STATS_APPLY, StatId, StatPlaces, Stats, check_at_use, value_f64,
+};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, optional_non_negative, optional_positive};
@@ -3543,36 +3545,60 @@ pub(crate) fn apply_apart_quietly(world: &mut World, request: &EffectRequest) ->
     .1
 }
 
-/// Where the instance numbered `serial` stands among `entity`'s: what
+/// Where an instance stands on its holder: its serial, its index among the
+/// holder's and its lines' places on their stats and resistances. What
 /// [`apply_apart_quietly_at`] puts one back by.
-pub(crate) fn instance_place(world: &World, entity: Entity, serial: u64) -> Option<(u64, usize)> {
+pub(crate) struct InstancePlace {
+    serial: u64,
+    at: usize,
+    stats: StatPlaces,
+    resist: ResistPlaces,
+}
+
+/// Where the instance numbered `serial` stands on `entity`.
+pub(crate) fn instance_place(world: &World, entity: Entity, serial: u64) -> Option<InstancePlace> {
     let at = world
         .get::<Effects>(entity)?
         .instances
         .iter()
         .position(|instance| instance.serial == serial)?;
-    Some((serial, at))
+    let source = source_at(world, entity, serial);
+    let stats = world.get::<Stats>(entity);
+    let resist = world.get::<Resist>(entity);
+    Some(InstancePlace {
+        serial,
+        at,
+        stats: stats.map_or_else(StatPlaces::default, |stats| stats.places_of(&source)),
+        resist: resist.map_or_else(ResistPlaces::default, |resist| resist.places_of(&source)),
+    })
 }
 
-/// [`apply_apart_quietly`] in the place of an instance a restore's rebuild
-/// just ended: the new one takes `place`'s serial and stands where that one
-/// stood, and the holder's next serial stays as saved, so a status gained
-/// after a load is numbered, and draws, as in the run that saved.
+/// [`apply_apart_quietly`] in the place of an instance a worn item's
+/// re-wear just ended, its holder settled before the end: the new one
+/// takes `place`'s serial and stands where that one stood, each line where
+/// its earlier ones did, and the holder's next serial stays, so a status
+/// gained after a load is numbered, and draws, as in the run that saved.
+/// The status was there already, so a holder that is dead or despawning
+/// takes it back (Sexton's step 8).
 pub(crate) fn apply_apart_quietly_at(
     world: &mut World,
     request: &EffectRequest,
-    place: (u64, usize),
+    place: &InstancePlace,
 ) -> Option<u64> {
-    resolve_with(
-        world,
-        request,
-        Resolve {
-            apart: true,
-            quiet: true,
-            place: Some(place),
-        },
-    )
-    .1
+    let mode = Resolve {
+        apart: true,
+        quiet: true,
+        place: Some((place.serial, place.at)),
+    };
+    let serial = resolve_with(world, request, mode).1?;
+    let source = source_at(world, request.target, serial);
+    if let Some(stats) = world.get_mut::<Stats>(request.target) {
+        stats.put_back(&source, &place.stats);
+    }
+    if let Some(resist) = world.get_mut::<Resist>(request.target) {
+        resist.put_back(&source, &place.resist);
+    }
+    Some(serial)
 }
 
 /// Ends the instance numbered `serial` on `entity`, quietly or not.
@@ -5175,8 +5201,10 @@ pub(crate) fn built(prior: f32, amount: f32, status_effect: f32, max: f32) -> f3
 /// How a request resolves: `apart` never finds an instance already there,
 /// so each makes its own; `quiet` sends no [`EffectApplied`] and traces
 /// nothing; `place` gives a new instance a serial and an index an ended
-/// one left, where it otherwise takes the holder's next and goes last. The
-/// queued path sets none, so an [`EffectInstance`] needs no field for them.
+/// one left, where it otherwise takes the holder's next and goes last, and
+/// puts it back on a dead or despawning holder too, one its caller has
+/// settled. The queued path sets none, so an [`EffectInstance`] needs no
+/// field for them.
 #[derive(Debug, Clone, Copy, Default)]
 struct Resolve {
     apart: bool,
@@ -5210,14 +5238,18 @@ fn resolve_with(
             skip(world, target, "apply", why);
         }
     };
+    let back = mode.place.is_some();
     let gone = !world.is_alive(target)
-        || world.has::<Despawning>(target)
-        || world.get::<Health>(target).is_some_and(Health::is_dead);
+        || !back
+            && (world.has::<Despawning>(target)
+                || world.get::<Health>(target).is_some_and(Health::is_dead));
     if gone {
         skipped(world, GONE);
         return (Applied::Ignored, None);
     }
-    crate::sim::settle(world, target);
+    if !back {
+        crate::sim::settle(world, target);
+    }
     let Some(effect) = definition(world, &request.effect).cloned() else {
         skipped(world, NO_EFFECT);
         return (Applied::Ignored, None);

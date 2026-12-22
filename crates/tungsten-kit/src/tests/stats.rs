@@ -1901,6 +1901,21 @@ fn known_changes() -> Vec<Change> {
         named("the scoped line goes alone", |s| {
             assert_eq!(s.remove_modifiers("aura"), 1);
         }),
+        named("a source given its line again takes its old place", |s| {
+            for (source, to) in [("worn", 70.0), ("later", 65.0)] {
+                assert!(s.add_modifier(Stats::MOVE_SPEED, source, Modifier::Override(to)));
+            }
+            let places = s.places_of("worn");
+            assert_eq!(s.remove_modifiers("worn"), 1);
+            assert!(s.add_modifier(Stats::MOVE_SPEED, "worn", Modifier::Override(75.0)));
+            assert_eq!(s.get(Stats::MOVE_SPEED), Some(75.0));
+            s.put_back("worn", &places);
+            assert_eq!(s.get(Stats::MOVE_SPEED), Some(65.0));
+        }),
+        named("both of them go", |s| {
+            assert_eq!(s.remove_modifiers("worn"), 1);
+            assert_eq!(s.remove_modifiers("later"), 1);
+        }),
         // No per line and no curve from here: a game stat's change alone
         // leaves `known` as it was.
         named("the sim's mirror of a game stat alone", |s| {

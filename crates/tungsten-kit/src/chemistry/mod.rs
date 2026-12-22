@@ -32,6 +32,7 @@ use crate::foundation::describe::{
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::tags::{STIMULUS_IMPACT, Tags, covers};
 use crate::foundation::trace::{TraceKind, trace};
+use crate::items::inventory::tags_at;
 use crate::lifecycle::ended::Despawning;
 
 pub use outputs::{Output, Reaction, TileCell};
@@ -732,9 +733,17 @@ impl Runner {
             self.work.outputs_ms += ran.elapsed().as_secs_f64() * 1e3;
             return;
         }
+        // At a site, what the receiver wears there joins its tags (Sexton's
+        // step 8).
+        let worn = match &entry.receiver {
+            Receiver::Entity(receiver) => tags_at(world, *receiver, entry.site),
+            Receiver::Cell(_) => None,
+        };
         let tags: Option<&Tags> = match (&cell_tags, &entry.receiver) {
             (Some(tags), _) => Some(tags),
-            (None, Receiver::Entity(receiver)) => world.get::<Tags>(*receiver),
+            (None, Receiver::Entity(receiver)) => {
+                worn.as_ref().or_else(|| world.get::<Tags>(*receiver))
+            }
             (None, Receiver::Cell(_)) => None,
         };
         let matched = std::time::Instant::now();

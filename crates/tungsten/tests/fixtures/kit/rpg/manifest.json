@@ -135,6 +135,9 @@
     "pilgrim": {
       "path": "prefabs/pilgrim.json"
     },
+    "grafted_pilgrim": {
+      "path": "prefabs/grafted_pilgrim.json"
+    },
     "inn_hall": {
       "path": "prefabs/inn_hall.json"
     },
@@ -408,6 +411,9 @@
       },
       "linen_wrap": {
         "path": "data/item_bases/linen_wrap.json"
+      },
+      "brass_hand": {
+        "path": "data/item_bases/brass_hand.json"
       },
       "ration": {
         "path": "data/item_bases/ration.json"

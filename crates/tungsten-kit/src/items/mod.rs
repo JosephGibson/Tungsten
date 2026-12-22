@@ -207,7 +207,7 @@ fn describe_items(world: &mut World) {
         )
         .field(FieldDescription::new("price", FieldType::U32 { min: None, max: None }, "whole coins a shop asks by default").default("0"))
         .field(FieldDescription::new("requires", FieldType::Shape("condition"), "what its wearer meets to wear it, the wearer the subject with no other").default("null"))
-        .field(FieldDescription::new("grant", FieldType::List(Box::new(FieldType::Tag)), "at most 8 tags its wearer carries while it is worn; the load checks each").default("[]"))
+        .field(FieldDescription::new("grant", FieldType::List(Box::new(FieldType::Tag)), "at most 8 tags its wearer carries while it is worn, or from a slot at a site of its body, that site alone in interaction rules; the load checks each").default("[]"))
         .field(FieldDescription::new("implicit", lines(), "at most 8 lines every item of it gives, none reading a rolled value").default("[]"))
         .field(FieldDescription::new("weapon", FieldType::Shape("weapon_block"), "its block, which local lines fold into; read by an attack whose skill has a `weapon_share`").default("null"))
         .field(FieldDescription::new("use", FieldType::List(Box::new(FieldType::Shape("cue_action"))), "at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`").default("[]"))

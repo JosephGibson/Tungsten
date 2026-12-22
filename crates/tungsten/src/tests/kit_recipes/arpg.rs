@@ -34,8 +34,9 @@
 //! and a strider facing eight ways from five clips, the west side
 //! mirrored. Sexton's step 8, items for a body: a brass arm, a graft with
 //! no tag of its own, rolled by its donor's; a piston blow whose heat
-//! locks the next, its mana whole, until it has cooled; and a brand whose
-//! hit on a dockhand names the arm it struck.
+//! locks the next, its mana whole, until it has cooled; a brand whose hit
+//! on a dockhand names the arm it struck; and its fire heating a grafted
+//! one's brass arm where it sears the flesh of the rest.
 
 use std::collections::BTreeMap;
 
@@ -3065,5 +3066,87 @@ fn a_brand_names_the_arm_it_struck() {
             ["arm.left", "arm.right", "torso"].contains(&site.as_str()),
             "dt {dt}: {site}"
         );
+    }
+}
+
+/// Sexton's step 8, a slot's site: one body part brass and part flesh. A
+/// brand's fire heats the arm grafted at `arm.left`, whose base grants
+/// `body.metal` there alone, and sears the torso and the stump the arm
+/// leaves; each status sits at the site its hit names. The guide's pair of
+/// rules, put in as the run starts.
+#[test]
+fn fire_heats_the_brass_arm_and_sears_the_flesh_one() {
+    use tungsten_core::DataRegistry;
+
+    use crate::kit::sim::{Body, HitSite};
+    use crate::kit::{Effects, Interaction};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        for (id, on, status) in [
+            (
+                "fire_heats_metal",
+                r#"{ "all": ["body.metal"] }"#,
+                "overheated",
+            ),
+            (
+                "fire_sears_flesh",
+                r#"{ "all": ["body.flesh"], "none": ["body.metal"] }"#,
+                "seared",
+            ),
+        ] {
+            let rule: Interaction = serde_json::from_str(&format!(
+                r#"{{ "stimulus": "elemental.fire", "on": {on},
+                     "outputs": [{{ "apply": {{ "status": "{status}" }} }}] }}"#
+            ))
+            .unwrap();
+            let data = harness.world_mut().resource_mut::<DataRegistry>();
+            data.insert(id, rule);
+        }
+        let hand = spawn(&mut harness, "grafted_dockhand", [0.0, 0.0]);
+        let (cell, slot) = (ItemPlace::Cell(0), ItemPlace::worn("arm_left"));
+        move_item(harness.world_mut(), hand, cell.clone(), slot.clone()).unwrap();
+        // A brand held to `site` for one hit: the site the hit names, and
+        // each status the fire leaves with its own.
+        let branded = |harness: &mut Recipe, site: &str| {
+            let brand = spawn(harness, "ember_brand", [4.0, 0.0]);
+            harness.world_mut().insert(brand, HitSite::new(site));
+            let mut named = None;
+            for _ in 0..3 {
+                harness.step(1);
+                let part = harness
+                    .events::<DamagedPart>()
+                    .find(|part| part.entity == hand)
+                    .and_then(|part| part.site(harness.world()).map(str::to_owned));
+                named = named.or(part);
+            }
+            harness.world_mut().despawn(brand);
+            let world = harness.world();
+            let body = world.get::<Body>(hand).unwrap();
+            let left: Vec<(String, Option<String>)> = world
+                .get::<Effects>(hand)
+                .unwrap()
+                .instances()
+                .filter_map(|status| {
+                    let site = body.site_of(status.serial()).map(str::to_owned);
+                    Some((status.effect().id()?.to_owned(), site))
+                })
+                .collect();
+            // They pass before the next brand.
+            harness.step(frames_for(4.2, dt));
+            (named.expect("one hit"), left)
+        };
+        let at = |id: &str, site: &str| {
+            let left = vec![(id.to_owned(), Some(site.to_owned()))];
+            (site.to_owned(), left)
+        };
+        let brass = branded(&mut harness, "arm.left");
+        assert_eq!(brass, at("overheated", "arm.left"), "dt {dt}: the brass");
+        let torso = branded(&mut harness, "torso");
+        assert_eq!(torso, at("seared", "torso"), "dt {dt}: its flesh");
+        // The graft taken off, the same arm is flesh.
+        move_item(harness.world_mut(), hand, slot, cell).unwrap();
+        let stump = branded(&mut harness, "arm.left");
+        assert_eq!(stump, at("seared", "arm.left"), "dt {dt}: the stump");
     }
 }

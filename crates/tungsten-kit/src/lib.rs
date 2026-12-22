@@ -342,7 +342,9 @@
 //!   running in place of its base's. [`Inventory`],
 //!   [`give`], [`take`], [`move_item`], [`use_item`], [`use_item_on`] and
 //!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
-//!   status apart from every other. [`GroundItem`] and [`drop_item`]: an item lying on a
+//!   status apart from every other, a slot at a site of its wearer's body
+//!   ([`Inventory::with_slot_at`]) keeping its item's grants for the rules
+//!   matched there. [`GroundItem`] and [`drop_item`]: an item lying on a
 //!   pickup, labelled by its rarity. [`Shop`], [`open_shop`], [`buy`],
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's

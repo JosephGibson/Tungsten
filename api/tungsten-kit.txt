@@ -11203,6 +11203,7 @@ pub fn tungsten_kit::Inventory::slot(&self, &str) -> core::option::Option<&tungs
 pub fn tungsten_kit::Inventory::slots(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::WornSlot)>
 pub fn tungsten_kit::Inventory::with_item(self, tungsten_kit::Item) -> Self
 pub fn tungsten_kit::Inventory::with_slot(self, &str, &str) -> Self
+pub fn tungsten_kit::Inventory::with_slot_at(self, &str, &str, &str) -> Self
 pub fn tungsten_kit::Inventory::worn(&self, &str) -> core::option::Option<&tungsten_kit::Item>
 impl core::clone::Clone for tungsten_kit::Inventory
 pub fn tungsten_kit::Inventory::clone(&self) -> tungsten_kit::Inventory
@@ -15439,6 +15440,7 @@ pub struct tungsten_kit::WornSlot
 impl tungsten_kit::WornSlot
 pub fn tungsten_kit::WornSlot::item(&self) -> core::option::Option<&tungsten_kit::Item>
 pub fn tungsten_kit::WornSlot::kind(&self) -> &str
+pub fn tungsten_kit::WornSlot::site(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::WornSlot::status(&self) -> core::option::Option<u64>
 impl core::clone::Clone for tungsten_kit::WornSlot
 pub fn tungsten_kit::WornSlot::clone(&self) -> tungsten_kit::WornSlot

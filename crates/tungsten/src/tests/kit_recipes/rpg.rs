@@ -34,8 +34,8 @@
 //! drinker walks off; the pilferer's theft is one `Witnessed` for each who
 //! saw it and one, told, for the gossip, each with the theft's world time.
 //! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
-//! be hardy, a monster's affix; and thorns whose cut sits at the site their
-//! hit names.
+//! be hardy, a monster's affix; thorns whose cut sits at the site their
+//! hit names; and a brass hand the same thorns leave whole.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2187,6 +2187,52 @@ fn a_snares_cut_sits_where_its_hit_landed() {
         }
         let sites: Vec<_> = struck.iter().flat_map(|(_, site)| site).collect();
         println!("dt {dt}: {sites:?}");
+    }
+}
+
+/// Sexton's step 8, a slot's site: the snare closes on a brass hand, worn at
+/// `arm.left`, whose base's `body.metal` the cut's rule names under `none`,
+/// and leaves it whole; the bare arm beside it is cut, and that hand's own
+/// once the brass is off.
+#[test]
+fn a_brass_hand_takes_no_cut_where_a_bare_one_does() {
+    use crate::kit::sim::HitSite;
+    use crate::kit::{DamagedPart, ItemPlace, move_item};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // A pilgrim caught by the arm at `site`, the brass hand worn or in
+        // the bag: the site the thorns struck, and the cut's.
+        let mut caught = |at: f32, site: &str, worn: bool| {
+            let pilgrim = spawn(&mut harness, "grafted_pilgrim", [at, 0.0]);
+            if worn {
+                let (cell, hand) = (ItemPlace::Cell(0), ItemPlace::worn("hand_left"));
+                move_item(harness.world_mut(), pilgrim, cell, hand).unwrap();
+            }
+            let snare = spawn(&mut harness, "bramble_snare", [at, 0.0]);
+            harness.world_mut().insert(snare, HitSite::new(site));
+            let mut struck = None;
+            for _ in 0..2 {
+                harness.step(1);
+                let part = harness
+                    .events::<DamagedPart>()
+                    .find(|part| part.entity == pilgrim)
+                    .and_then(|part| part.site(harness.world()).map(str::to_owned));
+                struck = struck.or(part);
+            }
+            let cut = harness
+                .world()
+                .get::<Effects>(pilgrim)
+                .is_some_and(|effects| effects.has("snare_cut"));
+            let cut = cut.then(|| sited(&harness, pilgrim, "snare_cut").1);
+            (struck, cut.flatten())
+        };
+        let arm = |site: &str| Some(site.to_owned());
+        let brass = caught(0.0, "arm.left", true);
+        assert_eq!(brass, (arm("arm.left"), None), "dt {dt}: struck, uncut");
+        let beside = caught(200.0, "arm.right", true);
+        assert_eq!(beside, (arm("arm.right"), arm("arm.right")), "dt {dt}");
+        let bare = caught(400.0, "arm.left", false);
+        assert_eq!(bare, (arm("arm.left"), arm("arm.left")), "dt {dt}");
     }
 }
 

@@ -14,7 +14,7 @@ use crate::foundation::describe::{
     round_trip,
 };
 use crate::foundation::lines::{Line, Reach, Read};
-use crate::foundation::stats::{Modifier, modified};
+use crate::foundation::stats::{Modifier, modified, tail_back};
 use crate::foundation::tags::{Tags, valid_tag};
 use crate::lifecycle::hit_stop::Stopped;
 
@@ -162,6 +162,18 @@ impl Floor {
             MAX_FACTOR,
         );
     }
+}
+
+/// Where a source's lines stand on a [`Resist`]: in each list that holds
+/// one, how many entries stand before its first.
+#[derive(Debug, Default)]
+pub(crate) struct ResistPlaces {
+    /// A tag's factor modifiers, by the tag.
+    factors: Vec<(String, usize)>,
+    /// A tag's floor modifiers, by the tag.
+    floors: Vec<(String, usize)>,
+    /// A tag's scoped lines, by the tag.
+    lines: Vec<(String, usize)>,
 }
 
 /// A scoped line on one tag's factor, from a source.
@@ -401,6 +413,65 @@ impl Resist {
                 line,
             },
         );
+    }
+
+    /// Where `source`'s lines stand, for [`put_back`](Self::put_back).
+    pub(crate) fn places_of(&self, source: &str) -> ResistPlaces {
+        let before = |modifiers: &[(String, Modifier)]| {
+            modifiers.iter().position(|(from, _)| from == source)
+        };
+        let mut places = ResistPlaces::default();
+        for entry in &self.entries {
+            if let Some(before) = before(&entry.modifiers) {
+                places.factors.push((entry.tag.clone(), before));
+            }
+        }
+        let Some(more) = &self.more else {
+            return places;
+        };
+        for floor in &more.floors {
+            if let Some(before) = before(&floor.modifiers) {
+                places.floors.push((floor.tag.clone(), before));
+            }
+        }
+        for run in more.lines.chunk_by(|a, b| a.tag == b.tag) {
+            if let Some(before) = run.iter().position(|line| line.source == source) {
+                places.lines.push((run[0].tag.clone(), before));
+            }
+        }
+        places
+    }
+
+    /// Puts the lines `source` has just been given again back where
+    /// `places` has its earlier ones, as
+    /// [`Stats::put_back`](crate::Stats::put_back) does (Sexton's step 8).
+    pub(crate) fn put_back(&mut self, source: &str, places: &ResistPlaces) {
+        for (tag, before) in &places.factors {
+            if let Ok(at) = self.search(tag) {
+                let entry = &mut self.entries[at];
+                if tail_back(&mut entry.modifiers, *before, |(from, _)| from == source) {
+                    entry.recompute();
+                }
+            }
+        }
+        let Some(more) = &mut self.more else {
+            return;
+        };
+        for (tag, before) in &places.floors {
+            if let Ok(at) = more.floors.binary_search_by(|floor| floor.tag.cmp(tag)) {
+                let floor = &mut more.floors[at];
+                if tail_back(&mut floor.modifiers, *before, |(from, _)| from == source) {
+                    floor.recompute();
+                }
+            }
+        }
+        for (tag, before) in &places.lines {
+            let from = more.lines.partition_point(|line| line.tag < *tag);
+            let to = more.lines.partition_point(|line| line.tag <= *tag);
+            tail_back(&mut more.lines[from..to], *before, |line| {
+                line.source == source
+            });
+        }
     }
 
     /// Removes every modifier, floor modifier and scoped line `source`

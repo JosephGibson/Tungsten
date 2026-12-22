@@ -31,7 +31,7 @@ const STEP: f32 = 1.0 / 60.0;
 struct Restored;
 
 /// The tags the tests declare.
-const TAGS: [&str; 16] = [
+const TAGS: [&str; 18] = [
     "material.wood",
     "material.stone",
     "material.glass",
@@ -48,6 +48,8 @@ const TAGS: [&str; 16] = [
     "wet",
     "light.lamp",
     "light.doused",
+    "body.flesh",
+    "body.metal",
 ];
 
 /// A World with time, a command buffer, a trace, tags, stats, health,
@@ -5080,4 +5082,136 @@ fn apply_and_end_tile_status_and_iter_walk_each_cell() {
     assert_eq!(seen(statuses.kept("field")), live);
     assert_eq!(statuses.iter().count(), 0);
     assert_eq!(statuses.kept("barn").count(), 0);
+}
+
+// Sexton's step 8: what a receiver wears at the struck site.
+
+/// [`rig`] with the handler `heats`, `seen`'s, and a wearer of flesh on the
+/// body plan `trunk` (`arm.left` 1, `arm.right` 2, `torso` 3), a brass arm,
+/// whose base grants `body.metal`, worn in its slot at `arm.left`.
+fn grafted(seen: &Seen) -> (World, Schedule, Entity) {
+    let plugin = ChemistryPlugin::new().with_handler("heats", seeing(seen));
+    let (mut world, schedule) = rig_with(&plugin);
+    let mut spare = Schedule::new();
+    crate::ItemsPlugin.build(&mut spare, &mut world);
+    crate::sim::BodyPlugin.build(&mut spare, &mut world);
+    let plan: crate::sim::BodyPlan = serde_json::from_value(json!({ "sites": {
+        "arm.left": { "cover": 1 }, "arm.right": { "cover": 1 }, "torso": { "cover": 3 }
+    } }))
+    .unwrap();
+    let arm: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Brass Arm", "icon": "arm", "slot": "graft_arm", "grant": ["body.metal"]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("trunk", plan);
+    data.insert("brass_arm", arm);
+    let hand = world.spawn_with((
+        Health::new(1000.0),
+        Tags::new(["body.flesh"]),
+        crate::sim::Body::new("trunk"),
+        crate::Inventory::new(1)
+            .with_slot_at("arm_left", "graft_arm", "arm.left")
+            .with_item(crate::Item::new("brass_arm")),
+    ));
+    let (cell, slot) = (
+        crate::ItemPlace::Cell(0),
+        crate::ItemPlace::worn("arm_left"),
+    );
+    crate::move_item(&mut world, hand, cell, slot).unwrap();
+    (world, schedule, hand)
+}
+
+/// Fire on `entity` at the site numbered `site`, a hit's, or for 0 a
+/// stimulus at none, and the step that reads it.
+fn burn(world: &mut World, schedule: &mut Schedule, entity: Entity, site: u8) {
+    if site == 0 {
+        assert!(stimulate(world, entity, "elemental.fire", 5.0, None));
+    } else {
+        DamageRequest::from_parts(
+            entity,
+            [DamagePart::new(5.0).with_tags(Tags::new(["elemental.fire"]))],
+        )
+        .at_site_index(site)
+        .apply(world);
+    }
+    step(world, schedule);
+}
+
+#[test]
+fn a_sited_items_grant_joins_rule_matching_at_its_site_alone() {
+    let seen = Seen::default();
+    let (mut world, mut schedule, hand) = grafted(&seen);
+    rule(
+        &mut world,
+        "fire_heats_metal",
+        json!({ "stimulus": "elemental.fire", "on": { "all": ["body.metal"] },
+            "outputs": [{ "handler": "heats" }] }),
+    );
+    // Whether the rule answers fire at no site, on each arm and on the
+    // torso.
+    let mut heated = |world: &mut World| {
+        [0, 1, 2, 3].map(|site| {
+            let before = seen_on(&seen, hand);
+            burn(world, &mut schedule, hand, site);
+            seen_on(&seen, hand) > before
+        })
+    };
+    assert_eq!(heated(&mut world), [false, true, false, false]);
+    assert_eq!(
+        world.get::<Tags>(hand),
+        Some(&Tags::new(["body.flesh"])),
+        "its own stay its own"
+    );
+    // The arm joins a wearer with no tags at all.
+    world.remove_component::<Tags>(hand);
+    assert_eq!(heated(&mut world), [false, true, false, false]);
+    // Taken off, it is nowhere.
+    let (slot, cell) = (
+        crate::ItemPlace::worn("arm_left"),
+        crate::ItemPlace::Cell(0),
+    );
+    crate::move_item(&mut world, hand, slot, cell).unwrap();
+    assert_eq!(heated(&mut world), [false; 4]);
+}
+
+#[test]
+fn a_rule_naming_the_grant_under_none_passes_the_bare_site_alone() {
+    let (mut world, mut schedule, hand) = grafted(&Seen::default());
+    let fire = |on: Value, status: &str| {
+        json!({ "stimulus": "elemental.fire", "on": on,
+            "outputs": [{ "apply": { "status": status } }] })
+    };
+    // Of two rules as deep the lower ID wins, flesh's here: only its `none`
+    // leaves the brass arm to the other.
+    rule(
+        &mut world,
+        "flesh_sears",
+        fire(
+            json!({ "all": ["body.flesh"], "none": ["body.metal"] }),
+            "charred",
+        ),
+    );
+    rule(
+        &mut world,
+        "metal_heats",
+        fire(json!({ "all": ["body.metal"] }), "scorched"),
+    );
+    for site in 0..=3 {
+        burn(&mut world, &mut schedule, hand, site);
+    }
+    // The sites each status sits at, in the order it came.
+    let sites = |id: &str| -> Vec<Option<String>> {
+        let body = world.get::<crate::sim::Body>(hand).unwrap();
+        world
+            .get::<Effects>(hand)
+            .unwrap()
+            .instances()
+            .filter(|instance| instance.effect().id() == Some(id))
+            .map(|instance| body.site_of(instance.serial()).map(str::to_owned))
+            .collect()
+    };
+    let at = |site: &str| Some(site.to_owned());
+    assert_eq!(sites("scorched"), [at("arm.left")]);
+    assert_eq!(sites("charred"), [None, at("arm.right"), at("torso")]);
 }

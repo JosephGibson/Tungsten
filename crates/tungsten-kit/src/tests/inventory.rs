@@ -6,14 +6,19 @@ use tungsten_core::{
 
 use super::*;
 use crate::damage::defense::Resist;
-use crate::damage::effects::{EffectApplied, EffectExpired, Effects};
-use crate::foundation::stats::Stats;
-use crate::foundation::tags::Tags;
+use crate::damage::effects::{
+    Applied, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest, Effects,
+};
+use crate::foundation::lines::{Line, Per};
+use crate::foundation::stats::{Modifier, Stats};
+use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::trace::KitTrace;
 use crate::items::affix::Affix;
 use crate::items::item::RolledAffix;
+use crate::lifecycle::ended::Despawning;
 use crate::react::counters::Counters;
-use crate::{KitPlugins, TagsPlugin};
+use crate::sim::{Body, BodyPlan};
+use crate::{Health, KitPlugins, TagsPlugin};
 
 /// What a restore's spawns take.
 #[derive(Debug, Clone, Copy)]
@@ -1192,7 +1197,6 @@ fn a_scenes_bag_stamps_its_spoiling_items_at_spawn() {
 #[test]
 #[ignore = "known issue: a worn item's line is scaled by status_strength as read at its wear"]
 fn a_restore_leaves_a_worn_items_line_as_its_text_shows_it_under_a_status_strength() {
-    use crate::foundation::stats::Modifier;
     let bag = json!({ "cells": 2, "slots": { "ring_1": "ring" }, "items": ["ring"] });
     let (mut world, _, source) = saved_rig(&bag);
     let warden = spawn_holder(&mut world, source);
@@ -1244,4 +1248,778 @@ fn a_restore_leaves_a_worn_items_line_as_its_text_shows_it_under_a_status_streng
         (12.0, 12.0),
         "the ring shows +2 damage and gave it before the save; the restore's rebuild gives what it shows"
     );
+}
+
+// Sexton's step 8: a slot's site, and what an item worn again keeps.
+
+const RINGED: &str = "status.ringed";
+const HOODED: &str = "status.hooded";
+
+/// What a rule reads the whole of a `trunk` by: at no site, and at each.
+static WHOLE: [&str; 4] = ["-", "arm.left", "arm.right", "torso"];
+
+/// [`rig`] with bodies, the plan `trunk` and the ring `band`, which grants
+/// `status.hooded` and has no line.
+fn bodied_rig() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    crate::sim::BodyPlugin.build(&mut Schedule::new(), &mut world);
+    insert_plan(&mut world, &WHOLE[1..]);
+    insert_ring(&mut world, "band", &[HOODED], &json!([]));
+    (world, schedule)
+}
+
+/// Gives the body plan `trunk` the sites `sites`.
+fn insert_plan(world: &mut World, sites: &[&str]) {
+    let sites: serde_json::Map<String, Value> = sites
+        .iter()
+        .map(|site| ((*site).to_owned(), json!({ "cover": 1 })))
+        .collect();
+    let plan: BodyPlan = serde_json::from_value(json!({ "sites": sites })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("trunk", plan);
+}
+
+/// The base `id`: a ring that grants `grant`, of the lines `implicit`.
+fn insert_ring(world: &mut World, id: &str, grant: &[&str], implicit: &Value) {
+    let ring: ItemBase = serde_json::from_value(json!({
+        "name": id, "icon": "ring", "slot": "ring", "grant": grant, "implicit": implicit
+    }))
+    .unwrap_or_else(|e| panic!("{id}: {e}"));
+    world.resource_mut::<DataRegistry>().insert(id, ring);
+}
+
+/// The ring's implicit line, at `add` damage.
+fn adding(add: u32) -> Value {
+    json!([{ "stat": "damage", "modifier": { "add": add } }])
+}
+
+/// A bag of `cells` with four slots for a ring: `whole` at no site, `left`
+/// and `right` at a trunk's arms, and `tail` at a site it lacks.
+fn sited_bag(cells: u32) -> Inventory {
+    Inventory::new(cells)
+        .with_slot("whole", "ring")
+        .with_slot_at("left", "ring", "arm.left")
+        .with_slot_at("right", "ring", "arm.right")
+        .with_slot_at("tail", "ring", "tail.tip")
+}
+
+/// [`holder`] with a `trunk`.
+fn bodied(world: &mut World, inventory: Inventory) -> Entity {
+    let wearer = holder(world, inventory);
+    world.insert(wearer, Body::new("trunk"));
+    wearer
+}
+
+/// Moves `wearer`'s item from `from` to `to`, which must take it.
+fn moved(world: &mut World, wearer: Entity, from: &ItemPlace, to: &ItemPlace) {
+    move_item(world, wearer, from.clone(), to.clone())
+        .unwrap_or_else(|e| panic!("{from:?} to {to:?}: {e:?}"));
+}
+
+/// Where a rule finds `tag` on `wearer`, as chemistry reads it: `-` for a
+/// stimulus at no site, then each site of its plan.
+fn found(world: &World, wearer: Entity, tag: &str) -> Vec<String> {
+    (0..=9)
+        .filter_map(|at| {
+            let name = match at {
+                0 => "-",
+                _ => site_name(world, wearer, at)?,
+            };
+            let joined = tags_at(world, wearer, at);
+            let tags = joined.as_ref().or_else(|| world.get::<Tags>(wearer))?;
+            tags.has(tag).then(|| name.to_owned())
+        })
+        .collect()
+}
+
+/// `wearer`'s tags when nothing worn grants it one.
+fn bare(world: &World, wearer: Entity) -> bool {
+    world.get::<Tags>(wearer) == Some(&Tags::new(["team.player"]))
+}
+
+/// The serials of `holder`'s statuses, in their order.
+fn serials(world: &World, holder: Entity) -> Vec<u64> {
+    world
+        .get::<Effects>(holder)
+        .map(|effects| effects.instances().map(EffectInstance::serial).collect())
+        .unwrap_or_default()
+}
+
+/// Puts `inline` on `holder` as a status of its own; its serial.
+fn afflict(world: &mut World, holder: Entity, inline: Effect) -> u64 {
+    EffectRequest::new(holder, DataRef::inline(inline))
+        .apply_apart(world)
+        .1
+        .expect("applied")
+}
+
+/// How many events, equip handlers and traces a wear has to be heard by.
+fn heard(world: &World) -> [usize; 4] {
+    [
+        world.resource::<EventQueue<EffectApplied>>().iter().count(),
+        world.resource::<EventQueue<EffectExpired>>().iter().count(),
+        world
+            .resource::<crate::build::handlers::Handlers>()
+            .queued(),
+        world.resource::<KitTrace>().iter().count(),
+    ]
+}
+
+/// `holder`'s stats, resistances and abilities as a save writes them.
+fn forms(world: &World, holder: Entity) -> [Value; 3] {
+    [
+        serde_json::to_value(world.get::<Stats>(holder)).unwrap(),
+        serde_json::to_value(world.get::<Resist>(holder)).unwrap(),
+        serde_json::to_value(world.get::<Abilities>(holder)).unwrap(),
+    ]
+}
+
+/// Each list in `forms` that keeps its lines by source, as (its place, its
+/// sources in order): a stat's modifiers and scoped lines, a resistance's
+/// and its floor's, and the skills'.
+fn sources(forms: &[Value; 3]) -> Vec<(String, Vec<String>)> {
+    fn walk(at: &str, value: &Value, out: &mut Vec<(String, Vec<String>)>) {
+        let from = |line: &Value| line.get(0).and_then(Value::as_str).map(str::to_owned);
+        match value {
+            Value::Object(map) => {
+                for (name, value) in map {
+                    walk(&format!("{at}.{name}"), value, out);
+                }
+            }
+            Value::Array(list) => {
+                if let Some(sources) = list.iter().map(from).collect::<Option<Vec<_>>>()
+                    && !sources.is_empty()
+                {
+                    out.push((at.to_owned(), sources));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for (name, form) in ["stats", "resist", "abilities"].into_iter().zip(forms) {
+        walk(name, form, &mut out);
+    }
+    out
+}
+
+/// A line in every list a worn item writes: an `override` of `whole` on a
+/// stat, of a share of it on a factor and its floor, scoped lines on two
+/// stats and two tags, and two skill lines.
+fn every_list(whole: f32) -> Value {
+    let spell = json!({ "all": ["skill.spell"] });
+    json!([
+        { "stat": "damage", "modifier": { "override": whole } },
+        { "stat": "damage", "modifier": { "pct": 0.5 }, "with": spell },
+        { "stat": "max_health", "modifier": { "add": 4 }, "with": spell },
+        { "resist": "damage.fire", "modifier": { "override": whole / 64.0 },
+          "floor": { "override": whole / 128.0 } },
+        { "resist": "damage.fire", "modifier": { "mul": 0.5 }, "with": spell },
+        { "resist": "damage.cold", "modifier": { "mul": 0.5 }, "with": spell },
+        { "added": { "damage.fire": [2, 4] }, "with": spell },
+        { "pen": { "damage.fire": 0.5 } }
+    ])
+}
+
+/// A status with a line in each list [`every_list`] writes but the skills'.
+fn in_every_list(whole: f32) -> Effect {
+    let spell =
+        |modifier: Modifier| Line::new(modifier).with(TagFilter::new().all(["skill.spell"]));
+    Effect::new()
+        .with_modifier(Stats::DAMAGE, Modifier::Override(whole))
+        .with_line(Stats::DAMAGE, spell(Modifier::Pct(0.25)))
+        .with_line(Stats::MAX_HEALTH, spell(Modifier::Add(1.0)))
+        .with_resist("damage.fire", Modifier::Override(whole / 64.0))
+        .with_resist_floor("damage.fire", Modifier::Override(whole / 128.0))
+        .with_resist_line("damage.fire", spell(Modifier::Mul(0.75)))
+        .with_resist_line("damage.cold", spell(Modifier::Mul(0.75)))
+}
+
+#[test]
+fn a_sited_slots_grant_stays_off_its_wearer() {
+    let (mut world, _) = bodied_rig();
+    let wearer = bodied(
+        &mut world,
+        sited_bag(2)
+            .with_slot_at("cuff", "ring", "arm.left")
+            .with_item(Item::new("ring"))
+            .with_item(Item::new("band")),
+    );
+    let (left, cuff) = (ItemPlace::worn("left"), ItemPlace::worn("cuff"));
+    // What a rule reads at each site past the wearer's own tags: `None`,
+    // nothing built, where nothing worn grants one.
+    let joined = |world: &World| [0, 1, 2, 3, 4].map(|at| tags_at(world, wearer, at));
+    let at_left = |tags: &[&str]| {
+        let own = ["team.player"].into_iter().chain(tags.iter().copied());
+        [None, Some(Tags::new(own)), None, None, None]
+    };
+    assert_eq!(joined(&world), [const { None }; 5]);
+    moved(&mut world, wearer, &ItemPlace::Cell(0), &left);
+    assert!(bare(&world, wearer), "the grant is off it");
+    assert_eq!(joined(&world), at_left(&[RINGED]));
+    assert_eq!(damage_of(&world, wearer), 12.0, "its line is the wearer's");
+    // A second item at the site joins the first.
+    moved(&mut world, wearer, &ItemPlace::Cell(1), &cuff);
+    assert_eq!(joined(&world), at_left(&[RINGED, HOODED]));
+    moved(&mut world, wearer, &left, &ItemPlace::Cell(0));
+    assert_eq!(joined(&world), at_left(&[HOODED]));
+    // Swapped from the slot for the ring in the bag, then taken off.
+    moved(&mut world, wearer, &cuff, &ItemPlace::Cell(0));
+    assert_eq!(joined(&world), at_left(&[RINGED]));
+    moved(&mut world, wearer, &cuff, &ItemPlace::Cell(1));
+    assert_eq!(joined(&world), [const { None }; 5]);
+    assert!(bare(&world, wearer));
+    assert_eq!(statuses(&world, wearer), 0);
+    // A status the game ends takes the grant with the line, as an unsited
+    // slot's does.
+    moved(&mut world, wearer, &ItemPlace::Cell(1), &left);
+    assert_eq!(joined(&world), at_left(&[RINGED]));
+    let worn = inventory(&world, wearer).unwrap().slot("left").unwrap();
+    let status = worn.status().expect("worn");
+    assert!(crate::damage::effects::end_effect_serial(
+        &mut world, wearer, status
+    ));
+    assert_eq!(joined(&world), [const { None }; 5]);
+    assert_eq!(damage_of(&world, wearer), 10.0);
+}
+
+#[test]
+fn a_status_the_game_ended_stays_ended_in_another_worn_slot() {
+    let (mut world, _) = bodied_rig();
+    let wearer = bodied(
+        &mut world,
+        sited_bag(2)
+            .with_item(Item::new("ring"))
+            .with_item(Item::new("band")),
+    );
+    let (left, right) = (ItemPlace::worn("left"), ItemPlace::worn("right"));
+    moved(&mut world, wearer, &ItemPlace::Cell(0), &left);
+    moved(&mut world, wearer, &ItemPlace::Cell(1), &right);
+    let worn = inventory(&world, wearer).unwrap().slot("left").unwrap();
+    let ring = worn.status().expect("worn");
+    assert!(crate::damage::effects::end_effect_serial(
+        &mut world, wearer, ring
+    ));
+    // Swapped, the ring gives nothing still, as between two slots at no
+    // site, and the band's grant goes where its new slot says.
+    moved(&mut world, wearer, &left, &right);
+    assert_eq!(damage_of(&world, wearer), 10.0);
+    assert_eq!(statuses(&world, wearer), 1);
+    assert!(found(&world, wearer, RINGED).is_empty());
+    assert_eq!(found(&world, wearer, HOODED), ["arm.left"]);
+    // Taken off and put on, it is worn anew.
+    moved(&mut world, wearer, &right, &ItemPlace::Cell(0));
+    moved(&mut world, wearer, &ItemPlace::Cell(0), &right);
+    assert_eq!(damage_of(&world, wearer), 12.0);
+    assert_eq!(found(&world, wearer, RINGED), ["arm.right"]);
+}
+
+#[test]
+fn a_wearer_without_the_site_takes_the_grant_whole() {
+    let (mut world, _) = bodied_rig();
+    for (plan, slot, finds) in [
+        (None, "left", &WHOLE[..1]),
+        (Some("ghost"), "left", &WHOLE[..1]),
+        (Some("trunk"), "tail", &WHOLE[..]),
+    ] {
+        let wearer = holder(&mut world, sited_bag(1).with_item(Item::new("ring")));
+        if let Some(plan) = plan {
+            world.insert(wearer, Body::new(plan));
+        }
+        let (cell, slot) = (ItemPlace::Cell(0), ItemPlace::worn(slot));
+        moved(&mut world, wearer, &cell, &slot);
+        assert!(world.get::<Tags>(wearer).unwrap().has(RINGED), "{plan:?}");
+        assert_eq!(found(&world, wearer, RINGED), finds, "{plan:?}");
+        assert!(
+            (0..=9).all(|at| tags_at(&world, wearer, at).is_none()),
+            "{plan:?}"
+        );
+        moved(&mut world, wearer, &slot, &cell);
+        assert!(bare(&world, wearer), "{plan:?}");
+    }
+}
+
+#[test]
+fn a_move_between_worn_slots_puts_each_grant_where_its_slot_says() {
+    use crate::build::{BuildPlugins, Hook, Unique, add_handler};
+
+    let says = |slot: &str| match slot {
+        "left" => &WHOLE[1..2],
+        "right" => &WHOLE[2..3],
+        _ => &WHOLE[..],
+    };
+    let slots = ["whole", "left", "right", "tail"];
+    let pairs = slots
+        .into_iter()
+        .flat_map(|from| slots.into_iter().map(move |to| (from, to)))
+        .filter(|(from, to)| from != to);
+    for ((from, to), held) in pairs.flat_map(|pair| [(pair, false), (pair, true)]) {
+        let why = format!("{from} to {to}, held {held}");
+        let (mut world, _) = bodied_rig();
+        BuildPlugins::set().build(&mut Schedule::new(), &mut world);
+        // A ring whose equip handler each wear calls.
+        add_handler(&mut world, "chime", Hook::Equip, |_, _| {});
+        let chime: Unique = serde_json::from_value(json!({
+            "base": "ring", "name": "Chime", "level": 1, "weight": 1,
+            "handler": { "name": "chime" }
+        }))
+        .unwrap();
+        world.resource_mut::<DataRegistry>().insert("chime", chime);
+        let wearer = bodied(
+            &mut world,
+            sited_bag(2)
+                .with_item(Item::new("ring").with_unique("chime", Vec::new()))
+                .with_item(Item::new("band")),
+        );
+        let (a, b) = (ItemPlace::worn(from), ItemPlace::worn(to));
+        // The ring, a status, the band when the slot is held, a status.
+        moved(&mut world, wearer, &ItemPlace::Cell(0), &a);
+        afflict(&mut world, wearer, Effect::new());
+        if held {
+            moved(&mut world, wearer, &ItemPlace::Cell(1), &b);
+        }
+        let last = afflict(&mut world, wearer, Effect::new());
+        assert_eq!(found(&world, wearer, RINGED), says(from), "{why}");
+        let kept = |world: &World| {
+            (
+                heard(world),
+                serials(world, wearer),
+                damage_of(world, wearer),
+            )
+        };
+        let before = kept(&world);
+        assert_eq!(before.0[2], 1, "{why}: the wear called it");
+        assert_eq!(before.1.len(), if held { 4 } else { 3 }, "{why}");
+
+        moved(&mut world, wearer, &a, &b);
+        assert_eq!(found(&world, wearer, RINGED), says(to), "{why}");
+        let bands = if held { says(from) } else { &[] };
+        assert_eq!(found(&world, wearer, HOODED), bands, "{why}");
+        assert_eq!(
+            kept(&world),
+            before,
+            "{why}: unheard, in its place, its line kept"
+        );
+        let status = |slot: &str| {
+            let bag = inventory(&world, wearer).unwrap();
+            bag.slot(slot).unwrap().status()
+        };
+        assert_eq!((status(to), status(from)), (Some(0), held.then_some(2)));
+
+        // Taken off, each gives back what its new slot granted.
+        moved(&mut world, wearer, &b, &ItemPlace::Cell(0));
+        if held {
+            moved(&mut world, wearer, &a, &ItemPlace::Cell(1));
+        }
+        assert!(bare(&world, wearer), "{why}");
+        assert_eq!(serials(&world, wearer), [1, last], "{why}");
+    }
+
+    // Between two slots at no site nothing is worn again: a ring reloaded
+    // under it keeps the line and the grant it was worn with.
+    let (mut world, _) = rig();
+    let warden = holder(&mut world, bag(1).with_item(Item::new("ring")));
+    let (first, second) = (ItemPlace::worn("ring_1"), ItemPlace::worn("ring_2"));
+    moved(&mut world, warden, &ItemPlace::Cell(0), &first);
+    insert_ring(&mut world, "ring", &[], &adding(8));
+    moved(&mut world, warden, &first, &second);
+    assert_eq!(damage_of(&world, warden), 12.0);
+    assert!(world.get::<Tags>(warden).unwrap().has(RINGED));
+}
+
+#[test]
+fn a_dead_wearers_worn_swap_moves_its_grants_too() {
+    let (left, whole) = (ItemPlace::worn("left"), ItemPlace::worn("whole"));
+    for despawning in [false, true] {
+        let (mut world, _) = bodied_rig();
+        insert_ring(&mut world, "garnet", &[RINGED], &every_list(16.0));
+        let wearer = bodied(
+            &mut world,
+            sited_bag(2)
+                .with_item(Item::new("garnet"))
+                .with_item(Item::new("band")),
+        );
+        world.insert(wearer, Health::new(5.0));
+        moved(&mut world, wearer, &ItemPlace::Cell(0), &left);
+        moved(&mut world, wearer, &ItemPlace::Cell(1), &whole);
+        if despawning {
+            world.insert(wearer, Despawning);
+        } else {
+            crate::damage::health::damage(&mut world, wearer, 9.0);
+            assert!(world.get::<Health>(wearer).unwrap().is_dead());
+        }
+        let kept = |world: &World| (serials(world, wearer), forms(world, wearer));
+        let before = kept(&world);
+        assert_eq!(before.0, [0, 1]);
+        assert!(before.1[2].to_string().contains("item:"), "{}", before.1[2]);
+        moved(&mut world, wearer, &left, &whole);
+        assert_eq!(found(&world, wearer, RINGED), WHOLE);
+        assert_eq!(found(&world, wearer, HOODED), ["arm.left"]);
+        assert_eq!(kept(&world), before, "its statuses and every line");
+    }
+}
+
+#[test]
+fn a_plan_reloaded_under_a_worn_item_moves_its_grant_at_the_next_wear() {
+    const NONE: [&str; 0] = [];
+    let (mut world, _) = bodied_rig();
+    let wearer = bodied(&mut world, sited_bag(1).with_item(Item::new("ring")));
+    let cell = ItemPlace::Cell(0);
+    let (tail, right) = (ItemPlace::worn("tail"), ItemPlace::worn("right"));
+    moved(&mut world, wearer, &cell, &tail);
+    assert_eq!(found(&world, wearer, RINGED), WHOLE);
+    // Its plan gains the site: the grant stays whole until the next wear,
+    // and leaves whole.
+    let tailed = ["arm.left", "arm.right", "tail.tip", "torso"];
+    insert_plan(&mut world, &tailed);
+    assert_eq!(
+        found(&world, wearer, RINGED),
+        ["-", "arm.left", "arm.right", "tail.tip", "torso"]
+    );
+    moved(&mut world, wearer, &tail, &cell);
+    assert!(bare(&world, wearer), "nothing left behind");
+    assert_eq!(found(&world, wearer, RINGED), NONE);
+    moved(&mut world, wearer, &cell, &tail);
+    assert_eq!(found(&world, wearer, RINGED), ["tail.tip"]);
+    assert!(bare(&world, wearer));
+    // And loses it: no rule finds the grant until the next wear puts it on
+    // the whole wearer.
+    insert_plan(&mut world, &WHOLE[1..]);
+    assert_eq!(found(&world, wearer, RINGED), NONE);
+    moved(&mut world, wearer, &tail, &right);
+    assert_eq!(found(&world, wearer, RINGED), ["arm.right"]);
+    moved(&mut world, wearer, &right, &tail);
+    assert_eq!(found(&world, wearer, RINGED), WHOLE);
+    moved(&mut world, wearer, &tail, &right);
+    // The same for a body taken from under it.
+    world.remove_component::<Body>(wearer);
+    assert_eq!(found(&world, wearer, RINGED), NONE);
+    moved(&mut world, wearer, &right, &tail);
+    assert_eq!(found(&world, wearer, RINGED), ["-"]);
+    world.insert(wearer, Body::new("trunk"));
+    moved(&mut world, wearer, &tail, &cell);
+    assert!(bare(&world, wearer), "nothing left behind");
+}
+
+#[test]
+fn a_restore_keeps_a_sited_grant_at_its_site() {
+    let named = || {
+        let (mut world, _) = bodied_rig();
+        let wearer = bodied(&mut world, sited_bag(1).with_item(Item::new("ring")));
+        saves::name(&mut world, wearer, None, "wearer").unwrap();
+        (world, wearer)
+    };
+    let (mut world, wearer) = named();
+    moved(
+        &mut world,
+        wearer,
+        &ItemPlace::Cell(0),
+        &ItemPlace::worn("left"),
+    );
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, again) = named();
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(found(&loaded, again, RINGED), ["arm.left"]);
+    assert!(bare(&loaded, again), "off its wearer still");
+    assert_eq!(serials(&loaded, again), [0]);
+    assert_eq!(damage_of(&loaded, again), 12.0);
+    assert_eq!(
+        inventory(&loaded, again).unwrap(),
+        inventory(&world, wearer).unwrap()
+    );
+    // It goes where the day's plan says: with no such site, whole.
+    let (mut loaded, again) = named();
+    insert_plan(&mut loaded, &["torso"]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(found(&loaded, again, RINGED), ["-", "torso"]);
+}
+
+#[test]
+fn a_slot_round_trips_as_its_kind_or_with_its_site() {
+    let form = json!({ "cells": 2, "items": [], "slots": {
+        "arm_left": { "kind": "graft_arm", "site": "arm.left" },
+        "head": "hood"
+    } });
+    assert_eq!(inventory_round_trip(form.clone()).unwrap(), form);
+    let def: InventoryDef = serde_json::from_value(form).unwrap();
+    let bag = Inventory::from(def);
+    let built = Inventory::new(2).with_slot("head", "hood").with_slot_at(
+        "arm_left",
+        "graft_arm",
+        "arm.left",
+    );
+    assert_eq!(bag, built);
+    let slots: Vec<_> = bag
+        .slots()
+        .map(|(name, slot)| (name, slot.kind(), slot.site()))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("arm_left", "graft_arm", Some("arm.left")),
+            ("head", "hood", None)
+        ]
+    );
+    // A save writes a site only where there is one.
+    let saved = serde_json::to_value(&bag).unwrap();
+    assert_eq!(
+        saved["slots"],
+        json!({
+            "arm_left": { "kind": "graft_arm", "site": "arm.left", "item": null, "status": null },
+            "head": { "kind": "hood", "item": null, "status": null }
+        })
+    );
+    assert_eq!(serde_json::from_value::<Inventory>(saved).unwrap(), bag);
+}
+
+#[test]
+fn a_slot_refuses_a_bad_site_and_one_no_plan_has() {
+    let def = |slot: &Value| {
+        let bag = json!({ "cells": 1, "slots": { "arm": slot } });
+        serde_json::from_value::<InventoryDef>(bag).map_err(|e| e.to_string())
+    };
+    for (slot, why) in [
+        (
+            json!({ "kind": "ring", "site": "Arm.Left" }),
+            "slots.arm.site: `Arm.Left` is not a site name",
+        ),
+        (
+            json!({ "kind": "ring", "site": "" }),
+            "slots.arm.site: `` is not a site name",
+        ),
+        (
+            json!({ "kind": "Ring", "site": "arm.left" }),
+            "slots.arm: a slot's name and its kind `Ring`",
+        ),
+        (
+            json!({ "kind": "ring" }),
+            "a slot at a site: missing field `site`",
+        ),
+        (json!({ "site": "arm.left" }), "missing field `kind`"),
+        (
+            json!({ "kind": "ring", "site": "arm.left", "cover": 1 }),
+            "unknown field `cover`",
+        ),
+        (
+            json!(5),
+            "a slot is its kind, or its `kind` and `site` (got 5)",
+        ),
+    ] {
+        let error = def(&slot).err().unwrap_or_else(|| panic!("{slot} loads"));
+        assert!(error.contains(why), "{slot}: {error}");
+    }
+    // The load's check: some plan has the site.
+    let check = |world: &World, site: &str| {
+        let def = def(&json!({ "kind": "ring", "site": site })).unwrap();
+        check_inventory(&def, world).map_err(|e| (e.field, e.id))
+    };
+    let (world, _) = bodied_rig();
+    assert_eq!(check(&world, "arm.left"), Ok(()));
+    let missing = |site: &str| Err(("slots.arm.site".to_owned(), site.to_owned()));
+    assert_eq!(check(&world, "tail.tip"), missing("tail.tip"));
+    let (bodiless, _) = rig();
+    assert_eq!(check(&bodiless, "arm.left"), missing("arm.left"));
+    let bad = std::panic::catch_unwind(|| Inventory::new(1).with_slot_at("arm", "ring", "Arm"));
+    assert!(bad.is_err(), "Rust's builder refuses it too");
+}
+
+#[test]
+fn a_worn_items_lines_keep_their_places_through_a_change_and_a_restore() {
+    let named = |garnet: f32| {
+        let (mut world, _) = bodied_rig();
+        insert_ring(&mut world, "garnet", &[], &every_list(garnet));
+        insert_ring(&mut world, "sapphire", &[], &every_list(32.0));
+        let warden = bodied(
+            &mut world,
+            sited_bag(2)
+                .with_item(Item::new("garnet"))
+                .with_item(Item::new("sapphire")),
+        );
+        let stats = world.get_mut::<Stats>(warden).unwrap();
+        stats.set_base(Stats::MAX_HEALTH, 50.0);
+        stats.set_base("vigour", 20.0);
+        saves::name(&mut world, warden, None, "warden").unwrap();
+        (world, warden)
+    };
+    let (mut world, warden) = named(16.0);
+    let (left, right) = (ItemPlace::worn("left"), ItemPlace::worn("right"));
+    // One status before the garnet, a line counted per vigour after it,
+    // then the sapphire and a last status.
+    afflict(&mut world, warden, in_every_list(4.0));
+    moved(&mut world, warden, &ItemPlace::Cell(0), &left);
+    world.get_mut::<Stats>(warden).unwrap().add_line_per(
+        Stats::DAMAGE,
+        "base",
+        Line::new(Modifier::Add(1.0)),
+        Per::new("vigour", 10.0),
+    );
+    moved(
+        &mut world,
+        warden,
+        &ItemPlace::Cell(1),
+        &ItemPlace::worn("whole"),
+    );
+    let last = afflict(&mut world, warden, in_every_list(8.0));
+
+    let worn = forms(&world, warden);
+    let order = sources(&worn);
+    let garnet = inventory(&world, warden).unwrap().worn("left").unwrap();
+    let garnet = item_source(garnet.uid());
+    // The garnet's place in each list: after the first status's lines in
+    // the stats' and the resistances' seven, first in the skills'.
+    let garnets = |forms: &[Value; 3]| -> Vec<Option<usize>> {
+        sources(forms)
+            .iter()
+            .map(|(_, sources)| {
+                sources
+                    .iter()
+                    .position(|from| from == "effect#1" || *from == garnet)
+            })
+            .collect()
+    };
+    let mut places = [Some(1); 8];
+    places[7] = Some(0);
+    assert_eq!(garnets(&worn), places, "{order:#?}");
+    // The last status's `override`s win: 8, an eighth, and a floor of a
+    // sixteenth.
+    let reads = |world: &World| {
+        let resist = world.get::<Resist>(warden).unwrap();
+        (
+            damage_of(world, warden),
+            resist.factor(&Tags::new(["damage.fire"])),
+            resist.floor("damage.fire"),
+        )
+    };
+    let won = (8.0, 0.125, Some(0.0625));
+    assert_eq!(reads(&world), won);
+
+    // Its base reloaded, the garnet moves to the other arm, which wears it
+    // again: new numbers in the old places.
+    insert_ring(&mut world, "garnet", &[], &every_list(12.0));
+    moved(&mut world, warden, &left, &right);
+    let changed = forms(&world, warden);
+    assert_eq!(sources(&changed), order, "each line where it stood");
+    assert_ne!(changed, worn, "the day's numbers");
+    assert_eq!(
+        reads(&world),
+        won,
+        "no `override` of its passed a later one"
+    );
+
+    // A restore leaves each list as the save has it.
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, again) = named(12.0);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(forms(&loaded, again), changed, "to the number");
+    assert_eq!(serials(&loaded, again), serials(&world, warden));
+
+    // Its old numbers back, each list is as it was; then the last status
+    // ends, and the sapphire's `override`s stand over the garnet's.
+    insert_ring(&mut world, "garnet", &[], &every_list(16.0));
+    moved(&mut world, warden, &right, &left);
+    assert_eq!(forms(&world, warden), worn);
+    crate::damage::effects::end_effect_serial(&mut world, warden, last);
+    assert_eq!(reads(&world), (32.0, 0.5, Some(0.25)));
+    // Worn again with no line it leaves no place, so its next go last.
+    insert_ring(&mut world, "garnet", &[], &json!([]));
+    moved(&mut world, warden, &left, &right);
+    assert!(garnets(&forms(&world, warden)).iter().all(Option::is_none));
+    insert_ring(&mut world, "garnet", &[], &every_list(16.0));
+    moved(&mut world, warden, &right, &left);
+    assert_eq!(reads(&world), (16.0, 0.25, Some(0.125)));
+}
+
+#[test]
+fn a_worn_item_worn_again_crosses_no_band() {
+    use crate::foundation::stats::StatBoundsList;
+    use crate::sim::{BandCrossed, SimPlugin, SimState};
+
+    let (mut world, mut schedule) = bodied_rig();
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.register_event::<BandCrossed>();
+    // Comfort reads pace, which the ring alone takes past its band.
+    let declared: StatBoundsList = serde_json::from_value(json!({
+        "pace": {},
+        "comfort": { "from": { "stat": "pace" }, "bands": [
+            { "above": 0.5, "grant": [HOODED] }
+        ] }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("eased", declared);
+    let paced = json!([{ "stat": "pace", "modifier": { "add": 1 } }]);
+    insert_ring(&mut world, "ring", &[], &paced);
+    let wearer = bodied(&mut world, sited_bag(1).with_item(Item::new("ring")));
+    let stats = world.get_mut::<Stats>(wearer).unwrap();
+    stats.set_base("pace", 0.0);
+    stats.set_base("comfort", 0.0);
+    world.insert(wearer, SimState::new());
+    step(&mut world, &mut schedule);
+    // The crossings a move makes, entered or left, and whether the band
+    // holds after.
+    let mut crossed = |world: &mut World, from: &ItemPlace, to: &ItemPlace| {
+        moved(world, wearer, from, to);
+        let mut entered = Vec::new();
+        for _ in 0..2 {
+            step(world, &mut schedule);
+            let queue = world.resource::<EventQueue<BandCrossed>>();
+            entered.extend(queue.iter().map(|crossing| crossing.entered));
+        }
+        (entered, world.get::<Tags>(wearer).unwrap().has(HOODED))
+    };
+    let cell = ItemPlace::Cell(0);
+    let (left, right) = (ItemPlace::worn("left"), ItemPlace::worn("right"));
+    assert_eq!(crossed(&mut world, &cell, &left), (vec![true], true));
+    assert_eq!(
+        crossed(&mut world, &left, &right),
+        (Vec::new(), true),
+        "worn again, it is never read as off"
+    );
+    assert_eq!(crossed(&mut world, &right, &cell), (vec![false], false));
+}
+
+#[test]
+fn a_dead_wearers_item_is_worn_again_and_kept_through_a_restore() {
+    let named = || {
+        let (mut world, _) = bodied_rig();
+        let warden = bodied(&mut world, sited_bag(1).with_item(Item::new("ring")));
+        world.insert(warden, Health::new(5.0));
+        saves::name(&mut world, warden, None, "warden").unwrap();
+        (world, warden)
+    };
+    // The ring's line, its grant at the arm it is worn on and its status.
+    let wears = |world: &World, warden: Entity, slot: &str, site: &str, damage: f32| {
+        assert_eq!(damage_of(world, warden), damage, "{slot}");
+        assert_eq!(found(world, warden, RINGED), [site]);
+        let held = inventory(world, warden).unwrap().slot(slot).unwrap();
+        assert_eq!((held.status(), serials(world, warden)), (Some(0), vec![0]));
+    };
+    let (left, right) = (ItemPlace::worn("left"), ItemPlace::worn("right"));
+    for despawning in [false, true] {
+        let (mut world, warden) = named();
+        moved(&mut world, warden, &ItemPlace::Cell(0), &left);
+        wears(&world, warden, "left", "arm.left", 12.0);
+        if despawning {
+            world.insert(warden, Despawning);
+        } else {
+            crate::damage::health::damage(&mut world, warden, 9.0);
+            assert!(world.get::<Health>(warden).unwrap().is_dead());
+        }
+        // Reloaded under it, the ring is worn again by a move.
+        insert_ring(&mut world, "ring", &[RINGED], &adding(1));
+        moved(&mut world, warden, &left, &right);
+        wears(&world, warden, "right", "arm.right", 11.0);
+        // What it did not carry is refused it, as ever.
+        let late = EffectRequest::new(warden, DataRef::inline(Effect::new()));
+        assert_eq!(late.apply(&mut world), Applied::Ignored);
+        if despawning {
+            continue;
+        }
+        let saved = capture_world(&world).unwrap();
+        let (mut loaded, again) = named();
+        restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+        assert!(loaded.get::<Health>(again).unwrap().is_dead());
+        wears(&loaded, again, "right", "arm.right", 12.0);
+    }
 }

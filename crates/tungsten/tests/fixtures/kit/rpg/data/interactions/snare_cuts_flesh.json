@@ -3,6 +3,9 @@
   "on": {
     "all": [
       "body.flesh"
+    ],
+    "none": [
+      "body.metal"
     ]
   },
   "outputs": [

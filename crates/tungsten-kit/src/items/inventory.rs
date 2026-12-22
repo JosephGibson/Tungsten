@@ -15,20 +15,22 @@ use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, SpawnContext, W
 
 use crate::build::handlers::queue_equip;
 use crate::damage::effects::{
-    Effect, EffectRequest, apply_apart_quietly, apply_apart_quietly_at, end_effect_serial,
-    end_effect_serial_quietly, instance_place,
+    Effect, EffectRequest, Effects, InstancePlace, apply_apart_quietly, apply_apart_quietly_at,
+    end_effect_serial, end_effect_serial_quietly, instance_place,
 };
 use crate::foundation::describe::{
     ARPG, ComponentDescription, FieldDescription, FieldType, RPG, describe, describe_shape,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::stats::valid_stat;
+use crate::foundation::tags::{Tags, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::ability::Abilities;
 use crate::items::base::{BuiltKind, ItemBase, MAX_STACK, WeaponBlock};
 use crate::items::item::{Item, built, check_item, fresh, stamp};
 use crate::motion::drive::centre_of;
 use crate::react::cues::{Target, run_list_at};
+use crate::sim::body::{BodyPlan, site_index, site_name};
 
 /// The scene component and its saved name.
 pub(crate) const INVENTORY: &str = "inventory";
@@ -85,21 +87,40 @@ pub enum ItemRefusal {
     Stacked,
 }
 
-/// One worn slot: the slot kind it takes, the item worn there and its
-/// equipment status's serial.
+/// One worn slot: the slot kind it takes, the site of the wearer's body it
+/// sits at when it names one, the item worn there and its equipment
+/// status's serial.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WornSlot {
     kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    site: Option<String>,
     item: Option<Item>,
     status: Option<u64>,
 }
 
 impl WornSlot {
+    fn empty(kind: String, site: Option<String>) -> Self {
+        Self {
+            kind,
+            site,
+            item: None,
+            status: None,
+        }
+    }
+
     /// The slot kind it takes.
     #[must_use]
     pub fn kind(&self) -> &str {
         &self.kind
+    }
+
+    /// The site of its wearer's body it sits at, when it names one
+    /// ([`Inventory::with_slot_at`]).
+    #[must_use]
+    pub fn site(&self) -> Option<&str> {
+        self.site.as_deref()
     }
 
     /// The item worn there.
@@ -124,7 +145,9 @@ impl WornSlot {
 /// "charm_1": "charm" }, "items": ["oil_flask", { "base": "oilskin_hood" }] }`,
 /// 1 to 256 cells, at most 32 slots each a name and its slot kind, and the
 /// items the bag's first cells hold at spawn, a base ID standing for one
-/// of it; the load checks each.
+/// of it; the load checks each. A slot `{ "kind": "graft_arm", "site":
+/// "arm.left" }` sits at a site of its wearer's body
+/// ([`with_slot_at`](Self::with_slot_at)).
 ///
 /// # Examples
 ///
@@ -169,7 +192,50 @@ impl Inventory {
     /// When it has 32 slots, or a name is not `[a-z][a-z0-9_]*`.
     #[must_use]
     #[track_caller]
-    pub fn with_slot(mut self, name: &str, kind: &str) -> Self {
+    pub fn with_slot(self, name: &str, kind: &str) -> Self {
+        self.slotted(name, kind, None)
+    }
+
+    /// With the empty slot `name` at the site `site` of its wearer's body
+    /// (Sexton's step 8), which takes items of slot kind `kind`: a graft's
+    /// slot. The tags its item's base grants stay off the wearer and join
+    /// the wearer's own only where an interaction's rule is matched at that
+    /// site, so fire that strikes a brass arm meets `body.metal` and fire
+    /// on the torso does not. Its lines reach the whole wearer, as any
+    /// slot's. On a wearer with no [`Body`](crate::sim::Body), or whose
+    /// plan lacks the site, it is as [`with_slot`](Self::with_slot)'s: the
+    /// grants go on the wearer.
+    ///
+    /// Where they go is asked as the item is worn, moved to another worn
+    /// slot or loaded: a plan reloaded under a worn item moves them at the
+    /// next of these. What joins at the site is the base's `grant` as it
+    /// stands, while the item's equipment status does.
+    ///
+    /// # Panics
+    ///
+    /// As [`with_slot`](Self::with_slot), and when `site` is not a site
+    /// name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::Inventory;
+    ///
+    /// let body = Inventory::new(4).with_slot_at("arm_left", "graft_arm", "arm.left");
+    /// assert_eq!(body.slot("arm_left").and_then(|slot| slot.site()), Some("arm.left"));
+    /// ```
+    #[must_use]
+    #[track_caller]
+    pub fn with_slot_at(self, name: &str, kind: &str, site: &str) -> Self {
+        assert!(
+            valid_tag(site),
+            "Inventory::with_slot_at: `{site}` is not a site name (`[a-z][a-z0-9_]*` segments joined by dots)"
+        );
+        self.slotted(name, kind, Some(site.to_owned()))
+    }
+
+    #[track_caller]
+    fn slotted(mut self, name: &str, kind: &str, site: Option<String>) -> Self {
         assert!(
             valid_stat(name) && valid_stat(kind),
             "Inventory::with_slot: `{name}` and `{kind}` are names (`[a-z][a-z0-9_]*`)"
@@ -178,14 +244,8 @@ impl Inventory {
             self.slots.len() < MAX_SLOTS,
             "Inventory::with_slot: at most {MAX_SLOTS} slots"
         );
-        self.slots.insert(
-            name.to_owned(),
-            WornSlot {
-                kind: kind.to_owned(),
-                item: None,
-                status: None,
-            },
-        );
+        self.slots
+            .insert(name.to_owned(), WornSlot::empty(kind.to_owned(), site));
         self
     }
 
@@ -556,8 +616,11 @@ fn may_wear(world: &World, holder: Entity, item: &Item, kind: &str) -> Result<()
 /// its base's slot is the slot's kind and the holder meets its `requires`,
 /// the item worn there swapping back into the cell; slot to cell takes it
 /// off into an empty cell, or swaps with an item there that fits the slot;
-/// slot to slot swaps within one kind. Wearing applies the item's
-/// equipment status and taking off ends it.
+/// slot to slot swaps within one kind, and where either slot sits at a site
+/// ([`Inventory::with_slot_at`]) both items are worn again from their
+/// bases' data, unheard and in their places, so each grant goes where its
+/// new slot puts it, but for one whose equipment status the game has ended.
+/// Wearing applies the item's equipment status and taking off ends it.
 ///
 /// # Examples
 ///
@@ -633,6 +696,7 @@ pub fn move_item(
             let slot = bag.slots.get_mut(&name).expect("checked");
             let old = slot.item.take();
             let old_status = slot.status.take();
+            let site = slot.site.clone();
             bag.cells[a].clone_from(&old);
             if let Some(old) = old {
                 take_off(world, holder, &old, old_status, false);
@@ -640,7 +704,7 @@ pub fn move_item(
             if wearing.uid() == 0 {
                 take_uid(world, &mut wearing);
             }
-            let status = put_on(world, holder, &wearing, false);
+            let status = put_on(world, holder, &wearing, site.as_deref());
             let slot = world
                 .get_mut::<Inventory>(holder)
                 .and_then(|bag| bag.slots.get_mut(&name))
@@ -667,13 +731,14 @@ pub fn move_item(
             let slot = bag.slots.get_mut(&name).expect("checked");
             let worn = slot.item.take().expect("checked");
             let status = slot.status.take();
+            let site = slot.site.clone();
             bag.cells[b] = Some(worn.clone());
             take_off(world, holder, &worn, status, false);
             if let Some(mut wearing) = swapping {
                 if wearing.uid() == 0 {
                     take_uid(world, &mut wearing);
                 }
-                let status = put_on(world, holder, &wearing, false);
+                let status = put_on(world, holder, &wearing, site.as_deref());
                 let slot = world
                     .get_mut::<Inventory>(holder)
                     .and_then(|bag| bag.slots.get_mut(&name))
@@ -700,6 +765,7 @@ pub fn move_item(
             if a == b {
                 return Ok(());
             }
+            let sited = from.site.is_some() || to.site.is_some();
             let bag = world.get_mut::<Inventory>(holder).expect("checked");
             let first = bag.slots.get_mut(&a).expect("checked");
             let (item, status) = (first.item.take(), first.status.take());
@@ -710,6 +776,16 @@ pub fn move_item(
             let first = bag.slots.get_mut(&a).expect("checked");
             first.item = held.0;
             first.status = held.1;
+            // Between two unsited slots nothing is worn again; a site puts
+            // each grant where its new slot says (Sexton's step 8). A
+            // status the game has ended stays ended in both.
+            if sited {
+                for name in [&a, &b] {
+                    if !ended(world, holder, name) {
+                        wear_again(world, holder, name);
+                    }
+                }
+            }
             Ok(())
         }
     }
@@ -795,32 +871,94 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site:
     true
 }
 
-/// Applies worn `item`'s equipment status to `holder`: one infinite
-/// effect instance of its global stat and resistance lines and its base's
-/// grants, apart from every other, and its `added` and `pen` lines on the
-/// holder's skills under `item:<uid>`, and a unique's equip handler
-/// queued; quietly at a restore, which queues none. The status's serial;
-/// none for an item whose base the data lacks.
-fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option<u64> {
-    put_on_at(world, holder, item, quiet, None)
+/// Whether `holder`'s status `serial` stands: a game may end a worn item's
+/// by the serial its slot gives ([`WornSlot::status`]).
+fn stands(world: &World, holder: Entity, serial: u64) -> bool {
+    world
+        .get::<Effects>(holder)
+        .is_some_and(|effects| effects.instances().any(|status| status.serial() == serial))
 }
 
-/// [`put_on`], a quiet one's status in `place` when given: the serial and
-/// the index of the status a restore's rebuild just ended.
-fn put_on_at(
+/// Whether the equipment status of the item in `holder`'s slot `name` was
+/// applied and stands no more.
+fn ended(world: &World, holder: Entity, name: &str) -> bool {
+    world
+        .get::<Inventory>(holder)
+        .and_then(|bag| bag.slots.get(name)?.status)
+        .is_some_and(|serial| !stands(world, holder, serial))
+}
+
+/// `wearer`'s tags at the site numbered `site` of its body, joined by what
+/// the items it wears there grant while their statuses stand (Sexton's
+/// step 8): what a rule matches at that site. `None` where nothing worn
+/// grants any, which is every unsited read, and the wearer's own tags are
+/// the whole of it.
+pub(crate) fn tags_at(world: &World, wearer: Entity, site: u8) -> Option<Tags> {
+    if site == 0 {
+        return None;
+    }
+    let bag = world.get::<Inventory>(wearer)?;
+    let mut sited = bag
+        .slots
+        .values()
+        .filter(|slot| slot.site.is_some() && slot.status.is_some())
+        .peekable();
+    sited.peek()?;
+    let name = site_name(world, wearer, site)?;
+    let on = |slot: &WornSlot| {
+        slot.status
+            .is_some_and(|serial| stands(world, wearer, serial))
+    };
+    let mut grants = sited
+        .filter(|slot| slot.site() == Some(name) && on(slot))
+        .filter_map(|slot| base_of(world, slot.item()?.base()))
+        .flat_map(ItemBase::grant)
+        .peekable();
+    grants.peek()?;
+    let mut tags = world.get::<Tags>(wearer).cloned().unwrap_or_default();
+    for tag in grants {
+        tags.insert(tag);
+    }
+    Some(tags)
+}
+
+/// The tags worn `item`'s status grants its whole wearer: its base's, but
+/// none from a slot at a `site` the wearer's body has, where [`tags_at`]
+/// reads them.
+fn grants_whole(world: &World, holder: Entity, item: &Item, site: Option<&str>) -> Vec<String> {
+    if site.is_some_and(|site| site_index(world, holder, site) != 0) {
+        return Vec::new();
+    }
+    base_of(world, item.base())
+        .map(|base| base.grant().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Applies worn `item`'s equipment status to `holder`: one infinite
+/// effect instance of its global stat and resistance lines and its base's
+/// grants, those of a slot at a `site` of the holder's body left to
+/// [`tags_at`], apart from every other, and its `added` and `pen` lines on
+/// the holder's skills under `item:<uid>`, and a unique's equip handler
+/// queued. The status's serial; none for an item whose base the data lacks.
+fn put_on(world: &mut World, holder: Entity, item: &Item, site: Option<&str>) -> Option<u64> {
+    put_on_as(world, holder, item, site, false, None)
+}
+
+/// [`put_on`], or quietly for a re-wear, which queues no handler, its
+/// status in `place` when given: that of the status the re-wear just ended.
+fn put_on_as(
     world: &mut World,
     holder: Entity,
     item: &Item,
+    site: Option<&str>,
     quiet: bool,
-    place: Option<(u64, usize)>,
+    place: Option<&InstancePlace>,
 ) -> Option<u64> {
     let made = built(world, item)?;
     if !made.known() {
         return None;
     }
-    let grant: Vec<String> = base_of(world, item.base())
-        .map(|base| base.grant().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let grant = grants_whole(world, holder, item, site);
     let mut effect = Effect::new().with_grant(grant);
     let mut skill = Vec::new();
     for line in made.lines() {
@@ -861,7 +999,7 @@ fn put_on_at(
 }
 
 /// Takes worn `item`'s status off `holder`: its instance ended by serial
-/// and its skill lines removed; quietly at a restore.
+/// and its skill lines removed; quietly at a re-wear.
 fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>, quiet: bool) {
     if let Some(serial) = status {
         if quiet {
@@ -875,12 +1013,47 @@ fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>,
     }
 }
 
-/// The restore hook: each worn item's saved status ends and its skill
-/// lines leave, quietly, and it is worn again from the data of the day,
-/// quietly, so what it applies is what its tooltip shows, its status
-/// under the serial and in the place it had, so the holder's statuses are
-/// numbered and ordered as saved; a worn item whose base is gone stays
-/// worn and applies nothing.
+/// Wears the item in `holder`'s slot `name` again, quietly: its status ends
+/// and its skill lines leave, and it is worn from the data of the day, so
+/// what it applies is what its tooltip shows and its grants go where the
+/// slot puts them on this wearer. Its status takes the serial and the place
+/// it had and each line stands where its earlier ones did, so the holder's
+/// statuses stay numbered and ordered and no `override` of its passes a
+/// later one's. No event, cue, equip handler or trace; a dead or despawning
+/// wearer keeps what it wore. A worn item whose base is gone stays worn and
+/// applies nothing.
+fn wear_again(world: &mut World, holder: Entity, name: &str) {
+    // Settled first, as the take-off would: a status that ends there moves
+    // the places.
+    crate::sim::settle(world, holder);
+    let Some((item, site, status)) = world
+        .get::<Inventory>(holder)
+        .and_then(|bag| bag.slots.get(name))
+        .and_then(|slot| Some((slot.item.clone()?, slot.site.clone(), slot.status)))
+    else {
+        return;
+    };
+    let place = status.and_then(|serial| instance_place(world, holder, serial));
+    let source = item_source(item.uid());
+    let before = world
+        .get::<Abilities>(holder)
+        .and_then(|abilities| abilities.lines_before(&source));
+    take_off(world, holder, &item, status, true);
+    let status = put_on_as(world, holder, &item, site.as_deref(), true, place.as_ref());
+    if let Some(before) = before
+        && let Some(abilities) = world.get_mut::<Abilities>(holder)
+    {
+        abilities.put_lines_back(&source, before);
+    }
+    if let Some(slot) = world
+        .get_mut::<Inventory>(holder)
+        .and_then(|bag| bag.slots.get_mut(name))
+    {
+        slot.status = status;
+    }
+}
+
+/// The restore hook: each worn item is [worn again](wear_again).
 fn rebuild_worn(world: &mut World) {
     if !world.has_any::<Inventory>() {
         return;
@@ -890,30 +1063,18 @@ fn rebuild_worn(world: &mut World) {
         .map(|(entity, _)| entity)
         .collect();
     for holder in holders {
-        let worn: Vec<(String, Item, Option<u64>)> = world
+        let worn: Vec<String> = world
             .get::<Inventory>(holder)
             .map(|bag| {
                 bag.slots
                     .iter()
-                    .filter_map(|(name, slot)| {
-                        Some((name.clone(), slot.item.clone()?, slot.status))
-                    })
+                    .filter(|(_, slot)| slot.item.is_some())
+                    .map(|(name, _)| name.clone())
                     .collect()
             })
             .unwrap_or_default();
-        for (name, item, status) in worn {
-            // Settled first, as the take-off would: a status that ends
-            // there moves the places.
-            crate::sim::settle(world, holder);
-            let place = status.and_then(|serial| instance_place(world, holder, serial));
-            take_off(world, holder, &item, status, true);
-            let status = put_on_at(world, holder, &item, true, place);
-            if let Some(slot) = world
-                .get_mut::<Inventory>(holder)
-                .and_then(|bag| bag.slots.get_mut(&name))
-            {
-                slot.status = status;
-            }
+        for name in worn {
+            wear_again(world, holder, &name);
         }
     }
 }
@@ -957,12 +1118,58 @@ impl<'de> Deserialize<'de> for ItemRef {
     }
 }
 
+/// A worn slot as a scene writes it: its slot kind, or `{ "kind", "site" }`
+/// for one at a site of its wearer's body.
+#[derive(Debug, Clone, PartialEq)]
+struct SlotDef {
+    kind: String,
+    site: Option<String>,
+}
+
+/// [`SlotDef`]'s object form.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SitedSlot {
+    kind: String,
+    site: String,
+}
+
+impl Serialize for SlotDef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match &self.site {
+            None => self.kind.serialize(serializer),
+            Some(site) => SitedSlot {
+                kind: self.kind.clone(),
+                site: site.clone(),
+            }
+            .serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SlotDef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::String(kind) => Ok(Self { kind, site: None }),
+            object @ Value::Object(_) => serde_json::from_value::<SitedSlot>(object)
+                .map(|slot| Self {
+                    kind: slot.kind,
+                    site: Some(slot.site),
+                })
+                .map_err(|e| D::Error::custom(format!("a slot at a site: {e}"))),
+            other => Err(D::Error::custom(format!(
+                "a slot is its kind, or its `kind` and `site` (got {other})"
+            ))),
+        }
+    }
+}
+
 /// `components.inventory` as a scene writes it.
 #[derive(Serialize, Deserialize)]
 #[serde(try_from = "InventoryFields")]
 struct InventoryDef {
     cells: u32,
-    slots: BTreeMap<String, String>,
+    slots: BTreeMap<String, SlotDef>,
     items: Vec<ItemRef>,
 }
 
@@ -971,7 +1178,7 @@ struct InventoryDef {
 struct InventoryFields {
     cells: u32,
     #[serde(default)]
-    slots: BTreeMap<String, String>,
+    slots: BTreeMap<String, SlotDef>,
     #[serde(default)]
     items: Vec<ItemRef>,
 }
@@ -986,10 +1193,15 @@ impl TryFrom<InventoryFields> for InventoryDef {
         if fields.slots.len() > MAX_SLOTS {
             return Err(format!("slots: at most {MAX_SLOTS}"));
         }
-        for (name, kind) in &fields.slots {
+        for (name, SlotDef { kind, site }) in &fields.slots {
             if !valid_stat(name) || !valid_stat(kind) {
                 return Err(format!(
                     "slots.{name}: a slot's name and its kind `{kind}` are names (`[a-z][a-z0-9_]*`)"
+                ));
+            }
+            if let Some(site) = site.as_ref().filter(|site| !valid_tag(site)) {
+                return Err(format!(
+                    "slots.{name}.site: `{site}` is not a site name (`[a-z][a-z0-9_]*` segments joined by dots)"
                 ));
             }
         }
@@ -1021,23 +1233,26 @@ impl From<InventoryDef> for Inventory {
             slots: def
                 .slots
                 .into_iter()
-                .map(|(name, kind)| {
-                    (
-                        name,
-                        WornSlot {
-                            kind,
-                            item: None,
-                            status: None,
-                        },
-                    )
-                })
+                .map(|(name, slot)| (name, WornSlot::empty(slot.kind, slot.site)))
                 .collect(),
         }
     }
 }
 
-/// The `inventory` component's check: each item's base and affixes.
+/// The `inventory` component's check: a body plan with each slot's site,
+/// and each item's base and affixes.
 fn check_inventory(def: &InventoryDef, world: &World) -> Result<(), MissingAsset> {
+    for (name, slot) in &def.slots {
+        if let Some(site) = &slot.site
+            && let Some(data) = world.get_resource::<DataRegistry>()
+            && !data
+                .entries::<BodyPlan>()
+                .any(|(_, plan)| plan.index(site).is_some())
+        {
+            let field = format!("slots.{name}.site");
+            return Err(MissingAsset::new(field, "body plan's site", site.as_str()));
+        }
+    }
     for (i, item) in def.items.iter().enumerate() {
         let field = format!("items.{i}");
         match item {
@@ -1186,8 +1401,8 @@ fn describe_inventory(world: &mut World) {
         .field(
             FieldDescription::new(
                 "slots",
-                FieldType::Object("slot name → slot kind"),
-                "at most 32 worn slots, each `[a-z][a-z0-9_]*` and the slot kind an item's base names to be worn there",
+                FieldType::Object("slot name → slot kind, or { kind, site }"),
+                "at most 32 worn slots, each `[a-z][a-z0-9_]*` and the slot kind an item's base names to be worn there; at a `site` of its wearer's body, a name some `body_plans` entry has, which the load checks, the tags its item grants join interaction rules there alone",
             )
             .default("{}"),
         )

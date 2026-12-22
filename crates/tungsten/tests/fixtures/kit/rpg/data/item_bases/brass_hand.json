@@ -1,0 +1,10 @@
+{
+  "name": "Brass Hand",
+  "icon": "oil_flask",
+  "slot": "graft_hand",
+  "price": 30,
+  "weight": 0,
+  "grant": [
+    "body.metal"
+  ]
+}

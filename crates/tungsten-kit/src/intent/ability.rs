@@ -36,7 +36,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::KitRng;
 use crate::foundation::saved::order_of;
 use crate::foundation::source::on_floor_of;
-use crate::foundation::stats::Stats;
+use crate::foundation::stats::{Stats, tail_back};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, positive};
@@ -2452,6 +2452,22 @@ impl Abilities {
             skills.holder.push((source.to_owned(), line));
         }
         self.drop_empty_skills();
+    }
+
+    /// How many holder-wide lines stand before the first `source` placed,
+    /// for [`put_lines_back`](Self::put_lines_back); none when it placed
+    /// none.
+    pub(crate) fn lines_before(&self, source: &str) -> Option<usize> {
+        let skills = self.skills.as_deref()?;
+        skills.holder.iter().position(|(from, _)| from == source)
+    }
+
+    /// Puts the holder-wide lines `source` has just placed again after the
+    /// first `before`, where its earlier ones stood (Sexton's step 8).
+    pub(crate) fn put_lines_back(&mut self, source: &str, before: usize) {
+        if let Some(skills) = &mut self.skills {
+            tail_back(&mut skills.holder, before, |(from, _)| from == source);
+        }
     }
 
     /// Takes back every holder-wide line `source` placed; how many.

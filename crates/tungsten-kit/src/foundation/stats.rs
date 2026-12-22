@@ -274,6 +274,29 @@ impl KeptEntry {
     }
 }
 
+/// Puts what a source just added at the end of `list`, the last entries
+/// `ours` takes, after the first `before`, where its earlier ones stood
+/// (Sexton's step 8). Whether that moved any.
+pub(crate) fn tail_back<T>(list: &mut [T], before: usize, ours: impl Fn(&T) -> bool) -> bool {
+    let added = list.iter().rev().take_while(|entry| ours(entry)).count();
+    let at = before.min(list.len() - added);
+    if added == 0 || at + added == list.len() {
+        return false;
+    }
+    list[at..].rotate_right(added);
+    true
+}
+
+/// Where a source's lines stand on a [`Stats`]: in each list that holds
+/// one, how many entries stand before its first.
+#[derive(Debug, Default)]
+pub(crate) struct StatPlaces {
+    /// A stat's modifiers, by its name.
+    modifiers: Vec<(Box<str>, usize)>,
+    /// A stat's kept lines, by its name.
+    kept: Vec<(Box<str>, usize)>,
+}
+
 /// The lines [`Stats`] keeps beside its stats, and the curves its bases
 /// read, boxed so stats without either stay small. The lines alone fill
 /// the box's 24 bytes, as they always have; a holder with a curve keeps
@@ -1620,6 +1643,55 @@ impl Stats {
                     .map(|&(_, modifier)| (stat.name.to_string(), modifier))
             })
             .collect()
+    }
+
+    /// Where `source`'s lines stand, for [`put_back`](Self::put_back).
+    pub(crate) fn places_of(&self, source: &str) -> StatPlaces {
+        let mut places = StatPlaces::default();
+        for stat in &self.stats {
+            if let Some(before) = stat.modifiers.iter().position(|(from, _)| from == source) {
+                places.modifiers.push((stat.name.clone(), before));
+            }
+        }
+        let lines = self.kept.as_deref().map_or(&[][..], |kept| kept.lines());
+        for run in lines.chunk_by(|a, b| a.kept().stat == b.kept().stat) {
+            if let Some(before) = run.iter().position(|entry| entry.kept().source == source) {
+                places.kept.push((run[0].kept().stat.clone(), before));
+            }
+        }
+        places
+    }
+
+    /// Puts the lines `source` has just been given again, the last of each
+    /// list, back where `places` has its earlier ones, so a worn item worn
+    /// again passes no later source's `override` (Sexton's step 8). A list
+    /// it had no line in keeps them last.
+    pub(crate) fn put_back(&mut self, source: &str, places: &StatPlaces) {
+        let mut moved = false;
+        for (stat, before) in &places.modifiers {
+            let Ok(at) = self.search(stat) else {
+                continue;
+            };
+            let list = &mut self.stats[at].modifiers;
+            if tail_back(list, *before, |(from, _)| from == source) {
+                self.recompute_at(at);
+                self.follow_at(at);
+                moved = true;
+            }
+        }
+        if let Some(kept) = &mut self.kept {
+            let lines = kept.lines_mut();
+            for (stat, before) in &places.kept {
+                let from = lines.partition_point(|entry| *entry.kept().stat < **stat);
+                let to = lines.partition_point(|entry| *entry.kept().stat <= **stat);
+                tail_back(&mut lines[from..to], *before, |entry| {
+                    entry.kept().source == source
+                });
+            }
+        }
+        if moved {
+            self.refresh_known();
+        }
     }
 
     /// Removes every modifier and kept line `source` gave, on every stat,
