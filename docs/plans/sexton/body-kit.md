@@ -18,7 +18,7 @@
   - Step 6: `crates/tungsten-kit/src/items/{inventory.rs,mod.rs}`, `crates/tungsten-kit/src/chemistry/mod.rs`, `crates/tungsten-kit/src/lib.rs`, `crates/tungsten-kit/src/tests/{inventory.rs,chemistry.rs}`; `crates/tungsten/src/tests/kit_recipes/{arpg.rs,rpg.rs}`; `crates/tungsten/tests/fixtures/kit/arpg/{manifest.json,prefabs/grafted_dockhand.json,data/effects/seared.json}`, `crates/tungsten/tests/fixtures/kit/rpg/{manifest.json,data/tags.json,data/item_bases/brass_hand.json,prefabs/grafted_pilgrim.json,data/interactions/snare_cuts_flesh.json}`; `crates/tungsten/tests/fixtures/kit/digests.txt`; `examples/02_bench/src/tests/guards/{items,fray}.json` (`allocated_bytes` alone, as Step 2's); `api/tungsten-kit.txt`, `api/tungsten-kit-components.txt`; `docs/getting-started.md`; this plan.
   - Step 7: this plan (deleted); `docs/plans/sexton/roadmap.md` (Step 8's plan line, the evidence row, the forced-change rows); `DECISIONS.md`, `docs/DECISION_INDEX.md`; `ROADMAP.md` (the Now line); `docs/known-issues.md` (only for a follow-up).
 - **ordered steps:** (1) carried tags and the pool; (2) item data; (3) condition; (4) an ability's `blocked_by`; (5) the struck site; (6) a slot's site; (7) close.
-- **done-when:** every step's done-when passes, quoted in the evidence log; `just check` passes and the twelve new recipes print `ok`; `just smoke` runs all four examples; one decision records the six contracts; the roadmap's evidence and forced-change rows are written; this plan is deleted with its citations and `ROADMAP.md`'s Now line is on Step 9's plan.
+- **done-when:** every step's done-when passes, quoted in the evidence log; `just check` passes and the twelve new recipes print `ok`; `just smoke` runs all four examples; one decision records the six contracts; the roadmap's evidence and forced-change rows are written; this plan is deleted with its citations and `ROADMAP.md`'s Now line is on Step 8a's plan.
 
 Item `sexton` in [ROADMAP.md](../../../ROADMAP.md), Step 8 of [its roadmap](roadmap.md), from [the concept](README.md) and `D-352`. Written 2026-12-22 at `ce0fdeb3`. Runs under the [tungsten-plan skill](../../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../../operating-rules.md); this plan records only where it differs.
 
@@ -256,11 +256,11 @@ Each rise is attributed in the evidence row, in items or slots built in the wind
 - **Files:** as listed for Step 7.
 - **Change:**
   1. The decision under the tungsten-decision skill, in a commit of its own: `D-35[5]`, the six contracts of §2, amending `D-317` (item data, condition, what a re-wear and a restore keep, a sited slot, version 2), `D-332` (carried tags, the pool, `explain_item`'s condition), `D-244` (`blocked_by`), `D-319` (the struck site) and `D-241` (a sited entry's joined tags), each old entry's marker line and the index rows in the same change.
-  2. The roadmap: Step 8's plan line to `body-kit`, landed, with its date; the evidence row; forced-change rows 38 to 43, one an item, each with its commit; the Now line to Step 9's plan (`body`).
+  2. The roadmap: Step 8's plan line to `body-kit`, landed, with its date; the evidence row; forced-change rows 38 to 43, one an item, each with its commit; the Now line to Step 8a's plan (`dark`), which the amendment of 2026-12-22 put before Step 9.
   3. The checks and the demo; follow-ups to known issues or Later; this plan deleted.
 - **Done-when:** `cargo fmt --all -- --check`, `just check`, `just repo-check` and `just ctx` → exit 0; `just smoke` → exit 0, four of four examples (the demo: the kit's change under every game, Sexton's among them); `REC kit_recipes` → exit 0, the twelve new recipes `ok` in its output; `git diff --quiet ce0fdeb3 -- examples/04_sexton crates/tungsten-core crates/tungsten-render templates tools` → exit 0; `rg -q 'plans/sexton/body-kit' ROADMAP.md docs crates examples; test $? -eq 1`; `rg -q 'body-kit' crates examples; test $? -eq 1`.
 - **Commit:** `docs(decisions): …` for the decision, then `docs: close body-kit, sexton step 8 landed`.
-- **Ends with:** the commits, the evidence, what the owner should try (the new recipes and the calls Step 9 will make), the next prompt (Step 9's, the roadmap's §2.7 shape).
+- **Ends with:** the commits, the evidence, what the owner should try (the new recipes and the calls Step 9 will make), the next prompt (Step 8a's, the roadmap's §2.7 shape).
 
 ## 4. Open questions
 
