@@ -15,5 +15,6 @@
   "monster",
   "skill.attack",
   "rarity.rare",
-  "physical"
+  "physical",
+  "body.metal"
 ]

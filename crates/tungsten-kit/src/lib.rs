@@ -367,8 +367,10 @@
 //!   Rust handlers a unique or a support calls on one of five
 //!   [`build::Hook`]s, equip, use, hit, kill and chain, run by
 //!   [`build::HANDLERS`]. [`build::roll_item`] and [`build::ItemRoll`]:
-//!   an item rolled from a seed of two draws and saved whole, and the
-//!   `roll_item` cue action that lays a kill's drops.
+//!   an item rolled from a seed of two draws and saved whole, its affixes
+//!   weighed by its base's tags and the roll's carried ones, with
+//!   [`build::affix_pool`], each affix's chance; and the `roll_item` cue
+//!   action that lays a kill's drops.
 //!   [`build::MonsterRarity`] and [`build::MonsterRarityPlugin`]: the
 //!   `monster_rarities` kind and the `monster_rarity` component, a
 //!   monster's rarity and affixes rolled at its first step and worn as an

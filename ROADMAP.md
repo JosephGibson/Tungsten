@@ -21,7 +21,6 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - An advert queue: a mind that picks a full advert waits at its spot and takes the next free place in order, woken when one frees rather than at its recheck (8.6's pass 4, EV-85).
 - The world's state in a mind's reads: a mind's context taking the world's tags as a sim read does (`D-319`), beside the known issue's factor reads (8.6's pass 4, EV-86).
 - A sited sim condition from game code: a public site on `EffectRequest` and a sim status whose rate a signed stat sets, so frostbite builds at a bare site in the cold and heals after (8.6's pass 4, EV-98).
-- A public affix pool: each affix's chance on a base at an item level, from the kit's own `pool_by`, for a game's test or tooltip (8.6's pass 4, EV-99).
 - Weather by the hour of day: a weather state's hours, or a daily weather of blocks as a schedule's, beside the chain of equal periods (8.6's pass 4, EV-100).
 - A kit loadout, the abilities held with one active, a slot that switches and a slot that fires it, so a weapon swap is data, not a game component and system (8.6's pass 4, EV-101).
 - A `buy` cue action, one press buying one item of a `shops` entry, with the cue events `bought` and `refused` (its reason a filter, as `ability_refused` has), so a trade needs no shop screen: pass 4's market settled the visit in 76 lines of Rust (8.6's pass 4, EV-102).

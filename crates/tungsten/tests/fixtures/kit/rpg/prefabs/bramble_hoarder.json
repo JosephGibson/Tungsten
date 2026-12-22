@@ -1,0 +1,12 @@
+{
+  "tag": "bramble_hoarder",
+  "components": {
+    "tags": ["team.enemy", "monster"],
+    "health": { "max": 1 },
+    "cues": {
+      "killed": [
+        { "roll_item": { "tags": { "all": ["item.charm"] }, "rarity": "magic", "carried": ["monster"], "rolls": 12 } }
+      ]
+    }
+  }
+}

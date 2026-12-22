@@ -21,7 +21,7 @@ pub use explain::{
     explain_item, explain_stat,
 };
 pub use handlers::{HANDLERS, Handler, HandlerCall, HandlerRef, Hook, add_handler};
-pub use itemgen::{ItemGenPlugin, ItemRoll, roll_item};
+pub use itemgen::{AffixChance, ItemGenPlugin, ItemRoll, affix_pool, roll_item};
 pub use monsters::{
     MONSTER_RARITIES, MONSTER_RARITY, MONSTER_RARITY_APPLY, MonsterRarity, MonsterRarityEntry,
     MonsterRarityPlugin,

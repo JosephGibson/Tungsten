@@ -676,7 +676,7 @@ shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tie
   field kind: one of prefix | suffix — where it goes on an item's name
   field group: text — an item takes one affix of a group, `[a-z][a-z0-9_]*`
   field name: text = null — 1 to 32 bytes an item with no words of its own shows: its first named prefix's before its base's name, its first named suffix's after
-  field weights: list of shape affix_weight = [] — at most 16; 8.7's roll takes the first whose tag a base carries, none or 0 leaving it out
+  field weights: list of shape affix_weight = [] — at most 16; 8.7's roll takes the first whose tag its base or the roll carries, none or 0 leaving it out
   field tiers: list of shape affix_tier — 1 to 16, ascending by level; tier 1 the first
   field lines: list of shape item_line — 1 to 8 lines, each rolled value one every tier rolls; the load checks their names
   sample: { "kind": "prefix", "group": "fire", "tiers": [{ "level": 1, "weight": 1000, "values": [[10, 16]] }], "lines": [{ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } } }] }
@@ -686,9 +686,9 @@ shape affix_tier: An affix's tier: the least item level that rolls it, its weigh
   field values: list of [min, max] — 1 to 4 ranges, min <= max, one rolled value each
   field step: f32 (> 0) = 1.0 — a rolled value lands on a range's least plus whole steps
   sample: { "level": 1, "weight": 1000, "values": [[10, 16]] }
-shape affix_weight: An affix's weight for bases carrying a tag.
-  field tag: tag — the base tag; the load checks it
-  field weight: f32 (>= 0) — its weight; 0 leaves the affix out of such bases
+shape affix_weight: An affix's weight for items weighed by a tag: their base carries it, or their roll does.
+  field tag: tag — the tag, a base's or a roll's `carried`; the load checks it
+  field weight: f32 (>= 0) — its weight; 0 leaves the affix out of such items
   sample: { "tag": "item.wand", "weight": 1000 }
 shape alignment_contributor: `alignment`: interest along the mean velocity of the neighbours passing `with` within `radius`, its strength that mean's length over the holder's speed, at most 1.
   field with: tag filter = null — the neighbours it aligns with; every one without it
@@ -1682,6 +1682,7 @@ shape roll_item_action: Items rolled by the build's item roll (redo 8.7's second
   field tags: tag filter = null — a filter a drawn base's tags pass; every base when left out
   field rarity: text = null — the `rarities` entry each item is of; drawn by weight, the finder's `rarity` stat scaling all but a plain one, when left out; the load checks it
   field level: u32 (>= 1, <= 100) = null — the item level; the subject's `level`, else 1, when left out
+  field carried: list of tag = null — tags each item's affixes weigh by beside its base's own, a donor's traits or a place's mark; the item saves none; none when left out; the load checks each
   field rolls: u32 (>= 1, <= 64) = 1 — how many items it rolls, each its own roll
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out

@@ -566,3 +566,348 @@ fn an_edited_table_changes_no_saved_item() {
         "today's ranges miss its values, which the restore kept"
     );
 }
+
+// Sexton's step 8: tags a roll carries beside its base's (SX4), and the
+// public pool (EV-99).
+
+/// §9.2's pool World with two affixes only `monster` weighs, `frenzied` 600
+/// in two tiers and `frost_laced` 400 in one, and `brass_arm`, a base with
+/// no tag of its own.
+fn carrying_world() -> World {
+    let mut world = pool_world();
+    let data = world.resource_mut::<DataRegistry>();
+    let arm = json!({ "name": "Brass Arm", "icon": "arm", "slot": "graft_arm" });
+    data.insert(
+        "brass_arm",
+        serde_json::from_value::<ItemBase>(arm).unwrap(),
+    );
+    let pct =
+        json!([{ "stat": "use_speed", "modifier": { "pct": { "value": 0, "times": 0.01 } } }]);
+    for (id, value) in [
+        (
+            "frenzied",
+            json!({ "kind": "prefix", "group": "monster_speed", "weights": [{ "tag": "monster", "weight": 600 }],
+                "tiers": [{ "level": 1, "weight": 1000, "values": [[20, 30]] }, { "level": 45, "weight": 600, "values": [[31, 40]] }],
+                "lines": pct }),
+        ),
+        (
+            "frost_laced",
+            json!({ "kind": "suffix", "group": "monster_cold", "weights": [{ "tag": "monster", "weight": 400 }],
+                "tiers": [{ "level": 1, "weight": 1000, "values": [[20, 30]] }], "lines": pct }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<Affix>(value).unwrap());
+    }
+    world
+}
+
+/// The band's one unique, from level 30.
+fn insert_cinderwake(world: &mut World) {
+    let band = json!({ "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]] });
+    world.resource_mut::<DataRegistry>().insert(
+        "cinderwake_band",
+        serde_json::from_value::<Unique>(band).unwrap(),
+    );
+}
+
+/// `affix`'s weight in `roll`'s pool, its tiers' summed.
+fn pool_weight(world: &World, roll: &ItemRoll, affix: &str) -> f64 {
+    affix_pool(world, roll)
+        .unwrap()
+        .iter()
+        .filter(|entry| entry.affix == affix)
+        .map(|entry| entry.weight)
+        .sum()
+}
+
+#[test]
+fn a_roll_with_carried_tags_draws_only_what_they_weigh() {
+    let world = carrying_world();
+    let arm = ItemRoll::new(42)
+        .with_base("brass_arm")
+        .with_rarity("magic");
+    let monster = arm.clone().with_carried(["monster"]);
+    let sleepless = arm.clone().with_carried(["sleepless"]);
+    let mut seen = BTreeSet::new();
+    for seed in 0..200 {
+        // The arm has no tag, so nothing weighs on it; nor on a tag no
+        // affix names.
+        assert!(seeded(&world, &arm, seed).affixes().is_empty());
+        assert!(seeded(&world, &sleepless, seed).affixes().is_empty());
+        let item = seeded(&world, &monster, seed);
+        assert!((1..=2).contains(&item.affixes().len()), "{seed}: {item:?}");
+        check_item(&world, "item", &item).unwrap();
+        seen.extend(item.affixes().iter().map(|affix| affix.id().to_owned()));
+    }
+    let want = ["frenzied", "frost_laced"].map(str::to_owned);
+    assert_eq!(seen, BTreeSet::from(want));
+    // roll_item reads them too, and the item saves none of them.
+    let mut world = world;
+    let item = roll_item(&mut world, &monster).unwrap();
+    assert!(!item.affixes().is_empty());
+    let saved = serde_json::to_string(&item).unwrap();
+    assert!(!saved.contains("monster"), "{saved}");
+}
+
+#[test]
+fn carried_tags_leave_the_base_rarity_and_unique_draws_alone() {
+    let mut world = carrying_world();
+    insert_cinderwake(&mut world);
+    // Uniques common enough to meet in a few hundred seeds.
+    let often = json!({ "weight": 500, "unique": true, "fallback": "rare" });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("unique", serde_json::from_value::<Rarity>(often).unwrap());
+    let any = ItemRoll::new(42);
+    let monster = any.clone().with_carried(["monster"]);
+    let (mut uniques, mut moved, mut longer) = (0, 0, 0);
+    for seed in 0..600 {
+        let plain = seeded(&world, &any, seed);
+        let carried = seeded(&world, &monster, seed);
+        assert_eq!(
+            (plain.base(), plain.rarity(), plain.unique()),
+            (carried.base(), carried.rarity(), carried.unique()),
+            "seed {seed}"
+        );
+        assert_eq!(
+            (plain.level(), plain.seed(), plain.name_words().count()),
+            (
+                carried.level(),
+                carried.seed(),
+                carried.name_words().count()
+            ),
+            "seed {seed}: a rare's words may differ, never how many"
+        );
+        let (had, has) = (plain.affixes().len(), carried.affixes().len());
+        match plain.rarity() {
+            "normal" | "unique" => assert_eq!(plain, carried, "seed {seed}"),
+            // One prefix and one suffix weigh on either base as it is, so
+            // the count drawn is the count held.
+            "magic" => assert_eq!(had, has, "seed {seed}"),
+            // A rare's count may run its pool out, which the carried tags
+            // widen.
+            _ => assert!(had <= has, "seed {seed}: {had} against {has}"),
+        }
+        uniques += usize::from(plain.unique().is_some());
+        moved += usize::from(plain.affixes() != carried.affixes());
+        longer += usize::from(had < has);
+    }
+    assert!(
+        uniques > 0 && moved > 0 && longer > 0,
+        "{uniques} {moved} {longer}"
+    );
+    // A base's filter reads the base's own tags, whatever the roll carries.
+    let data = world.resource::<DataRegistry>();
+    let monsters = any.with_tags(TagFilter::new().all(["monster"]));
+    assert!(rolled(data, &monsters, 3, 1.0).is_none());
+    assert!(rolled(data, &monsters.with_carried(["monster"]), 3, 1.0).is_none());
+    // The World's stream moves by the roll's two draws.
+    world.insert_resource(KitRng::seeded(99));
+    roll_item(&mut world, &monster).unwrap();
+    assert_eq!(world.resource::<KitRng>().draws(), 2);
+}
+
+#[test]
+fn a_carried_tag_reads_as_the_bases_own_and_the_first_weight_wins() {
+    let mut world = carrying_world();
+    let data = world.resource_mut::<DataRegistry>();
+    for (id, tags) in [
+        ("iron_axe", json!(["item", "item.weapon"])),
+        ("bare_wand", json!([])),
+    ] {
+        let base = json!({ "name": "Base", "icon": "base", "tags": tags,
+            "weapon": { "damage": { "elemental.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 } });
+        data.insert(id, serde_json::from_value::<ItemBase>(base).unwrap());
+    }
+    let rare = |base: &str| ItemRoll::new(42).with_base(base).with_rarity("rare");
+    let near = |roll: &ItemRoll, affix: &str, want: f64| {
+        let weight = pool_weight(&world, roll, affix);
+        assert!(
+            (weight - want).abs() < 1e-9,
+            "{affix}: {weight}, not {want}"
+        );
+    };
+    // `searing` names wands, 1000, before rings, 500: a band that carries a
+    // wand's tag weighs as a wand.
+    near(&rare("iron_band"), "searing", 500.0);
+    near(
+        &rare("iron_band").with_carried(["item.wand"]),
+        "searing",
+        1000.0,
+    );
+    // A name carries its dotted ancestors, and no descendant.
+    let ash = rare("iron_band").with_carried(["item.wand.ash"]);
+    near(&ash, "searing", 1000.0);
+    near(&rare("iron_band").with_carried(["item"]), "searing", 500.0);
+    // `honed` names wands at 0 before weapons at 1000: an axe takes it
+    // until it carries a wand's tag.
+    near(&rare("iron_axe"), "honed", 1000.0);
+    near(&rare("iron_axe").with_carried(["item.wand"]), "honed", 0.0);
+    // A later list replaces the first, as the other builders do.
+    let last = rare("iron_band")
+        .with_carried(["item.wand"])
+        .with_carried(["monster"]);
+    near(&last, "searing", 500.0);
+    // A base that carries a wand's tags rolls what the wand does, seed by
+    // seed, but for its base.
+    let as_wand =
+        rare("bare_wand").with_carried(["item", "item.weapon", "item.wand", "item.one_hand"]);
+    for seed in 0..50 {
+        let (bare, wand) = (
+            seeded(&world, &as_wand, seed),
+            seeded(&world, &rare_wand(), seed),
+        );
+        assert_eq!(bare.affixes(), wand.affixes(), "seed {seed}");
+        assert!(bare.name_words().eq(wand.name_words()), "seed {seed}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "ItemRoll::with_carried: `Monster` is not a tag name")]
+fn a_carried_name_that_is_no_tag_panics() {
+    let _ = ItemRoll::new(1).with_carried(["Monster"]);
+}
+
+#[test]
+fn affix_pool_lists_each_eligible_tier_with_its_chance() {
+    let world = carrying_world();
+    let pool = affix_pool(&world, &rare_wand()).unwrap();
+    // §2.4's table over its 4,400, by affix ID then tier.
+    let listed: Vec<(&str, u32)> = pool
+        .iter()
+        .map(|entry| (entry.affix.as_str(), entry.tier))
+        .collect();
+    let want = [
+        ("keen", 1),
+        ("keen", 2),
+        ("quickened", 1),
+        ("quickened", 2),
+        ("searing", 1),
+        ("searing", 2),
+        ("spellwoven", 1),
+        ("spellwoven", 2),
+        ("warded_fire", 1),
+        ("warded_fire", 2),
+        ("warded_fire", 3),
+    ];
+    assert_eq!(listed, want);
+    assert!((pool[0].weight - 375.0).abs() < 1e-9, "{:?}", pool[0]);
+    for entry in &pool {
+        assert!(
+            (entry.chance - entry.weight / 4400.0).abs() < 1e-12,
+            "{entry:?}"
+        );
+    }
+    let sum = |pool: &[AffixChance]| pool.iter().map(|entry| entry.chance).sum::<f64>();
+    assert!((sum(&pool) - 1.0).abs() < 1e-12, "{}", sum(&pool));
+    // The carried tags' affixes join it, and every share falls to match.
+    let carried = affix_pool(&world, &rare_wand().with_carried(["monster"])).unwrap();
+    assert_eq!(carried.len(), want.len() + 2);
+    assert_eq!(
+        (carried[0].affix.as_str(), carried[0].tier),
+        ("frenzied", 1)
+    );
+    assert!((carried[0].chance - 600.0 / 5400.0).abs() < 1e-12);
+    assert!((sum(&carried) - 1.0).abs() < 1e-12);
+    // It is the pool the first affix is drawn from: each entry is drawn,
+    // and nothing outside it.
+    let roll = rare_wand().with_carried(["monster"]);
+    let mut left: BTreeSet<(String, u32)> = carried
+        .iter()
+        .map(|entry| (entry.affix.clone(), entry.tier))
+        .collect();
+    let all = left.clone();
+    for seed in 0..2_000 {
+        let item = seeded(&world, &roll, seed);
+        let first = (item.affixes()[0].id().to_owned(), item.affixes()[0].tier());
+        assert!(all.contains(&first), "seed {seed}: {first:?}");
+        left.remove(&first);
+    }
+    assert!(left.is_empty(), "never drawn first: {left:?}");
+}
+
+#[test]
+fn affix_pool_needs_a_base_and_a_rarity_the_data_holds() {
+    let mut world = carrying_world();
+    // A rarity whose ID is no rarity name never rolls.
+    let odd = json!({ "weight": 1, "counts": [[1, 1]], "prefixes": 1 });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("Odd", serde_json::from_value::<Rarity>(odd).unwrap());
+    let wand = || ItemRoll::new(42).with_base("ashwood_wand");
+    for (roll, why) in [
+        (ItemRoll::new(42), "neither named"),
+        (wand(), "no rarity named"),
+        (ItemRoll::new(42).with_rarity("rare"), "no base named"),
+        (
+            ItemRoll::new(42).with_base("crown").with_rarity("rare"),
+            "no such base",
+        ),
+        (wand().with_rarity("mythic"), "no such rarity"),
+        (wand().with_rarity("Odd"), "a rarity that never rolls"),
+    ] {
+        assert_eq!(affix_pool(&world, &roll), None, "{why}");
+    }
+    assert_eq!(affix_pool(&World::new(), &rare_wand()), None, "no data");
+    // A plain rarity holds no affix, whatever room it leaves for one, and
+    // nothing weighs on the bare arm: each rolls an item, from an empty
+    // pool.
+    let roomy = json!({ "weight": 1, "counts": [[0, 1]], "prefixes": 3 });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("roomy", serde_json::from_value::<Rarity>(roomy).unwrap());
+    for roll in [
+        wand().with_rarity("normal"),
+        wand().with_rarity("roomy"),
+        ItemRoll::new(42).with_base("brass_arm").with_rarity("rare"),
+    ] {
+        assert_eq!(affix_pool(&world, &roll), Some(Vec::new()), "{roll:?}");
+        assert!(roll_item(&mut world, &roll).unwrap().affixes().is_empty());
+    }
+    // A named base's drop level and weight go unread, as the roll reads it.
+    let late = json!({ "name": "Late", "icon": "late", "tags": ["item.wand"], "drop_level": 90 });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("late", serde_json::from_value::<ItemBase>(late).unwrap());
+    let roll = ItemRoll::new(1).with_base("late").with_rarity("rare");
+    assert!(!affix_pool(&world, &roll).unwrap().is_empty());
+}
+
+#[test]
+fn affix_pool_follows_a_unique_rarity_to_its_fallback() {
+    let mut world = carrying_world();
+    insert_cinderwake(&mut world);
+    let band = |level: u32, rarity: &str| {
+        ItemRoll::new(level)
+            .with_base("iron_band")
+            .with_rarity(rarity)
+    };
+    // Below the band's unique the roll is its fallback's, a rare's; at it,
+    // the unique is drawn and no affix is.
+    let below = affix_pool(&world, &band(29, "unique")).unwrap();
+    assert!(!below.is_empty());
+    assert_eq!(Some(below), affix_pool(&world, &band(29, "rare")));
+    assert_eq!(affix_pool(&world, &band(30, "unique")), Some(Vec::new()));
+    assert!(seeded(&world, &band(29, "unique"), 7).unique().is_none());
+    assert!(seeded(&world, &band(30, "unique"), 7).unique().is_some());
+    // A unique of weight 0 is never drawn, so the wand falls back.
+    let spire = json!({ "base": "ashwood_wand", "name": "Ashen Spire", "level": 1, "weight": 0 });
+    world.resource_mut::<DataRegistry>().insert(
+        "ashen_spire",
+        serde_json::from_value::<Unique>(spire).unwrap(),
+    );
+    let wand = ItemRoll::new(42)
+        .with_base("ashwood_wand")
+        .with_rarity("unique");
+    assert_eq!(affix_pool(&world, &wand), affix_pool(&world, &rare_wand()));
+    // A fallback the data lacks, or itself unique, rolls nothing.
+    for (id, fallback) in [("lost", "mythic"), ("circular", "unique")] {
+        let rarity = json!({ "weight": 1, "unique": true, "fallback": fallback });
+        world
+            .resource_mut::<DataRegistry>()
+            .insert(id, serde_json::from_value::<Rarity>(rarity).unwrap());
+        let roll = wand.clone().with_rarity(id);
+        assert_eq!(affix_pool(&world, &roll), None, "{id}");
+        assert_eq!(roll_item(&mut world, &roll), None, "{id}");
+    }
+}

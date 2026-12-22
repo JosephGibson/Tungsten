@@ -387,6 +387,112 @@ fn roll_item_refuses_a_world_cue_a_bad_level_and_no_plugin() {
     assert_eq!(serde_json::from_value::<CueAction>(full).unwrap(), action);
 }
 
+/// The item rig with `arm`, a base with no tag of its own, and `frenzied`,
+/// an affix only `monster` weighs, under a rarity of one prefix.
+fn arm_rig() -> (World, Schedule) {
+    let (mut world, mut schedule) = item_rig();
+    crate::TagsPlugin::new()
+        .with_tags(["monster", "team.enemy"])
+        .build(&mut schedule, &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    let arm = json!({ "name": "Arm", "icon": "arm", "ground": "puff" });
+    let magic = json!({ "weight": 0, "counts": [[1, 1]], "prefixes": 1 });
+    let frenzied = json!({ "kind": "prefix", "group": "speed", "weights": [{ "tag": "monster", "weight": 1 }],
+        "tiers": [{ "level": 1, "weight": 1, "values": [[20, 30]] }],
+        "lines": [{ "stat": "move_speed", "modifier": { "pct": { "value": 0, "times": 0.01 } } }] });
+    data.insert(
+        "arm",
+        serde_json::from_value::<crate::ItemBase>(arm).unwrap(),
+    );
+    data.insert(
+        "magic",
+        serde_json::from_value::<crate::build::Rarity>(magic).unwrap(),
+    );
+    data.insert(
+        "frenzied",
+        serde_json::from_value::<crate::Affix>(frenzied).unwrap(),
+    );
+    (world, schedule)
+}
+
+#[test]
+fn a_roll_item_action_carries_its_tags_into_the_roll() {
+    use crate::{GroundItem, Health, damage};
+    let (mut world, mut schedule) = arm_rig();
+    let action = CueAction::roll_item(3)
+        .with_item_base("arm")
+        .with_item_rarity("magic");
+    // One donor's arms carry its tag, the other's nothing.
+    let mut affixes = |action: CueAction| -> Vec<Vec<String>> {
+        let donor = world.spawn_with((
+            Health::new(1.0),
+            Transform::from_position(Vec2::ZERO),
+            Cues::new().on("killed", [action]),
+        ));
+        damage(&mut world, donor, 1.0);
+        running::step(&mut world, &mut schedule);
+        let laid: Vec<Vec<String>> = world
+            .query::<&GroundItem>()
+            .filter(|ground| ground.refused() == Some(donor))
+            .map(|ground| {
+                let affixes = ground.item().affixes();
+                affixes.iter().map(|affix| affix.id().to_owned()).collect()
+            })
+            .collect();
+        assert_eq!(laid.len(), 3);
+        laid
+    };
+    let none: Vec<Vec<String>> = vec![Vec::new(); 3];
+    assert_eq!(affixes(action.clone()), none);
+    let monster = action.with_item_carried(["monster"]);
+    assert_eq!(
+        affixes(monster.clone()),
+        vec![vec!["frenzied".to_owned()]; 3]
+    );
+    // Its data form, and the form it writes back: each name once, sorted.
+    let form = json!({ "roll_item": { "base": "arm", "rarity": "magic", "carried": ["monster"], "rolls": 3 } });
+    assert_eq!(serde_json::to_value(&monster).unwrap(), form);
+    assert_eq!(serde_json::from_value::<CueAction>(form).unwrap(), monster);
+    let twice = json!({ "roll_item": { "carried": ["team.enemy", "monster", "monster"] } });
+    let back = serde_json::from_value::<CueAction>(twice).unwrap();
+    assert_eq!(
+        serde_json::to_value(&back).unwrap(),
+        json!({ "roll_item": { "carried": ["monster", "team.enemy"], "rolls": 1 } })
+    );
+}
+
+#[test]
+fn a_roll_item_actions_carried_tags_are_declared() {
+    let (world, _) = arm_rig();
+    let killed = |action: Value| json!({ "killed": [{ "shake": 0.2 }, { "roll_item": action }] });
+    // Each name, or a dotted ancestor of one declared.
+    for good in [
+        json!({}),
+        json!({ "carried": [] }),
+        json!({ "carried": ["monster", "team"] }),
+    ] {
+        assert_eq!(check(&world, &killed(good.clone())), Ok(()), "{good}");
+    }
+    let error = check(
+        &world,
+        &killed(json!({ "carried": ["monster", "sleepless"] })),
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("sleepless") && error.contains("killed.1.roll_item.carried.1"),
+        "{error}"
+    );
+    // A name that is no tag name fails the parse, naming its field.
+    let error =
+        serde_json::from_value::<CueAction>(json!({ "roll_item": { "carried": ["Monster"] } }))
+            .unwrap_err()
+            .to_string();
+    assert!(
+        error.contains("carried: `Monster` is not a tag name"),
+        "{error}"
+    );
+}
+
 /// A game event with an other entity: `.0` snubbed by `.1`.
 struct Snubbed(Entity, Entity);
 

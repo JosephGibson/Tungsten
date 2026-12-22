@@ -352,7 +352,7 @@ impl Cues {
 /// | flash | `{ "flash": {} }`, the subject's [`HitFlash`](crate::HitFlash) |
 /// | label | `{ "label": { "font": "sans" } }`, the event's amount as a [`LabelStyle`] label; on `damaged_part` and `immune_part`, `{ "label": {} }` floats it in its type's style, `merge`, `ticks` and `crit` grouping a target's numbers, `text` floating words in its place and `offset` moving it ([`type_label`](CueAction::type_label)) |
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
-/// | roll_item | `{ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } }`, each of `rolls` items (1 to 64) rolled by [`roll_item`](crate::build::roll_item) at `level` (1 to 100), else the subject's [`Level`](crate::Level), else 1, of `base` and `rarity` when given, the event's other its finder, and laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue |
+/// | roll_item | `{ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } }`, each of `rolls` items (1 to 64) rolled by [`roll_item`](crate::build::roll_item) at `level` (1 to 100), else the subject's [`Level`](crate::Level), else 1, of `base` and `rarity` when given, its affixes weighed by the tags of `carried` beside its base's, the event's other its finder, and laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
 /// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
 /// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), made ready with every charge (`refill`), or its magazine reloaded at its next tick (`reload`, [`Abilities::reload`]) |
@@ -1376,6 +1376,7 @@ impl CueAction {
             tags: TagFilter::new(),
             rarity: None,
             level: None,
+            carried: Tags::EMPTY,
             rolls,
             place: ActionPlace::default(),
         })))
@@ -1433,6 +1434,22 @@ impl CueAction {
             "CueAction::with_item_level: 1 to {MAX_LEVEL} (got {level})"
         );
         self.roll_item_mut("with_item_level").level = Some(level);
+        self
+    }
+
+    /// The `roll_item` action, its items carrying `tags` beside their
+    /// bases' own in the affix weights
+    /// ([`ItemRoll::with_carried`](crate::build::ItemRoll::with_carried)).
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`, or a name is not a tag name.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_carried(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let names: Vec<String> = tags.into_iter().map(Into::into).collect();
+        self.roll_item_mut("with_item_carried").carried = Tags::try_from(names)
+            .unwrap_or_else(|error| panic!("CueAction::with_item_carried: {error}"));
         self
     }
 
@@ -2629,8 +2646,9 @@ impl<'de> Deserialize<'de> for RollActionDef {
 const MAX_ITEM_ROLLS: u32 = 64;
 
 /// A `roll_item` action (redo 8.7's second plan, §2.4): its base, the
-/// filter a drawn base's tags pass, its rarity and level when given, how
-/// many items it rolls and where they lie.
+/// filter a drawn base's tags pass, its rarity and level when given, the
+/// tags its items carry in the affix weights, how many it rolls and where
+/// they lie.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RollItemObject", into = "RollItemObject")]
 pub(crate) struct RollItemDef {
@@ -2638,6 +2656,7 @@ pub(crate) struct RollItemDef {
     tags: TagFilter,
     rarity: Option<String>,
     level: Option<u32>,
+    carried: Tags,
     rolls: u32,
     place: ActionPlace,
 }
@@ -2654,6 +2673,8 @@ struct RollItemObject {
     rarity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    carried: Vec<String>,
     #[serde(default = "one_roll")]
     rolls: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2693,11 +2714,14 @@ impl TryFrom<RollItemObject> for RollItemDef {
                 "rarity: `{rarity}` is not a rarity name (`[a-z][a-z0-9_]*`)"
             ));
         }
+        let carried =
+            Tags::try_from(object.carried).map_err(|error| format!("carried: {error}"))?;
         Ok(Self {
             base: object.base,
             tags: object.tags,
             rarity: object.rarity,
             level: object.level,
+            carried,
             rolls: object.rolls,
             place: ActionPlace::from_fields(object.at, object.offset),
         })
@@ -2712,6 +2736,7 @@ impl From<RollItemDef> for RollItemObject {
             tags: def.tags,
             rarity: def.rarity,
             level: def.level,
+            carried: def.carried.into(),
             rolls: def.rolls,
             at,
             offset,
@@ -2722,9 +2747,13 @@ impl From<RollItemDef> for RollItemObject {
 impl RollItemDef {
     /// The load's check: the World rolls items, with
     /// [`ItemGenPlugin`](crate::build::ItemGenPlugin)'s kind, its filter's
-    /// tags are declared, and its base and rarity are known.
+    /// tags and its carried ones are declared, and its base and rarity are
+    /// known.
     fn check(&self, world: &World, at: &str) -> Result<(), MissingAsset> {
         self.tags.check(world, &format!("{at}.tags"))?;
+        for (i, tag) in self.carried.iter().enumerate() {
+            check_declared(world, &format!("{at}.carried.{i}"), tag)?;
+        }
         let Some(data) = world.get_resource::<DataRegistry>() else {
             return Ok(());
         };
@@ -2750,7 +2779,9 @@ impl RollItemDef {
         let level = self
             .level
             .unwrap_or_else(|| world.get::<Level>(subject).map_or(1, Level::level));
-        let mut roll = ItemRoll::new(level).with_tags(self.tags.clone());
+        let mut roll = ItemRoll::new(level)
+            .with_tags(self.tags.clone())
+            .with_carried(self.carried.iter());
         if let Some(base) = &self.base {
             roll = roll.with_base(base.as_str());
         }
@@ -7835,6 +7866,14 @@ fn describe_cues(world: &mut World) {
                     max: Some(MAX_LEVEL),
                 },
                 "the item level; the subject's `level`, else 1, when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "carried",
+                FieldType::List(Box::new(FieldType::Tag)),
+                "tags each item's affixes weigh by beside its base's own, a donor's traits or a place's mark; the item saves none; none when left out; the load checks each",
             )
             .default("null"),
         )

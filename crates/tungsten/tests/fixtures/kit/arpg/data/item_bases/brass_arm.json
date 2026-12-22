@@ -1,0 +1,12 @@
+{
+  "name": "Brass Arm",
+  "icon": "cinder_icon",
+  "slot": "graft_arm",
+  "price": 60,
+  "weight": 0,
+  "ground": "wand_drop",
+  "grant": ["body.metal"],
+  "implicit": [
+    { "stat": "damage", "modifier": { "add": 3 } }
+  ]
+}

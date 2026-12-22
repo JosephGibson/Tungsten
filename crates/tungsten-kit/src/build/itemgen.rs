@@ -12,7 +12,7 @@ use crate::build::rarities::{Rarity, register_rarities};
 use crate::build::uniques::{Unique, register_uniques};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::{Stats, valid_stat};
-use crate::foundation::tags::{TagFilter, covers};
+use crate::foundation::tags::{TagFilter, Tags, covers};
 use crate::items::affix::{Affix, AffixKind, AffixWeight, MAX_LEVEL};
 use crate::items::base::ItemBase;
 use crate::items::inventory::take_uid;
@@ -64,8 +64,9 @@ impl Plugin for ItemGenPlugin {
 }
 
 /// What [`roll_item`] rolls: the item level (1 to 100, clamped), and
-/// optionally the base, a filter its drawn base's tags pass, the rarity
-/// and the finder whose `rarity` stat scales the rarities.
+/// optionally the base, a filter its drawn base's tags pass, the rarity,
+/// the finder whose `rarity` stat scales the rarities, and the tags its
+/// affixes weigh by beside its base's own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemRoll {
     level: u32,
@@ -73,11 +74,12 @@ pub struct ItemRoll {
     tags: TagFilter,
     rarity: Option<String>,
     finder: Option<Entity>,
+    carried: Tags,
 }
 
 impl ItemRoll {
     /// A roll at item level `level`, clamped to 1 to 100: any base, rarity
-    /// drawn, no finder.
+    /// drawn, no finder, nothing carried.
     #[must_use]
     pub fn new(level: u32) -> Self {
         Self {
@@ -86,6 +88,7 @@ impl ItemRoll {
             tags: TagFilter::new(),
             rarity: None,
             finder: None,
+            carried: Tags::EMPTY,
         }
     }
 
@@ -120,10 +123,36 @@ impl ItemRoll {
         self
     }
 
+    /// Carrying `tags` beside its base's own, a donor's traits or a place's
+    /// mark, which its affixes weigh by as they do the base's: exactly or by
+    /// a dotted ancestor, an affix's first `weights` entry that either
+    /// carries winning. Nothing else reads them: the bases' filter, the
+    /// rarity, a unique and the affix count roll as without them, and a
+    /// rare's words, drawn after its affixes, may differ. The item doesn't
+    /// save them; what it drew is its record.
+    ///
+    /// # Panics
+    ///
+    /// When a name is not a tag name.
+    #[must_use]
+    #[track_caller]
+    pub fn with_carried(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let names: Vec<String> = tags.into_iter().map(Into::into).collect();
+        self.carried =
+            Tags::try_from(names).unwrap_or_else(|error| panic!("ItemRoll::with_carried: {error}"));
+        self
+    }
+
     /// The item level.
     #[must_use]
     pub fn level(&self) -> u32 {
         self.level
+    }
+
+    /// Whether an item of `base` weighs its affixes by `tag`: the base
+    /// carries it, or the roll does.
+    fn carries(&self, base: &ItemBase, tag: &str) -> bool {
+        carries(base, tag) || self.carried.has(tag)
     }
 }
 
@@ -145,7 +174,8 @@ impl ItemRoll {
 /// 3. the affix count, by weight from the rarity's counts;
 /// 4. the affixes, one at a time until the count or until none is
 ///    eligible, each eligible tier weighed as its affix's weight for the
-///    base times its share of the affix's eligible tiers' weight, one draw
+///    base's tags and the roll's [carried](ItemRoll::with_carried) ones
+///    times its share of the affix's eligible tiers' weight, one draw
 ///    picking one, then one draw a value;
 /// 5. a word from each of the rarity's word lists.
 ///
@@ -163,6 +193,102 @@ pub fn roll_item(world: &mut World, roll: &ItemRoll) -> Option<Item> {
     let mut item = rolled(world.get_resource::<DataRegistry>()?, roll, seed, factor)?;
     take_uid(world, &mut item);
     Some(item)
+}
+
+/// An affix tier in [`affix_pool`]'s pool, and its chance to be the one
+/// drawn.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct AffixChance {
+    /// Its `affixes` ID.
+    pub affix: String,
+    /// Its tier, from 1.
+    pub tier: u32,
+    /// Its weight: its affix's weight for the tags the item weighs by, times
+    /// the tier's share of the affix's eligible tiers' weight.
+    pub weight: f64,
+    /// Its weight over the pool's whole weight: the pool's chances sum to 1.
+    pub chance: f64,
+}
+
+/// The pool the first affix of `roll`'s item is drawn from, in the draw's
+/// order, by affix ID then tier: each eligible tier with its weight and
+/// chance, for a tooltip or a test, by the rules [`roll_item`] draws by.
+///
+/// `None` unless the roll names a base and a rarity and such a roll gives
+/// an item. The pool is empty where that item holds no affix: under a
+/// plain rarity, when nothing weighs on its tags, and under a unique rarity
+/// whose base has a unique to draw at the roll's level; with none, the pool
+/// is the `fallback`'s, as the roll's is. Each affix drawn takes its group
+/// and a prefix's or a suffix's room, so a later one's pool is smaller.
+///
+/// # Examples
+///
+/// ```
+/// use serde_json::json;
+/// use tungsten_core::{DataRegistry, Plugin, Schedule, World};
+/// use tungsten_kit::build::{BuildPlugins, ItemRoll, Rarity, affix_pool};
+/// use tungsten_kit::{Affix, ItemBase, KitPlugins};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// KitPlugins::set().build(&mut schedule, &mut world);
+/// BuildPlugins::set().build(&mut schedule, &mut world);
+/// let data = world.resource_mut::<DataRegistry>();
+/// let arm: ItemBase = serde_json::from_value(json!({ "name": "Arm", "icon": "arm" })).unwrap();
+/// data.insert("arm", arm);
+/// let magic = json!({ "weight": 1, "counts": [[1, 1]], "prefixes": 1 });
+/// data.insert("magic", serde_json::from_value::<Rarity>(magic).unwrap());
+/// for (id, weight) in [("sour", 1), ("stout", 3)] {
+///     let affix: Affix = serde_json::from_value(json!({
+///         "kind": "prefix", "group": id, "weights": [{ "tag": "trait", "weight": weight }],
+///         "tiers": [{ "level": 1, "weight": 1, "values": [[1, 5]] }],
+///         "lines": [{ "stat": "max_health", "modifier": { "add": { "value": 0 } } }]
+///     }))
+///     .unwrap();
+///     data.insert(id, affix);
+/// }
+/// let roll = ItemRoll::new(1).with_base("arm").with_rarity("magic");
+/// assert_eq!(affix_pool(&world, &roll).unwrap(), [], "the arm has no tag");
+/// let pool = affix_pool(&world, &roll.with_carried(["trait.hardy"])).unwrap();
+/// let chances: Vec<(&str, f64)> = pool.iter().map(|entry| (&*entry.affix, entry.chance)).collect();
+/// assert_eq!(chances, [("sour", 0.25), ("stout", 0.75)]);
+/// ```
+#[must_use]
+pub fn affix_pool(world: &World, roll: &ItemRoll) -> Option<Vec<AffixChance>> {
+    let data = world.get_resource::<DataRegistry>()?;
+    let base_id = roll.base.as_deref()?;
+    let base = data.get::<ItemBase>(base_id)?;
+    let id = roll.rarity.as_deref()?;
+    let named = data.get::<Rarity>(id)?;
+    if !valid_stat(id) {
+        return None;
+    }
+    // Whether the roll's draw would give a unique, not which.
+    let mut rng = KitRng::default();
+    if named.is_unique() && pick(&mut rng, uniques_at(data, base_id, roll.level)).is_some() {
+        return Some(Vec::new());
+    }
+    let (_, rarity) = affixed(data, id, named)?;
+    // A plain rarity draws no affix, whatever room its caps leave.
+    if rarity.is_plain() {
+        return Some(Vec::new());
+    }
+    let pool = pool_by(
+        data,
+        &|tag: &str| roll.carries(base, tag),
+        base.weapon().is_some(),
+        roll.level,
+        &Taken::new(rarity),
+    );
+    let total: f64 = pool.iter().map(|entry| entry.weight).sum();
+    let chances = pool.into_iter().map(|entry| AffixChance {
+        affix: entry.id.to_owned(),
+        tier: tier_number(entry.tier),
+        weight: entry.weight,
+        chance: entry.weight / total,
+    });
+    Some(chances.collect())
 }
 
 /// The finder's factor on a rarity's weight: its `rarity` stat, 1 without
@@ -192,7 +318,7 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
                 .map(|(id, base)| ((id, base), f64::from(base.weight()))),
         )?,
     };
-    let (mut rarity_id, mut rarity) = match &roll.rarity {
+    let (rarity_id, rarity) = match &roll.rarity {
         Some(id) => (id.as_str(), data.get::<Rarity>(id)?),
         None => pick(
             &mut rng,
@@ -207,12 +333,7 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
     // A unique rarity rolls one of the base's uniques; with none, its
     // fallback rolls on.
     if rarity.is_unique() {
-        let drawn = pick(
-            &mut rng,
-            data.entries::<Unique>()
-                .filter(|(_, unique)| unique.base() == base_id && unique.level() <= level)
-                .map(|(id, unique)| ((id, unique), f64::from(unique.weight()))),
-        );
+        let drawn = pick(&mut rng, uniques_at(data, base_id, level));
         if let Some((id, unique)) = drawn {
             let values: Vec<f32> = (0..unique.values().len())
                 .map(|i| unique.value_at(i, rng.unit()).unwrap_or_default())
@@ -225,12 +346,8 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
                     .with_unique(id, values),
             );
         }
-        rarity_id = rarity.fallback()?;
-        rarity = data.get::<Rarity>(rarity_id)?;
     }
-    if !valid_stat(rarity_id) || rarity.is_unique() {
-        return None;
-    }
+    let (rarity_id, rarity) = affixed(data, rarity_id, rarity)?;
     let mut item = Item::new(base_id)
         .with_level(level)
         .with_rarity(rarity_id)
@@ -246,7 +363,7 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
     let affixes = roll_affixes(
         &mut rng,
         data,
-        &|tag: &str| carries(base, tag),
+        &|tag: &str| roll.carries(base, tag),
         base.weapon().is_some(),
         level,
         Taken::new(rarity),
@@ -264,6 +381,35 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
         item = item.with_name(words);
     }
     Some(item)
+}
+
+/// The uniques a unique rarity draws from for `base` at `level`, in ID
+/// order, each by its weight.
+fn uniques_at<'a>(
+    data: &'a DataRegistry,
+    base: &'a str,
+    level: u32,
+) -> impl Iterator<Item = ((&'a str, &'a Unique), f64)> {
+    data.entries::<Unique>()
+        .filter(move |(_, unique)| unique.base() == base && unique.level() <= level)
+        .map(|(id, unique)| ((id, unique), f64::from(unique.weight())))
+}
+
+/// The rarity whose affixes a roll under `rarity`, of ID `id`, draws: its
+/// own, or a unique one's fallback, for a base with no unique to draw.
+/// `None` when the fallback is gone from the data, is itself unique, or has
+/// an ID that is not a rarity name.
+fn affixed<'a>(
+    data: &'a DataRegistry,
+    id: &'a str,
+    rarity: &'a Rarity,
+) -> Option<(&'a str, &'a Rarity)> {
+    if !rarity.is_unique() {
+        return Some((id, rarity));
+    }
+    let id = rarity.fallback()?;
+    let rarity = data.get::<Rarity>(id)?;
+    (valid_stat(id) && !rarity.is_unique()).then_some((id, rarity))
 }
 
 /// Each rarity a roll may draw, in ID order, with its weight times the
@@ -312,11 +458,15 @@ pub(crate) fn roll_affixes(
         let values: Vec<f32> = (0..tier.values().len())
             .map(|i| tier.value_at(i, rng.unit()).unwrap_or_default())
             .collect();
-        let number = u32::try_from(entry.tier + 1).expect("at most 16 tiers");
-        affixes.push(RolledAffix::new(entry.id, number, values));
+        affixes.push(RolledAffix::new(entry.id, tier_number(entry.tier), values));
         taken.take(entry.affix);
     }
     affixes
+}
+
+/// A tier's number, from 1, from its index in its affix's tiers.
+fn tier_number(index: usize) -> u32 {
+    u32::try_from(index + 1).expect("at most 16 tiers")
 }
 
 /// What a roll's affixes have taken: each kind's room left and the groups

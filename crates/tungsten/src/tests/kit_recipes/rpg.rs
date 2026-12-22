@@ -33,6 +33,8 @@
 //! pours, its ale drawn and `dining` on the drinker, and stops when the
 //! drinker walks off; the pilferer's theft is one `Witnessed` for each who
 //! saw it and one, told, for the gossip, each with the theft's world time.
+//! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
+//! be hardy, a monster's affix.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -1660,6 +1662,66 @@ fn a_hoarders_kill_lays_a_charm_at_its_level() {
         charms.push(serde_json::to_value(&item).unwrap());
     }
     assert_eq!(charms[0], charms[1], "one seed, one charm at each dt");
+}
+
+/// Sexton's step 8 (SX4): a bramble hoarder's charms carry its `monster`, so
+/// `hardy`, which weighs no charm, falls among them; the same action
+/// without `carried` never lays one.
+#[test]
+fn a_bramble_hoarders_charms_may_be_hardy() {
+    use crate::kit::{CueAction, Cues};
+
+    let plain = CueAction::roll_item(12)
+        .with_item_tags(TagFilter::new().all(["item.charm"]))
+        .with_item_rarity("magic");
+    let its_own = Cues::new().on("killed", [plain.clone().with_item_carried(["monster"])]);
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The affixes of the twelve charms a hoarder's kill lays, each
+        // affix once a charm that holds it.
+        let affixes_of = |harness: &mut Recipe, cues: Option<Cues>, x: f32| -> Vec<String> {
+            let hoarder = spawn(harness, "bramble_hoarder", [x, 48.0]);
+            match cues {
+                Some(cues) => {
+                    harness.world_mut().insert(hoarder, cues);
+                }
+                None => assert_eq!(harness.world().get::<Cues>(hoarder), Some(&its_own)),
+            }
+            harness.step(1);
+            assert_eq!(damage(harness.world_mut(), hoarder, 1.0), Hit::Killed);
+            harness.step(2);
+            let laid: Vec<Entity> = tagged(harness, "flask_drop")
+                .into_iter()
+                .filter(|&drop| point_of(harness, drop).distance(Vec2::new(x, 48.0)) < 1e-3)
+                .collect();
+            assert_eq!(laid.len(), 12, "dt {dt}");
+            let mut affixes: Vec<String> = laid
+                .iter()
+                .flat_map(|&drop| {
+                    let item = harness.world().get::<GroundItem>(drop).unwrap().item();
+                    assert_eq!((item.base(), item.rarity()), ("brass_charm", "magic"));
+                    item.affixes().iter().map(|affix| affix.id().to_owned())
+                })
+                .collect();
+            affixes.sort_unstable();
+            affixes
+        };
+        let carried = affixes_of(&mut harness, None, 80.0);
+        println!("dt {dt}: {carried:?}");
+        assert!(
+            carried.contains(&"hardy".to_owned()),
+            "dt {dt}: {carried:?}"
+        );
+        let bare = affixes_of(
+            &mut harness,
+            Some(Cues::new().on("killed", [plain.clone()])),
+            240.0,
+        );
+        assert!(
+            bare.len() >= 12 && bare.iter().all(|id| id == "fine" || id == "sturdy"),
+            "dt {dt}: {bare:?}"
+        );
+    }
 }
 
 /// Redo 8.7's second plan, Step 3 (§2.5): the Warden's Charm, `rpg`'s

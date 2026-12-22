@@ -257,7 +257,7 @@ fn describe_items(world: &mut World) {
                     .default("null"),
             )
             .field(
-                FieldDescription::new("weights", FieldType::List(Box::new(FieldType::Shape("affix_weight"))), "at most 16; 8.7's roll takes the first whose tag a base carries, none or 0 leaving it out")
+                FieldDescription::new("weights", FieldType::List(Box::new(FieldType::Shape("affix_weight"))), "at most 16; 8.7's roll takes the first whose tag its base or the roll carries, none or 0 leaving it out")
                     .default("[]"),
             )
             .field(FieldDescription::new("tiers", FieldType::List(Box::new(FieldType::Shape("affix_tier"))), "1 to 16, ascending by level; tier 1 the first"))
@@ -274,9 +274,9 @@ fn describe_items(world: &mut World) {
             )
             .sample(r#"{ "level": 1, "weight": 1000, "values": [[10, 16]] }"#)
             .roundtrip(round_trip::<AffixTier>),
-        ComponentDescription::new("affix_weight", "An affix's weight for bases carrying a tag.")
-            .field(FieldDescription::new("tag", FieldType::Tag, "the base tag; the load checks it"))
-            .field(FieldDescription::new("weight", FieldType::F32 { min: Bound::Inclusive(0.0), max: Bound::Open }, "its weight; 0 leaves the affix out of such bases"))
+        ComponentDescription::new("affix_weight", "An affix's weight for items weighed by a tag: their base carries it, or their roll does.")
+            .field(FieldDescription::new("tag", FieldType::Tag, "the tag, a base's or a roll's `carried`; the load checks it"))
+            .field(FieldDescription::new("weight", FieldType::F32 { min: Bound::Inclusive(0.0), max: Bound::Open }, "its weight; 0 leaves the affix out of such items"))
             .sample(r#"{ "tag": "item.wand", "weight": 1000 }"#)
             .roundtrip(round_trip::<AffixWeight>),
         ComponentDescription::new("item", "An item instance: its base, level, rarity, seed, rolled affixes or unique, name and count.")

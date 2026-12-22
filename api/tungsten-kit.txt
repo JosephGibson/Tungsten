@@ -67,6 +67,25 @@ impl core::marker::Unpin for tungsten_kit::build::PassiveRefusal
 impl core::marker::UnsafeUnpin for tungsten_kit::build::PassiveRefusal
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassiveRefusal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassiveRefusal
+#[non_exhaustive] pub struct tungsten_kit::build::AffixChance
+pub tungsten_kit::build::AffixChance::affix: alloc::string::String
+pub tungsten_kit::build::AffixChance::chance: f64
+pub tungsten_kit::build::AffixChance::tier: u32
+pub tungsten_kit::build::AffixChance::weight: f64
+impl core::clone::Clone for tungsten_kit::build::AffixChance
+pub fn tungsten_kit::build::AffixChance::clone(&self) -> tungsten_kit::build::AffixChance
+impl core::cmp::PartialEq for tungsten_kit::build::AffixChance
+pub fn tungsten_kit::build::AffixChance::eq(&self, &tungsten_kit::build::AffixChance) -> bool
+impl core::fmt::Debug for tungsten_kit::build::AffixChance
+pub fn tungsten_kit::build::AffixChance::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::AffixChance
+impl core::marker::Freeze for tungsten_kit::build::AffixChance
+impl core::marker::Send for tungsten_kit::build::AffixChance
+impl core::marker::Sync for tungsten_kit::build::AffixChance
+impl core::marker::Unpin for tungsten_kit::build::AffixChance
+impl core::marker::UnsafeUnpin for tungsten_kit::build::AffixChance
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::AffixChance
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::AffixChance
 #[non_exhaustive] pub struct tungsten_kit::build::AffixExplain
 pub tungsten_kit::build::AffixExplain::group: core::option::Option<alloc::string::String>
 pub tungsten_kit::build::AffixExplain::id: alloc::string::String
@@ -207,6 +226,7 @@ impl tungsten_kit::build::ItemRoll
 pub fn tungsten_kit::build::ItemRoll::level(&self) -> u32
 pub fn tungsten_kit::build::ItemRoll::new(u32) -> Self
 pub fn tungsten_kit::build::ItemRoll::with_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::build::ItemRoll::with_carried(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::build::ItemRoll::with_finder(self, tungsten_core::ecs::entity::Entity) -> Self
 pub fn tungsten_kit::build::ItemRoll::with_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::build::ItemRoll::with_tags(self, tungsten_kit::TagFilter) -> Self
@@ -571,6 +591,7 @@ pub const tungsten_kit::build::RARITIES: &str
 pub const tungsten_kit::build::SUPPORTS: &str
 pub const tungsten_kit::build::UNIQUES: &str
 pub fn tungsten_kit::build::add_handler(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::build::Hook, tungsten_kit::build::Handler)
+pub fn tungsten_kit::build::affix_pool(&tungsten_core::ecs::world::World, &tungsten_kit::build::ItemRoll) -> core::option::Option<alloc::vec::Vec<tungsten_kit::build::AffixChance>>
 pub fn tungsten_kit::build::allocatable(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
 pub fn tungsten_kit::build::explain_hit(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> core::option::Option<tungsten_kit::HitRecord>
@@ -1934,6 +1955,7 @@ pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
 pub fn tungsten_kit::CueAction::with_item_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_carried(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::CueAction::with_item_level(self, u32) -> Self
 pub fn tungsten_kit::CueAction::with_item_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::with_item_tags(self, tungsten_kit::TagFilter) -> Self
@@ -9346,6 +9368,7 @@ pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
 pub fn tungsten_kit::CueAction::with_item_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_carried(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::CueAction::with_item_level(self, u32) -> Self
 pub fn tungsten_kit::CueAction::with_item_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::with_item_tags(self, tungsten_kit::TagFilter) -> Self

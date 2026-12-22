@@ -255,6 +255,9 @@
     "hoarder": {
       "path": "prefabs/hoarder.json"
     },
+    "bramble_hoarder": {
+      "path": "prefabs/bramble_hoarder.json"
+    },
     "veteran": {
       "path": "prefabs/veteran.json"
     },

@@ -133,6 +133,9 @@
       },
       "iron_band": {
         "path": "data/item_bases/iron_band.json"
+      },
+      "brass_arm": {
+        "path": "data/item_bases/brass_arm.json"
       }
     },
     "patterns": {

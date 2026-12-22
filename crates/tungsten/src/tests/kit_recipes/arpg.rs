@@ -32,7 +32,8 @@
 //! fencer, whose hitbox is its icon's `blade` box mirrored by its facing,
 //! and whose `tip` point is its icon's; the duelist's points from a map;
 //! and a strider facing eight ways from five clips, the west side
-//! mirrored.
+//! mirrored. Sexton's step 8, items for a body: a brass arm, a graft with
+//! no tag of its own, rolled by its donor's.
 
 use std::collections::BTreeMap;
 
@@ -41,7 +42,7 @@ use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, Orientation};
 use tungsten_render::SpriteInstance;
 
 use super::{DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
-use crate::kit::build::{ItemRoll, roll_item};
+use crate::kit::build::{ItemRoll, affix_pool, roll_item};
 use crate::kit::{
     Affix, Damaged, DamagedPart, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng,
     Modifier, Read, Resist, Stats, TagSet, Tags, built, give_item, move_item,
@@ -367,6 +368,54 @@ fn a_rare_wand_at_42_meets_nine_twos_shares() {
             (share - want).abs() <= want * 0.1,
             "{id}: {share:.4} against {want:.4}"
         );
+    }
+}
+
+/// Sexton's step 8 (SX4): a brass arm has no tag of its own, so nothing
+/// weighs on it; a roll that carries its donor's `monster` draws the two
+/// affixes that weigh it and no other, at the pool's shares, `frenzied`'s
+/// 600 to `frost_laced`'s 400.
+#[test]
+fn a_brass_arm_rolls_what_its_donor_carried() {
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world_mut();
+    let bare = ItemRoll::new(42)
+        .with_base("brass_arm")
+        .with_rarity("magic");
+    let carried = bare.clone().with_carried(["monster"]);
+    assert_eq!(affix_pool(world, &bare), Some(Vec::new()));
+    let pool: Vec<(String, u32, f64)> = affix_pool(world, &carried)
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.affix, entry.tier, entry.chance))
+        .collect();
+    assert_eq!(
+        pool,
+        [
+            ("frenzied".to_owned(), 1, 0.6),
+            ("frost_laced".to_owned(), 1, 0.4)
+        ]
+    );
+    let mut firsts: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in 0..4_000_u64 {
+        world.insert_resource(KitRng::seeded(seed));
+        assert!(roll_item(world, &bare).unwrap().affixes().is_empty());
+        world.insert_resource(KitRng::seeded(seed));
+        let arm = roll_item(world, &carried).unwrap();
+        *firsts.entry(arm.affixes()[0].id().to_owned()).or_default() += 1;
+        for affix in arm.affixes() {
+            assert!(
+                pool.iter()
+                    .any(|(id, tier, _)| (id.as_str(), *tier) == (affix.id(), affix.tier())),
+                "seed {seed}: {affix:?}"
+            );
+        }
+    }
+    assert_eq!(firsts.len(), pool.len(), "{firsts:?}");
+    for (id, _, chance) in pool {
+        let share = f64::from(firsts[&id]) / 4_000.0;
+        println!("{id}: first draws {share:.4}, pool chance {chance:.4}");
+        assert!((share - chance).abs() <= chance * 0.1, "{id}: {share:.4}");
     }
 }
 

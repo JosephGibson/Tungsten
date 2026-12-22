@@ -1,3 +1,4 @@
+arpg::a_brass_arm_rolls_what_its_donor_carried#0 35f36a2fa8ec85bb
 arpg::a_fen_brutes_life_follows_its_level#0 5137da8baeda8cb0
 arpg::a_fen_brutes_life_follows_its_level#1 5137da8baeda8cb0
 arpg::a_fencers_blade_box_strikes_the_side_it_faces#0 c6cd2ebfdc92d145
@@ -267,6 +268,8 @@ platformer::the_torchs_glow_hangs_above_it_and_leaves_with_its_state#0 e5f7e2034
 platformer::the_torchs_glow_hangs_above_it_and_leaves_with_its_state#1 cacd43f4cee0f32c
 platformer::the_worlds_bottom_kills_the_hero_and_takes_a_crate#0 7695ff30ac50343d
 platformer::the_worlds_bottom_kills_the_hero_and_takes_a_crate#1 ed22903536c00f60
+rpg::a_bramble_hoarders_charms_may_be_hardy#0 ef871d49ff29e8a9
+rpg::a_bramble_hoarders_charms_may_be_hardy#1 8762f2da9dec32b4
 rpg::a_cellar_door_takes_the_walker_down_and_back#0 3902fa866e310cfb
 rpg::a_cellar_door_takes_the_walker_down_and_back#1 5e948c945bee13d1
 rpg::a_chest_rolls_its_loot_when_broken#0 2790f36fe7e89663
