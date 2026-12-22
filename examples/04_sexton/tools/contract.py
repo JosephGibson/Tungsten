@@ -44,7 +44,7 @@ if name == 'engine':
     plays = {'engine_run': [f'engine_run_{i}' for i in range(4)], 'engine_silent': ['engine_silent']}
 if name == 'lamp':
     scenes = {'sheet', 'day', 'lit', 'dark'}
-    ramps = ['Soot', 'Brass', 'Verdigris', 'Bone', 'Gaze', 'Shade']
+    ramps = ['Soot', 'Brass', 'Verdigris', 'Bone', 'Rust', 'Gaze', 'Shade']
     want = {'sprites.lamp': sprite([96, 216], [48, 198])}
 if name in ('sexton', 'engine', 'lamp'):
     scale = json.load(open(f'{game}/assets/prefabs/{name}.json')).get('scale', [1, 1])

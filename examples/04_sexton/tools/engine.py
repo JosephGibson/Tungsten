@@ -1,4 +1,4 @@
-"""The chapel's engine with its death mask, the `engine` family's builder:
+"""The chapel's engine with its donor's skull, the `engine` family's builder:
 one signed-distance model traced by the toolkit's `sdf` at three texels a px
 under the iso view and shaded and inked by `ink` in treatment D, drawn in
 two states from one drawing, each frame 96 x 128 px, 288 x 384 texels, with
@@ -6,14 +6,15 @@ the machine's ground point, the middle of its footprint, at (48, 104) px,
 (144, 312) texels, and its normal map baked beside it as `<name>_n.png`:
 
 - `engine_run`, a sheet of four frames of 160 ms that loops: firelight in
-  the gaps between the ribs, in the grate and between the mask's lips,
-  flickering through amber's upper three steps from frame to frame; a thin
+  the gaps between the ribs, in the grate, in the skull's sockets and
+  between its teeth, flickering through amber's upper three steps from
+  frame to frame; a thin
   pale vapour the pipes' lips breathe, rising from each mouth and thinning,
   a ragged wisp; the ribs flexing on the beat, two texels out on the second
   frame and one on the third, at rest on the first and the last;
 - `engine_silent`, one still: the same drawing stopped, the rest frame with
-  the gaps, the grate and the lips dark and no vapour, so the two tell apart
-  by the firelight and the vapour alone.
+  the gaps, the grate, the sockets and the teeth dark and no vapour, so the
+  two tell apart by the firelight and the vapour alone.
 
 Each has its clip in `assets/animations/`: `engine_run` plays the sheet's
 four frames and `engine_silent` the still alone, a clip `sheet.clip` cannot
@@ -26,9 +27,12 @@ courses of chipped soot-black stone; an iron barrel that swells like a chest
 under a domed lid, its plates' seams riveted; five brass ribs from a sternum
 at its front round both its sides, standing off the iron, a slot cut along
 the dark gap between each two of them with the fire behind it; on its left
-face, toward the rows, the death mask of its first donor, a bone cast of
-one adult face, eyes closed and lips parted, in a brass collar on an iron
-plate, its shadow under it and a tallow run from its chin; low on its right
+face, toward the rows, the skull of its first donor, an adult's, bare bone
+in a brass collar on an iron plate: the cranium grimed and cracked from its
+crown, the brow over deep sockets, the nose's hollow, the cheekbones, the
+upper teeth, one of them lost, and the lower jaw's, the fire behind the
+sockets and the teeth, the sockets' walls and the hollow in their own
+shadow, its shadow under it and a tallow run from its chin; low on its right
 face, toward the stokers, the firebox door, a grate of iron bars over the
 fire, with its handle and hinges; over the barrel a rank of five brass choir
 pipes of uneven height, the middle one tallest, each mouth low on its front
@@ -49,12 +53,15 @@ family's palette, the shade aside opaque; that amber's upper three steps
 stand in each running frame's firelight alone, which they fill, and no
 amber at all in the still; that the running frames' firelight holds each
 of the three, and that each frame's is not its neighbour's, a fifth of it
-or more moved a step; that each running frame breathes vapour from every
-pipe, its pattern climbing a whole number of texels a frame so the loop
-runs on; that soot is drawn under every pipe's mouth, on the pipe and in
-front of it, in every image; and that the still is the rest frame's
-drawing, colour and normal, wherever neither firelight nor vapour falls. It
-writes nothing when one fails.
+or more moved a step; that each of the skull's sockets shows the firelight
+on 20 texels or more in every running frame and the gaps of its teeth on 8
+or more, that the skull's firelight flickers on its own as the whole does,
+and that all of it is soot's first two steps in the still; that each
+running frame breathes vapour from every pipe, its pattern climbing a whole
+number of texels a frame so the loop runs on; that soot is drawn under
+every pipe's mouth, on the pipe and in front of it, in every image; and
+that the still is the rest frame's drawing, colour and normal, wherever
+neither firelight nor vapour falls. It writes nothing when one fails.
 
     python3 -B tools/engine.py            # write the game's assets/
     python3 -B tools/engine.py --out DIR  # write DIR/assets/ instead
@@ -106,7 +113,8 @@ LOOKS = {
     'brass': (BRASS, 0.5, 3.1, 0.1, 0.6, 1.1, False),
     'pipe': (BRASS, 0.7, 3.9, 0.05, 1.2, 1.6, False),
     'lips': (BRASS, 1.2, 4.2, 0.05, 1.5, 1.2, False),
-    'mask': (BONE, 1.2, 3.7, 0.05, 1.5, 0.0, False),
+    'skull': (BONE, 1.0, 3.9, 0.06, 1.5, 0.0, False),
+    'teeth': (BONE, 2.2, 4.2, 0.04, 2.0, 0.0, False),
     'tallow': (BONE, 2.2, 4.0, 0.05, 0.8, 0.0, False),
     'slot': (SOOT, 0.0, 0.6, 0.0, 1.0, 0.0, False),
     'fire': (AMBER, 2.0, 4.0, 0.15, 0.8, 0.0, True),
@@ -114,7 +122,7 @@ LOOKS = {
 # The fire stopped: the gaps, the grate and the lips dark.
 COLD = (SOOT, 0.0, 1.0, 0.0, 1.0, 0.0, False)
 # The builder's marks: one step each, painted over a material.
-MARKS = {'rust': (RUST, 1), 'verdigris': (VERDIGRIS, 1), 'lash': (BONE, 1), 'lip_shadow': (BRASS, 0),
+MARKS = {'rust': (RUST, 1), 'verdigris': (VERDIGRIS, 1), 'crack': (BONE, 0), 'lip_shadow': (BRASS, 0),
          'soot': (SOOT, 1), 'soot_thin': (SOOT, 2)}
 SOOTS = ('soot', 'soot_thin')
 # Each running frame's firelight moved up or down its steps, over a noise
@@ -289,7 +297,7 @@ def machine(flex=0.0):
     m.add('sternum', sdf.cone(s0, s1, 1.3, 1.6), 'brass')
     for name, places in rivet_rows().items():
         m.add(name, studs(places, RIVET), 'iron', bound=bounding(places, RIVET))
-    mask(m)
+    skull(m)
     firebox(m)
     pipes(m)
     m.add('pool', puddle(at(8.82, -6.0, 15.2), (4.2, 2.4, 0.16), 31, 0.5), 'tallow')
@@ -357,53 +365,102 @@ def bounding(places, radius):
     return middle, far + radius + 0.1
 
 
-MASK_PHI = 28.0  # the mask's bearing from the front: on the left face, toward the rows, turned to the viewer
+MASK_PHI = 28.0  # the skull's bearing from the front: on the left face, toward the rows, turned to the viewer
 MASK_N = sdf.unit(plus(toward(MASK_PHI), (0.0, 0.0, 0.2)))
 MASK_C = plus(at(33.0), times(toward(MASK_PHI), R + 2.8))
 MASK_UP = sdf.unit(minus(Z, times(MASK_N, MASK_N[2])))
 MASK_SIDE = cross(MASK_UP, MASK_N)
 MASK_ROWS = (MASK_SIDE, MASK_UP, MASK_N)
 FACE_C = plus(MASK_C, times(MASK_N, 0.2))
-EYES = ((-1.94, 1.35), (1.94, 1.35))  # each closed eye's middle on the face, model units
+SOCKETS = ((-2.2, 0.75), (2.2, 0.75))  # each eye socket's middle, across and up the skull, model units
+SOCKET = (1.7, 1.6)  # a socket's half width and half height
+NOSE = (0.0, -1.2, 1.05, 1.3)  # the nose's hollow: its middle across and up, its half width and half height
+RIMS = (3.0, 3.0, 3.9)  # how far out of the plate each socket's rim and the nose's stand
+UPPER_TEETH = (-2.2, -1.1, 0.0, 2.2)  # each upper tooth's middle across the skull, one lost
+LOWER_TEETH = (-1.9, -0.95, 0.0, 0.95, 1.9)
+TOOTH = (0.33, 0.55, 0.45)  # an upper tooth's half width, half height and half depth
+SKULL_LIGHTS = ('socket0', 'socket1', 'mouth')  # the fire's parts that show in the skull
+CRACK = ((-0.8, 3.3), (-1.9, 7.3))  # the crack's ends, across and up the skull
+SKULL_LEAST = (20, 20, 8)  # the firelight each socket and the teeth's gaps show at least in a running frame
 
 
 def face(a, b, c):
-    """A point on the mask: `a` across the face, `b` up it, `c` out of it,
-    in the mockup's units, a quarter larger than the model's."""
-    return plus(FACE_C, times(plus(plus(times(MASK_SIDE, a), times(MASK_UP, b)), times(MASK_N, c)), 1.25))
+    """A point on the skull: `a` across it, `b` up it, `c` out of it from
+    the plate, model units."""
+    return plus(FACE_C, plus(plus(times(MASK_SIDE, a), times(MASK_UP, b)), times(MASK_N, c)))
 
 
 def on_face(q):
-    """Model points `q` (..., 3) in the face's terms, model units: across,
+    """Model points `q` (..., 3) in the skull's terms, model units: across,
     up and out of it."""
     d = q - point(FACE_C)
     return sdf.along(d, MASK_SIDE), sdf.along(d, MASK_UP), sdf.along(d, MASK_N)
 
 
-def mask(m):
+def oval(a, b, c, ra, rb, rc):
+    """An ellipsoid on the skull, its radii across, up and out of it."""
+    return sdf.ellipsoid(face(a, b, c), (ra, rb, rc), MASK_ROWS)
+
+
+def bone():
+    """The skull but for its lower jaw, one distance: the cranium, the brow,
+    the cheekbones and their arches and the upper jaw blended, with the eye
+    sockets, the nose's hollow and the mouth cut deep into it."""
+    solids = [(oval(0.0, 2.2, -0.3, 5.6, 5.4, 3.9), 0.0)]
+    for s in (-1.0, 1.0):
+        solids.append((sdf.capsule(face(s * 4.2, 2.6, 2.3), face(s * 0.4, 2.35, 3.4), 0.85), 0.8))
+        solids.append((oval(s * 3.7, -0.75, 2.1, 1.55, 1.05, 1.25), 0.9))
+        solids.append((sdf.capsule(face(s * 3.9, -0.6, 1.8), face(s * 5.3, 0.0, 0.2), 0.6), 0.6))
+    solids.append((oval(0.0, -2.0, 2.3, 3.0, 2.3, 1.7), 1.0))
+    holes = [oval(a, b, 3.4, SOCKET[0], SOCKET[1], 2.6) for a, b in SOCKETS]
+    holes += [oval(NOSE[0], NOSE[1], 3.8, NOSE[2], NOSE[3], 2.6), oval(0.0, -0.2, 3.9, 0.55, 0.7, 2.4)]
+    holes.append(sdf.box(face(0.0, -3.85, 3.3), (2.4, 1.1, 1.6), 0.3, MASK_ROWS))
+
+    def distance(p):
+        d = solids[0][0](p)
+        for shape, k in solids[1:]:
+            d = sdf.smooth(d, shape(p), k)
+        hollow = holes[0](p)
+        for shape in holes[1:]:
+            hollow = np.minimum(hollow, shape(p))
+        return np.maximum(d, -hollow)
+    return distance
+
+
+def jaw():
+    """The lower jaw: its body round the chin and its two branches up
+    toward the cheekbones."""
+    body = oval(0.0, -6.2, 2.0, 3.1, 1.25, 1.6)
+    branches = [sdf.capsule(face(s * 2.9, -5.6, 1.2), face(s * 4.4, -2.6, 0.4), 0.65) for s in (-1.0, 1.0)]
+
+    def distance(p):
+        return sdf.smooth(sdf.smooth(body(p), branches[0](p), 0.8), branches[1](p), 0.8)
+    return distance
+
+
+def skull(m):
+    """An adult's skull in a brass collar on an iron plate: bare bone, its
+    sockets and the gaps of its teeth over the fire, its nose's hollow dark,
+    and a tallow run from its chin."""
     m.add('plate', sdf.cylinder(minus(MASK_C, times(MASK_N, 1.6)), plus(MASK_C, times(MASK_N, 0.3)), 8.6, 0.5),
           'iron')
     m.add('collar', sdf.torus(plus(MASK_C, times(MASK_N, 0.3)), MASK_N, 7.4, 1.0), 'brass')
-    parts = [
-        ('face', sdf.ellipsoid(face(0, 0.4, 0.6), (5.0, 6.1, 2.5), MASK_ROWS), 0.6),
-        ('brow', sdf.capsule(face(-2.0, 2.2, 1.7), face(2.0, 2.2, 1.7), 0.94), 1.1),
-        ('nose', sdf.cone(face(0, 1.7, 2.1), face(0, -0.9, 3.0), 0.69, 1.06), 0.6),
-    ]
-    for side, a in (('right', -1.55), ('left', 1.55)):
-        parts.append((f'lid_{side}', sdf.ellipsoid(face(a, 1.15, 2.0), (1.31, 0.69, 0.56), MASK_ROWS), 0.44))
-        parts.append((f'cheek_{side}', sdf.ellipsoid(face(a * 1.25, -0.6, 1.8), (1.25, 1.12, 0.75), MASK_ROWS),
-                      0.75))
-    parts += [
-        ('upper_lip', sdf.capsule(face(-1.15, -2.04, 2.25), face(1.15, -2.04, 2.25), 0.46), 0.2),
-        ('lower_lip', sdf.capsule(face(-1.0, -3.24, 2.1), face(1.0, -3.24, 2.1), 0.55), 0.2),
-        ('chin', sdf.ellipsoid(face(0, -4.3, 1.4), (2.0, 1.4, 1.1), MASK_ROWS), 0.75),
-    ]
-    for name, shape, k in parts:
-        m.add(name, shape, 'mask', group='face', blend=k)
-    m.add('mouth', sdf.box(face(0, -2.6, 1.95), (1.25, 0.32, 0.45), 0.15, MASK_ROWS), 'fire')
-    m.add('run', sdf.capsule(face(0.3, -4.8, 1.2), face(0.4, -8.0, -0.6), 0.5), 'tallow')
-    m.add('run_low', sdf.capsule(face(0.4, -8.0, -0.6), face(0.5, -11.4, -1.6), 0.42), 'tallow')
-    m.add('bead', sdf.sphere(face(0.5, -11.6, -1.6), 0.7), 'tallow')
+    m.add('skull', bone(), 'skull', bound=(face(0.0, 0.5, 1.5), 9.5))
+    m.add('jaw', jaw(), 'skull', bound=(face(0.0, -5.0, 1.5), 6.0))
+    half_w, half_h, half_d = TOOTH
+    for i, a in enumerate(UPPER_TEETH):
+        m.add(f'upper_tooth{i}', sdf.box(face(a, -3.4, 3.3 - 0.1 * a * a), (half_w, half_h, half_d), 0.15,
+                                        MASK_ROWS), 'teeth')
+    for i, a in enumerate(LOWER_TEETH):
+        m.add(f'lower_tooth{i}', sdf.box(face(a, -5.0, 3.2 - 0.1 * a * a), (half_w - 0.04, half_h - 0.05, half_d),
+                                        0.15, MASK_ROWS), 'teeth')
+    for i, (a, b) in enumerate(SOCKETS):
+        m.add(f'socket{i}', oval(a, b - 0.05, 1.9, 1.65, 1.55, 0.45), 'fire')
+    m.add('mouth', sdf.box(face(0.0, -4.1, 1.6), (2.2, 1.2, 0.3), 0.2, MASK_ROWS), 'fire')
+    m.add('nose', oval(NOSE[0], NOSE[1], 2.4, NOSE[2], NOSE[3], 0.5), 'slot')
+    m.add('run', sdf.capsule(face(0.4, -6.9, 2.9), face(0.5, -9.6, 0.4), 0.5), 'tallow')
+    m.add('run_low', sdf.capsule(face(0.5, -9.6, 0.4), face(0.6, -13.4, -1.4), 0.42), 'tallow')
+    m.add('bead', sdf.sphere(face(0.6, -13.6, -1.4), 0.7), 'tallow')
 
 
 DOOR_N = (1.0, 0.0, 0.0)  # the firebox faces the stokers
@@ -569,21 +626,24 @@ def chest_marks(q, rr, ang):
     return shift, mark
 
 
-def mask_marks(q):
-    """The mask's marks, (shift, mark): each closed eye's lash line, a
-    curve along its lid's foot, its socket a step darker; the nostrils."""
+def skull_marks(q):
+    """The skull's marks, (shift, mark): its bone grimed in patches; the
+    walls of its sockets and its nose's hollow in their own shadow, two
+    steps and more down, so each reads as a hole; and a crack down the
+    cranium from its crown, wandering as it runs."""
     a, b, c = on_face(q)
-    shift = np.zeros(len(q))
+    shift = -0.9 * sdf.clamp((ink.fbm(q, 0.45, 83) - 0.45) * 3.0)
     mark = np.full(len(q), '', dtype=object)
-    for a0, b0 in EYES:
-        da = (a - a0) / 1.2
-        socket = (da * da * 0.6 + ((b - b0 - 0.1) / 1.05) * ((b - b0 - 0.1) / 1.05)) < 1.0
-        shift[socket] -= 0.6
-        lash = (np.abs(da) < 1.0) & (np.abs(b - (b0 - 0.4 + 0.38 * da * da)) < 0.17)
-        mark[lash] = 'lash'
-    for s in (-1.0, 1.0):
-        da, db = a - s * 0.5, b + 1.25
-        mark[da * da + db * db < 0.26 * 0.26] = 'lash'
+    hollows = [(a0, b0, SOCKET[0], SOCKET[1]) for a0, b0 in SOCKETS] + [NOSE]
+    for (a0, b0, ra, rb), rim in zip(hollows, RIMS):
+        da, db = (a - a0) / ra, (b - b0) / rb
+        inside = (da * da + db * db < 1.0) & (c < rim)
+        shift[inside] -= 2.0 + 2.0 * sdf.clamp(rim - c[inside])
+    (a0, b0), (a1, b1) = CRACK
+    t = (b - b0) / (b1 - b0)
+    wander = ink.noise(np.stack([b * 0.0 + 0.5, b * 1.9, b * 0.0 + 0.5], -1), 1.0, 87) - 0.5
+    line = a0 + (a1 - a0) * t + 0.7 * wander
+    mark[(t >= 0.0) & (t <= 1.0) & (np.abs(a - line) < 0.2) & (c > 1.0)] = 'crack'
     return shift, mark
 
 
@@ -649,8 +709,9 @@ def soot_streak(q, k, own):
 
 def paint(frame, names, f, cold, notes=None):
     """The builder's marks over `ink`'s levels: soot down the iron from the
-    lid's rim, the seams and rust run down from the rivets; the mask's
-    closed eyes and nostrils; the brass's tarnish, verdigris under the pipes'
+    lid's rim, the seams and rust run down from the rivets; the skull's
+    grime, its hollows' dark walls and its crack; the brass's tarnish,
+    verdigris under the pipes'
     joints, soot down from their mouths over the pipes, the manifold, the
     ring and the lid; and the fire's flicker on running frame `f`. `notes`,
     when given, takes each texel's pipe its soot is from, -1 for none, as
@@ -669,11 +730,11 @@ def paint(frame, names, f, cold, notes=None):
         shift, mark = chest_marks(qc, rr, bearing(qc[:, 1], qc[:, 0]))
         d[chest] += shift
         painted[chest] = mark
-    face = hit & (names == 'mask')
-    if face.any():
-        shift, mark = mask_marks(q[face])
-        d[face] += shift
-        painted[face] = mark
+    bare = hit & np.isin(names, ['skull', 'teeth'])
+    if bare.any():
+        shift, mark = skull_marks(q[bare])
+        d[bare] += shift
+        painted[bare] = mark
     for k, h in enumerate(HEIGHTS):
         on = hit & np.isin(parts, [f'pipe{k}', f'pipe{k}_lip', f'pipe{k}_foot'])
         if on.any():
@@ -771,18 +832,21 @@ def shade_under(image):
 
 def draw(job):
     """One pose traced and the frames drawn on it, as `draw_all` asks for
-    them: {frame: (image, normal map, glow, fire)}, a frame a running
-    frame's number or 'cold', the fire stopped."""
+    them: {frame: (image, normal map, glow, fire, soot, the skull's lights)},
+    a frame a running frame's number or 'cold', the fire stopped, and the
+    skull's lights where the fire shows in each of its sockets and between
+    its teeth."""
     flex, wanted = job
     frame = sdf.trace(machine(flex), SIZE, ANCHOR, texels=TEXELS)
     names = np.array(list(frame.materials) + [''], dtype=object)[
         np.where(frame.part >= 0, frame.part, len(frame.materials))]
+    parts = np.array(list(frame.names) + [''], dtype=object)[
+        np.where(frame.part >= 0, frame.part, len(frame.names))]
     fire = frame.hit & (names == 'fire')
+    lights = tuple(fire & (parts == part) for part in SKULL_LIGHTS)
     if flex:
         # The flexed ribs and sternum keep their grain and marks where they
         # rest, so the flex moves them and not their tarnish.
-        parts = np.array(list(frame.names) + [''], dtype=object)[
-            np.where(frame.part >= 0, frame.part, len(frame.names))]
         ribs = frame.hit & np.isin(parts, [f'rib{i}' for i in range(len(RIBS))])
         q = frame.point[ribs]
         rr = np.maximum(radial(q), 1e-6)
@@ -796,7 +860,7 @@ def draw(job):
         notes = {}
         image, normal, glow = ink.ink(frame, materials(cold), OUTLINE,
                                       paint=lambda fr, n: paint(fr, n, 0 if cold else f, cold, notes))
-        out[f] = (image, normal, glow, fire, soot_drawn(image, notes))
+        out[f] = (image, normal, glow, fire, soot_drawn(image, notes), lights)
     return out
 
 
@@ -824,10 +888,10 @@ def jobs():
 
 def compose(drawn):
     """The running frames and the still: {name: (image, normal, glow, fire,
-    vapour)}."""
+    vapour, soot, the skull's lights)}."""
     made = {}
     for f in range(FRAMES):
-        image, normal, glow, fire, soot = drawn[f]
+        image, normal, glow, fire, soot, lights = drawn[f]
         image = shade_under(image)
         normal = normal.copy()
         wisp = np.zeros(fire.shape, bool)
@@ -836,13 +900,13 @@ def compose(drawn):
                 image[row, col] = colour.rgba(tone)
                 normal[row, col] = ink.FLAT
                 wisp[row, col] = True
-        made[f'engine_run_{f}'] = (image, normal, glow, fire, wisp, soot)
+        made[f'engine_run_{f}'] = (image, normal, glow, fire, wisp, soot, lights)
     rest = FLEX.index(0.0)
-    image, normal, glow, fire, soot = drawn[rest]
+    image, normal, glow, fire, soot, lights = drawn[rest]
     cold = drawn['cold'][0]
     still = shade_under(np.where(fire[..., None], cold, image))
     made['engine_silent'] = (still, normal.copy(), np.zeros(fire.shape, bool), fire, np.zeros(fire.shape, bool),
-                             soot)
+                             soot, lights)
     return made
 
 
@@ -856,7 +920,7 @@ def problems(made):
     ambers = [colour.rgba(c) for c in AMBER]
     width, height = SIZE[0] * TEXELS, SIZE[1] * TEXELS
     wrong = []
-    for name, (image, normal, glow, fire, wisp, soot) in made.items():
+    for name, (image, normal, glow, fire, wisp, soot, lights) in made.items():
         if image.shape != (height, width, 4) or normal.shape != (height, width, 4):
             wrong.append(f'{name}: {image.shape[1]} x {image.shape[0]}, not {width} x {height}')
             continue
@@ -896,13 +960,13 @@ def problems(made):
     if VAPOUR_PERIOD % FRAMES:
         wrong.append(f'the vapour climbs {VAPOUR_PERIOD / FRAMES} texels a frame, not a whole number, '
                      'so its loop jumps at the wrap')
-    wrong += flicker_problems(made, fire_colours) + soot_problems(made)
+    wrong += flicker_problems(made, fire_colours) + soot_problems(made) + skull_problems(made, fire_colours)
     still, still_n = made['engine_silent'][0], made['engine_silent'][1]
     rest = FLEX.index(0.0)
     for f in range(FRAMES):
         if FLEX[f] != FLEX[rest]:
             continue
-        image, normal, _, fire, wisp, _ = made[f'engine_run_{f}']
+        image, normal, _, fire, wisp, _, _ = made[f'engine_run_{f}']
         free = ~fire & ~wisp
         differ = free & (np.any(image != still, -1) | np.any(normal != still_n, -1))
         if differ.any():
@@ -947,6 +1011,42 @@ def soot_problems(made):
         for k, (on_pipe, under) in enumerate(made_[5]):
             if on_pipe < 6 or under < 6:
                 wrong.append(f'{name}: pipe {k}\'s soot draws {on_pipe} texels on it and {under} under it')
+    return wrong
+
+
+def skull_problems(made, fire_colours):
+    """The skull's firelight: in each running frame each of its sockets and
+    the gaps of its teeth show amber's upper three steps on `SKULL_LEAST`
+    texels or more; its firelight flickers as the rest does, each frame's
+    not its neighbour's, a fifth or more of the texels lit in both a step
+    apart; and in the still all of it is dark, soot's first two steps."""
+    wrong = []
+    steps = []
+    for f in range(FRAMES):
+        image, lights = made[f'engine_run_{f}'][0], made[f'engine_run_{f}'][6]
+        step = np.full(image.shape[:2], -1, np.int64)
+        for i, c in enumerate(fire_colours):
+            step[np.all(image == np.array(c, np.uint8), -1)] = i
+        for part, light, least in zip(SKULL_LIGHTS, lights, SKULL_LEAST):
+            lit_ = int(np.count_nonzero(light & (step >= 0)))
+            if lit_ < least:
+                wrong.append(f'engine_run_{f}: the skull\'s {part} shows {lit_} texels of firelight, not {least}')
+        skull_light = lights[0] | lights[1] | lights[2]
+        steps.append(np.where(skull_light, step, -1))
+    for f in range(FRAMES):
+        a, b = steps[f], steps[(f + 1) % FRAMES]
+        both = int(np.count_nonzero((a >= 0) & (b >= 0)))
+        moved = int(np.count_nonzero((a >= 0) & (b >= 0) & (a != b)))
+        if moved * 5 < both:
+            wrong.append(f'engine_run_{(f + 1) % FRAMES}: the skull\'s firelight is frame {f}\'s in {both - moved} '
+                         f'of {both} texels, under a fifth of it moved')
+    still, lights = made['engine_silent'][0], made['engine_silent'][6]
+    dark = np.zeros(still.shape[:2], bool)
+    for c in SOOT[:2]:
+        dark |= np.all(still == np.array(colour.rgba(c), np.uint8), -1)
+    for part, light in zip(SKULL_LIGHTS, lights):
+        if (light & ~dark).any():
+            wrong.append(f"engine_silent: the skull's {part} is not dark on {int(np.count_nonzero(light & ~dark))} texels")
     return wrong
 
 
