@@ -45,5 +45,7 @@
   "pit",
   "hunger",
   "corruption",
-  "stimulus.blight"
+  "stimulus.blight",
+  "state.sprinting",
+  "state.winded"
 ]

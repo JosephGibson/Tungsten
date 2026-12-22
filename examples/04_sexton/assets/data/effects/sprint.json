@@ -1,0 +1,7 @@
+{
+  "duration": 0.1,
+  "modifiers": [{ "stat": "move_speed", "modifier": { "pct": 0.5 } }],
+  "grant": ["state.sprinting"],
+  "blocked_by": ["state.winded"],
+  "fuel": { "stat": "stamina", "rate": 4 }
+}

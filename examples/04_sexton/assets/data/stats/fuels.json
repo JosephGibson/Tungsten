@@ -52,6 +52,10 @@
   },
   "corruption_cap": { "min": 0 },
   "stamina": { "min": 0 },
+  "wind": {
+    "from": { "stat": "stamina" },
+    "bands": [{ "below": 0.5, "gap": 2.5, "grant": ["state.winded"] }]
+  },
   "max_stamina": {
     "min": 0,
     "lines": [{ "modifier": { "pct": { "from": "working", "curve": "maimed" } } }]

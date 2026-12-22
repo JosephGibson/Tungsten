@@ -503,6 +503,12 @@
       "stamina_regen": {
         "path": "data/effects/stamina_regen.json"
       },
+      "sprint": {
+        "path": "data/effects/sprint.json"
+      },
+      "strain": {
+        "path": "data/effects/strain.json"
+      },
       "wound": {
         "path": "data/effects/wound.json"
       },
@@ -611,6 +617,9 @@
       },
       "wrack": {
         "path": "data/abilities/wrack.json"
+      },
+      "sprint": {
+        "path": "data/abilities/sprint.json"
       }
     },
     "patterns": {
@@ -929,6 +938,70 @@
         "looping": true
       },
       "path": "animations/engine_silent.json"
+    },
+    "sexton_sprint_e": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_e.json"
+    },
+    "sexton_sprint_n": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_n.json"
+    },
+    "sexton_sprint_ne": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_ne.json"
+    },
+    "sexton_sprint_nw": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_nw.json"
+    },
+    "sexton_sprint_s": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_s.json"
+    },
+    "sexton_sprint_se": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_se.json"
+    },
+    "sexton_sprint_sw": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_sw.json"
+    },
+    "sexton_sprint_w": {
+      "expect": {
+        "duration": 50,
+        "frames": 8,
+        "looping": true
+      },
+      "path": "animations/sexton/sprint_w.json"
     }
   },
   "sheets": {
@@ -1656,6 +1729,238 @@
       ],
       "normal_map": "sprites/engine_run_n.png",
       "path": "sprites/engine_run.png"
+    },
+    "sexton_sprint_e": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_e_n.png",
+      "path": "sprites/sexton/sprint_e.png"
+    },
+    "sexton_sprint_n": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_n_n.png",
+      "path": "sprites/sexton/sprint_n.png"
+    },
+    "sexton_sprint_ne": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_ne_n.png",
+      "path": "sprites/sexton/sprint_ne.png"
+    },
+    "sexton_sprint_nw": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_nw_n.png",
+      "path": "sprites/sexton/sprint_nw.png"
+    },
+    "sexton_sprint_s": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_s_n.png",
+      "path": "sprites/sexton/sprint_s.png"
+    },
+    "sexton_sprint_se": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_se_n.png",
+      "path": "sprites/sexton/sprint_se.png"
+    },
+    "sexton_sprint_sw": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_sw_n.png",
+      "path": "sprites/sexton/sprint_sw.png"
+    },
+    "sexton_sprint_w": {
+      "anchor": [
+        96,
+        198
+      ],
+      "count": 8,
+      "emissive_mask": {
+        "colors": [
+          "#0c86a0",
+          "#2ccbe6",
+          "#a8f6ff"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "count": 8,
+        "size": [
+          192,
+          240
+        ]
+      },
+      "filter": "nearest",
+      "frame": [
+        192,
+        240
+      ],
+      "normal_map": "sprites/sexton/sprint_w_n.png",
+      "path": "sprites/sexton/sprint_w.png"
     }
   }
 }

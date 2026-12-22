@@ -1,5 +1,5 @@
 """The Sexton's body, the `sexton` family's builder: the owner's red design
-as one signed-distance model, posed for three clips and turned to each of
+as one signed-distance model, posed for four clips and turned to each of
 the eight facings, traced by the toolkit's `sdf` at three texels a px under
 the iso view and shaded and inked by `ink` in treatment D; a sheet a clip
 and facing with its baked normal map beside it, and each clip's file.
@@ -52,26 +52,37 @@ behind it a frame later and leaves 13.6 behind it on the third, rolling from
 heel to toe, while the other swings through; the split opens over the
 leading knee, the cloth tents over the trailing leg, the flesh arm swings
 against the legs and the iron arm less and a frame later, the cape and the
-seals lag a frame and the arm on his back rides a frame late. `strike`, 5
-frames of 60, 50, 50, 80 and 110 ms, once: the iron arm drawn back across
-his body, swept flat at the waist through 100 degrees with his weight onto
-his leading foot, a pale arc in gunmetal's top two steps from the hand out
-to 34 px of ground on the two fastest frames, the follow-through and the
-idle's stance.
+seals lag a frame and the arm on his back rides a frame late. `sprint`, 8
+frames of 50 ms, looping, drawn for 252 px a second: four frames a step, the
+planted foot landing on its heel 3.6 px of ground ahead of his point and
+pushing off on its toe 9 behind it a frame later, 12.6 px of ground a frame,
+then two frames in flight with both feet off the ground, the trailing heel
+kicked up behind him and the other knee driven through and reaching for the
+ground; he leans into it, his hips rise and fall and his upper body takes
+half of it back, the flesh arm pumps, bent, its fist driven up and in toward
+his chest, the iron arm swings less and a frame later, the cape streams out
+behind him, its hem lifted at his back, and with the seals lags a frame, and
+the arm on his back rides a frame late. `strike`, 5 frames of 60, 50, 50, 80
+and 110 ms, once: the iron arm drawn back across his body, swept flat at the
+waist through 100 degrees with his weight onto his leading foot, a pale arc
+in gunmetal's top two steps from the hand out to 34 px of ground on the two
+fastest frames, the follow-through and the idle's stance.
 
-Every number is elementwise float64 arithmetic on arrays and Python
-scalars, an angle's sine on an array a polynomial (`wave`), so a build
-draws the same bits on any machine and numpy from 1.26. Before it writes it
-checks every frame: no opaque texel within two of its border, every drawn
-texel a colour of the family's palette, the lenses' colours on the lenses
-alone and the lenses showing in the facings that turn his face's left half
-to the viewer, each leg reaching its foot, the walk's prints where the
-stride puts them, his head level within three texels through the walk, the
-strike's arc out to 34 px of ground within a texel, the arm on his back
-bent on the frame in every pose and facing (its elbow 20 degrees or more
-off straight and off folded, its wrist two px or more off its upper arm's
-line), no texel of the habit above the mantle's hem, iron, gunmetal and
-steel on steps of their own, ink where his iron limbs' parts stand in
+Every number is elementwise float64 arithmetic on arrays and Python scalars,
+an angle's sine on an array a polynomial (`wave`), so a build draws the same
+bits on any machine and numpy from 1.26. Before it writes it checks every
+frame: no opaque texel within two of its border, every drawn texel a colour
+of the family's palette, the lenses' colours on the lenses alone and the
+lenses showing in the facings that turn his face's left half to the viewer,
+each leg reaching its foot, the walk's prints where the stride puts them,
+his head level within three texels through the walk, the sprint's planted
+print moving back by its pace a frame, both its feet a px or more off the
+ground in its flight and its head within three texels and steadier than his
+hips, the strike's arc out to 34 px of ground within a texel, the arm on his
+back bent on the frame in every pose and facing (its elbow 20 degrees or
+more off straight and off folded, its wrist two px or more off its upper
+arm's line), no texel of the habit above the mantle's hem, iron, gunmetal
+and steel on steps of their own, ink where his iron limbs' parts stand in
 front in every frame, and each working part of the iron arm and the boots
 drawn in its own steps in the facings that show it (`iron_problems`); it
 writes nothing when one fails.
@@ -112,6 +123,7 @@ class Clip:
 CLIPS = {
     'idle': Clip((64, 80), (32, 66), 4, 240, True),
     'walk': Clip((64, 80), (32, 66), 6, 64, True),
+    'sprint': Clip((64, 80), (32, 66), 8, 50, True),
     'strike': Clip((112, 80), (56, 68), 5, [60, 50, 50, 80, 110], False),
 }
 
@@ -432,12 +444,13 @@ class Cloth:
     its depth there, its split (the leading side, its top and its opening),
     the apron's shift aside, the cape's swing and depth, and the legs the
     habit and the cape tent over, each (hip, knee, ankle) in his body's
-    frame at rest."""
+    frame at rest; and how far the cape's hem lifts at his back as it
+    streams (`cape_rise`)."""
 
     def __init__(self, **fields):
         self.hem, self.front, self.deep = 5.6, 0.0, 0.0
         self.lead, self.stop, self.open0, self.slope = 0.0, 13.5, 0.25, 0.02
-        self.side, self.cape_front, self.cape_deep = 0.0, 0.0, 0.0
+        self.side, self.cape_front, self.cape_deep, self.cape_rise = 0.0, 0.0, 0.0, 0.0
         self.habit_legs, self.cape_legs = (), ()
         self.__dict__.update(fields)
 
@@ -583,6 +596,68 @@ def walk_poses():
     return [(poses[k], poses[k - 1]) for k in range(6)]
 
 
+# The sprint, four frames a step: the planted foot's print, px of ground
+# ahead of his point, landing on its heel and a frame later pushing off on
+# its toe, the frame's pace apart; then two frames in flight with both feet
+# off the ground. The swinging foot's print, its lift and its pitch, the six
+# frames from its push-off to its landing; the hips' drop each frame of the
+# step, of which the upper body takes back `RUN_STEADY`; the flesh arm's swing.
+SPRINT = 252.0  # px of ground a second
+RUN_PLANT = (3.6, -9.0)
+RUN_PLANT_PITCH = (0.12, -1.0)
+RUN_SWING = ((-10.0, 4.2, -1.25), (-9.0, 7.0, -1.3), (-3.0, 8.0, -1.0), (4.0, 7.0, -0.5), (9.0, 4.2, -0.1),
+             (10.0, 2.0, 0.15))
+RUN_DROP = (-2.4, -1.6, -0.5, -1.0)
+RUN_SHIFT = 0.4
+RUN_LEAN = 0.16
+RUN_STEADY = 0.5
+RUN_ARM = (-0.1, 0.4, 0.55, 0.45, 0.1, -0.4, -0.55, -0.45)  # the flesh arm, forward with the left leg
+RUN_DRAG = (5.0, 4.4, 5.8, 6.4)  # the cape's hem behind him, by the frame before's
+RUN_RISE = (2.5, 2.0, 3.5, 4.0)  # and its lift at his back, the same
+
+
+def run_foot(s, k):
+    """Side `s`'s foot in the sprint's frame `k`: (its pivot at rest, where
+    it stands, its turn); the right foot lands on frame 0, the left on 4."""
+    i = (k - (0 if s > 0 else 4)) % 8
+    if i < 2:
+        pivot = (HEEL, TIP)[i][s]
+        ahead = RUN_PLANT[i] * G + (-2.7, 2.7)[i]
+        return pivot, (pivot[0], ahead, pivot[2]), turn_u(RUN_PLANT_PITCH[i])
+    ahead, raised, pitch = RUN_SWING[i - 2]
+    pivot = PRINT[s]
+    return pivot, (pivot[0], ahead * G, pivot[2] + raised), turn_u(pitch)
+
+
+def sprint_poses():
+    poses = []
+    mean = sum(RUN_DROP) / len(RUN_DROP)
+    for k in range(8):
+        drop = RUN_DROP[k % 4]
+        pose = Pose(drop=drop, lift=-RUN_STEADY * (drop - mean), shift=(0.3 if k < 4 else -0.3, RUN_SHIFT),
+                    lean=RUN_LEAN)
+        pose.legs, _ = legs_for(pose, {s: run_foot(s, k) for s in (1, -1)})
+        poses.append(pose)
+    for k, pose in enumerate(poses):
+        prev = poses[k - 1]
+        knees = {s: pose.legs[s][1][1] for s in (1, -1)}
+        lead = 1 if knees[1] > knees[-1] else -1
+        trailing = [s for s in (1, -1) if pose.legs[s][1][1] < -2.0]
+        habit = tuple(rest_of(pose, pose.legs[s]) for s in trailing)
+        drag, rise = RUN_DRAG[(k - 1) % 4], RUN_RISE[(k - 1) % 4]
+        pose.cloth = Cloth(hem=6.8, front=2.0, deep=0.4, lead=1.9 * lead, stop=16.5, open0=1.8, slope=0.25,
+                           side=-0.35 * lead, cape_front=-drag, cape_deep=0.5, cape_rise=rise, habit_legs=habit,
+                           cape_legs=habit)
+        a = RUN_ARM[k]
+        # pumped: bent at the elbow, the fist driven up and in toward the chest
+        pose.arm = (turn_u(a), compose(turn_z(-0.7 * max(a, 0.0)), turn_u(a + 1.0 + 0.6 * max(a, 0.0))))
+        b = -0.4 * RUN_ARM[k - 1]
+        pose.iron = (turn_u(b), turn_u(b + 0.25))
+        pose.back = (0.0, 0.0, prev.drop + prev.lift - pose.drop - pose.lift)
+        pose.swing = (0.0, -0.6, 0.4)
+    return [(poses[k], poses[k - 1]) for k in range(8)]
+
+
 # The strike: the upper body's turn, the hips' shift and drop, the lean,
 # the iron hand's bearing from ahead (radians toward his right) and its
 # height, and the arc's sweep, radians toward his right.
@@ -664,7 +739,7 @@ def arm_hand(pose):
     return plus(elbow, apply(rf, minus(IRON_HAND, IRON_ELBOW)))
 
 
-POSES = {'idle': idle_poses(), 'walk': walk_poses(), 'strike': strike_poses()}
+POSES = {'idle': idle_poses(), 'walk': walk_poses(), 'sprint': sprint_poses(), 'strike': strike_poses()}
 
 
 # ---- the figure ----
@@ -1195,9 +1270,19 @@ def cape_half(z):
     return np.where(z > 17.0, 1.80 - 0.37 * sdf.clamp((31.0 - z) / 14.0), 1.43 - 0.5 * s)
 
 
+def cape_hem(u, dv, cloth):
+    """The cape's hem's height under (u, dv), the bell's units: `CAPE_BOT`,
+    lifted toward his back by `cape_rise` when it streams."""
+    if not cloth.cape_rise:
+        return CAPE_BOT
+    c, _, _ = heading(u, dv)
+    return CAPE_BOT + cloth.cape_rise * sdf.clamp(-c)
+
+
 def cape_fields(qs, cloth):
-    """The cape's height, its bell's reach and surface there, and how far
-    a point stands inside its opening (positive inside), the bell's units."""
+    """The cape's height, its bell's reach and surface there, how far a
+    point stands inside its opening (positive inside) and its hem's height
+    there, the bell's units."""
     u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
     t = sdf.clamp((31.0 - z) / (31.0 - CAPE_BOT))
     rad = 5.1 + 2.1 * flare(t)
@@ -1208,20 +1293,20 @@ def cape_fields(qs, cloth):
     folds = (0.22 + 0.35 * t) * (s7 * C06 + c7 * S06) * soft(t)
     half = cape_half(z)
     inside = wave(half) * dv - wave(half + HALF_PI) * np.abs(u)
-    return z, rr, rad + folds, inside
+    return z, rr, rad + folds, inside, cape_hem(u, dv, cloth)
 
 
 def cape(qs, q, cloth, tent, thick, trim=False):
-    z, rr, surface, inside = cape_fields(qs, cloth)
+    z, rr, surface, inside, hem = cape_fields(qs, cloth)
     solid = (rr - surface) * KY
     if tent is not None:
         solid = sdf.smooth(solid, tent(q), 1.2)
     d = np.abs(solid) - thick * KY
-    d = np.maximum(d, np.maximum(z - CAPE_TOP, CAPE_BOT - z) * KY)
+    d = np.maximum(d, np.maximum(z - CAPE_TOP, hem - z) * KY)
     d = np.maximum(d, inside * KY)
     if trim:
         edge = -inside
-        band = np.minimum(np.abs(edge - 0.32) - 0.32, np.abs(z - CAPE_BOT - 0.42) - 0.42)
+        band = np.minimum(np.abs(edge - 0.32) - 0.32, np.abs(z - hem - 0.42) - 0.42)
         d = np.maximum(d, band * KY)
     return d
 
@@ -1394,7 +1479,7 @@ def paint(fig, frame, names):
         dv = (v / KY - cloth.cape_front * t) / (1.0 + cloth.cape_deep * t)
         half = cape_half(z)
         edge = -(wave(half) * dv - wave(half + HALF_PI) * np.abs(u))
-        hem = CAPE_BOT + 1.2
+        hem = cape_hem(u, dv, cloth) + 1.2
         line = cape & (z < 29.3) & (((edge > 1.0) & (edge < 1.28)) | ((z > hem) & (z < hem + 0.28)))
         painted[line] = 'thread'
         d[cape & (z < 13.0) & (ink.fbm(q, 1.2, 53) > 0.6)] -= 0.7
@@ -1538,9 +1623,12 @@ def jobs():
 def pose_problems():
     """What the poses get wrong before anything is drawn: a leg that cannot
     reach its foot, a print off the stride's numbers, a head that rises and
-    falls more than three texels through the walk."""
+    falls more than three texels through the walk; and in the sprint a
+    planted print that does not move back by its pace in a frame, a foot on
+    the ground in its flight or within a px of it, a head that rises and
+    falls more than three texels or as much as his hips."""
     wrong = []
-    for clip_name in ('walk', 'strike'):
+    for clip_name in ('walk', 'sprint', 'strike'):
         for k, (pose, _) in enumerate(POSES[clip_name]):
             if pose.legs is None:
                 continue
@@ -1570,7 +1658,42 @@ def pose_problems():
         heads.append(upper_rigid(pose)(HEAD)[2])
     if max(heads) - min(heads) > 1.0 + 1e-9:
         wrong.append(f'walk: the head rises and falls {max(heads) - min(heads):.2f} px, past three texels')
-    return wrong + back_arm_problems()
+    return wrong + sprint_problems() + back_arm_problems()
+
+
+def sprint_problems():
+    """The sprint's stride before it is drawn: the planted print, which
+    rolls from the heel to the toe, moves back by the sprint's pace in a
+    frame, so it holds on the ground at 252 px a second; both feet a px or
+    more off the ground in each frame of the flight; the head rising and
+    falling within three texels and less than his hips."""
+    wrong = []
+    pace = SPRINT * CLIPS['sprint'].ms / 1000.0
+    if abs(RUN_PLANT[0] - RUN_PLANT[1] - pace) > 1e-9:
+        wrong.append(f'sprint: the planted print moves {RUN_PLANT[0] - RUN_PLANT[1]:.2f} px of ground a frame, '
+                     f'not the pace\'s {pace:.2f}')
+    heads, hips = [], []
+    for k, (pose, _) in enumerate(POSES['sprint']):
+        for s in (1, -1):
+            foot = pose.legs[s][3]
+            i = (k - (0 if s > 0 else 4)) % 8
+            if i < 2:
+                pivot = (HEEL, TIP)[i][s]
+                at, want = foot(pivot), RUN_PLANT[i] * G + (-2.7, 2.7)[i]
+                if abs(at[1] - want) > 1e-6 or abs(at[2] - pivot[2]) > 1e-6:
+                    wrong.append(f'sprint frame {k}: the planted foot rolls on {at[1] / G:.2f} px, '
+                                 f'not {want / G:.2f}')
+            elif k % 4 > 1:
+                low = min(foot(HEEL[s])[2], foot(TIP[s])[2]) - HEEL[s][2]
+                if low < 1.0:
+                    wrong.append(f'sprint frame {k}: the {"right" if s > 0 else "left"} foot flies '
+                                 f'{low:.2f} px off the ground')
+        heads.append(upper_rigid(pose)(HEAD)[2])
+        hips.append(body_rigid(pose)(HIP[1])[2])
+    bob, rise = max(heads) - min(heads), max(hips) - min(hips)
+    if bob > 1.0 + 1e-9 or bob >= rise:
+        wrong.append(f'sprint: the head rises and falls {bob:.2f} px and his hips {rise:.2f}')
+    return wrong
 
 
 def back_arm_problems():

@@ -33,10 +33,12 @@ impl SaveData for SaveGame {
     /// schema to `migrate_step`. The template's sample wrote schemas 1 to 5,
     /// so a save it wrote while the copy still ran it reads as an older
     /// version's. Schema 7 gave the Sexton his four fuels with no step
-    /// from 6, whose Sexton would carry none of them, and schema 8 the
+    /// from 6, whose Sexton would carry none of them, schema 8 the
     /// townspeople their corruption and the town its district with no step
-    /// from 7, whose people would carry none: an older save is refused.
-    const SCHEMA: u32 = 8;
+    /// from 7, whose people would carry none, and schema 9 the Sexton his
+    /// sprint with no step from 8, whose Sexton would carry neither its
+    /// ability nor his `wind`: an older save is refused.
+    const SCHEMA: u32 = 9;
 }
 
 /// The live run as a save; `None` with no run, no Sexton or a dead one.

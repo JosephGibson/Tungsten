@@ -20,17 +20,19 @@ if name == 'terrain':
     want = {'sprites.town_ground': sprite([192, 96]), 'sprites.town_wall': sprite([192, 288])}
     shown = json.load(open(f'{game}/assets/tilesets/skeleton.json')).get('texels') == 3
 if name == 'sexton':
-    scenes = {'idle', 'walk', 'strike', 'day', 'lamplight'}
+    scenes = {'idle', 'walk', 'sprint', 'strike', 'day', 'lamplight'}
     ramps = ['Soot', 'Brass', 'Bone', 'Flesh', 'Rust', 'Oxblood', 'Gunmetal', 'Cyan', 'Shade']
     lens = glow('#0c86a0', '#2ccbe6', '#a8f6ff')
     for f in ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne']:
         want[f'sheets.sexton_idle_{f}'] = sheet([192, 240], 4, [96, 198], lens)
         want[f'sheets.sexton_walk_{f}'] = sheet([192, 240], 6, [96, 198], lens)
+        want[f'sheets.sexton_sprint_{f}'] = sheet([192, 240], 8, [96, 198], lens)
         want[f'sheets.sexton_strike_{f}'] = sheet([336, 240], 5, [168, 204], lens)
         want[f'animations.sexton_idle_{f}'] = clip(frames=4, duration=240, looping=True)
         want[f'animations.sexton_walk_{f}'] = clip(frames=6, duration=64, looping=True)
+        want[f'animations.sexton_sprint_{f}'] = clip(frames=8, duration=50, looping=True)
         want[f'animations.sexton_strike_{f}'] = clip(frames=5, durations=[60, 50, 50, 80, 110], looping=False)
-        for c, n in [('idle', 4), ('walk', 6), ('strike', 5)]:
+        for c, n in [('idle', 4), ('walk', 6), ('sprint', 8), ('strike', 5)]:
             plays[f'sexton_{c}_{f}'] = [f'sexton_{c}_{f}_{i}' for i in range(n)]
 if name == 'engine':
     scenes = {'sheet', 'running', 'silent', 'night'}

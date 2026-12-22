@@ -5,11 +5,12 @@
 //! walks him to the ground point under the cursor ([`MOVE_TO`]), as
 //! example 03's crypt does, by his navigator, which goes off at a WASD
 //! movement, at his arrival and at a room change, since an on navigator's
-//! steering outruns his `Intent`. A press of [`INTERACT`] uses what stands
-//! in his reach, by his prefab's `interactor`: an object's first advert
-//! with room and stock, held while he stays by it; a cot's by night is
-//! his sleep, a skip to the morning ([`sleep`]). The [`PROBE`] probe reads
-//! him for scripts.
+//! steering outruns his `Intent`. [`SPRINT`] held while he goes runs him
+//! on his stamina ([`systems::sprint`]). A press of [`INTERACT`] uses what
+//! stands in his reach, by his prefab's `interactor`: an object's first
+//! advert with room and stock, held while he stays by it; a cot's by night
+//! is his sleep, a skip to the morning ([`sleep`]). The [`PROBE`] probe
+//! reads him for scripts.
 
 pub mod components;
 pub mod sleep;
@@ -43,6 +44,13 @@ pub const PROBE: &str = "sexton";
 pub const STEER: &str = "sexton_steer";
 pub const CLICK: &str = "sexton_click";
 
+/// The sprint's action and slot, Left Shift and the pad's left-stick press
+/// in `input.json`, and its ability's ID.
+pub const SPRINT: &str = "sprint";
+
+/// [`systems::sprint`]'s name in the schedule.
+pub const SPRINT_SYSTEM: &str = "sexton_sprint";
+
 /// [`sleep::sleep`]'s name in the schedule.
 pub const SLEEP: &str = "sexton_sleep";
 
@@ -60,10 +68,10 @@ pub const fn max_health(difficulty: Difficulty) -> f32 {
     }
 }
 
-/// Adds [`systems::steer`] to the intent phase, between `action_input`
-/// and the navigator, [`systems::click`] and [`sleep::sleep`] to the
-/// frame's update, after the fixed steps the kit's press runs in, and the
-/// [`PROBE`] probe.
+/// Adds [`systems::steer`] and then [`systems::sprint`] to the intent
+/// phase, between `action_input` and the navigator, [`systems::click`] and
+/// [`sleep::sleep`] to the frame's update, after the fixed steps the kit's
+/// press runs in, and the [`PROBE`] probe.
 pub struct SextonPlugin;
 
 impl Plugin for SextonPlugin {
@@ -74,6 +82,11 @@ impl Plugin for SextonPlugin {
             .after(ACTION_INPUT)
             .before(NAVIGATE);
         schedule.add(Phase::Intent.stage(), steer);
+        let sprint = Phase::Intent
+            .join(system(SPRINT_SYSTEM, systems::sprint))
+            .after(STEER)
+            .before(NAVIGATE);
+        schedule.add(Phase::Intent.stage(), sprint);
         schedule.add(Stage::Update, system(CLICK, systems::click));
         schedule.add(Stage::Update, system(SLEEP, sleep::sleep));
         world.add_script_probe(

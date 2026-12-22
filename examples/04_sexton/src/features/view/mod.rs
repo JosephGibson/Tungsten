@@ -8,7 +8,8 @@
 //! pixel at zoom 3 alone, `render.pixel_snap` keeping each quad on whole
 //! pixels; another zoom doubles or drops texel columns. The keys stay bound
 //! and the steps stay for the zooms a sharp-bilinear sampler would bring,
-//! crisp over 3 (the roadmap's forced-change row 21).
+//! crisp over 3 (the roadmap's forced-change row 21); until then the keys
+//! have no label in `input.json`, so the Keybindings rows offer none.
 
 use tungsten::Plugin;
 use tungsten::core::{

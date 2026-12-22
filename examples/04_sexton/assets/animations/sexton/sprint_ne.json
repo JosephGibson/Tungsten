@@ -1,0 +1,13 @@
+{
+  "looping": true,
+  "frames": [
+    { "sprite": "sexton_sprint_ne_0", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_1", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_2", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_3", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_4", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_5", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_6", "duration_ms": 50 },
+    { "sprite": "sexton_sprint_ne_7", "duration_ms": 50 }
+  ]
+}
