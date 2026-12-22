@@ -253,7 +253,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check` → exit 0, 
 
 - **Plan:** `docs/plans/sexton/look.md`, the brief (§2.4); its run is an asset session at max. Row: SX54.
 - **Files:** `examples/04_sexton/tools/**`, `examples/04_sexton/assets/**`.
-- **Change:** the direction file from the concept: soot black, tarnished brass and bone, candle amber and blue-white light, machines made of people. The first families: the town's ground and standing tiles for one terrain, the Sexton's eight-facing body from the toolkit's trace (idle, walk, a strike), one machine with its death mask, a prayer-lamp.
+- **Change:** the direction file from the concept: soot black, tarnished brass and bone, candle amber and blue-white light, machines made of people. The first families: the town's ground and standing tiles for one terrain, the Sexton's eight-facing body from the toolkit's trace (idle, walk, a strike), one machine with its donor's skull, a prayer-lamp.
 - **Done-when:** `CLI asset review <the families>` → exit 0, its checks passing; the look recorded by `CLI asset review <the families> --look <answer>` → exit 0; the owner's acceptance quoted; `CLI asset lock <the families>` → exit 0; `CLI asset build --check` → exit 0; the contact sheet and folder linked.
 - **Commit:** `feat(sexton): add the first art families`, then `docs: close look, sexton step 7 landed`.
 - **Moves:** none outside the game. A look the owner rejects repeats this step; it does not hold the code steps, which build on placeholders.
@@ -325,7 +325,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check` → exit 0, 
 
 - **Plan:** `docs/plans/sexton/town.md`. Rows: SX17, SX25, SX28, SX43, SX49, SX51 (its layers). Must: 30 people and one town layout; the calendar, day and night, and schedules.
 - **Files:** as Step 3's, and `scripts/perf-rows.json`, `docs/perf/benchmarks.md`, `.claude/skills/tungsten-perf/SKILL.md`.
-- **Change:** 30 people with families and dated memories, jobs across the town's machines; one layout with floors: tenements, the bell tower, the ossuary under the chapel; machines bearing the death masks of named dead; the Prior as a person, pious or venal by a rolled trait, reportable, mortal and replaced; requests at dawn; the score's layers on placeholder stems, each stem's volume by the town's state and the rate by discord's band (SX51); the row `e04-purge` at Must's scale, a night purge in the town, with its counter guard.
+- **Change:** 30 people with families and dated memories, jobs across the town's machines; one layout with floors: tenements, the bell tower, the ossuary under the chapel; machines bearing the skulls of named dead; the Prior as a person, pious or venal by a rolled trait, reportable, mortal and replaced; requests at dawn; the score's layers on placeholder stems, each stem's volume by the town's state and the rate by discord's band (SX51); the row `e04-purge` at Must's scale, a night purge in the town, with its counter guard.
 - **Done-when:** `cargo test --locked -p example-04-sexton` → exit 0, with tests that 30 people pass ten days headless with each job held or reported vacant, that the Prior's death raises a successor, that the ossuary's lamps light its floor alone, that discord at its top band sets the score's rate below 1 and a calm town plays its base stems alone, and that the town's save round trip holds; `cargo test --locked -p example-04-sexton --test game guards` → exit 0; `just perf run e04-purge` → exit 0, functional only (`D-226`); `CLI check` → exit 0; `CLI run --script scripts/town.json` → exit 0.
 - **Commit:** its plan's, the last `docs: close town, sexton step 15 landed`.
 - **Moves:** the perf rows' list; the perf skill's row names.
@@ -352,7 +352,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check` → exit 0, 
 
 - **Plan:** `docs/plans/sexton/places-art.md`, the brief; its run an asset session at max.
 - **Files:** as Step 7's.
-- **Change:** the town's full tileset with its stairs, roofs and cut walls; two outside terrains and the sites' props; machines with death masks; item and graft icons; the HUD, the body screen, the notebook, the map and their theme; discord's look: corrupted tiles, the oil-slick material through Step 14, the post stack by local corruption.
+- **Change:** the town's full tileset with its stairs, roofs and cut walls; two outside terrains and the sites' props; machines with their donors' skulls; item and graft icons; the HUD, the body screen, the notebook, the map and their theme; discord's look: corrupted tiles, the oil-slick material through Step 14, the post stack by local corruption.
 - **Done-when:** as Step 7's, a family at a time.
 - **Commit:** `feat(sexton): add the places' and screens' families`, then `docs: close places-art, sexton step 18 landed`.
 - **Moves:** none outside the game.
