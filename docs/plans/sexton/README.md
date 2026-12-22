@@ -1,6 +1,6 @@
 # Sexton: concept (working title)
 
-The concept for the engine's second proof game, settled in a design dialogue with the owner on 2026-12-17 (branch 0.124), to run in place of starting Phase 9. Its pillars, hook, scope and cut list are settled; every name is a working name.
+The concept for the engine's second proof game, settled in a design dialogue with the owner on 2026-12-17 (branch 0.124), to run in place of starting Phase 9. Its pillars, hook, scope and cut list are settled; every name is a working name. The owner amended it on 2026-12-22: the dark, grafts that show, and props in Must.
 
 Files in this folder: this README, the concept; [roadmap.md](roadmap.md), the phase plan that builds the game a step at a time (`D-352`), with its build sheet against the engine, its evidence log and the log of every engine change the game forces; and each step's plan, `<topic>.md`, from its writing to its close.
 
@@ -35,23 +35,24 @@ An isometric action RPG with a simulated town, single-player. Runs are endless a
 - **Corruption.** One substance on tiles, machines and bodies. In people it moves through stages: whispers → marks → turned → lost. Light and rites hold it; darkness and despair spread it; only the early stages can be cured.
 - **The law.** The Assize's edicts are data, judged the same for everyone. Wardens patrol the town, Censers purge the outside, and the Knell comes when discord or your heresy climbs. Confession, indulgences and purges. You can side with the law: favour buys licences, never immunity.
 - **Time.** A calendar, day and night, schedules, holy days (feasts, fasts, vigils) and the tithe.
-- **What you know.** Only what your character has seen or been told, dated and sourced in the Sexton's notebook. The region map is fogged, and people lie.
+- **What you know.** Only what your character has seen or been told, dated and sourced in the Sexton's notebook, and nobody sees far in the dark. The region map is fogged, and people lie.
+- **Things.** A prop behaves as what it is made of: what one person could shift can be pushed, carried or thrown, what would burn burns, and the townsfolk use it as you do. Some are owned, and the law judges whoever is seen to take or break one.
 - **The outside.** Sites generated from the region's state: demons, raiders, cultists, and mercenaries for hire. Travel costs time and supply.
 - **Hired help.** Townsfolk or mercenaries, no cap. Each costs pay, food, morale, an empty job and the law's attention.
 
 ## Setting and tone
 
 - **The faith.** God is silent and far. The Choir's hymn, sung by the rendered dead inside every machine, keeps His gaze on the world, and the prayer-lamps are that gaze. The Pit and the damned lie beneath. Sacraments are machine rites (rendering, investiture, confession, exorcism, blessing), and the best of the dead become saints. The hidden truth, that grace and damnation run on one power, is revealed in fragments across runs and never confirmed.
-- **The look.** Soot black, tarnished brass and bone, with candle amber and blue-white light. Discord shows as oil-slick iridescence, glitch and colour splitting. The machines are made of people, and grafts remember their donors.
+- **The look.** Soot black, tarnished brass and bone, with candle amber and blue-white light. Days are gloomy, and nights and unlit rooms near black: in them, what no lamp, fire or graft lights can barely be seen. Discord shows as oil-slick iridescence, glitch and colour splitting. The machines are made of people, and grafts remember their donors and show on the body that wears them.
 - **Sound.** The hymn inside the machines, bells for the law, and discord that puts the score out of tune.
 - **Tone guide** (tunable). Grimdark, body horror, a cruel Church. Two lines are fixed: no sexual violence, and children, wherever they appear, are never harmed, rendered or corrupted. By default the seminaries keep the town adult.
 - **Original IP.** Grimdark gothic sci-fi in tone only. No Warhammer 40,000 names, factions, symbols or renamed stand-ins: no tech-priests or machine god, no warp or daemons, no servitors, flagellant cyborgs or penitent walkers, no power-armoured paladins and no corpse-god on a throne. Every horror comes from rendering.
 
 ## Cut list
 
-- **Must** (the playable game the grey box grows into). 30 people and one town layout. 12 skills and 4 forbidden powers. 4 demon kinds, raiders, Wardens and Censers. 6 body slots and 15 graft bases, with stats from donors' traits. Corruption's stages and the spiral. 8 edicts, the purge and confession. The calendar, day and night, and schedules. The notebook. 3 site kinds and 2 outside terrains. One save per run, and the chronicle. 80 storylets.
+- **Must** (the playable game the grey box grows into). 30 people and one town layout. 12 skills and 4 forbidden powers. 4 demon kinds, raiders, Wardens and Censers. 6 body slots and 15 graft bases, with stats from donors' traits, each showing on him. Corruption's stages and the spiral. 8 edicts, the purge and confession. The calendar, day and night, and schedules. The notebook. 3 site kinds and 2 outside terrains. About 100 props to use, move and break. One save per run, and the chronicle. 80 storylets.
 - **Should.** 50 people, 2 town layouts, and neighbouring settlements run as background rows. The pre-history. Hired help. The Knell. The faith tree (about 60 blessings) and saints across runs. Indulgences. 8 demon kinds and 3 human bands. 10 slots, 30 graft bases, 60 affixes and 12 modules. 6 site kinds and 3 terrains. 200 storylets.
-- **Could.** Rising to Prior. A secret-cantor path. Every graft slot visible on the sprite. Chains of apocryphal texts. Weather events.
+- **Could.** Rising to Prior. A secret-cantor path. Chains of apocryphal texts. Weather events.
 
 ## The riskiest question
 
@@ -70,8 +71,9 @@ The grey box answers it before any art: 15 people in placeholder art, one machin
 | 8.1 Story | Storylets on the condition vocabulary, the notebook, inventory and shops, the world clock and schedules, cone lights, loading between areas, saves of many areas |
 | 8.12, 8.13 | The isometric view; floors in the tenements, the bell tower and the ossuary under the chapel |
 | Chemistry | Corruption spreading on tiles, machines and bodies; the Censers' fire; rust, shock through grafts, overheating |
-| Light and post | Prayer-lamps as visible faith, the day-and-night grade, glitch and aberration for discord |
-| 8.3, 8.16 | Generated art families; 8-facing bodies with layered grafts from the 3-D trace |
+| Light and post | Prayer-lamps as visible faith, the day-and-night grade, sight that follows the light and walls that stop it, glitch and aberration for discord |
+| Physics | Props pushed, carried, thrown and broken under a top-down walker |
+| 8.3, 8.16 | Generated art families; a library of people in layers; 8-facing bodies with layered grafts from the 3-D trace |
 
 **Not proved here:** the platformer (01's job), dense bullet patterns (Static Front's), and the scale of 5,000 characters and 100,000 background rows (the fixtures' scale scene).
 
