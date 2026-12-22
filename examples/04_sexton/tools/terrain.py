@@ -25,10 +25,10 @@ Each is a signed-distance model (`toolkit.sdf`) traced along the iso view
 one ray at each texel's centre, at three texels a px, and shaded by
 `toolkit.ink`'s tile pass: each texel a step of its material's ramp, the
 wall's by its baked light and the ground's by its flag's tone and its worn
-edges' light, a light 4 x 4 ordered dither between two steps, the joints
-and the crack a step darker, no ink. The ground is a paving whose surface falls
-into its joints, the wall a block whose faces its joints carve. Both repeat
-every cell along the runs they lie in, the ground both ways, the wall's
+edges' light, a light 4 x 4 ordered dither between two steps, the joints two
+steps darker and the crack one, no ink. The ground is a paving whose surface
+falls into its joints, the wall a block whose faces its joints carve. Both
+repeat every cell along the runs they lie in, the ground both ways, the wall's
 left face and top along x and its right face and top along y, so a tile
 meets its neighbours unbroken; each is traced past its cell and cut to its
 exact outline on the frame, the ground's diamond and the wall's prism. The
