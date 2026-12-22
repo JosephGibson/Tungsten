@@ -4,7 +4,7 @@
 - **goal:** Make the dark a rule and not a filter (the roadmap's §2.1 and Step 8a). A Brightness setting for every game on the shell, a gamma drawn only off its default, so a night can be near black and still be read on a dim screen. The night near black and the day gloomy but readable, with the six lamps, the engine's fire and the Sexton's lenses as the only lights. One `dark` rule on every sight in the game: the Sexton's, the people's, the Warden's and the foes'. Foes that fight what they sense, search where they last sensed him and forget. A notebook that holds what he saw, felt or was told, and names nobody he could not see. The light's numbers accepted by the owner in rounds on the running game.
 - **non-goals:**
   - Light stopped by walls and roofs, and a room darker than the street by day (SX57, Step 14b); the Warden choosing whom to confront by sight and not by distance (Step 12); a foe's warning before it strikes out of the dark (Step 10); a light of his own stronger than his lenses (Step 9's graft).
-  - Any art redrawn, a flicker, smoke or a painted glow. No family's picture, manifest entry or lock moves; Step 7 changes the numbers of four `lit` checks and nothing else under `tools/families/`.
+  - Any art redrawn, a flicker, smoke or a painted glow. No file under `tools/families/` moves, nor a picture, a manifest entry or a lock.
   - An engine change past the gamma, or a kit change past one field of `Witnessed` (§2.4). The other kit gap met here is worked around and logged (§2.3).
   - Any noise but that of the two skills which reach past the dark's range: no footstep, saw or engine is heard.
   - A fog drawn over what he cannot see, and a calibration picture on the settings screen (Q8).
@@ -12,24 +12,24 @@
 - **files to touch:**
   - Step 1: `crates/tungsten-core/src/post.rs`, `crates/tungsten-core/src/tests/post.rs`, `crates/tungsten-render/src/post/mod.rs`, `crates/tungsten-render/src/tests/post.rs`, `crates/tungsten-render/src/shaders/stock/color_adjust.wgsl`, `assets/shaders/stock/color_adjust.wgsl`, `examples/02_bench/src/gpu/scene.rs`, `examples/03_fixtures/src/post.rs`, `examples/03_fixtures/tests/integration/post_regression.rs`, `api/*.txt`, `docs/plans/sexton/roadmap.md` (row 44), this plan.
   - Step 2: `templates/basic/src/shell/{mod,options,settings,game_over}.rs`, `templates/basic/assets/ui/screens/settings.json`, `templates/basic/tests/game/{settings,shell}.rs`, `templates/basic/README.md`, `examples/01_platformer/src/shell/{mod,options,settings,game_over}.rs`, `examples/01_platformer/assets/ui/screens/settings.json`, `examples/04_sexton/src/shell/{mod,options,settings,game_over}.rs`, `examples/04_sexton/assets/ui/screens/settings.json`, `examples/04_sexton/README.md`, `docs/getting-started.md`, `DESIGN.md` (the shell's paragraph), `docs/plans/sexton/roadmap.md` (row 45), this plan.
-  - Step 3: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/{engine,sexton}.json`, `examples/04_sexton/src/features/parish/{components,light}.rs`, `examples/04_sexton/tests/game/engine.rs`, this plan.
+  - Step 3: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/engine.json`, `examples/04_sexton/src/features/parish/{components,light}.rs`, `examples/04_sexton/tests/game/engine.rs`, this plan.
   - Step 4: `examples/04_sexton/assets/prefabs/{sexton,person,warden,gaunt,raider}.json`, `examples/04_sexton/assets/data/{minds/gaunt,minds/raider,patterns/stalk,patterns/skirmish,patterns/search,behaviours/hunt,cue_rules/skills,tags}.json`, `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/src/features/{foes/mod,mod}.rs`, `examples/04_sexton/src/game.rs`, `examples/04_sexton/tests/game/{dark,main,skeleton}.rs`, `examples/04_sexton/scripts/sortie.json`, `docs/plans/sexton/roadmap.md` (row 46), this plan.
   - Step 5: `crates/tungsten-kit/src/ai/acts.rs`, `crates/tungsten-kit/src/tests/acts.rs`, `crates/tungsten/src/tests/kit_recipes/{rpg,top_down}.rs`, `docs/getting-started.md` (the `Witnessed` sentence), `api/*.txt`, `docs/plans/sexton/roadmap.md` (row 47), this plan.
   - Step 6: `examples/04_sexton/src/features/notebook/mod.rs`, `examples/04_sexton/src/features/parish/{mod,light}.rs`, `examples/04_sexton/src/features/harm/systems.rs`, `examples/04_sexton/assets/data/parish/parish.json` (one word), `examples/04_sexton/tests/game/dark.rs`, this plan.
-  - Step 7: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/{engine,lamp,sexton,person,warden,gaunt,raider}.json`, `examples/04_sexton/tools/direction.md` (the Light paragraph), `examples/04_sexton/tools/families/{terrain,sexton,engine,lamp}.json` (the `lit` check), this plan.
+  - Step 7: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/{engine,lamp,sexton,person,warden,gaunt,raider}.json`, `examples/04_sexton/tools/direction.md` (the Light paragraph), this plan.
   - Step 8: this plan (deleted), `docs/plans/sexton/roadmap.md`, `ROADMAP.md` (the Now line), `docs/known-issues.md` (follow-ups only).
-- **ordered steps:** (1) a gamma on the colour-adjust pass; (2) the Brightness row; (3) the night, the day and the three lights; (4) sight by light, and foes that look; (5) a witnessing says whether it was seen; (6) what he can still learn; (7) the owner's rounds; (8) close.
+- **ordered steps:** (1) a gamma on the colour-adjust pass; (2) the Brightness row; (3) the day and the engine's fire; (4) sight by light, and foes that look; (5) a witnessing says whether it was seen; (6) what he can still learn; (7) the owner's rounds; (8) close.
 - **done-when:** every step's done-when passes, quoted in the evidence log. `cargo test --locked -p example-04-sexton` exits 0 with the roadmap's tests: a raider and a gaunt come for him under a lamp and not in the dark from the same distance; he sees a raider by the same rule; what he could not see makes no entry; what is done to him in the dark is felt and names nobody he could not see; a lamp failing in his sight makes an entry; ten idle days still bring him at least five events. A template test shows Brightness saved, applied and adding no pass at its default; the shell holds at most 2,900 code lines; `bash scripts/template-check.sh`, `cargo test --locked -p example-01-platformer`, `just visual` with no golden retaken and `CLI run --script scripts/ten-days.json` exit 0. The stills of noon, dusk and midnight, in the town and at the site, are linked and the owner's acceptance quoted. The roadmap's evidence row and forced-change rows are written, this plan is deleted with its citations, and `ROADMAP.md`'s Now line is on Step 8b.
 
-Item `sexton` in [ROADMAP.md](../../../ROADMAP.md), Step 8a of [its roadmap](roadmap.md) (rows SX37, SX49, SX56), from [the concept](README.md) and `D-352`. Written 2026-12-22 at `e1b613af`. Runs under the [tungsten-plan skill](../../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../../operating-rules.md); this plan records only where it differs.
+Item `sexton` in [ROADMAP.md](../../../ROADMAP.md), Step 8a of [its roadmap](roadmap.md) (rows SX37, SX49, SX56), from [the concept](README.md) and `D-352`. Written 2026-12-22 at `e1b613af`. The night, the lamps and his lenses landed ahead of it the same day (`b0589ef2`), on the owner's words (the evidence log); §2.2, §2.3, §2.5 and Step 3 follow them. Runs under the [tungsten-plan skill](../../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../../operating-rules.md); this plan records only where it differs.
 
 ## Context digest
 
 - Steps 1–8 landed: the town's day and night, the four fuels, a site with two kinds of foe, corruption, one edict and its Warden, the annals and the notebook, the look, and the kit's items for a body. On 2026-12-22 the owner asked for a dark game in which sight follows the light. This step is the first of that; the screens' look (8b), the graft that lights (9), a foe's warning (10), the Warden's sight (12) and walls that stop light (14b) stand on it.
-- Today the night is a blue dusk, the day is full white, no sight in the game reads the light, and a foe comes by distance alone, whatever it could see.
+- Today the night is near black and his lenses light the ground at his feet (`b0589ef2`), but the day is full white, no sight in the game reads the light, and a foe comes by distance alone, whatever it could see.
 - The kit already has the rule (`perception`'s `dark`), a goal that walks to a memory (`remembered`) and an input that ages with the last sighting (`threat`). Three things are missing: a setting for a screen too dim for a near-black night, a mind that walks to what it remembers, and an event that tells an act's victim from its eyewitness.
 - The setting comes first, so the night can be judged on any screen. The owner's rounds come last, on the whole dark in play: nothing stops for approval (`D-150`), and the light can only be judged with the rule under it.
-- **Machine-local start.** The whole of Steps 1–6 was built and tested at plan time in a scratch copy, since deleted, and each mechanism broken in turn to see a test fail. The states after Step 3, after Step 4 and with Step 6 but not Step 5 were run on their own too. Its patch against `e1b613af` is `target/sexton/dark-trial/candidate.patch` (59 files, `patch --dry-run -p1` clean), with stills and their scripts beside it; the folder is git-ignored. It is a start, not a source: a step takes its own hunks, reads each against §2, and reviews them. Without it, §2 is enough.
+- **Machine-local start.** The whole of Steps 1–6 was built and tested at plan time in a scratch copy, since deleted, and each mechanism broken in turn to see a test fail. The states after Step 3, after Step 4 and with Step 6 but not Step 5 were run on their own too, at the numbers of a brighter night. Its patch against `b0589ef2` is `target/sexton/dark-trial/candidate.patch` (59 files, `patch --dry-run -p1` clean), built and run whole once more at §2.2's numbers, with stills and their scripts beside it; the folder is git-ignored. It is a start, not a source: a step takes its own hunks, reads each against §2, and reviews them. Without it, §2 is enough.
 
 ## 1. Audit
 
@@ -44,10 +44,10 @@ Read at `e1b613af`. `04/` is `examples/04_sexton/`, `kit/` is `crates/tungsten-k
 | A5 | The shell's own options are `GameOptions`, private fields behind clamping setters, re-checked at load. Gameplay's Reset replaces the whole struct | `templates/basic/src/shell/options.rs:20-60`, `:115-125`; `templates/basic/src/shell/settings.rs:436-470` |
 | A6 | At 1280 × 720, scale 1.75, UI 2 and text 2 the Display column is 388 wide. A slider row captioned "Brightness" at the theme's control width of 170 takes 410, and fails `every_screen_fits_at_the_scale_extremes`; a control 148 wide is the widest that fits | Probe; `templates/basic/tests/game/fit.rs:166`; `templates/basic/assets/ui/themes/shell.json:56` |
 | A7 | Budgets: the shell is 2,427 code lines of 2,900 and the template's `src/` 2,791 of 3,400 (`D-199`); with this plan's change 2,465 and 2,829. The template's `AGENTS.md` has 4 bytes left of 13,312 | `tokei`; `scripts/check-agent-context.py:31` |
-| A8 | The hour's light: the parish's `light` holds day (1, 1, 1), night (0.14, 0.16, 0.28), eased over 5–7 and 18–20, and a lamp's 1.6. `parish_light` writes the World's one ambient and every lamp each frame, the lamps 0 while the engine is silent. It runs in `Update`, after the frame's fixed steps, so every sight in them is by the light of the frame before. The block refuses unknown fields | `04/assets/data/parish/parish.json:3-9`; `04/src/features/parish/light.rs:31-59`; `04/src/features/parish/mod.rs:62`; `crates/tungsten/src/app.rs:2457-2458`; `04/src/features/parish/components.rs:335-381` |
-| A9 | Six lamps, each a point light of radius 160; the engine and the Sexton hold no light. The frame packs 16 lights. The blight keeps off the cells within the same 160 px of a lamp, a number of its own | `04/assets/rooms/town.json:70-75`; `04/assets/prefabs/lamp.json:7`; `crates/tungsten-core/src/config.rs:484-493`; `04/src/features/blight/mod.rs:126-139` |
+| A8 | The hour's light: the parish's `light` holds day (1, 1, 1), night (0.02, 0.024, 0.042), eased over 5–7 and 18–20, and a lamp's 0.7. `parish_light` writes the World's one ambient and every lamp each frame, the lamps 0 while the engine is silent. It runs in `Update`, after the frame's fixed steps, so every sight in them is by the light of the frame before. The block refuses unknown fields | `04/assets/data/parish/parish.json:3-9`; `04/src/features/parish/light.rs:31-59`; `04/src/features/parish/mod.rs:62`; `crates/tungsten/src/app.rs:2457-2458`; `04/src/features/parish/components.rs:335-381` |
+| A9 | Six lamps, each a point light of radius 160; the Sexton's lenses are one of radius 60, and the engine holds none. The frame packs 16 lights. The blight keeps off the cells within the same 160 px of a lamp, a number of its own | `04/assets/rooms/town.json:70-75`; `04/assets/prefabs/lamp.json:7`, `sexton.json:34`; `crates/tungsten-core/src/config.rs:484-493`; `04/src/features/blight/mod.rs:126-139` |
 | A10 | The kit's rule: a target is hidden when the ambient's luma plus the lights' at the target is under `below` and it stands farther than `range`. It reads the target's light alone. `Perception::sees(entity)` is the last look, at most 0.2 s old, and a skip leaves it standing | `kit/ai/perception.rs:145-150`, `:1148-1155`, `:1211-1219`, `:498`, `:1485-1488` |
-| A11 | Five prefabs could look: the Sexton, a person and the Warden at 240 px, a raider at 320, none with `dark`. His `see` leaves `team.foe` out. The gaunt has no `perception`, nor has the turned, which has no mind either | `04/assets/prefabs/sexton.json:68-72`, `person.json:27-28`, `warden.json:9`, `raider.json:17`, `gaunt.json`, `turned.json` |
+| A11 | Five prefabs could look: the Sexton, a person and the Warden at 240 px, a raider at 320, none with `dark`. His `see` leaves `team.foe` out. The gaunt has no `perception`, nor has the turned, which has no mind either | `04/assets/prefabs/sexton.json:69-74`, `person.json:27-28`, `warden.json:9`, `raider.json:17`, `gaunt.json`, `turned.json` |
 | A12 | Both foes' minds weigh `distance` to the Sexton's fight advert, and both patterns steer at the nearest `team.player` by tag, so a foe comes at 256 or 320 px whatever it could see | `04/assets/data/minds/{gaunt,raider}.json`; `04/assets/data/patterns/{stalk,skirmish}.json` |
 | A13 | A mind's `threat` input is the age of its freshest record of a hostile. A `remembered` goal walks to where that record was. A record lasts 6 s by default. A choice is made at each recheck, 0.1 added to the one that runs | `kit/ai/cover.rs:37-40`; `kit/nav/navigator.rs:122-131`; `kit/ai/perception.rs:180`; `kit/ai/mind.rs:348-350`, `:1949-1970`, `:2078-2091` |
 | A14 | Gap: a mind whose choice finds nothing turns its holder's navigator off, and only a `go` step or a hold's end turns it on; one behaviour's end and another's start leave it as it is. No step goes to a memory, so a foe set to search stands still, and one that breaks a search off to fight paths through the fight | `kit/ai/mind.rs:2316-2324`, `:2343-2380`; `kit/ai/behaviour.rs:304-347`, `:431-439`, `:613`, `:821`; probe |
@@ -57,7 +57,7 @@ Read at `e1b613af`. `04/` is `examples/04_sexton/`, `kit/` is `crates/tungsten-k
 | A18 | The notebook looks at what still stands (the engine silent, the lamps dark by night, marks, a turned body, a death's body) twice a second through his `Perception`, so the rule reaches those by itself. A lamp's failure is entered only if a lamp is still in his sight once it is dark | `04/src/features/notebook/mod.rs:227-254` |
 | A19 | The HUD's last harm names the kind that struck him whether he saw it or not | `04/src/features/harm/systems.rs:105-130` |
 | A20 | A restore lays a prefab and then takes off every saved component its record lacks. `Navigator` is saved; `Perception`, `Mind`, `Pattern` and `Light` are not | `crates/tungsten-core/src/save/world.rs:2316-2326`; `kit/nav/navigator.rs:987` |
-| A21 | Four families' `lit` checks hold the night's ambient. At this plan's night two shares miss: the Sexton's idle and strike stay dark over 0.79 of their pixels (0.75 allowed), the engine over 0.69 (0.65); the ground, the wall and the lamp hold. Editing the check rebuilds the family and moves no file: `no drift: 9 families, 127 files and 90 entries hold` | Probe, `asset review … --no-scenes`; `04/tools/families/terrain.json:20`, `sexton.json:85`, `engine.json:25`, `lamp.json:18` |
+| A21 | Four families' `lit` checks hold an ambient and a lamp. It is a light of the checks' own: the night and the lamp from before `b0589ef2`. At the night in play every one of them misses: the ground stays under 0.02 luminance over 1.00 of its pixels and the wall over 0.99 (0.75 allowed), the Sexton's clips over up to 0.91 (0.75), the engine over 0.90 (0.65), the lamp over 0.86 (0.6). A share set to pass there would pass anything | Probe, `asset review … --no-scenes`; `04/tools/families/terrain.json:20`, `sexton.json:85`, `engine.json:25`, `lamp.json:18` |
 | A22 | A family's rebuild needs numpy, which the system Python lacks. This machine's is `target/py` | `D-354`; probe (`ModuleNotFoundError`) |
 | A23 | `sortie.json` fires one shot at frame 642 at a raider that walked straight at him. With this plan's minds the raider stands elsewhere and five asserts fail; moving two cursor points mends it. `day.json`, `walk.json` and `ten-days.json` pass unchanged | Probe; `04/scripts/sortie.json:31-41` |
 | A24 | Each step adds the clock's `step_ms` to world time, at any speed, since a speed only runs more steps a frame. A skip adds its own span between two steps, and any span is a skip's | `kit/sim/clock.rs:773-784`, `:822-826`, `:919-942`; `kit/sim/skip.rs:107-116` |
@@ -75,24 +75,25 @@ Read at `e1b613af`. `04/` is `examples/04_sexton/`, `kit/` is `crates/tungsten-k
 
 ### 2.2 The light (SX49, Q14, Q15)
 
-The parish's `light` gains `fire`, the engine's intensity at any hour while it runs. `parish_light` writes it as it writes the lamps, both 0 while the engine is silent. The first numbers, which Step 7 replaces with the owner's:
+The night, the lamps and the lenses are in play since `b0589ef2`; Step 3 adds the day and the fire. The parish's `light` gains `fire`, the engine's intensity at any hour while it runs. `parish_light` writes it as it writes the lamps, both 0 while the engine is silent. Step 7 replaces these first numbers with the owner's:
 
 | Light | Today | First numbers |
 | --- | --- | --- |
 | Day | (1, 1, 1) | (0.62, 0.64, 0.70), luma 0.640 |
-| Night | (0.14, 0.16, 0.28), luma 0.164 | (0.05, 0.06, 0.10), luma 0.061 |
-| A lamp | 1.6 within 160 px, blue-white | the same |
-| The engine's fire | none | point, amber (1.0, 0.6, 0.25), `fire` 1.0 within 120 px |
-| His lenses | none | point, cyan (0.35, 0.9, 1.0), 0.12 within 60 px: 0.095 at his feet |
+| Night | (0.02, 0.024, 0.042), luma 0.024 | the same |
+| A lamp | 0.7 within 160 px, blue-white: 0.588 at its foot | the same |
+| The engine's fire | none | point, amber (1.0, 0.6, 0.25), `fire` 0.5 within 120 px: 0.330 at its foot |
+| His lenses | point, cyan (0.35, 0.9, 1.0), 0.12 within 60 px: 0.095 at his feet | the same |
 
-- With §2.3's `below` of 0.25 the rule holds from about 19:14 to 05:46. By day everyone sees as they do now.
-- His lenses keep under it: 0.061 + 0.095 = 0.156, so he sees the ground at his feet and nobody sees him by it. A lamp 100 px off gives him away (0.274); one at 120 px does not (0.202).
+- **No pool outshines the day.** Until `b0589ef2` a lamp was 1.6 and the night (0.14, 0.16, 0.28): the ground under a lamp was lighter at midnight than at noon, and the owner found the night too bright. In the square the pools of six lamps overlap, so a darker night needs dimmer lamps with it.
+- With §2.3's `below` of 0.16 the rule holds from about 19:23 to 05:36. By day everyone sees as they do now.
+- His lenses keep under it: 0.024 + 0.095 = 0.119, so he sees the ground at his feet and nobody sees him by it. A lamp 100 px off gives him away (0.171); one at 120 px does not (0.140).
 - A lamp's radius stays 160 through the rounds: the blight's safe reach is the same number (A9), so the pool he sees is the ground that stays clean.
 - Eight lights of the frame's 16. A room by day is as bright as the street until Step 14b.
 
 ### 2.3 Sight by light, and foes that look (SX56)
 
-**One rule.** `"dark": { "below": 0.25, "range": 48 }` in the `sight` of all five prefabs that look. The Sexton's `see` gains `team.foe`.
+**One rule.** `"dark": { "below": 0.16, "range": 48 }` in the `sight` of all five prefabs that look. `below` goes with the lamps: at 0.25 a lamp of 0.7 would show him within 72 px alone, well inside the pool the player sees him standing in; at 0.16 it is 106. The Sexton's `see` gains `team.foe`.
 
 **What each foe holds.** The gaunt gains a `perception`, sight 256 of `team.player`; the raider keeps its 320. Both gain `"hearing": { "hear": { "any": ["team.player"] } }`, a navigator `{ "goals": [{ "remembered": { "within": 6 } }] }`, and `search` as their resting pattern.
 
@@ -138,7 +139,7 @@ with `"recheck": { "near": 0.5 }`, `"search": 1600` and `"hostile": { "any": ["t
 
 A round is stills of the running game on one linked sheet, one row a variant and one column a view, the UI hidden: the engine and the lamps in the town at 12:00, 19:00 and 24:00, the site at the same three. The session ends its turn there.
 
-- **Round 1** shows three directions, all of which keep the rule: A, §2.2's numbers; B, a darker day (0.45, 0.47, 0.54) and night (0.03, 0.04, 0.07); C, A's day with a lighter, bluer night (0.08, 0.10, 0.17). Beside the sheet it links the Display tab's Brightness row. A variant is a whole set of numbers, as uncommitted edits put back from HEAD after its stills: in round 1 the parish's `light`, in a later one also a prefab's light or the one `below`, where the notes ask for it. The set accepted is one that was shown. Each passes `cargo test --locked -p example-04-sexton --test game -- dark::the_hours_numbers_keep_the_rule` before a still of it is shown, so the owner is never asked to accept numbers the rule cannot hold on. The test reads the data, so a variant needs no rebuild; A, B and C pass.
+- **Round 1** shows three directions, all of which keep the rule: A, §2.2's numbers; B, a darker day (0.45, 0.47, 0.54) and a blacker night (0.012, 0.015, 0.026), its lamps at 0.5 and its fire at 0.4; C, a colder day (0.52, 0.60, 0.74) with A's night. No variant's night is lighter than the one in play, since the owner asked for it darker. Their stills from plan time are `target/sexton/dark-trial/r1-*.png`. Beside the sheet it links the Display tab's Brightness row. A variant is a whole set of numbers, as uncommitted edits put back from HEAD after its stills: in round 1 the parish's `light`, in a later one also a prefab's light or the one `below`, where the notes ask for it. The set accepted is one that was shown. Each passes `cargo test --locked -p example-04-sexton --test game -- dark::the_hours_numbers_keep_the_rule` before a still of it is shown, so the owner is never asked to accept numbers the rule cannot hold on. The test reads the data, so a variant needs no rebuild; A, B and C pass.
 - **What to judge**, in the reply, with where each is on the sheet: at noon, whether the day is gloomy and all of it still reads; at midnight, whether the night is as dark as the owner wants it and the lamps' pools are where a player would walk; whether the engine's fire and the lenses read as what they are. And in play: `cd examples/04_sexton && cargo run`, a New Game, which is at noon in about a minute and dark in three.
 - **The town's stills:** `CLI render -o <png> --after start_run`, five times `--after 'sim_speed={"speed":1}'` (a render's first actions fire before the run is live), `--after 'sim_skip={"until":<ms>}'` with 43200000, 68400000 or 86400000, then `--at 416,360` (the engine) or `--at 528,420` (the lamps), `--zoom 3 --no-ui --frame 60`.
 - **The site's stills:** a script that walks there as `scripts/sortie.json` does (`target/sexton/dark-trial/site-midnight.json` is one): `sim_skip` at frame 521, `ui` false and the `capture` at 560.
@@ -163,7 +164,6 @@ A round is stills of the running game on one linked sheet, one row a variant and
   - A mind runs nothing for one frame between two runs of a behaviour. A foe has forgotten him when its navigator is off as well.
   - A look of his from before a skip shows at 2 of the 30 steps of the notebook's half second, so the skip test starts from each of them.
 - **Example 01's guards** count the log's allocations. `RUST_LOG=off` fails two of them; leave it unset.
-- **A family edit** needs numpy to build again: `NP; just sexton-check` (§3), about three minutes (A22).
 
 ### 2.7 Where this plan differs from the roadmap
 
@@ -172,8 +172,9 @@ A round is stills of the running game on one linked sheet, one row a variant and
 - The gun and the rite are heard, which the roadmap does not name (Q2).
 - The kit gains a field, `Witnessed::saw`, in a step of its own, which the roadmap does not name either: no rule in the game can tell an act's victim from its eyewitness (A17).
 - `sortie.json` moves and `ten-days.json` does not: the roadmap expected the second.
-- The four families' `lit` checks take the accepted night with the direction. `04/AGENTS.md` keeps code steps out of the art; the numbers of a check are not art, and no picture moves (A21).
+- The four families' `lit` checks keep the light their art was judged in, and the direction says so: they show that the art takes light, not how dark the game is (A21).
 - The rounds follow the rule instead of sitting beside the first numbers, so the owner judges both at once.
+- The night, the lamps and the lenses landed ahead of the steps, as a fix the owner asked for in play.
 
 ## 3. Steps
 
@@ -202,12 +203,12 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 - **Commit:** `feat(template): a brightness setting after the game's own passes`
 - **Moves:** the shell's bytes and the settings screen in three places; the Display tab's two slider widths; row 45.
 
-### Step 3: The night, the day and the three lights
+### Step 3: The day and the engine's fire
 
 - **Files:** as listed for Step 3.
-- **Change:** §2.2: `HourLight::fire`, `parish_light` writing it, the parish's first numbers, the engine's light at intensity 0 in its prefab, the lenses' in his. `engine::the_engine_unfed_stops_and_the_chapels_lines_change` also reads the engine's fire: the parish's `fire` by day and by night while it runs, 0 once it is silent.
+- **Change:** §2.2: `HourLight::fire`, `parish_light` writing it, the parish's `day` and `fire`, the engine's light at intensity 0 in its prefab. The night, the lamps and the lenses stay as they are. `engine::the_engine_unfed_stops_and_the_chapels_lines_change` also reads the engine's fire: the parish's `fire` by day and by night while it runs, 0 once it is silent.
 - **Done-when:** `cargo test --locked -p example-04-sexton` → exit 0; `CLI check` → exit 0; `CLI run --script scripts/<name>.json` → exit 0 for `day`, `walk`, `ten-days` and `sortie`, with `git diff --quiet HEAD -- examples/04_sexton/scripts` → exit 0; `CLI render` stills of the engine and the lamps at 12:00 and 24:00 by §2.5's commands, looked at and linked in the evidence row; `just smoke` → exit 0.
-- **Commit:** `feat(sexton): near-black nights, a gloomy day and the engine's fire`
+- **Commit:** `feat(sexton): a gloomy day and the engine's fire`
 - **Moves:** the parish's `light`; one field of its form.
 
 ### Step 4: Sight by light, and foes that look
@@ -256,10 +257,10 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 ### Step 7: The owner's rounds
 
 - **Files:** as listed for Step 7.
-- **Change:** §2.5. Rounds until the owner accepts, each round's link, notes and answer a line of the evidence log, committed alone (`docs(sexton): the dark's round <n>`). On acceptance: the set that was shown, in the parish's `light`, the prefabs' lights and, if it moved, `below` in all five prefabs; the direction's Light paragraph with the accepted night, day, lamp, fire and lenses in place of the night and lamp it names; the four families' `lit` ambient and lamp at them, and a `dark` or `clip` share that then misses set to its reading rounded up to the next 0.05, each quoted: the night is meant to be dark and no art is redrawn.
-- **Done-when:** the owner's acceptance quoted with its date and round; `cargo test --locked -p example-04-sexton` → exit 0; `CLI run --script scripts/<name>.json` → exit 0 for the four; `CLI check` → exit 0; `NP; just sexton-check` → exit 0; `NP; CLI asset review terrain sexton engine lamp --no-scenes` → exit 0, `0 missed` for each; `git diff --quiet HEAD -- examples/04_sexton/tools/locks.json` → exit 0 and `git status --porcelain -- '*.png'` prints nothing; `CLI render` and `run --script` stills of noon, dusk and midnight in the town and at the site at the accepted numbers, linked.
+- **Change:** §2.5. Rounds until the owner accepts, each round's link, notes and answer a line of the evidence log, committed alone (`docs(sexton): the dark's round <n>`). On acceptance: the set that was shown, in the parish's `light`, the prefabs' lights and, if it moved, `below` in all five prefabs; the direction's Light paragraph with the accepted night, day, lamp, fire and lenses in place of the night and lamp it names, its sentence on the `lit` checks' own light kept.
+- **Done-when:** the owner's acceptance quoted with its date and round; `cargo test --locked -p example-04-sexton` → exit 0; `CLI run --script scripts/<name>.json` → exit 0 for the four; `CLI check` → exit 0; `NP; just sexton-check` → exit 0; `git diff --quiet HEAD -- examples/04_sexton/tools/families examples/04_sexton/tools/locks.json` → exit 0 and `git status --porcelain -- '*.png'` prints nothing; `CLI render` and `run --script` stills of noon, dusk and midnight in the town and at the site at the accepted numbers, linked.
 - **Commit:** `feat(sexton): the dark's numbers, accepted in round <n>`
-- **Moves:** the parish's `light`, two or three prefabs' lights, the Light paragraph, four checks' numbers.
+- **Moves:** the parish's `light`, up to three prefabs' lights, `below` where a round moved it, the Light paragraph.
 
 ### Step 8: Close
 
@@ -276,7 +277,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 | Q1 | How far Brightness goes | 50 to 150 %, in steps of 5; 100 draws what the game draws today |
 | Q2 | Whether a skill is heard | The gun as far as it shoots and the rite as far as it reaches, by foes alone; nothing else makes a noise until Step 10 |
 | Q3 | How long a foe remembers | 6 s, the kit's default, then it stands where it is |
-| Q4 | The rule's two numbers | `below` 0.25 and `range` 48 px for everyone; the rounds may move `below` with the night |
+| Q4 | The rule's two numbers | `below` 0.16 and `range` 48 px for everyone; the rounds may move `below` with the night and the lamps |
 | Q5 | The engine's fire | Amber, at any hour while it runs, out with the lamps |
 | Q6 | A save from before | Continues; that day's foes do not search (§2.6) |
 | Q7 | What a felt act reads | "Someone", and "he could not see" for the cause; the truth log keeps both |
@@ -285,7 +286,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 ## 5. Invariants
 
 - **May move:** what each step's **Moves** names; `api/*.txt` by two fields (Steps 1 and 5); the shell's bytes, in the template and both games at once (Step 2); the forced-change log's rows 44 to 47. Each new value goes in its step's evidence row.
-- **Must not move:** any golden image; 02's workloads and guard pins, 01's pins; the kit, but for `Witnessed::saw`, and its recipes' digests; `Cargo.lock`; what a game at the default Brightness draws; the save's schema (9); `tools/locks.json` and every picture of the families; the asserts of 04's tests as they stand, but `skeleton.rs`'s two ID lists; the asserts of the four scripts; a lamp's radius; the game's two fixed content lines.
+- **Must not move:** any golden image; 02's workloads and guard pins, 01's pins; the kit, but for `Witnessed::saw`, and its recipes' digests; `Cargo.lock`; what a game at the default Brightness draws; the save's schema (9); `tools/locks.json`, the families' files and every picture of theirs; the asserts of 04's tests as they stand, but `skeleton.rs`'s two ID lists; the asserts of the four scripts; a lamp's radius; the game's two fixed content lines.
 
 ## 6. Stop conditions
 
@@ -330,10 +331,13 @@ Round 2, 2026-12-22: the same model and effort, `--repo`, on this plan without t
 
 `critique: model gpt-6.3-astra, effort xhigh, context 872000, mode repo (output cap 2500), 227.0 s, tokens in 685537 (cached 630262), out 8735 (reasoning 4035), commands 14, output 99.6 KB (largest 9.7 KB), usage 5h 7% → 13%, week 14% → 15%`
 
+After round 2 the owner's words moved the night, the lamps, `below`, the fire and round 1's variants, and took the families' checks out of Step 7 (A21). The whole candidate was run again at §2.2's numbers: 101 tests, the four scripts and `tungsten check`, exit 0. A, B and C each pass `the_hours_numbers_keep_the_rule`; the lighter night of the first draft, (0.08, 0.10, 0.17), fails it. A third round is not allowed, so the critic has not read these numbers.
+
 ## Evidence log
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 3, ahead | 2026-12-22 | the night landed first, on the owner's words | "it's still too bright at night. We need to lower the darkness quite a bit further." Night (0.14, 0.16, 0.28) → (0.02, 0.024, 0.042), a lamp 1.6 → 0.7, the lenses' light. The median code value of 255 at 23:00: by the start lamp 21 → 5, in the square 41 → 22, away from the lamps 20 → 3, at the site 41 → 12. The game's 87 tests, the four scripts, `tungsten check`, `just smoke` and `just check` (7,463 tests) → exit 0 | `b0589ef2`; `target/sexton/night-zoom/night-before-after.png` |
 
 ## Follow-ups
 
