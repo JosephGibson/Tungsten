@@ -1,5 +1,5 @@
-//! The view: a run draws at zoom 3 on whole screen pixels, the art's
-//! three texels a world px a texel a pixel, and `[` and `]` step nothing.
+//! The view: a run opens at zoom 3 on whole screen pixels, the art's three
+//! texels a world px a texel a pixel, and `[` and `]` step it from there.
 
 use example_04_sexton::features::view::{ZOOM_IN, ZOOM_OUT};
 use tungsten::core::{CameraRig, CameraState};
@@ -18,14 +18,22 @@ fn view(harness: &UiHarness) -> (f32, bool, f32) {
 }
 
 #[test]
-fn a_runs_view_stands_at_zoom_three_whatever_is_pressed() {
+fn the_brackets_step_the_view_from_three_and_hold_at_the_ends() {
     let mut harness = harness();
     start(&mut harness);
     harness.step(1);
-    assert_eq!(view(&harness), (3.0, true, 3.0));
-    for action in [ZOOM_IN, ZOOM_OUT] {
+    assert_eq!(view(&harness), (3.0, true, 3.0), "a run opens at 3");
+    for (action, zoom) in [
+        (ZOOM_IN, 4.0),
+        (ZOOM_IN, 4.0),
+        (ZOOM_OUT, 3.0),
+        (ZOOM_OUT, 2.0),
+        (ZOOM_OUT, 1.0),
+        (ZOOM_OUT, 1.0),
+        (ZOOM_IN, 2.0),
+    ] {
         tap(&mut harness, action);
         harness.step(1);
-        assert_eq!(view(&harness), (3.0, true, 3.0), "after {action}");
+        assert_eq!(view(&harness), (zoom, true, zoom), "after {action}");
     }
 }

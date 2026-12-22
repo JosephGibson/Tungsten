@@ -221,7 +221,8 @@ fn every_screen_fits_at_the_scale_extremes() {
 #[test]
 fn the_keybindings_card_scrolls_only_when_it_must() {
     let mut harness = harness();
-    set_scales(&mut harness, [1280, 720], [1.0, 1.0, 1.0]);
+    let shipped = super::shipped_ui_scale();
+    set_scales(&mut harness, [1280, 720], [1.0, shipped, 1.0]);
     press(&mut harness, "Settings");
     press(&mut harness, "Controls");
     press(&mut harness, "Keybindings…");
@@ -237,8 +238,8 @@ fn the_keybindings_card_scrolls_only_when_it_must() {
     };
     harness.layout();
     let fits = harness.tree().scroll_max(card(&harness));
-    assert_eq!(fits, Some(0.0), "every row shows at 1280 × 720");
-    // The game's thirteen actions are more rows than 411 units hold.
+    assert_eq!(fits, Some(0.0), "every row shows at 1280 × 720 as shipped");
+    // The game's fifteen actions are more rows than 411 units hold.
     set_scales(&mut harness, [1280, 720], [1.75, 1.0, 1.0]);
     let scrolls = harness.tree().scroll_max(card(&harness)).unwrap();
     assert!(scrolls > 0.0, "the card scrolls at 731 × 411");

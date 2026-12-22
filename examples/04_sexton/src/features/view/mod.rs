@@ -1,15 +1,15 @@
-//! The player's view: `[` and `]` step the Sexton's follow rig through
-//! [`ZOOMS`], whole scales so a drawn pixel stays square. The step is kept
-//! in [`Zoom`] for the session, so a new run's Sexton or a continued one's
-//! comes back at the zoom the player left; a launch starts at the first.
+//! The player's view: `[` steps the Sexton's follow rig closer through
+//! [`ZOOMS`] and `]` steps it back, whole scales so a quad keeps its size
+//! as it moves. The step is kept in [`Zoom`] for the session, so a new
+//! run's Sexton or a continued one's comes back at the zoom the player
+//! left; a launch opens at 3.
 //!
-//! [`ZOOMS`] holds 3 alone. The art is drawn at three texels a world px and
-//! shown at a third scale, so nearest sampling puts a texel on a screen
-//! pixel at zoom 3 alone, `render.pixel_snap` keeping each quad on whole
-//! pixels; another zoom doubles or drops texel columns. The keys stay bound
-//! and the steps stay for the zooms a sharp-bilinear sampler would bring,
-//! crisp over 3 (the roadmap's forced-change row 21); until then the keys
-//! have no label in `input.json`, so the Keybindings rows offer none.
+//! The art is drawn at three texels a world px and shown at a third scale,
+//! so nearest sampling puts a texel on a screen pixel at 3 alone,
+//! `render.pixel_snap` keeping each quad on whole pixels. The other steps
+//! drop or double texel columns, a little uneven in a still, until the
+//! engine has a sharp-bilinear sampler and mipmaps (the roadmap's
+//! forced-change row 21).
 
 use tungsten::Plugin;
 use tungsten::core::{
@@ -27,13 +27,22 @@ pub const ZOOM_OUT: &str = "zoom_out";
 /// [`zoom`]'s name in the schedule.
 pub const ZOOM: &str = "view_zoom";
 
-/// The scales a press steps through, the first the launch's: the window's
-/// height in world pixels over each. 3 alone, as the module's doc says.
-pub const ZOOMS: [f32; 1] = [3.0];
+/// The scales a press steps through: the view is the window's height in
+/// world pixels over each.
+pub const ZOOMS: [f32; 4] = [1.0, 2.0, 3.0, 4.0];
+
+/// The step a launch opens at: 3, where a texel is a screen pixel.
+const LAUNCH: usize = 2;
 
 /// The session's step into [`ZOOMS`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Zoom(usize);
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self(LAUNCH)
+    }
+}
 
 impl Zoom {
     /// The scale the view draws at.
