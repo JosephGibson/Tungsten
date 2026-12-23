@@ -207,6 +207,9 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- dark's follow-ups (Sexton's step 8a, 0.124, `D-352`):
+  - **The Display tab's width.** With Brightness on it, the shell's Display tab is at its width at the interface scale's extremes: a longer caption there, or a wider control, needs the column widened first (`assets/ui/screens/settings.json`, the template's and both games').
+  - **A base's record after a stopped sitting.** `scripts/perf.py` records what its base folder was built from only once every package is built (`record_build`), so a sitting stopped between two packages leaves one base's binaries under another's record, and the next sitting may reuse them. Removing `target/perf/base-aligned` first rebuilds it.
 - look's follow-ups (Sexton's step 7, 0.124, `D-352`):
   - **A looping sheet's first frame.** `tungsten render --sheet … --loop 2..` writes a blank first frame: a sheet's items first draw at frame 3 (measured on Sexton's walk sheet: frame 2 is one colour, frames 3 to 8 hold 193), and all five of Sexton's looping sheet scenes open on an empty still. A loop from 3 avoids it; the CLI could refuse a loop from before the first drawn frame, or start at it.
   - **The toolkit's digest on another numpy.** `templates/basic/tools/test_toolkit.py` pins the SHA-256 of one frame that `sdf` and `ink` draw, equal under numpy 2.5.5 and CI's 1.26.4. A numpy that draws another bit fails that test first, and every family drawn on the tracer after it: the fix is `D-354`'s determinism rule kept in `sdf` or `ink`, never a new digest.
