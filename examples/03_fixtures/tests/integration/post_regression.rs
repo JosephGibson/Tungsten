@@ -686,6 +686,41 @@ fn hdr_keeps_a_dim_scene_and_blooms_a_bright_one() {
     );
 }
 
+/// The colour adjustment's gamma: over quads of every 8-bit value in each
+/// channel, 2 draws each at the square root of its light within one step,
+/// black and white where they were, and 1 draws the frame's own bytes.
+#[test]
+fn a_gamma_lifts_the_dark_and_at_one_changes_nothing() {
+    if std::env::var("TUNGSTEN_VISUAL_REGRESSION").is_err() {
+        return;
+    }
+
+    let root = workspace_root();
+    let draw = |stack: &str, quads: &str| {
+        let name = format!("gamma-{quads}-{}", stack.replace(':', "-"));
+        let fixtures = [
+            ("TUNGSTEN_POST_TEXT_FIXTURE", "off"),
+            ("TUNGSTEN_POST_BRIGHT_FIXTURE", quads),
+        ];
+        capture(&name, stack, &root, &fixtures)
+    };
+    let (plain, lifted) = (draw("empty", "codes"), draw("empty", "codes_lifted"));
+    let compare = |lhs: &Path, rhs: &Path, tolerance: u8| {
+        compare_png(lhs, rhs, tolerance).expect("compare the two captures")
+    };
+    let moved = compare(&plain, &lifted, 16);
+    assert!(
+        moved.max_delta > 60,
+        "a lift of {} at most",
+        moved.max_delta
+    );
+    let gamma = compare(&draw("gamma", "codes"), &lifted, 1);
+    assert_eq!(gamma.pixels_above_tolerance, 0, "{gamma:?}");
+    // Twice at its defaults, a gamma of 1 among them.
+    let same = compare(&draw("pair:color_adjust:color_adjust", "codes"), &plain, 0);
+    assert_eq!(same.pixels_above_tolerance, 0, "{same:?}");
+}
+
 /// A colour 8 bits hold comes through a float scene's tail as it is
 /// (`D-309`): over quads of every 8-bit value in each channel, with no
 /// stack, the frame under `rgba16f` is `off`'s byte for byte, the tail's

@@ -68,6 +68,22 @@ fn all_eighteen_variants_round_trip_through_json() {
 }
 
 #[test]
+fn a_colour_adjustment_with_no_gamma_loads_at_one() {
+    let json = r#"{ "kind": "color_adjust", "params": { "contrast": 1.2 } }"#;
+    let pass: PostPass = serde_json::from_str(json).expect("deserialize");
+    let adjust = ColorAdjustParams {
+        contrast: 1.2,
+        ..ColorAdjustParams::default()
+    };
+    assert_eq!(pass, PostPass::ColorAdjust(adjust));
+    assert_eq!(adjust.gamma, 1.0);
+    round_trip(PostPass::ColorAdjust(ColorAdjustParams {
+        gamma: 1.5,
+        ..adjust
+    }));
+}
+
+#[test]
 fn bloom_serde_round_trip_with_non_default_params() {
     let pass = PostPass::Bloom(BloomParams {
         threshold: 1.2,

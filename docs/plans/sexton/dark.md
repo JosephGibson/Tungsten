@@ -1,6 +1,6 @@
-# The dark (`sexton` step 8a) — draft
+# The dark (`sexton` step 8a) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Make the dark a rule and not a filter (the roadmap's §2.1 and Step 8a). A Brightness setting for every game on the shell, a gamma drawn only off its default, so a night can be near black and still be read on a dim screen. The night near black and the day gloomy but readable, with the six lamps, the engine's fire and the Sexton's lenses as the only lights. One `dark` rule on every sight in the game: the Sexton's, the people's, the Warden's and the foes'. Foes that fight what they sense, search where they last sensed him and forget. A notebook that holds what he saw, felt or was told, and names nobody he could not see. The light's numbers accepted by the owner in rounds on the running game.
 - **non-goals:**
   - Light stopped by walls and roofs, and a room darker than the street by day (SX57, Step 14b); the Warden choosing whom to confront by sight and not by distance (Step 12); a foe's warning before it strikes out of the dark (Step 10); a light of his own stronger than his lenses (Step 9's graft).
@@ -338,6 +338,7 @@ After round 2 the owner's words moved the night, the lamps, `below`, the fire an
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
 | 3, ahead | 2026-12-22 | the night landed first, on the owner's words | "it's still too bright at night. We need to lower the darkness quite a bit further." Night (0.14, 0.16, 0.28) → (0.02, 0.024, 0.042), a lamp 1.6 → 0.7, the lenses' light. The median code value of 255 at 23:00: by the start lamp 21 → 5, in the square 41 → 22, away from the lamps 20 → 3, at the site 41 → 12. The game's 87 tests, the four scripts, `tungsten check`, `just smoke` and `just check` (7,463 tests) → exit 0 | `b0589ef2`; `target/sexton/night-zoom/night-before-after.png` |
+| 1 | 2026-12-22 | done | `cargo test --locked -p tungsten-core -p tungsten-render` → exit 0 (core `1990 passed; 0 failed`, its integration tests `33 passed; 0 failed`; render `264 passed`, `11 passed`, `34 passed`), `a_colour_adjustment_with_no_gamma_loads_at_one ... ok`, `a_colour_adjustment_packs_its_gamma_beside_the_rest ... ok`; `cmp` of the two mirrors → exit 0; `cargo test --locked -p example-02-bench -p example-03-fixtures` → exit 0 (`57 passed`, `7 passed`, `3 passed`, `110 passed`); `just visual` → exit 0, `a_gamma_lifts_the_dark_and_at_one_changes_nothing ... ok`, no `*.png` in `git status`; `just perf counters` → exit 0 (its first run was killed by a 6 GB memory cap of this session's; the second, at 12 GB, had Step 2's shell already in the tree, so its template and 01 rows cover both steps); `just smoke`, `just api`, `just api-check`, the two `rg` → exit 0. `api/tungsten-core.txt` gains the field alone, 2 lines. `cargo fmt --all -- --check`, `just check` as its parts run side by side (clippy; nextest `7466 tests run: 7466 passed (3 slow), 73 skipped`; the doc tests) and `just repo-check` → exit 0. `/code-review medium`: no finding | logs `target/sexton/dark/s1-*.log` |
 
 ## Follow-ups
 

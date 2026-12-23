@@ -10,13 +10,14 @@
 //!   - `B` / `[`  → previous effect
 //!   - `C` / `Backspace` → clear stack (M25-byte-identical output)
 //!
-//! Env `TUNGSTEN_POST_STACK_FIXTURE={all|retro_arcade|dreamy|glitch_boss|bloom_only|fade_pair|fade_twice|bloom_vignette|bloom_vignette_fade|fog_fade|fog_bloom_vignette|vignette_dither_fade|game_tint|game_none|game_wave|game_wave_fade|pair:<kind>:<kind>|empty}`
+//! Env `TUNGSTEN_POST_STACK_FIXTURE={all|retro_arcade|dreamy|glitch_boss|bloom_only|fade_pair|fade_twice|bloom_vignette|bloom_vignette_fade|fog_fade|fog_bloom_vignette|vignette_dither_fade|game_tint|game_none|game_wave|game_wave_fade|gamma|pair:<kind>:<kind>|empty}`
 //! preloads a fixed stack and **disables** the cycle. `game_tint` and
 //! `game_wave` draw the fixtures' own post effects, manifest entries `tint`
 //! (a `mix` section, behind a vignette) and `wave` (no section) (`D-308`);
 //! `game_none` is `game_tint`'s stack less its effect, and `game_wave_fade`
 //! puts a fade behind the wave, which a module without a section never
-//! fuses with. `fade_pair` and
+//! fuses with. `gamma` is the colour adjustment at a gamma of 2 and no
+//! other change. `fade_pair` and
 //! `fade_twice` stack the same effect twice for `tests/integration/post_regression.rs`.
 //! `TUNGSTEN_POST_AA_FIXTURE` picks the SMAA preset before the renderer
 //! starts, and `TUNGSTEN_BLOOM_FIXTURE=on` turns on bloom over the emissive
@@ -182,8 +183,11 @@ pub fn run() -> anyhow::Result<()> {
         world.insert_resource(SparkRng(Pcg32::seeded(0xEF04_5A9C_A2D1_7B03)));
     }
 
-    // `TUNGSTEN_POST_BRIGHT_FIXTURE=codes` draws the code quads alone.
-    let codes = std::env::var("TUNGSTEN_POST_BRIGHT_FIXTURE").unwrap_or_default() == "codes";
+    // `TUNGSTEN_POST_BRIGHT_FIXTURE=codes` and `codes_lifted` draw the code
+    // quads alone.
+    let codes = std::env::var("TUNGSTEN_POST_BRIGHT_FIXTURE")
+        .unwrap_or_default()
+        .starts_with("codes");
     app.on_startup(move |world, _renderer| {
         // M30: backdrop first so the layers sit behind everything by z_order.
         let bouncers = if codes {
@@ -250,6 +254,10 @@ pub fn run() -> anyhow::Result<()> {
                     "dreamy" => push_dreamy(stack),
                     "glitch_boss" => push_glitch_boss(stack),
                     "bloom_only" => stack.push(PostPass::Bloom(demo_bloom_params())),
+                    "gamma" => stack.push(PostPass::ColorAdjust(ColorAdjustParams {
+                        gamma: 2.0,
+                        ..ColorAdjustParams::default()
+                    })),
                     "fade_pair" => push_fades(stack, FADE_RED, FADE_BLUE),
                     "fade_twice" => push_fades(stack, FADE_BLUE, FADE_BLUE),
                     "bloom_vignette" => push_bloom_vignette(stack),
@@ -289,14 +297,16 @@ pub fn run() -> anyhow::Result<()> {
 
     // `TUNGSTEN_POST_BRIGHT_FIXTURE=on`: quads four times white over the
     // arena, a value only a float scene holds (`render.hdr`, `D-309`).
-    // `codes`: nothing but a quad for each 8-bit value, over the whole view.
+    // `codes`: nothing but a quad for each 8-bit value, over the whole view;
+    // `codes_lifted`: each at the square root of its light, as `gamma` draws
+    // it.
     match std::env::var("TUNGSTEN_POST_BRIGHT_FIXTURE").as_deref() {
         Ok("on") => {
             let quads = bright_quads();
             app.set_extract_quads(move |_| quads.clone());
         }
-        Ok("codes") => {
-            let quads = code_quads();
+        Ok(codes @ ("codes" | "codes_lifted")) => {
+            let quads = code_quads(if codes == "codes" { 1.0 } else { 0.5 });
             app.set_extract_quads(move |_| quads.clone());
         }
         _ => {}
@@ -311,16 +321,18 @@ pub fn run() -> anyhow::Result<()> {
 /// sixteen a row with no gap over the 1280 by 720 view, each channel's value
 /// the linear one that sRGB code decodes to: red runs up the codes, green
 /// through them out of step, blue down. An 8-bit scene stores each exactly,
-/// and so must a float scene's tail (`D-309`).
-fn code_quads() -> Vec<QuadInstance> {
+/// and so must a float scene's tail (`D-309`). Each is drawn to the power
+/// `power`, 1 for the codes themselves.
+fn code_quads(power: f32) -> Vec<QuadInstance> {
     let size = [WINDOW_W / 16.0, WINDOW_H / 16.0];
     let linear = |code: u32| {
         let stored = code as f32 / 255.0;
-        if stored <= 0.04045 {
+        let light = if stored <= 0.04045 {
             stored / 12.92
         } else {
             ((stored + 0.055) / 1.055).powf(2.4)
-        }
+        };
+        light.powf(power)
     };
     (0..256u32)
         .map(|code| QuadInstance {

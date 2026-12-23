@@ -409,6 +409,7 @@ pub(super) fn post_stack(post: &str) -> PostStack {
                 hue: 0.0,
                 saturation: 1.1,
                 contrast: 1.05,
+                ..ColorAdjustParams::default()
             }),
             PostPass::Tonemap(TonemapParams::default()),
             PostPass::ChromaticAberration(2.0),

@@ -84,6 +84,10 @@ pub struct ColorAdjustParams {
     pub hue: f32,
     pub saturation: f32,
     pub contrast: f32,
+    /// The picture's gamma: each channel to the power 1/`gamma`, so above 1
+    /// lifts the dark and leaves black and white where they are; 1 is the
+    /// picture as drawn, and one not above 0 reads as 1.
+    pub gamma: f32,
 }
 
 impl Default for ColorAdjustParams {
@@ -92,6 +96,7 @@ impl Default for ColorAdjustParams {
             hue: 0.0,
             saturation: 1.0,
             contrast: 1.0,
+            gamma: 1.0,
         }
     }
 }

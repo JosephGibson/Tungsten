@@ -1047,6 +1047,7 @@ impl PostStackRenderer {
                 block.f32s[0] = p.hue;
                 block.f32s[1] = p.saturation;
                 block.f32s[2] = p.contrast;
+                block.f32s[3] = p.gamma;
             }
             PostPass::ToneMono(p) => {
                 block.vec4[0] = p.tint_a;

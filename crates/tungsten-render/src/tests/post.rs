@@ -1,7 +1,7 @@
 use super::compose::{self, Between, Class, Finish};
 use super::{
-    CustomEffect, Effect, InertParam, ParamSlots, STOCK_CLASSES, STOCK_SHADERS, Signature,
-    SourceGroups, block_fault, custom_section, drawn_stack, effect_section, inert_param,
+    CustomEffect, Effect, InertParam, ParamSlots, PostStackRenderer, STOCK_CLASSES, STOCK_SHADERS,
+    Signature, SourceGroups, block_fault, custom_section, drawn_stack, effect_section, inert_param,
     stage_info, stock_class, stock_index,
 };
 use std::collections::HashMap;
@@ -99,6 +99,17 @@ fn a_far_slot_leaves_the_others_alone() {
     assert_eq!(stage(&mut slots, &mut built, 2, payload), (2, true));
     assert_eq!(stage(&mut slots, &mut built, 5, payload), (1, false));
     assert_eq!(built, 2);
+}
+
+#[test]
+fn a_colour_adjustment_packs_its_gamma_beside_the_rest() {
+    let block = PostStackRenderer::pack(&PostPass::ColorAdjust(ColorAdjustParams {
+        hue: 0.1,
+        saturation: 0.9,
+        contrast: 1.2,
+        gamma: 1.5,
+    }));
+    assert_eq!(block.f32s[..4], [0.1, 0.9, 1.2, 1.5]);
 }
 
 #[test]

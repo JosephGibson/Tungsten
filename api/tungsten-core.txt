@@ -12978,6 +12978,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::BloomParam
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::BloomParams
 pub struct tungsten_core::post::ColorAdjustParams
 pub tungsten_core::post::ColorAdjustParams::contrast: f32
+pub tungsten_core::post::ColorAdjustParams::gamma: f32
 pub tungsten_core::post::ColorAdjustParams::hue: f32
 pub tungsten_core::post::ColorAdjustParams::saturation: f32
 impl core::clone::Clone for tungsten_core::post::ColorAdjustParams
@@ -23279,6 +23280,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::physics::events:
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::physics::events::CollisionEvent
 pub struct tungsten_core::ColorAdjustParams
 pub tungsten_core::ColorAdjustParams::contrast: f32
+pub tungsten_core::ColorAdjustParams::gamma: f32
 pub tungsten_core::ColorAdjustParams::hue: f32
 pub tungsten_core::ColorAdjustParams::saturation: f32
 impl core::clone::Clone for tungsten_core::post::ColorAdjustParams
