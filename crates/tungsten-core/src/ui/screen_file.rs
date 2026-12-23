@@ -196,7 +196,7 @@ pub(crate) enum Kind {
 }
 
 /// The fields every kind takes.
-const COMMON: [&str; 11] = [
+const COMMON: [&str; 14] = [
     "kind",
     "key",
     "layout",
@@ -208,6 +208,9 @@ const COMMON: [&str; 11] = [
     "drag",
     "drop",
     "tooltip",
+    "enabled_field",
+    "visible_field",
+    "name_field",
 ];
 
 impl Kind {
@@ -288,7 +291,7 @@ impl Kind {
             Self::TabRail => &["tabs"],
             Self::Meter => &["width", "height", "color"],
             Self::Mount => &["mount"],
-            Self::Repeat => &["rows", "row"],
+            Self::Repeat => &["rows", "row", "children", "cells"],
             Self::TextField => &["text", "placeholder", "max", "on"],
             Self::Image => &["sprite", "field", "tint"],
         }
@@ -410,6 +413,10 @@ pub(crate) struct Node {
     pub(crate) rows: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) row: Option<Box<Node>>,
+    /// Whether a repeat's rows' children lie in its own grid, with no node
+    /// of the row's.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) cells: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) placeholder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -423,6 +430,15 @@ pub(crate) struct Node {
     /// A row's field naming a text style, inside a repeat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) style_field: Option<String>,
+    /// A row's field that disables the node while it is `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enabled_field: Option<String>,
+    /// A row's field that hides the node while it is `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) visible_field: Option<String>,
+    /// A row's field with the node's accessible name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) name_field: Option<String>,
     /// What shows while the node is hovered or holds visible focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tooltip: Option<TooltipFile>,
@@ -1377,11 +1393,22 @@ fn kind_fields(node: &Value, path: &str) -> Result<(), ScreenError> {
             }
         }
     }
-    match object.get("row") {
-        Some(row) => kind_fields(row, &format!("{path}.row")),
-        None => Ok(()),
+    let Some(row) = object.get("row") else {
+        return Ok(());
+    };
+    if object.get("cells") == Some(&Value::Bool(true))
+        && let Some(fields) = row.as_object()
+        && let Some(field) = fields
+            .keys()
+            .find(|field| !["kind", "children"].contains(&field.as_str()))
+    {
+        return Err(ScreenError::new(format!("{path}.row.{field}"), CELLS_ROW));
     }
+    kind_fields(row, &format!("{path}.row"))
 }
+
+/// What the row of a repeat of `cells` is, since no node is built for it.
+const CELLS_ROW: &str = "a row of cells is a group with children and nothing else";
 
 /// Where a node sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1463,10 +1490,38 @@ impl Checker {
                 "an image takes exactly one of sprite, field and bind.image".into(),
             );
         }
-        if node.style_field.is_some() && place != Place::InRow {
+        for (field, name) in node.row_fields() {
+            let Some(name) = name else { continue };
+            if place != Place::InRow {
+                return fail(field, format!("{field} is read only inside a repeat's row"));
+            }
+            not_empty(name, &format!("{path}.{field}"))?;
+        }
+        for (field, name, binding, bound) in [
+            (
+                "enabled_field",
+                &node.enabled_field,
+                "enabled",
+                &node.bind.enabled,
+            ),
+            (
+                "visible_field",
+                &node.visible_field,
+                "visible",
+                &node.bind.visible,
+            ),
+        ] {
+            if name.is_some() && bound.is_some() {
+                return fail(
+                    field,
+                    format!("a node takes {field} or bind.{binding}, not both"),
+                );
+            }
+        }
+        if kind == Kind::Image && node.visible_field.is_some() && node.sprite.is_none() {
             return fail(
-                "style_field",
-                "a style_field is read only inside a repeat's row".into(),
+                "visible_field",
+                "an empty name hides an image whose sprite is a field or a binding".into(),
             );
         }
         if let Some(tint) = &node.tint {
@@ -1514,7 +1569,6 @@ impl Checker {
             ("mount", &node.mount),
             ("rows", &node.rows),
             ("sprite", &node.sprite),
-            ("style_field", &node.style_field),
         ] {
             if let Some(name) = name {
                 not_empty(name, &format!("{path}.{field}"))?;
@@ -1551,6 +1605,9 @@ impl Checker {
                 self.node(each, &format!("{path}.{list}[{at}]"), child)?;
             }
         }
+        if node.cells {
+            cells_check(node, path)?;
+        }
         if let Some(row) = &node.row {
             self.row_keys.clear();
             self.node(row, &format!("{path}.row"), Place::InRow)?;
@@ -1580,6 +1637,53 @@ impl Checker {
         }
         Ok(())
     }
+}
+
+/// A repeat of `cells`: a grid to lie in, a row that is a [`CELLS_ROW`], and
+/// a head and a row that each fill whole lines of the grid, none of their
+/// cells anchored out of it, so a column holds the same cell of every row.
+fn cells_check(node: &Node, path: &str) -> Result<(), ScreenError> {
+    let grid = node.layout.as_ref();
+    let Some(columns) = grid.and_then(|layout| layout.columns.as_ref()) else {
+        return Err(ScreenError::new(
+            format!("{path}.layout.columns"),
+            "a repeat of cells needs its grid's columns",
+        ));
+    };
+    let Some(row) = &node.row else {
+        return Ok(());
+    };
+    if row.kind != Kind::Group || row.children.is_empty() {
+        let field = if row.kind == Kind::Group {
+            "children"
+        } else {
+            "kind"
+        };
+        return Err(ScreenError::new(format!("{path}.row.{field}"), CELLS_ROW));
+    }
+    for (field, cells) in [
+        ("children", &node.children),
+        ("row.children", &row.children),
+    ] {
+        let anchored = |cell: &Node| cell.layout.as_ref().is_some_and(|own| own.anchor.is_some());
+        if let Some(at) = cells.iter().position(anchored) {
+            return Err(ScreenError::new(
+                format!("{path}.{field}[{at}].layout.anchor"),
+                "a cell lies in its grid; anchor what it holds",
+            ));
+        }
+        if cells.len() % columns.len() != 0 {
+            return Err(ScreenError::new(
+                format!("{path}.{field}"),
+                format!(
+                    "{} cells do not fill lines of {} columns",
+                    cells.len(),
+                    columns.len()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// An `on` action: a setting only on the row kind that writes it, and names
@@ -1613,6 +1717,17 @@ fn action_check(node: &Node, path: &str) -> Result<(), ScreenError> {
 }
 
 impl Node {
+    /// The fields that name a field of the repeat's row the node sits in,
+    /// `field` itself aside.
+    fn row_fields(&self) -> [(&'static str, Option<&str>); 4] {
+        [
+            ("style_field", self.style_field.as_deref()),
+            ("enabled_field", self.enabled_field.as_deref()),
+            ("visible_field", self.visible_field.as_deref()),
+            ("name_field", self.name_field.as_deref()),
+        ]
+    }
+
     /// Whether `field` is set.
     fn has(&self, field: &str) -> bool {
         match field {
@@ -1998,7 +2113,7 @@ fn field_schema(field: &str) -> Value {
     match field {
         "key" => json!({ "type": "string", "pattern": "^[^/]+$" }),
         "style" | "field" | "template" | "readout" | "mount" | "rows" | "sprite"
-        | "style_field" => {
+        | "style_field" | "enabled_field" | "visible_field" | "name_field" => {
             json!({ "type": "string", "minLength": 1 })
         }
         "tooltip" => json!({ "anyOf": [
@@ -2008,7 +2123,9 @@ fn field_schema(field: &str) -> Value {
         ] }),
         "text" | "caption" | "placeholder" => json!({ "type": "string" }),
         "max" => json!({ "type": "integer", "minimum": 1 }),
-        "mono" | "danger" | "drag" | "drop" | "modal" | "centred" => json!({ "type": "boolean" }),
+        "mono" | "danger" | "drag" | "drop" | "modal" | "centred" | "cells" => {
+            json!({ "type": "boolean" })
+        }
         "children" | "over" => json!({ "type": "array", "items": reference("node") }),
         "tabs" => json!({ "type": "array", "minItems": 1, "items": reference("tab") }),
         "width" | "height" => reference("length"),

@@ -2,6 +2,7 @@ use glam::Vec2;
 
 use super::*;
 use crate::display::ScaleFactor;
+use crate::ecs::EventQueue;
 use crate::input::{
     ActionMap, GamepadButton, GamepadId, InputState, KeyCode, MouseButton, RoutedInput,
 };
@@ -382,13 +383,484 @@ fn a_repeat_rebuilds_only_when_its_rows_change() {
 
     world.resource_mut::<Values>().rows[1] = UiRow::new("b").with("name", "Bravo");
     refresh(&mut world, built.root);
-    let second = tree(&world).children(container).to_vec();
     assert_eq!(texts(&world), ["Alpha", "Bravo"]);
-    assert!(
-        first.iter().all(|row| !tree(&world).contains(*row)),
-        "changed rows rebuild"
+    assert_eq!(
+        tree(&world).children(container),
+        first,
+        "a changed field goes into the node it has"
     );
-    assert_eq!(second.len(), 2);
+    // A row that moves, comes or goes builds them all anew.
+    for keys in [&["b", "a"][..], &["b", "a", "c"], &["a", "c"]] {
+        let before = tree(&world).children(container).to_vec();
+        let rows = keys.iter().map(|key| UiRow::new(*key).with("name", *key));
+        world.resource_mut::<Values>().rows = rows.collect();
+        refresh(&mut world, built.root);
+        assert_eq!(texts(&world), keys);
+        assert!(
+            before.iter().all(|row| !tree(&world).contains(*row)),
+            "{keys:?}"
+        );
+    }
+}
+
+/// Rows of a button and a slider that take their state by field.
+const STATE_ROWS: &str = r#"{"kind": "repeat", "key": "slots", "rows": "rows", "row": {"kind": "row", "children": [
+    {"kind": "button", "key": "go", "field": "name",
+     "enabled_field": "on", "visible_field": "seen", "name_field": "said"},
+    {"kind": "slider_row", "key": "level", "caption": "Level", "range": {"min": 0, "max": 1, "step": 0.25},
+     "enabled_field": "on", "visible_field": "seen", "name_field": "said"}]}}"#;
+
+/// A row of [`STATE_ROWS`], enabled and shown.
+fn state_row(key: &str, name: &str) -> UiRow {
+    UiRow::new(key)
+        .with("name", name)
+        .with("said", format!("Slot {key}"))
+        .flag("on", true)
+        .flag("seen", true)
+}
+
+/// A routed screen of [`STATE_ROWS`] holding `rows`.
+fn state_rows(rows: Vec<UiRow>) -> (World, BuiltScreen) {
+    let mut world = world(&[("menu", &screen(STATE_ROWS))]);
+    world.resource_mut::<Values>().rows = rows;
+    let built = build(&mut world, "menu").expect("built");
+    route(&mut world);
+    (world, built)
+}
+
+/// What the last routing sent.
+fn events(world: &World) -> Vec<UiEvent> {
+    let queue = world.resource::<EventQueue<UiEvent>>();
+    queue.iter_current().copied().collect()
+}
+
+#[test]
+fn a_changed_field_keeps_the_nodes_the_focus_and_what_the_router_holds() {
+    let (mut world, built) = state_rows(vec![state_row("a", "Alpha"), state_row("b", "Beta")]);
+    let [slots, go, level] =
+        ["slots", "slots/b/go", "slots/b/level"].map(|key| keyed(&world, built.root, key));
+    let rows = tree(&world).children(slots).to_vec();
+    let rename = |world: &mut World, name: &str| {
+        world.resource_mut::<Values>().rows[1] = state_row("b", name);
+        refresh(world, built.root);
+        assert_eq!(tree(world).plain_text(go), name);
+        assert_eq!(tree(world).children(slots), rows);
+        assert_eq!(tree(world).focused(), Some(go));
+    };
+    // A capture waits through its countdown and takes the key.
+    assert!(world.resource_mut::<UiTree>().focus(go));
+    world.resource_mut::<UiRouter>().capture_next_input(go);
+    for name in ["Press a key 5", "Press a key 4"] {
+        frame(&mut world, |_| {});
+        rename(&mut world, name);
+        assert_eq!(world.resource::<UiRouter>().capturing(), Some(go));
+    }
+    frame(&mut world, |input| input.key_down(KeyCode::KeyK));
+    let caught =
+        |event: &UiEvent| matches!(event, UiEvent::InputCaptured { widget, .. } if *widget == go);
+    assert!(events(&world).iter().any(caught));
+
+    // A slider's drag goes on under it.
+    let track = tree(&world).rect(level).expect("laid out");
+    let y = f32::midpoint(track.min.y, track.max.y);
+    frame(&mut world, |input| {
+        input.update_cursor_position(track.min.x + 1.0, y);
+        input.mouse_down(MouseButton::Left);
+    });
+    world.resource_mut::<UiTree>().focus(go);
+    rename(&mut world, "Beta");
+    frame(&mut world, |input| {
+        input.update_cursor_position(track.max.x - 1.0, y);
+    });
+    assert_eq!(world.resource::<UiRouter>().captured(), Some(level));
+    assert_eq!(tree(&world).slider_value(level), Some(1.0));
+}
+
+#[test]
+fn rebuilt_rows_take_the_focus_back_by_key_in_view() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "scroll", "key": "list", "layout": {"height": 90}, "children": [
+                 {"kind": "repeat", "key": "slots", "rows": "rows",
+                  "row": {"kind": "button", "field": "name", "layout": {"height": 30}}}]}"#,
+        ),
+    )]);
+    let rows = |keys: std::ops::Range<usize>| -> Vec<UiRow> {
+        keys.map(|key| UiRow::new(key.to_string()).with("name", "a row"))
+            .collect()
+    };
+    world.resource_mut::<Values>().rows = rows(0..8);
+    let other = world
+        .resource_mut::<UiTree>()
+        .add_root(UiLayer::Game, LayoutStyle::default());
+    let elsewhere = world.resource_mut::<UiTree>().button(other, "elsewhere");
+    assert!(world.resource_mut::<UiTree>().focus(elsewhere));
+    let built = build(&mut world, "menu").expect("built");
+    route(&mut world);
+    let (list, old) = (
+        keyed(&world, built.root, "list"),
+        keyed(&world, built.root, "slots/7"),
+    );
+    assert!(world.resource_mut::<UiTree>().focus(old));
+    layout(&mut world);
+
+    // Eight rows come over it.
+    world.resource_mut::<Values>().rows = [rows(8..16), rows(0..8)].concat();
+    refresh(&mut world, built.root);
+    let new = keyed(&world, built.root, "slots/7");
+    assert_ne!(new, old);
+    assert_eq!(tree(&world).focused(), Some(new));
+    layout(&mut world);
+    let (view, own) = (
+        tree(&world).rect(list).unwrap(),
+        tree(&world).visual_rect(new).unwrap(),
+    );
+    assert!(
+        own.min.y >= view.min.y && own.max.y <= view.max.y,
+        "{own:?} in {view:?}"
+    );
+
+    // A row gone with its key leaves focus to the router: a modal's first.
+    world.resource_mut::<Values>().rows = rows(0..3);
+    refresh(&mut world, built.root);
+    assert_eq!(tree(&world).focused(), None);
+    frame(&mut world, |_| {});
+    assert_eq!(
+        tree(&world).focused(),
+        Some(keyed(&world, built.root, "slots/0"))
+    );
+}
+
+#[test]
+fn rebuilt_rows_leave_the_way_back_out_of_their_screen() {
+    let mut world = world(&[("menu", &screen(STATE_ROWS))]);
+    world.resource_mut::<Values>().rows = vec![state_row("a", "Alpha")];
+    let other = world
+        .resource_mut::<UiTree>()
+        .add_root(UiLayer::Game, LayoutStyle::default());
+    let elsewhere = world.resource_mut::<UiTree>().button(other, "elsewhere");
+    assert!(world.resource_mut::<UiTree>().focus(elsewhere));
+    let built = build(&mut world, "menu").expect("built");
+    let go = keyed(&world, built.root, "slots/a/go");
+    assert!(world.resource_mut::<UiTree>().focus(go));
+    world.resource_mut::<Values>().rows = vec![state_row("b", "Beta"), state_row("a", "Alpha")];
+    refresh(&mut world, built.root);
+    assert_eq!(
+        tree(&world).focused(),
+        Some(keyed(&world, built.root, "slots/a/go"))
+    );
+    world.resource_mut::<UiTree>().remove(built.root);
+    assert_eq!(tree(&world).focused(), Some(elsewhere));
+}
+
+#[test]
+fn a_rows_fields_write_at_build_and_in_place() {
+    let (mut world, built) = state_rows(vec![
+        state_row("a", "Alpha").flag("on", false),
+        UiRow::new("b").with("name", "Beta"),
+    ]);
+    let nodes = ["slots/a/go", "slots/a/level", "slots/b/go", "slots/b/level"]
+        .map(|key| keyed(&world, built.root, key));
+    let check = |world: &World, expected: [(bool, bool, &str); 4]| {
+        for (id, expected) in nodes.into_iter().zip(expected) {
+            let tree = tree(world);
+            // A setting's control goes with the row that holds its caption.
+            let row = tree.children(id).is_empty().then(|| tree.parent(id));
+            let shown = tree.visibility(row.flatten().unwrap_or(id));
+            let shown = shown == Some(Visibility::Visible);
+            assert_eq!(
+                (tree.enabled(id), shown, tree.accessible_name(id).unwrap()),
+                expected
+            );
+        }
+    };
+    // A row without a flag stands enabled and shown, named by its text or,
+    // for a setting, its caption.
+    check(
+        &world,
+        [
+            (false, true, "Slot a"),
+            (false, true, "Slot a"),
+            (true, true, "Beta"),
+            (true, true, "Level"),
+        ],
+    );
+    world.resource_mut::<Values>().rows = vec![
+        UiRow::new("a").flag("seen", false).with("said", ""),
+        state_row("b", "Beta").flag("on", false).flag("seen", false),
+    ];
+    refresh(&mut world, built.root);
+    check(
+        &world,
+        [
+            (true, false, ""),
+            (true, false, "Level"),
+            (false, false, "Slot b"),
+            (false, false, "Slot b"),
+        ],
+    );
+    assert_eq!(
+        tree(&world).visibility(nodes[0]),
+        Some(Visibility::Collapsed)
+    );
+    assert_eq!(tree(&world).plain_text(nodes[0]), "", "a field gone");
+    assert!(warned(&world).contains("field menu name"), "warned once");
+    // Only what changed is written: a game's own word on another stands.
+    world.resource_mut::<UiTree>().set_enabled(nodes[2], true);
+    world.resource_mut::<Values>().rows[1] = state_row("b", "Beta").flag("on", false);
+    refresh(&mut world, built.root);
+    assert!(tree(&world).enabled(nodes[2]));
+    assert_eq!(tree(&world).visibility(nodes[2]), Some(Visibility::Visible));
+}
+
+#[test]
+fn a_button_is_named_by_the_text_its_field_or_binding_writes() {
+    let (mut world, built) = built(
+        r#"{"kind": "button", "key": "bound", "bind": {"text": "text"}},
+           {"kind": "button", "key": "own", "text": "Back"},
+           {"kind": "repeat", "key": "slots", "rows": "rows", "row": {"kind": "button", "field": "name"}}"#,
+    );
+    let check = |world: &World, named: [(&str, &str); 3]| {
+        for (key, name) in named {
+            let id = keyed(world, built.root, key);
+            assert_eq!(tree(world).accessible_name(id), Some(name), "{key}");
+        }
+    };
+    world.resource_mut::<Values>().text = "Save".into();
+    world.resource_mut::<Values>().rows = vec![UiRow::new("a").with("name", "Alpha")];
+    refresh(&mut world, built.root);
+    check(
+        &world,
+        [("bound", "Save"), ("own", "Back"), ("slots/a", "Alpha")],
+    );
+    world.resource_mut::<Values>().text = "Saved".into();
+    world.resource_mut::<Values>().rows = vec![UiRow::new("a").with("name", "Beta")];
+    refresh(&mut world, built.root);
+    check(
+        &world,
+        [("bound", "Saved"), ("own", "Back"), ("slots/a", "Beta")],
+    );
+}
+
+#[test]
+fn a_setting_rows_caption_goes_with_its_control() {
+    let (mut world, built) = built(
+        r#"{"kind": "slider_row", "key": "level", "caption": "Level", "range": {"min": 0, "max": 1, "step": 0.25},
+            "bind": {"visible": "shown"}},
+           {"kind": "repeat", "key": "slots", "rows": "rows", "row": {"kind": "group", "children": [
+             {"kind": "toggle_row", "key": "sync", "caption": "Sync", "visible_field": "seen"}]}}"#,
+    );
+    let [level, sync] = [false, true].map(|seen| {
+        world.resource_mut::<Values>().shown = seen;
+        world.resource_mut::<Values>().rows = vec![UiRow::new("a").flag("seen", seen)];
+        refresh(&mut world, built.root);
+        ["level", "slots/a/sync"].map(|key| {
+            let row = tree(&world).parent(keyed(&world, built.root, key)).unwrap();
+            assert_eq!(
+                tree(&world).children(row).len(),
+                2 + usize::from(key == "level")
+            );
+            tree(&world).visibility(row)
+        })
+    });
+    assert_eq!(level, [Some(Visibility::Collapsed); 2]);
+    assert_eq!(sync, [Some(Visibility::Visible); 2]);
+}
+
+#[test]
+fn a_changed_row_ends_the_drag_of_what_it_showed_and_no_other() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "repeat", "key": "slots", "rows": "rows",
+                "row": {"kind": "button", "field": "name", "drag": true, "drop": true}}"#,
+        ),
+    )]);
+    let row = |key: &str, name: &str| UiRow::new(key).with("name", name);
+    world.resource_mut::<Values>().rows = vec![row("a", "sword"), row("b", "")];
+    let built = build(&mut world, "menu").expect("built");
+    route(&mut world);
+    let source = keyed(&world, built.root, "slots/a");
+    let rect = tree(&world).rect(source).expect("laid out");
+    let from = rect.min + rect.size() * 0.5;
+    frame(&mut world, |input| {
+        input.update_cursor_position(from.x, from.y);
+        input.mouse_down(MouseButton::Left);
+    });
+    frame(&mut world, |input| {
+        input.update_cursor_position(from.x, from.y + 20.0);
+    });
+    let dragging = |world: &World| world.resource::<UiRouter>().dragging();
+    assert_eq!(dragging(&world), Some(source));
+
+    world.resource_mut::<Values>().rows[1] = row("b", "shield");
+    refresh(&mut world, built.root);
+    frame(&mut world, |_| {});
+    assert_eq!(dragging(&world), Some(source), "another row's change");
+
+    world.resource_mut::<Values>().rows[0] = row("a", "bread");
+    refresh(&mut world, built.root);
+    frame(&mut world, |input| input.mouse_up(MouseButton::Left));
+    assert_eq!(dragging(&world), None);
+    let ended = |event: &UiEvent| matches!(event, UiEvent::DragCancelled { widget, .. } if *widget == source);
+    assert!(events(&world).iter().any(ended), "{:?}", events(&world));
+}
+
+#[test]
+fn a_row_disabled_or_hidden_ends_what_the_router_holds_on_it() {
+    for flag in ["on", "seen"] {
+        let (mut world, built) = state_rows(vec![state_row("a", "Alpha"), state_row("b", "Beta")]);
+        let [go, level] = ["slots/a/go", "slots/a/level"].map(|key| keyed(&world, built.root, key));
+        let set = |world: &mut World, on: bool| {
+            world.resource_mut::<Values>().rows[0] = state_row("a", "Alpha").flag(flag, on);
+            refresh(world, built.root);
+        };
+        let acted = |world: &World| {
+            events(world).iter().any(|event| {
+                matches!(event, UiEvent::Activated { widget, .. } | UiEvent::InputCaptured { widget, .. }
+                    if [go, level].contains(widget))
+            })
+        };
+        // A capture.
+        assert!(world.resource_mut::<UiTree>().focus(go));
+        world.resource_mut::<UiRouter>().capture_next_input(go);
+        frame(&mut world, |_| {});
+        set(&mut world, false);
+        assert_eq!(tree(&world).focused(), None, "{flag}: its focus goes");
+        frame(&mut world, |input| input.key_down(KeyCode::KeyK));
+        assert!(events(&world).contains(&UiEvent::CaptureCancelled { widget: go }));
+        assert!(!acted(&world), "{flag}: the capture");
+
+        // A press on the button, and the slider's drag.
+        for held in [go, level] {
+            set(&mut world, true);
+            frame(&mut world, |input| input.key_up(KeyCode::KeyK));
+            let rect = tree(&world).rect(held).expect("laid out");
+            let at = (rect.min.x + 1.0, f32::midpoint(rect.min.y, rect.max.y));
+            frame(&mut world, |input| {
+                input.update_cursor_position(at.0, at.1);
+                input.mouse_down(MouseButton::Left);
+            });
+            assert_eq!(world.resource::<UiRouter>().captured(), Some(held));
+            set(&mut world, false);
+            frame(&mut world, |input| {
+                input.update_cursor_position(rect.max.x - 1.0, at.1);
+                input.mouse_up(MouseButton::Left);
+            });
+            assert!(events(&world).contains(&UiEvent::PressCancelled { widget: held }));
+            assert_eq!(world.resource::<UiRouter>().captured(), None);
+            assert!(!acted(&world), "{flag}: the press");
+        }
+        assert_eq!(
+            tree(&world).slider_value(level),
+            Some(0.0),
+            "{flag}: the drag is over"
+        );
+    }
+}
+
+#[test]
+fn cells_lie_in_one_grid_under_a_head_built_once() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "repeat", "key": "keys", "rows": "rows", "cells": true,
+                "layout": {"columns": ["auto", "auto", "1fr"], "gap": 4},
+                "children": [{"kind": "label", "key": "head", "text": "Action"},
+                             {"kind": "small", "text": "Keyboard"}, {"kind": "small", "text": "Pad"}],
+                "row": {"kind": "group", "children": [
+                  {"kind": "label", "field": "name"},
+                  {"kind": "button", "key": "first", "field": "bound", "visible_field": "seen", "on": {"action": "bind"}},
+                  {"kind": "image", "key": "pad", "field": "icon"}]}}"#,
+        ),
+    )]);
+    with_sprites(&mut world);
+    let row = |key: &str, name: &str, icon: &str| {
+        UiRow::new(key)
+            .with("name", name)
+            .with("bound", "Space")
+            .with("icon", icon)
+    };
+    world.resource_mut::<Values>().rows = vec![
+        row("jump", "Jump", "gem"),
+        row("attack", "A long attack", "").flag("seen", false),
+    ];
+    let built = build(&mut world, "menu").expect("built");
+    let keys = keyed(&world, built.root, "keys");
+    let cells = tree(&world).children(keys).to_vec();
+    assert_eq!(cells.len(), 9, "a head, two rows of three and no row node");
+    assert_eq!(node(&world, built.root, "keys/jump"), None);
+    assert_eq!(keyed(&world, built.root, "head"), cells[0]);
+    let first = keyed(&world, built.root, "keys/attack/first");
+    assert_eq!(first, cells[7]);
+    assert_eq!(
+        action(&world, built.root, cells[4]),
+        Some(KeyedAction {
+            action: ScreenAction::Named("bind".into()),
+            key: Some("first".into()),
+            row: Some("jump".into()),
+            on_commit: false,
+            value_bound: false,
+        })
+    );
+
+    // Each column starts at one x and each line at one y, a cell that is
+    // not shown keeping its place.
+    layout(&mut world);
+    let at = |world: &World, line: usize, column: usize| {
+        let rect = tree(world).rect(cells[line * 3 + column]);
+        rect.expect("laid out").min
+    };
+    for line in 0..3 {
+        for column in 0..3 {
+            let own = at(&world, line, column);
+            assert_eq!(own.x, at(&world, 0, column).x, "{line}, {column}");
+            assert_eq!(own.y, at(&world, line, 0).y, "{line}, {column}");
+        }
+    }
+    for hidden in [cells[7], cells[8]] {
+        assert_eq!(tree(&world).visibility(hidden), Some(Visibility::Hidden));
+    }
+    let shows = |world: &World, id| tree(world).visibility(id) == Some(Visibility::Visible);
+    world.resource_mut::<Values>().rows[1] = row("attack", "A long attack", "heart");
+    refresh(&mut world, built.root);
+    assert_eq!(tree(&world).children(keys), cells, "written in place");
+    assert!(shows(&world, cells[7]) && shows(&world, cells[8]));
+
+    // A row more builds the rows again, and not the head.
+    let more = row("dash", "Dash", "gem");
+    world.resource_mut::<Values>().rows.push(more);
+    refresh(&mut world, built.root);
+    let now = tree(&world).children(keys);
+    assert_eq!(now.len(), 12);
+    assert_eq!(now[..3], cells[..3]);
+    assert!(cells[3..].iter().all(|cell| !tree(&world).contains(*cell)));
+}
+
+#[test]
+fn rows_with_a_mount_are_built_again_for_a_changed_field() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "repeat", "key": "slots", "rows": "rows", "row": {"kind": "row", "children": [
+                 {"kind": "label", "field": "name"}, {"kind": "mount", "key": "cards", "mount": "cards"}]}}"#,
+        ),
+    )]);
+    world.resource_mut::<Values>().rows = vec![UiRow::new("a").with("name", "Alpha")];
+    let built = build(&mut world, "menu").expect("built");
+    let first = world.resource::<Mounted>().0.clone();
+    assert_eq!(first, [keyed(&world, built.root, "slots/a/cards")]);
+    refresh(&mut world, built.root);
+    assert_eq!(world.resource::<Mounted>().0, first, "equal rows stand");
+    world.resource_mut::<Values>().rows = vec![UiRow::new("a").with("name", "Alfa")];
+    refresh(&mut world, built.root);
+    let again = keyed(&world, built.root, "slots/a/cards");
+    assert_eq!(world.resource::<Mounted>().0, [first[0], again]);
+    assert_eq!(
+        tree(&world).plain_text(tree(&world).children(again)[0]),
+        "mounted"
+    );
 }
 
 #[test]
@@ -922,7 +1394,10 @@ fn an_image_binding_sets_its_sprite_and_collapses_when_unknown() {
                {"kind": "image", "key": "gem", "sprite": "gem", "layout": {"width": 40, "height": 40}},
                {"kind": "image", "key": "lost", "sprite": "nope"},
                {"kind": "repeat", "key": "cells", "rows": "rows",
-                "row": {"kind": "image", "field": "icon"}}"#,
+                "row": {"kind": "image", "field": "icon"}},
+               {"kind": "repeat", "key": "marks", "rows": "rows", "row": {"kind": "group", "children": [
+                 {"kind": "image", "key": "gem", "sprite": "gem", "visible_field": "new"},
+                 {"kind": "image", "key": "lost", "sprite": "nope", "visible_field": "new"}]}}"#,
         ),
     )]);
     with_sprites(&mut world);
@@ -970,6 +1445,18 @@ fn an_image_binding_sets_its_sprite_and_collapses_when_unknown() {
         "an empty name collapses"
     );
     assert!(!warned(&world).iter().any(|once| once == "sprite menu "));
+    // A row's flag shows an image that has its sprite, and no other.
+    let marks = ["marks/a/gem", "marks/a/lost"].map(|key| keyed(&world, built.root, key));
+    for (new, expected) in [
+        (true, [true, false]),
+        (false, [false, false]),
+        (true, [true, false]),
+    ] {
+        world.resource_mut::<Values>().rows[0] =
+            UiRow::new("a").with("icon", "gem").flag("new", new);
+        refresh(&mut world, built.root);
+        assert_eq!(marks.map(|id| shown(&world, id)), expected, "{new}");
+    }
 
     // The binding writes on change: another sprite, an unknown one, back.
     world.resource_mut::<Values>().text = "gem".to_owned();

@@ -16875,6 +16875,7 @@ pub struct tungsten_core::ui::screen_build::UiRow
 pub tungsten_core::ui::screen_build::UiRow::fields: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub tungsten_core::ui::screen_build::UiRow::key: alloc::string::String
 impl tungsten_core::ui::screen_build::UiRow
+pub fn tungsten_core::ui::screen_build::UiRow::flag(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn tungsten_core::ui::screen_build::UiRow::new(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_core::ui::screen_build::UiRow::with(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_core::ui::screen_build::UiRow
@@ -19896,6 +19897,7 @@ pub struct tungsten_core::ui::UiRow
 pub tungsten_core::ui::UiRow::fields: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub tungsten_core::ui::UiRow::key: alloc::string::String
 impl tungsten_core::ui::screen_build::UiRow
+pub fn tungsten_core::ui::screen_build::UiRow::flag(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn tungsten_core::ui::screen_build::UiRow::new(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_core::ui::screen_build::UiRow::with(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_core::ui::screen_build::UiRow

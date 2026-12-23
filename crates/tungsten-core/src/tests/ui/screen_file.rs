@@ -265,6 +265,147 @@ fn a_field_outside_a_repeat_row_fails() {
 }
 
 #[test]
+fn a_repeats_row_takes_its_state_by_field() {
+    let file = read(&screen(
+        r#"{"kind": "repeat", "key": "slots", "rows": "slots", "row": {"kind": "button", "field": "name",
+             "style_field": "style", "enabled_field": "on", "visible_field": "seen", "name_field": "said",
+             "children": [{"kind": "image", "sprite": "gem", "visible_field": "new"}]}}"#,
+    ));
+    let canonical = file.to_canonical();
+    assert_eq!(read(&canonical).to_canonical(), canonical, "it reads back");
+    let row = |node: &str| {
+        format!(r#"{{"kind": "repeat", "key": "slots", "rows": "slots", "row": {node}}}"#)
+    };
+    let outside = |field: &str| format!(r#"{{"kind": "label", "text": "A", "{field}": "x"}}"#);
+    for (json, field, why) in [
+        (
+            outside("style_field"),
+            "style_field",
+            "style_field is read only inside a repeat's row",
+        ),
+        (
+            outside("enabled_field"),
+            "enabled_field",
+            "enabled_field is read only inside a repeat's row",
+        ),
+        (
+            outside("visible_field"),
+            "visible_field",
+            "visible_field is read only inside a repeat's row",
+        ),
+        (
+            outside("name_field"),
+            "name_field",
+            "name_field is read only inside a repeat's row",
+        ),
+        (
+            row(r#"{"kind": "label", "text": "A", "name_field": ""}"#),
+            "row.name_field",
+            "a name is not empty",
+        ),
+        (
+            row(
+                r#"{"kind": "label", "text": "A", "enabled_field": "on", "bind": {"enabled": "on"}}"#,
+            ),
+            "row.enabled_field",
+            "a node takes enabled_field or bind.enabled, not both",
+        ),
+        (
+            row(
+                r#"{"kind": "label", "text": "A", "visible_field": "on", "bind": {"visible": "on"}}"#,
+            ),
+            "row.visible_field",
+            "a node takes visible_field or bind.visible, not both",
+        ),
+        (
+            row(r#"{"kind": "image", "field": "icon", "visible_field": "seen"}"#),
+            "row.visible_field",
+            "an empty name hides an image whose sprite is a field or a binding",
+        ),
+    ] {
+        let error = error(&screen(&json));
+        assert_eq!(error.field, format!("root.children[0].{field}"), "{json}");
+        assert_eq!(error.message, why, "{json}");
+    }
+}
+
+#[test]
+fn a_repeat_of_cells_fills_whole_lines_of_its_grid() {
+    let grid = |layout: &str, head: &str, row: &str| {
+        format!(
+            r#"{{"kind": "repeat", "key": "keys", "rows": "keys", "cells": true, "layout": {layout},
+                 "children": [{head}], "row": {row}}}"#
+        )
+    };
+    let two = r#"{"columns": ["auto", "1fr"]}"#;
+    let label = r#"{"kind": "label", "text": "A"}"#;
+    let cells = |count: usize| vec![label; count].join(", ");
+    let group = |count: usize| format!(r#"{{"kind": "group", "children": [{}]}}"#, cells(count));
+    // A row may take several lines, and a head none.
+    for (head, row) in [(2, 2), (0, 4)] {
+        let file = read(&screen(&grid(two, &cells(head), &group(row))));
+        let canonical = file.to_canonical();
+        assert!(canonical.contains(r#""cells": true"#), "{canonical}");
+        assert_eq!(read(&canonical).to_canonical(), canonical, "it reads back");
+    }
+    let more = |field: &str| {
+        format!(
+            r#"{{"kind": "group", {field}, "children": [{}]}}"#,
+            cells(2)
+        )
+    };
+    for (json, field, why) in [
+        (
+            grid(r#"{"gap": 4}"#, "", &group(2)),
+            "layout.columns",
+            "a repeat of cells needs its grid's columns",
+        ),
+        (grid(two, "", label), "row.text", CELLS_ROW),
+        (
+            grid(two, "", r#"{"kind": "row", "children": []}"#),
+            "row.kind",
+            CELLS_ROW,
+        ),
+        (grid(two, "", &group(0)), "row.children", CELLS_ROW),
+        (grid(two, "", &more(r#""key": "k""#)), "row.key", CELLS_ROW),
+        (
+            grid(two, "", &more(r#""drag": false"#)),
+            "row.drag",
+            CELLS_ROW,
+        ),
+        (
+            grid(two, "", &more(r#""layout": {"gap": 1}"#)),
+            "row.layout",
+            CELLS_ROW,
+        ),
+        (
+            grid(two, "", &group(3)),
+            "row.children",
+            "3 cells do not fill lines of 2 columns",
+        ),
+        (
+            grid(two, label, &group(2)),
+            "children",
+            "1 cells do not fill lines of 2 columns",
+        ),
+        (
+            grid(
+                two,
+                "",
+                r#"{"kind": "group", "children": [{"kind": "label", "text": "A"},
+                    {"kind": "small", "text": "new", "layout": {"anchor": {"corner": "top_end"}}}]}"#,
+            ),
+            "row.children[1].layout.anchor",
+            "a cell lies in its grid; anchor what it holds",
+        ),
+    ] {
+        let error = error(&screen(&json));
+        assert_eq!(error.field, format!("root.children[0].{field}"), "{json}");
+        assert_eq!(error.message, why, "{json}");
+    }
+}
+
+#[test]
 fn each_kind_needs_its_fields_and_sits_in_its_place() {
     for (children, field, message) in [
         (
