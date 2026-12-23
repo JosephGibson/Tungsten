@@ -4,16 +4,23 @@
 //! entry here:
 //!
 //! - **felt**: the event is his own, his stage, his fuel, his
-//!   confrontation; at the event's own time.
-//! - **saw**: a witnessing of his own that no one told him, matched to
-//!   the event that keeps that act and its time; or, for an event whose
-//!   state still stands (the engine silent, the lamps dark by night, a
-//!   townsperson at the marks or turned, the body a death left), his last
-//!   look saw its subject, checked twice a game second.
+//!   confrontation, at the event's own time; or it was done to him by
+//!   someone he could not see, a witnessing of his own neither told nor
+//!   seen, and its row names nobody.
+//! - **saw**: a witnessing of his own whose actor he saw, matched to the
+//!   event that keeps that act and its time; the engine or the lamps
+//!   failing this step, his last look on the engine or a lamp the step
+//!   before; or, for an event whose state still stands (the engine silent,
+//!   the lamps dark by night, a townsperson at the marks or turned, the
+//!   body a death left), his last look saw its subject, checked twice a
+//!   game second.
 //! - **told**: a meeting begun with him, whose other side tells the oldest
 //!   event he has not heard that anyone may tell, or their own whispers,
 //!   and is named for it; or a witnessing of his own that was told, which
 //!   names no teller.
+//!
+//! His last look outlives a skip. So what failed as he slept is no failure
+//! he saw, and what still stands waits half a second, for a look since.
 //!
 //! The screen is the state [`NOTEBOOK`], pushed over gameplay by the
 //! action [`ACTION`]: one row an entry, oldest first, each dated, sourced
@@ -59,7 +66,8 @@ pub const OPEN: &str = "notebook_open";
 
 /// The parish's words the screen is written in: its heading, the line of
 /// an empty one, a day, the three ways with a telling no one is named
-/// for, and what opens the causes.
+/// for, what opens the causes, and the cause of what someone he could not
+/// see did to him.
 pub const TITLE: &str = "notebook.title";
 pub const NONE: &str = "notebook.none";
 pub const DAY: &str = "notebook.day";
@@ -68,6 +76,7 @@ pub const SAW: &str = "notebook.saw";
 pub const TOLD: &str = "notebook.told";
 pub const HEARD: &str = "notebook.heard";
 pub const BECAUSE: &str = "notebook.because";
+pub const UNSEEN: &str = "notebook.unseen";
 
 /// The game seconds between two looks for what still stands.
 const LOOK: f32 = 0.5;
@@ -88,8 +97,9 @@ impl Plugin for NotebookPlugin {
         world.register_saved_resource::<Notebook>(SAVED);
         world.register_event::<Witnessed>();
         let (mut heard, mut since) = (EventCursor::<Witnessed>::new(), 0.0);
+        let mut before = Before::default();
         let reach = system(REACH, move |world: &mut World| {
-            reach(world, &mut heard, &mut since);
+            reach(world, &mut heard, &mut since, &mut before);
         });
         let reach = Phase::Tick.join(reach);
         schedule.add(
@@ -185,10 +195,24 @@ fn unreached(world: &World, test: impl Fn(&Event) -> bool) -> Vec<(u32, u64)> {
     open.map(|event| (event.id, event.at)).collect()
 }
 
+/// A step as [`reach`] keeps it for the next: its world time, and whether
+/// his last look then held the engine and a lamp.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Before {
+    at: u64,
+    engine: bool,
+    lamp: bool,
+}
+
 /// `notebook_reach`, each step in the tick phase: what reaches the Sexton
 /// this step, each event once and by the first way that holds, in the
 /// module's order.
-pub fn reach(world: &mut World, heard: &mut EventCursor<Witnessed>, since: &mut f32) {
+pub fn reach(
+    world: &mut World,
+    heard: &mut EventCursor<Witnessed>,
+    since: &mut f32,
+    before: &mut Before,
+) {
     let witnessed: Vec<Witnessed> = world
         .get_resource::<EventQueue<Witnessed>>()
         .map_or_else(Vec::new, |queue| heard.read(queue).cloned().collect());
@@ -219,8 +243,33 @@ pub fn reach(world: &mut World, heard: &mut EventCursor<Witnessed>, since: &mut 
             .copied()
             .or_else(|| unreached(world, |event| event.act == act).first().copied());
         if let Some((event, _)) = kept {
-            let how = if seen.told { How::Told } else { How::Saw };
+            // Neither told nor seen: done to him, by someone he could not see.
+            let how = match (seen.told, seen.saw) {
+                (true, _) => How::Told,
+                (false, true) => How::Saw,
+                (false, false) => How::Felt,
+            };
             annals::reach(world, event, now, how, None);
+        }
+    }
+    // The engine or the lamps failing as he looked on: his last look held
+    // them the step before, while they burned; one of this step's may be by
+    // the dark they left. Past more time than a step adds a skip passed, and
+    // that look with it: what stands then waits for a later one.
+    let last = std::mem::replace(before, looked(world, sexton, now));
+    if now.saturating_sub(last.at) > world.resource::<SimClock>().step_ms() {
+        *since = 0.0;
+    } else {
+        let failed = |event: &Event| {
+            let burned = match event.kind {
+                Kind::Engine => last.engine,
+                Kind::Lamps => last.lamp,
+                _ => false,
+            };
+            burned && event.at >= last.at
+        };
+        for (event, _) in unreached(world, failed) {
+            annals::reach(world, event, now, How::Saw, None);
         }
     }
     // What still stands, in his sight.
@@ -250,6 +299,22 @@ pub fn reach(world: &mut World, heard: &mut EventCursor<Witnessed>, since: &mut 
             tell(world, partner, now);
         }
     }
+}
+
+/// The step at world time `at`, with what `sexton`'s last look held.
+fn looked(world: &World, sexton: Entity, at: u64) -> Before {
+    let sight = world.get::<Perception>(sexton);
+    let tagged = world.query::<(Entity, &Tags)>();
+    let seen = tagged.filter(|(it, _)| sight.is_some_and(|sight| sight.sees(*it)));
+    let none = Before {
+        at,
+        ..Before::default()
+    };
+    seen.fold(none, |held, (_, tags)| Before {
+        engine: held.engine || tags.has(parish::MACHINE),
+        lamp: held.lamp || tags.has(parish::LAMP),
+        ..held
+    })
 }
 
 /// `partner` tells him the oldest event he has not heard that anyone may
@@ -401,7 +466,14 @@ pub fn rows(world: &World) -> Vec<Row> {
 
 fn row(world: &World, event: &Event, entry: &Entry) -> Row {
     let did = annals::word(world, &format!("event.{}", event.detail));
-    let what = capital(&format!("{} {did}", event.subject.name));
+    let him = sexton::entity(world).map(|sexton| annals::subject(world, sexton));
+    // By his save ID: the parish's word for him may have changed since.
+    let unseen = entry.how == How::Felt && him.is_some_and(|him| him.id != event.subject.id);
+    let name = match unseen {
+        true => annals::word(world, annals::SOMEONE),
+        false => event.subject.name.clone(),
+    };
+    let what = capital(&format!("{name} {did}"));
     let reached = when(world, entry.at, false);
     let how = match (entry.how, &entry.by) {
         (How::Felt, _) => annals::word(world, FELT),
@@ -409,7 +481,10 @@ fn row(world: &World, event: &Event, entry: &Entry) -> Row {
         (How::Told, Some(by)) => format!("{} {by}, {reached}", annals::word(world, TOLD)),
         (How::Told, None) => format!("{}, {reached}", annals::word(world, HEARD)),
     };
-    let causes: Vec<String> = event.causes.iter().map(cause).collect();
+    let causes: Vec<String> = match unseen {
+        true => vec![annals::word(world, UNSEEN)],
+        false => event.causes.iter().map(cause).collect(),
+    };
     let because = annals::word(world, BECAUSE);
     Row {
         line: format!("{} · {what} · {how}", when(world, event.at, true)),

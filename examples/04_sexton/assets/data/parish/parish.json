@@ -132,7 +132,8 @@
       "notebook.saw": "seen",
       "notebook.told": "told by",
       "notebook.heard": "heard said",
-      "notebook.because": "because:"
+      "notebook.because": "because:",
+      "notebook.unseen": "he could not see"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 use tungsten::core::{Entity, EventCursor, EventQueue, Time, World};
 use tungsten::kit::sim::{BandCrossed, CrossedBand, SimClock, SimState};
-use tungsten::kit::{DamagePart, DamageRequest, Damaged, Health, Stats, Tags};
+use tungsten::kit::{DamagePart, DamageRequest, Damaged, Health, Perception, Stats, Tags};
 
 use super::{FLESH, FLESH_MAX, HUNGER, LastHarm, MOST, Starving};
 use crate::features::{hud, parish, sexton};
@@ -100,8 +100,9 @@ pub fn shorten(world: &mut World) {
 }
 
 /// `harm_note`, each step in the react phase: the last `Damaged` that
-/// took something from the Sexton becomes the run's [`LastHarm`], and the
-/// HUD reads its lines again at once.
+/// took something from the Sexton becomes the run's [`LastHarm`], by its
+/// source's kind only where his last look held it, and the HUD reads its
+/// lines again at once.
 pub fn note(world: &mut World, hits: &mut EventCursor<Damaged>) {
     let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
         return;
@@ -116,7 +117,9 @@ pub fn note(world: &mut World, hits: &mut EventCursor<Damaged>) {
         return;
     };
     let kinds = kinds.names(world).into_iter().map(str::to_owned).collect();
+    let sight = sexton.and_then(|sexton| world.get::<Perception>(sexton));
     let by = source
+        .filter(|&source| sight.is_some_and(|sight| sight.sees(source)))
         .and_then(|source| world.get::<Tags>(source))
         .and_then(|tags| tags.iter().find(|tag| tag.starts_with("kind.")))
         .map(str::to_owned);

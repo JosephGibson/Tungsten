@@ -3,9 +3,9 @@
 //! words a rename or a retune edits ([`Parish`]). The `calendar` entry
 //! `parish` runs the sim at 288 world seconds a game second, a day in five
 //! minutes, from the first day's 06:00, and gives no `ambient`:
-//! [`light::follow`] writes the ambient and the lamps by its hour (SX49).
-//! The chapel's [`engine`] burns tallow, and its lamps burn with it: while
-//! it is [`silent`] they are dark (SX16).
+//! [`light::follow`] writes the ambient, the lamps and the engine's fire by
+//! its hour (SX49). The chapel's [`engine`] burns tallow, and its lamps burn
+//! with it: while it is [`silent`] they are dark (SX16).
 //!
 //! [`begin_run`] starts every run's clock again. The kit's sim clock steps
 //! on the title and between runs, and nothing in the kit resets it, so a
@@ -20,8 +20,8 @@ use tungsten::Plugin;
 use tungsten::core::{
     AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
 };
-use tungsten::kit::sim::{BandCrossed, SimClock, Space};
-use tungsten::kit::{Ability, Effect, KitRng, Tags};
+use tungsten::kit::sim::{BandCrossed, SIM_CLOCK, SimClock, Space};
+use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, ensure_phases};
 
 pub use components::{
     BlightRule, Forbidden, HourLight, HudRow, HudWords, Names, Parish, Reckon, Render, Skill,
@@ -37,8 +37,10 @@ pub const ENTRY: &str = "parish";
 /// The script probe that reads the hour and its light.
 pub const PROBE: &str = "parish";
 
-/// [`light::follow`]'s name in the schedule.
+/// [`light::follow`]'s names in the schedule: each frame's, for what is
+/// drawn, and each step's, for what is seen by it.
 pub const LIGHT: &str = "parish_light";
+pub const LIGHT_STEP: &str = "parish_light_step";
 
 /// The tag a lamp's prefab carries.
 pub const LAMP: &str = "lamp";
@@ -51,7 +53,9 @@ pub const SILENT: &str = "engine.silent";
 
 /// Registers the `parish` kind with its load check, before the manifest
 /// loads its entry, and adds [`light::follow`] to the frame's update and
-/// the [`PROBE`] probe.
+/// to the start of each step, and the [`PROBE`] probe. A step's sights are
+/// by the light as the last step or a skip left the hour and the engine,
+/// not as the last frame did.
 pub struct ParishPlugin;
 
 impl Plugin for ParishPlugin {
@@ -60,6 +64,12 @@ impl Plugin for ParishPlugin {
         // The bands' crossings, for the tests now and the notebook later.
         world.register_event::<BandCrossed>();
         schedule.add(Stage::Update, system(LIGHT, light::follow));
+        ensure_phases(schedule);
+        // Ahead of the clock, and of the neighbours' index, which the kit
+        // runs the acts' witnesses and every look after.
+        let step = Phase::Tick.join(system(LIGHT_STEP, light::follow));
+        let step = step.before(NEIGHBOURS).before(SIM_CLOCK);
+        schedule.add(Phase::Tick.stage(), step);
         world.add_script_probe(
             PROBE,
             "The parish's hour, light and engine: `{hour, ambient: [r, g, b], lamps_lit, engine: {tallow, silent}}`, the hour of the day by the run's clock, the ambient written for it, the lamps with an intensity above 0, and the engine's tallow and whether it has stopped (`null` with no engine).",

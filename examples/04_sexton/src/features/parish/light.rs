@@ -28,11 +28,11 @@ fn lamps(world: &World) -> Vec<Entity> {
         .collect()
 }
 
-/// `parish_light`, each frame of a live run: the ambient eased between
-/// the parish's night and day colours by the hour's daylight, each lamp
-/// lit as the daylight goes and the engine's fire at any hour, unless the
-/// engine has stopped. Nothing before the clock's first step, and nothing
-/// on the title, whose clock no run owns.
+/// `parish_light`, each frame and at the start of each step of a live run:
+/// the ambient eased between the parish's night and day colours by the
+/// hour's daylight, each lamp lit as the daylight goes and the engine's
+/// fire at any hour, unless the engine has stopped. Nothing before the
+/// clock's first step, and nothing on the title, whose clock no run owns.
 pub fn follow(world: &mut World) {
     if sexton::entity(world).is_none() {
         return;
