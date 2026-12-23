@@ -2,10 +2,14 @@
 //! second, focused and taken by a cancel, by an optional countdown on the
 //! real clock when it ends, and by the game's exit. The first answer is
 //! final: it runs its callback, then the dialog slides out and pops, unless
-//! the callback changed the stack, which takes the dialog too.
+//! the callback changed the stack, which takes the dialog too. It asks on
+//! the game's `ui_screens` file [`QUESTION`] when the manifest lists one,
+//! else on a card of the theme's.
 
 use tungsten_core::text::TextAlign;
-use tungsten_core::ui::{UiEvent, UiKey, UiTree, WidgetId, widgets};
+use tungsten_core::ui::{
+    UiEvent, UiKey, UiScreenRegistry, UiTree, WidgetId, screen_build, widgets,
+};
 use tungsten_core::{EventQueue, Time, Timer, World};
 
 use super::{ModalScreen, idle, pop};
@@ -15,9 +19,18 @@ use crate::state::{GameState, StateContext, StateId};
 /// The confirm dialog's state ID.
 pub const CONFIRM: StateId = "confirm";
 
-/// The keys of the two answers' buttons.
-const YES: UiKey = UiKey::new("yes");
-const NO: UiKey = UiKey::new("no");
+/// The `ui_screens` file a question is asked on, when the manifest lists
+/// one: text keyed `question` and `count`, the countdown's line, shown while
+/// one runs, and buttons keyed `yes` and `no`. `tungsten check` refuses a
+/// file without one of the four, or with an `on`, which a question would not
+/// run, and a run asks on the built-in card then.
+pub const QUESTION: &str = "question";
+
+/// The keys of a question's parts.
+const ASKED: &str = "question";
+const COUNT: &str = "count";
+const YES: &str = "yes";
+const NO: &str = "no";
 
 type Answer = Box<dyn FnOnce(&mut World)>;
 
@@ -30,8 +43,8 @@ pub struct Confirm {
     on_no: Option<Answer>,
     /// The real-clock timer that takes the safe answer when it ends.
     countdown: Option<Timer>,
-    /// The screen and its countdown line, once entered.
-    ui: Option<(ModalScreen, WidgetId)>,
+    /// The screen, once entered.
+    screen: Option<ModalScreen>,
     /// An answer was taken: the first is final.
     answered: bool,
 }
@@ -48,7 +61,7 @@ impl Confirm {
             on_yes: None,
             on_no: None,
             countdown: None,
-            ui: None,
+            screen: None,
             answered: false,
         }
     }
@@ -90,6 +103,60 @@ impl Confirm {
             pop(world);
         }
     }
+
+    /// The question on the game's own file, or `None` without one it can be
+    /// asked on, warned with why not.
+    fn from_file(world: &mut World) -> Option<ModalScreen> {
+        let file = world.get_resource::<UiScreenRegistry>()?.get(QUESTION)?;
+        if let Some(why) = file.question_refusal() {
+            log::warn!("ui screen '{QUESTION}': {why}; the built-in question asks");
+            return None;
+        }
+        let built = screen_build::build(world, QUESTION)?;
+        Some(ModalScreen::adopt(world, built.root, built.card))
+    }
+
+    /// The question on a card of the theme's.
+    fn built_in(world: &mut World) -> ModalScreen {
+        let width = widgets::size(world.resource::<UiTree>(), "menu_width");
+        let screen = ModalScreen::open(world, width);
+        let tree = world.resource_mut::<UiTree>();
+        let question = tree.label(screen.card, "");
+        tree.set_key(question, ASKED);
+        let count = widgets::note(tree, screen.card, "");
+        tree.set_key(count, COUNT);
+        for label in [question, count] {
+            widgets::restyle(tree, label, |text| text.align = Some(TextAlign::Center));
+        }
+        for key in [YES, NO] {
+            let button = widgets::button(tree, screen.card, "");
+            tree.set_key(button, key);
+        }
+        screen
+    }
+
+    /// Writes the question, its answers and the countdown into the parts of
+    /// the screen at `root`, compare-on-write, so a reload's new nodes take
+    /// them too.
+    fn fill(&self, world: &mut World, root: WidgetId) {
+        let count = self.countdown.as_ref();
+        let count = count.map(|timer| count_text(&self.no, timer));
+        let tree = world.resource_mut::<UiTree>();
+        let part = |tree: &UiTree, key: &str| tree.find_key(root, UiKey::new(key));
+        if let Some(label) = part(tree, ASKED) {
+            tree.set_plain_text(label, &self.question);
+        }
+        for (key, answer) in [(YES, &self.yes), (NO, &self.no)] {
+            if let Some(button) = part(tree, key) {
+                tree.set_plain_text(button, answer);
+                tree.set_accessible_name(button, Some(answer.clone()));
+            }
+        }
+        if let Some(label) = part(tree, COUNT) {
+            widgets::show(tree, label, count.is_some());
+            tree.set_plain_text(label, count.as_deref().unwrap_or_default());
+        }
+    }
 }
 
 /// Asks `confirm` over the screen on top, which stays drawn under its
@@ -110,30 +177,20 @@ impl GameState for Confirm {
     }
 
     fn on_enter(&mut self, ctx: &mut StateContext) {
-        let width = widgets::size(ctx.world.resource::<UiTree>(), "menu_width");
-        let screen = ModalScreen::open(ctx.world, width);
-        let tree = ctx.world.resource_mut::<UiTree>();
-        let question = tree.label(screen.card, self.question.as_str());
-        let count = widgets::note(tree, screen.card, "");
-        for label in [question, count] {
-            widgets::restyle(tree, label, |text| text.align = Some(TextAlign::Center));
+        let world = &mut *ctx.world;
+        let screen = Self::from_file(world).unwrap_or_else(|| Self::built_in(world));
+        self.fill(world, screen.root);
+        let tree = world.resource_mut::<UiTree>();
+        if let Some(no) = tree.find_key(screen.root, UiKey::new(NO)) {
+            tree.focus(no);
         }
-        widgets::show(tree, count, self.countdown.is_some());
-        if let Some(timer) = &self.countdown {
-            tree.set_plain_text(count, &count_text(&self.no, timer));
-        }
-        let yes = widgets::button(tree, screen.card, &self.yes);
-        tree.set_key(yes, "yes");
-        let no = widgets::button(tree, screen.card, &self.no);
-        tree.set_key(no, "no");
-        tree.focus(no);
-        self.ui = Some((screen, count));
+        self.screen = Some(screen);
     }
 
     fn on_exit(&mut self, _ctx: &mut StateContext) {}
 
     fn update(&mut self, world: &mut World) {
-        let Some((mut screen, count)) = self.ui else {
+        let Some(mut screen) = self.screen else {
             return;
         };
         // The run's last frame takes the safe answer, so a change the
@@ -149,23 +206,23 @@ impl GameState for Confirm {
             return self.answer(world, false);
         }
         let key = screen.update(world);
-        self.ui = Some((screen, count));
-        match key {
-            Some(YES) => return self.answer(world, true),
-            Some(NO) => return self.answer(world, false),
-            _ => {}
+        self.screen = Some(screen);
+        for (answer, yes) in [(YES, true), (NO, false)] {
+            if key == Some(UiKey::new(answer)) {
+                return self.answer(world, yes);
+            }
         }
         if !idle(world) {
             return;
         }
-        if let Some(timer) = self.countdown.as_mut() {
-            let ended = timer.tick(world.resource::<Time>().real_delta()) > 0;
-            let text = count_text(&self.no, timer);
-            world.resource_mut::<UiTree>().set_plain_text(count, &text);
-            if ended {
-                self.countdown = None;
-                self.answer(world, false);
-            }
+        let dt = world.resource::<Time>().real_delta();
+        let timer = self.countdown.as_mut();
+        let ended = timer.is_some_and(|timer| timer.tick(dt) > 0);
+        screen_build::refresh(world, screen.root);
+        self.fill(world, screen.root);
+        if ended {
+            self.countdown = None;
+            self.answer(world, false);
         }
     }
 }

@@ -15,7 +15,8 @@ use crate::settings::{ShippedConfig, apply_settings, shipped_volume};
 use crate::state::{GameState, StateContext, StateId, StateStack};
 
 /// A `ui_screens` file as a modal screen: built in `on_enter`, its root
-/// adopted as a [`ModalScreen`] (slid in, owned, shown while covered), the
+/// adopted as a [`ModalScreen`] (slid in unless the file has an `enter`,
+/// owned, shown while covered), the
 /// file's actions run, its bindings refreshed each frame. A button's and a
 /// choice row's action runs at its activation, a toggle's and a slider's at
 /// its commit; `pop` closes the screen, `push` opens another by ID or name,

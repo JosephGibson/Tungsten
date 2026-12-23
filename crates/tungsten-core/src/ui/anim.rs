@@ -63,6 +63,8 @@ pub struct UiTrack {
     repeat: TweenRepeat,
     direction: TweenDirection,
     tag: u32,
+    /// Seconds it holds its start value first.
+    delay: f32,
     /// Whether it ticks on the game clock (redo 7.17).
     game_clock: bool,
 }
@@ -76,6 +78,7 @@ impl UiTrack {
             repeat: TweenRepeat::Once,
             direction: TweenDirection::Forward,
             tag: 0,
+            delay: 0.0,
             game_clock: false,
         }
     }
@@ -159,6 +162,15 @@ impl UiTrack {
     #[must_use]
     pub fn with_direction(mut self, direction: TweenDirection) -> Self {
         self.direction = direction;
+        self
+    }
+
+    /// This track held at its start value for `secs` first; what of a tick
+    /// lies past the hold moves it, so tracks a few milliseconds apart stay
+    /// so at any frame rate. A delay not finite or not above 0 is none.
+    #[must_use]
+    pub fn with_delay(mut self, secs: f32) -> Self {
+        self.delay = if secs.is_finite() { secs.max(0.0) } else { 0.0 };
         self
     }
 
@@ -268,9 +280,10 @@ pub(crate) struct RunningTrack {
     pub(crate) widget: WidgetId,
     track: UiTrack,
     /// Seconds into the current cycle, or into the two-cycle span of a
-    /// `PingPong`; the remainder carries across cycles. A chain's link that
-    /// waits for the one before it holds negative infinity, and one that
-    /// started at this tick [`STARTED`].
+    /// `PingPong`; the remainder carries across cycles. Below 0 it is what
+    /// is left of the track's delay. A chain's link that waits for the one
+    /// before it holds negative infinity, and one that started at this tick
+    /// [`STARTED`].
     elapsed: f32,
     /// Cycles completed, for `Times`.
     cycles: u32,
@@ -278,7 +291,7 @@ pub(crate) struct RunningTrack {
 
 /// A chain link's `elapsed` at the tick its predecessor ended, so it first
 /// moves at the next.
-const STARTED: f32 = -1.0;
+const STARTED: f32 = f32::INFINITY;
 
 impl RunningTrack {
     /// Whether it is a chain's link still waiting for the one before it.
@@ -300,6 +313,13 @@ enum Step {
 impl RunningTrack {
     fn step(&mut self, dt: f32) -> Step {
         let track = self.track;
+        let waited = self.elapsed < 0.0;
+        if waited {
+            self.elapsed += dt.max(0.0);
+            if self.elapsed < 0.0 {
+                return Step::Still;
+            }
+        }
         if !track.runs() {
             return Step::Finished;
         }
@@ -307,7 +327,9 @@ impl RunningTrack {
             return Step::Still;
         }
         let duration = track.duration;
-        self.elapsed += dt;
+        if !waited {
+            self.elapsed += dt;
+        }
         let u = match track.repeat {
             TweenRepeat::Once => {
                 if self.elapsed >= duration {
@@ -399,7 +421,7 @@ impl UiTree {
         self.tracks.push(RunningTrack {
             widget: id,
             track,
-            elapsed: 0.0,
+            elapsed: -track.delay,
             cycles: 0,
         });
         true
@@ -477,7 +499,7 @@ impl UiTree {
                 continue;
             }
             if running.elapsed == STARTED {
-                running.elapsed = 0.0;
+                running.elapsed = -running.track.delay;
                 at += 1;
                 continue;
             }

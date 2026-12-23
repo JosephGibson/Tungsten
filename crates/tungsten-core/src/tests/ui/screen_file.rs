@@ -437,6 +437,120 @@ fn a_node_names_its_look_and_a_rail_its_open_tabs() {
 }
 
 #[test]
+fn an_enter_is_held_to_a_move_that_can_run() {
+    let file = read(&screen(
+        r#"{"kind": "panel", "enter": {"from": [-14, 0], "fade": true, "secs": 0.2, "delay": 0.022}},
+           {"kind": "label", "text": "A", "enter": {"fade": true, "secs": 1, "delay": 0}},
+           {"kind": "repeat", "key": "slots", "rows": "slots", "row": {"kind": "button", "field": "name",
+            "enter": {"from": [0, 8.5], "secs": 0.2, "stagger": 0.022}}}"#,
+    ));
+    assert!(file.has_enter());
+    assert!(!read(&screen(r#"{"kind": "panel"}"#)).has_enter());
+    let canonical = file.to_canonical();
+    assert_eq!(read(&canonical), file, "it reads back");
+    assert_eq!(canonical.matches("\"delay\"").count(), 1, "{canonical}");
+
+    let label = |enter: &str| format!(r#"{{"kind": "label", "text": "A", "enter": {enter}}}"#);
+    for (enter, field, why) in [
+        (
+            r#"{"secs": 0.2}"#,
+            "enter",
+            "an enter moves from an offset, fades or does both",
+        ),
+        (
+            r#"{"from": [1e39, 0], "secs": 0.2}"#,
+            "enter.from",
+            "an offset is finite",
+        ),
+        (
+            r#"{"fade": true, "secs": 0}"#,
+            "enter.secs",
+            "it takes a finite time above 0",
+        ),
+        (
+            r#"{"fade": true, "secs": 0.2, "delay": -0.1}"#,
+            "enter.delay",
+            "it waits a finite time, at least 0",
+        ),
+        (
+            r#"{"fade": true, "secs": 0.2, "stagger": 0.022}"#,
+            "enter.stagger",
+            "only the rows of a repeat are staggered",
+        ),
+        (r#"{"fade": true}"#, "enter", "missing field `secs`"),
+    ] {
+        let error = error(&screen(&label(enter)));
+        assert_eq!(error.field, format!("root.children[0].{field}"), "{enter}");
+        assert_eq!(error.message, why, "{enter}");
+    }
+    let error = error(
+        r#"{"version": 1, "root": {"kind": "screen", "width": 1, "enter": {"fade": true, "secs": 1}}}"#,
+    );
+    assert_eq!(error.field, "root.enter");
+    assert_eq!(error.message, "a screen takes no enter");
+}
+
+#[test]
+fn a_question_is_asked_on_a_file_with_its_four_parts() {
+    let parts = [
+        r#"{"kind": "heading", "key": "question", "text": "?"}"#,
+        r#"{"kind": "note", "key": "count", "text": "0"}"#,
+        r#"{"kind": "button", "key": "yes", "text": "Yes"}"#,
+        r#"{"kind": "group", "children": [{"kind": "button", "key": "no", "text": "No"}]}"#,
+    ];
+    assert_eq!(read(&screen(&parts.join(", "))).question_refusal(), None);
+    for (at, needs) in [
+        "text keyed 'question'",
+        "text keyed 'count'",
+        "button keyed 'yes'",
+        "button keyed 'no'",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut short = parts.to_vec();
+        short.remove(at);
+        let why = read(&screen(&short.join(", "))).question_refusal();
+        let want = format!("a question's file needs a {needs}");
+        assert_eq!(why, Some(want.clone()), "missing");
+        // One of the wrong kind, or in a repeat's row, is none.
+        let key = needs.split('\'').nth(1).unwrap();
+        let odd = format!(r#"{{"kind": "panel", "key": "{key}"}}"#);
+        short.push(&odd);
+        let why = read(&screen(&short.join(", "))).question_refusal();
+        assert_eq!(why, Some(want.clone()), "a panel");
+        let row = format!(
+            r#"{{"kind": "repeat", "key": "rows", "rows": "rows", "row": {{"kind": "group", "children": [{}]}}}}"#,
+            parts[at]
+        );
+        *short.last_mut().unwrap() = &row;
+        let why = read(&screen(&short.join(", "))).question_refusal();
+        assert_eq!(why, Some(want), "in a row");
+    }
+    // An action of its own would never run, on an answer or beside them.
+    for (at, acts) in [
+        (
+            4,
+            r#"{"kind": "toggle_row", "key": "again", "caption": "Again", "on": {"action": "again"}}"#,
+        ),
+        (
+            2,
+            r#"{"kind": "button", "key": "yes", "text": "Yes", "on": "pop"}"#,
+        ),
+    ] {
+        let mut more = parts.to_vec();
+        more.truncate(at);
+        more.push(acts);
+        more.extend(parts.iter().skip(at + 1).copied());
+        let why = read(&screen(&more.join(", "))).question_refusal();
+        let want = format!("root.children[{at}].on: a question runs its two answers alone");
+        assert_eq!(why, Some(want));
+    }
+    let hud = read(r#"{"version": 1, "root": {"kind": "root", "layer": "game"}}"#);
+    assert_eq!(hud.question_refusal().as_deref(), hud.data_screen_refusal());
+}
+
+#[test]
 fn a_repeat_of_cells_fills_whole_lines_of_its_grid() {
     let grid = |layout: &str, head: &str, row: &str| {
         format!(
@@ -749,7 +863,7 @@ fn the_screen_schema_lists_every_field_the_model_reads() {
             .collect()
     };
     let kinds: Vec<&Value> = Kind::ALL.iter().map(|kind| &defs[kind.name()]).collect();
-    let probes: [(&str, BTreeSet<String>); 14] = [
+    let probes: [(&str, BTreeSet<String>); 15] = [
         (
             r#"{"version": 1, "root": {"kind": "screen", "width": 1}, "zz": 1}"#,
             properties(&schema),
@@ -807,6 +921,10 @@ fn the_screen_schema_lists_every_field_the_model_reads() {
         (
             &screen(r#"{"kind": "tab_rail", "tabs": [{"key": "a", "caption": "A", "zz": 1}]}"#),
             properties(&defs["tab"]),
+        ),
+        (
+            &screen(r#"{"kind": "label", "text": "a", "enter": {"secs": 1, "zz": 1}}"#),
+            properties(&defs["enter"]),
         ),
     ];
     for (json, schema_fields) in probes {

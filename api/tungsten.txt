@@ -1113,6 +1113,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten::screens::Toasts
 pub const tungsten::screens::CONFIRM: tungsten::state::StateId
 pub const tungsten::screens::POP_SECS: f32
 pub const tungsten::screens::PUSH_SECS: f32
+pub const tungsten::screens::QUESTION: &str
 pub const tungsten::screens::RESET_SECS: [f32; 2]
 pub const tungsten::screens::SLIDE_UNITS: f32
 pub const tungsten::screens::TOAST_SECS: f32

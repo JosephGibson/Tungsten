@@ -24,7 +24,7 @@ use super::atlas::{aseprite_strip, decode_sprite_siblings};
 use super::{
     UiScreenPaths, UiThemePaths, missing_particle_render_ref, prefab, unknown_font_tokens,
 };
-use crate::screens::ScreenRegistry;
+use crate::screens::{QUESTION, ScreenRegistry};
 
 /// One error the check found: the file to fix, relative to the game's
 /// folder and `/`-separated, and what is wrong.
@@ -303,10 +303,11 @@ pub(crate) fn check_files(
 }
 
 /// Parses each `ui_screens` file, then holds every name it uses to the
-/// World's ([`screen_names`]) and each image's literal `sprite` to the
+/// World's ([`screen_names`]), each image's literal `sprite` to the
 /// manifest's sprites or a reserved one (`D-317`), each error naming its
-/// field; inserts the
-/// registry and paths when the manifests list screens, as a load does.
+/// field, and the file questions are asked on ([`QUESTION`]) to the parts
+/// it needs; inserts the registry and paths when the manifests list
+/// screens, as a load does.
 fn check_screens(manifest: &ResolvedManifest, world: &mut World, errors: &mut Errors) {
     if manifest.ui_screens.is_empty() {
         return;
@@ -334,6 +335,11 @@ fn check_screens(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
         };
         for issue in file.check(&names) {
             errors.push(path, format!("ui screen '{id}': {issue}"));
+        }
+        if id == QUESTION
+            && let Some(why) = file.question_refusal()
+        {
+            errors.push(path, format!("ui screen '{id}': {why}"));
         }
         for (field, sprite) in file.sprites() {
             if !lists_sprite(manifest, world, &sprite) {

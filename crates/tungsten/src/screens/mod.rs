@@ -1,12 +1,13 @@
 //! Modal screens over the state stack (redo 7.17): the template shell's
 //! screen plumbing in the engine. A [`ModalScreen`] opens in a state's
 //! `on_enter` as a scrim and a card ([`widgets::screen`]), owned by its
-//! state and slid in; its `update` pops it on its root's `Cancel`, so a
-//! back button pops it, and hands the state each key activated on it.
+//! state and slid in, unless its file's nodes come in by themselves; its
+//! `update` pops it on its root's `Cancel`, so a back button pops it, and
+//! hands the state each key activated on it.
 //! [`push`], [`pop`] and [`reset`] change the stack one change at a time: a
 //! push acts at once, a pop after its slide, a reset behind a fade in the
-//! theme's background. [`Confirm`] asks a question with a safe answer,
-//! [`toast`] shows a short message above every screen, and [`register`]
+//! theme's background. [`Confirm`] asks a question with a safe answer, on
+//! the game's own file when it has one, [`toast`] shows a short message above every screen, and [`register`]
 //! and [`open`] name screens for scripts and data; [`open`] also pushes a
 //! `ui_screens` file as a [`DataScreen`] (redo 7.20), which runs the file's
 //! actions. [`popup`] shows tooltips on every modal screen and opens screen
@@ -21,13 +22,15 @@ mod data;
 pub mod popup;
 mod toast;
 
-use tungsten_core::ui::{UiEvent, UiKey, UiScreenRegistry, UiTrack, UiTree, WidgetId, widgets};
+use tungsten_core::ui::{
+    UiEvent, UiKey, UiScreenRegistry, UiTrack, UiTree, WidgetId, screen_build, widgets,
+};
 use tungsten_core::{Easing, EventQueue, Plugin, Schedule, UiRouter, World};
 
 use crate::state::{GameState, RootCover, StateCommand, StateStack};
 use crate::transition::{Transition, TransitionEffect};
 
-pub use confirm::{CONFIRM, Confirm, ask};
+pub use confirm::{CONFIRM, Confirm, QUESTION, ask};
 pub use data::DataScreen;
 pub use toast::{TOAST_SECS, Toasts, toast};
 
@@ -145,23 +148,26 @@ fn push_boxed(world: &mut World, state: Box<dyn GameState>) -> bool {
 
 /// Closes the front-most shown modal screen: its root fades and slides out
 /// over [`POP_SECS`] on the real clock, and its [`ModalScreen::update`]
-/// pops its state when the slide ends. Without a modal root the top state
-/// pops at once. `false` unless the screens are [`idle`].
+/// pops its state when the slide ends. A root whose file has an `enter`
+/// ([`screen_build::has_enter`]) goes with no slide, and without a modal
+/// root the top state pops: both at once. `false` unless the screens are
+/// [`idle`].
 pub fn pop(world: &mut World) -> bool {
     if !idle(world) {
         return false;
     }
-    let tree = world.resource_mut::<UiTree>();
+    let tree = world.resource::<UiTree>();
     let root = tree.roots().iter().rev().copied().find(|root| {
         tree.modal(*root)
             && tree
                 .visibility(*root)
                 .is_some_and(tungsten_core::ui::Visibility::is_visible)
     });
-    let Some(root) = root else {
+    let Some(root) = root.filter(|root| !screen_build::has_enter(world, *root)) else {
         world.resource_mut::<StateStack>().request_pop();
         return true;
     };
+    let tree = world.resource_mut::<UiTree>();
     tree.animate(root, UiTrack::opacity(1.0, 0.0, POP_SECS).with_tag(POP_TAG));
     let to = [0.0, SLIDE_UNITS].into();
     tree.animate(root, UiTrack::translation([0.0, 0.0].into(), to, POP_SECS));
@@ -298,16 +304,20 @@ impl ModalScreen {
     /// Adopts a modal root built elsewhere, a screen file's say, and its
     /// card: owned by the state and shown while covered
     /// ([`RootCover::Show`]), faded and slid in over [`PUSH_SECS`], with the
-    /// toasts raised above it.
+    /// toasts raised above it. A root whose file has an `enter`
+    /// ([`screen_build::has_enter`]) is in its place from its first frame,
+    /// its nodes coming in on it.
     pub fn adopt(world: &mut World, root: WidgetId, card: WidgetId) -> Self {
-        let tree = world.resource_mut::<UiTree>();
-        let ease = |track: UiTrack| track.with_easing(Easing::CubicOut);
-        tree.animate(root, ease(UiTrack::opacity(0.0, 1.0, PUSH_SECS)));
-        let from = [0.0, SLIDE_UNITS].into();
-        tree.animate(
-            root,
-            ease(UiTrack::translation(from, [0.0, 0.0].into(), PUSH_SECS)),
-        );
+        if !screen_build::has_enter(world, root) {
+            let tree = world.resource_mut::<UiTree>();
+            let ease = |track: UiTrack| track.with_easing(Easing::CubicOut);
+            tree.animate(root, ease(UiTrack::opacity(0.0, 1.0, PUSH_SECS)));
+            let from = [0.0, SLIDE_UNITS].into();
+            tree.animate(
+                root,
+                ease(UiTrack::translation(from, [0.0, 0.0].into(), PUSH_SECS)),
+            );
+        }
         world
             .resource_mut::<StateStack>()
             .own_root(root, RootCover::Show);

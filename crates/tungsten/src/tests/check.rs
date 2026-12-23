@@ -938,6 +938,26 @@ fn an_unknown_sprite_in_a_screen_fails_the_check() {
 }
 
 #[test]
+fn a_question_file_short_of_a_part_fails_the_check() {
+    let game = Folder::new();
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"ui_screens": {"question": {"path": "ui/question.json"}, "other": {"path": "ui/other.json"}}}"#,
+    );
+    let short = r#"{"version": 1, "root": {"kind": "screen", "width": 200, "children": [
+        {"kind": "label", "key": "question", "text": "?"}, {"kind": "note", "key": "count", "text": "0"},
+        {"kind": "button", "key": "no", "text": "No"}]}}"#;
+    game.write("assets/ui/question.json", short);
+    game.write("assets/ui/other.json", short);
+    let errors = check_files(game_world().world_mut(), &[root], &game.0);
+    assert_eq!(files(&errors), ["assets/ui/question.json"], "{errors:#?}");
+    assert_eq!(
+        errors[0].message,
+        "ui screen 'question': a question's file needs a button keyed 'yes'"
+    );
+}
+
+#[test]
 fn an_unknown_look_and_a_looks_unknown_sprite_fail_the_check() {
     let game = Folder::new();
     game.png("assets/slip.png", 16);

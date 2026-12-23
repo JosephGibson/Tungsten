@@ -16011,6 +16011,7 @@ pub fn tungsten_core::ui::anim::UiTrack::tag(&self) -> u32
 pub fn tungsten_core::ui::anim::UiTrack::text_color([u8; 4], [u8; 4], f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::then(self, tungsten_core::ui::anim::UiTrack) -> tungsten_core::ui::anim::UiChain
 pub fn tungsten_core::ui::anim::UiTrack::translation(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32) -> Self
+pub fn tungsten_core::ui::anim::UiTrack::with_delay(self, f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_direction(self, tungsten_core::tween::TweenDirection) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_easing(self, tungsten_core::tween::Easing) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_repeat(self, tungsten_core::tween::TweenRepeat) -> Self
@@ -16980,6 +16981,8 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::screen_build::U
 pub fn tungsten_core::ui::screen_build::action(&tungsten_core::World, tungsten_core::ui::id::WidgetId, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::screen_build::KeyedAction>
 pub fn tungsten_core::ui::screen_build::actions(&tungsten_core::World, tungsten_core::ui::id::WidgetId) -> alloc::vec::Vec<(tungsten_core::ui::id::WidgetId, tungsten_core::ui::screen_build::KeyedAction)>
 pub fn tungsten_core::ui::screen_build::build(&mut tungsten_core::World, &str) -> core::option::Option<tungsten_core::ui::screen_build::BuiltScreen>
+pub fn tungsten_core::ui::screen_build::enter(&mut tungsten_core::World, tungsten_core::ui::id::WidgetId)
+pub fn tungsten_core::ui::screen_build::has_enter(&tungsten_core::World, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::screen_build::node(&tungsten_core::World, tungsten_core::ui::id::WidgetId, &str) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::screen_build::refresh(&mut tungsten_core::World, tungsten_core::ui::id::WidgetId)
 pub fn tungsten_core::ui::screen_build::reload(&mut tungsten_core::World, &str)
@@ -17103,6 +17106,7 @@ pub fn tungsten_core::ui::screen_file::ScreenFile::from_json(&str) -> core::resu
 pub fn tungsten_core::ui::screen_file::ScreenFile::keys(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenFileError>
 pub fn tungsten_core::ui::screen_file::ScreenFile::popup_refusal(&self) -> core::option::Option<&'static str>
+pub fn tungsten_core::ui::screen_file::ScreenFile::question_refusal(&self) -> core::option::Option<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
 pub fn tungsten_core::ui::screen_file::ScreenFile::to_canonical(&self) -> alloc::string::String
 pub fn tungsten_core::ui::screen_file::ScreenFile::tooltip_refusal(&self) -> core::option::Option<&'static str>
@@ -19535,6 +19539,7 @@ pub fn tungsten_core::ui::screen_file::ScreenFile::from_json(&str) -> core::resu
 pub fn tungsten_core::ui::screen_file::ScreenFile::keys(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenFileError>
 pub fn tungsten_core::ui::screen_file::ScreenFile::popup_refusal(&self) -> core::option::Option<&'static str>
+pub fn tungsten_core::ui::screen_file::ScreenFile::question_refusal(&self) -> core::option::Option<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
 pub fn tungsten_core::ui::screen_file::ScreenFile::to_canonical(&self) -> alloc::string::String
 pub fn tungsten_core::ui::screen_file::ScreenFile::tooltip_refusal(&self) -> core::option::Option<&'static str>
@@ -20153,6 +20158,7 @@ pub fn tungsten_core::ui::anim::UiTrack::tag(&self) -> u32
 pub fn tungsten_core::ui::anim::UiTrack::text_color([u8; 4], [u8; 4], f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::then(self, tungsten_core::ui::anim::UiTrack) -> tungsten_core::ui::anim::UiChain
 pub fn tungsten_core::ui::anim::UiTrack::translation(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32) -> Self
+pub fn tungsten_core::ui::anim::UiTrack::with_delay(self, f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_direction(self, tungsten_core::tween::TweenDirection) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_easing(self, tungsten_core::tween::Easing) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_repeat(self, tungsten_core::tween::TweenRepeat) -> Self
@@ -27706,6 +27712,7 @@ pub fn tungsten_core::ui::anim::UiTrack::tag(&self) -> u32
 pub fn tungsten_core::ui::anim::UiTrack::text_color([u8; 4], [u8; 4], f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::then(self, tungsten_core::ui::anim::UiTrack) -> tungsten_core::ui::anim::UiChain
 pub fn tungsten_core::ui::anim::UiTrack::translation(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32) -> Self
+pub fn tungsten_core::ui::anim::UiTrack::with_delay(self, f32) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_direction(self, tungsten_core::tween::TweenDirection) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_easing(self, tungsten_core::tween::Easing) -> Self
 pub fn tungsten_core::ui::anim::UiTrack::with_repeat(self, tungsten_core::tween::TweenRepeat) -> Self

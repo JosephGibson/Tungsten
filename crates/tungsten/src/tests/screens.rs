@@ -636,6 +636,120 @@ fn data_harness(files: &[(&str, &str)], plugin: bool) -> UiHarness {
     UiHarness::new(app)
 }
 
+#[test]
+fn a_screen_with_an_enter_stands_still_and_goes_at_once() {
+    let moving = file(
+        r#"{"kind": "button", "key": "go", "text": "Go", "enter": {"from": [-14, 0], "secs": 0.2}}"#,
+    );
+    let plain = file(r#"{"kind": "button", "key": "go", "text": "Go"}"#);
+    let mut harness = data_harness(&[("moving", &moving), ("plain", &plain)], true);
+    let at = |harness: &UiHarness, id: WidgetId| {
+        let tree = harness.tree();
+        (tree.translation(id).unwrap(), tree.opacity(id).unwrap())
+    };
+    let place = (Vec2::ZERO, 1.0);
+
+    assert!(open(harness.world_mut(), "moving"));
+    harness.step(1);
+    let root = front(&harness);
+    let go = harness.find("Go").expect("its button");
+    assert_eq!(at(&harness, root), place, "in place from its first frame");
+    assert!(at(&harness, go).0.x < 0.0, "and its button comes in");
+    harness.step(2);
+    assert_eq!(at(&harness, root), place);
+    harness.step(12);
+    assert_eq!(at(&harness, go), place);
+    assert!(pop(harness.world_mut()));
+    assert_eq!(at(&harness, root), place, "it slides nowhere");
+    assert!(!pop(harness.world_mut()), "one change at a time");
+    harness.step(1);
+    assert!(!harness.tree().contains(root), "gone as its state pops");
+    assert_eq!(stack(&harness).depth(), 0);
+
+    // A file without one rises and falls.
+    assert!(open(harness.world_mut(), "plain"));
+    harness.step(1);
+    let root = front(&harness);
+    let (rise, alpha) = at(&harness, root);
+    assert!(rise.y > 0.0 && alpha < 1.0, "{rise} {alpha}");
+    harness.step(12);
+    tap(&mut harness, KeyCode::Escape);
+    assert!(harness.tree().contains(root), "sliding out");
+    harness.step(12);
+    assert!(!harness.tree().contains(root));
+}
+
+/// The game's own question: a card over the game with the parts in it.
+const ASKING: &str = r#"
+    {"kind": "heading", "key": "question", "text": "?", "centred": true},
+    {"kind": "panel", "children": [{"kind": "note", "key": "count", "text": "0"}]},
+    {"kind": "row", "children": [
+        {"kind": "button", "key": "yes", "text": "Yes"},
+        {"kind": "button", "key": "no", "text": "No"}]}"#;
+
+#[test]
+fn a_question_is_asked_on_the_games_file() {
+    let mut harness = data_harness(&[(QUESTION, &file(ASKING))], true);
+    let heard: Heard = Rc::new(RefCell::new(Vec::new()));
+    opened(&mut harness, Menu::new("menu", PLAIN, &heard));
+    asked(harness.world_mut(), &heard, Some(0.5));
+    harness.step(1);
+    assert_eq!(stack(&harness).active_id(), Some(CONFIRM));
+    let root = front(&harness);
+    let part = |harness: &UiHarness, key: &str| {
+        let node = harness.tree().find_key(root, UiKey::new(key));
+        node.unwrap_or_else(|| panic!("no {key}"))
+    };
+    let [question, count, yes, no] =
+        ["question", "count", "yes", "no"].map(|key| part(&harness, key));
+    let tree = harness.tree();
+    let kept = tree.parent(count).and_then(|panel| tree.parent(panel));
+    assert_eq!(kept, tree.parent(question), "the file's own tree");
+    assert_eq!(tree.plain_text(question), "Quit?");
+    assert_eq!(tree.plain_text(count), "Stay in 1 s");
+    assert_eq!(
+        (harness.find("Quit"), harness.find("Stay")),
+        (Some(yes), Some(no))
+    );
+    assert_eq!(tree.focused(), Some(no), "the safe answer");
+    // A reload's new nodes are filled too, and the focus stays on it.
+    tungsten_core::ui::screen_build::reload(harness.world_mut(), QUESTION);
+    harness.step(1);
+    let no = part(&harness, "no");
+    assert_eq!(harness.tree().plain_text(no), "Stay");
+    assert_eq!(harness.tree().focused(), Some(no));
+    harness.step(40);
+    assert_eq!(*heard.borrow(), ["no"], "its countdown ended");
+    harness.step(12);
+    assert_eq!(stack(&harness).active_id(), Some("menu"));
+
+    // Without a countdown its line is out of the way, and yes answers.
+    asked(harness.world_mut(), &heard, None);
+    harness.step(12);
+    let root = front(&harness);
+    let tree = harness.tree();
+    let count = tree.find_key(root, UiKey::new("count")).unwrap();
+    assert!(!tree.visibility(count).unwrap().is_visible());
+    harness.click(harness.find("Quit").expect("the answer"));
+    harness.step(12);
+    assert_eq!(*heard.borrow(), ["no", "yes"]);
+    assert_eq!(stack(&harness).active_id(), Some("menu"));
+}
+
+#[test]
+fn a_question_file_short_of_a_part_asks_on_the_built_in_card() {
+    let short = file(&ASKING.replace(r#""key": "count""#, r#""key": "counted""#));
+    let mut harness = data_harness(&[(QUESTION, &short)], true);
+    let heard: Heard = Rc::new(RefCell::new(Vec::new()));
+    opened(&mut harness, Menu::new("menu", PLAIN, &heard));
+    asked(harness.world_mut(), &heard, None);
+    harness.step(12);
+    assert_eq!(harness.tree().focused(), harness.find("Stay"));
+    assert_eq!(harness.find("Yes"), None, "not the file's");
+    tap(&mut harness, KeyCode::Escape);
+    assert_eq!(*heard.borrow(), ["no"]);
+}
+
 /// `id` opened and its slide in finished.
 fn opened_file(harness: &mut UiHarness, id: &str) {
     assert!(open(harness.world_mut(), id), "{id} opens");

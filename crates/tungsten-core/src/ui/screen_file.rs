@@ -195,8 +195,8 @@ pub(crate) enum Kind {
     Image,
 }
 
-/// The fields every kind takes.
-const COMMON: [&str; 16] = [
+/// The fields every kind takes, a root all but `enter` ([`Kind::takes`]).
+const COMMON: [&str; 17] = [
     "kind",
     "key",
     "layout",
@@ -213,6 +213,7 @@ const COMMON: [&str; 16] = [
     "visible_field",
     "name_field",
     "look_field",
+    "enter",
 ];
 
 impl Kind {
@@ -300,10 +301,15 @@ impl Kind {
     }
 
     /// Whether it takes `field`: one of its own or a common one, but no
-    /// `look` on a screen, whose root is its scrim.
+    /// `look` on a screen, whose root is its scrim, and no `enter` on a
+    /// root, whose opening is its screen's.
     fn takes(self, field: &str) -> bool {
-        (COMMON.contains(&field) && !(field == "look" && self == Self::Screen))
-            || self.fields().contains(&field)
+        let common = match field {
+            "look" => self != Self::Screen,
+            "enter" => !self.is_root(),
+            _ => COMMON.contains(&field),
+        };
+        common || self.fields().contains(&field)
     }
 
     /// The fields this kind needs.
@@ -462,6 +468,26 @@ pub(crate) struct Node {
     /// What shows while the node is hovered or holds visible focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tooltip: Option<TooltipFile>,
+    /// How the node comes in as its screen is built.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enter: Option<EnterFile>,
+}
+
+/// A node's `enter`: how far from its place it starts, in UI units, whether
+/// it fades in, how long that takes, how long it waits first and how much
+/// longer each row of its repeat waits than the row before.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EnterFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) from: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) fade: bool,
+    pub(crate) secs: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) delay: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) stagger: f32,
 }
 
 /// A node's `tooltip`: a line of text, or a `ui_screens` file shown beside
@@ -479,6 +505,11 @@ pub(crate) enum TooltipFile {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference.
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // As `is_false`.
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// A node's bindings by kind, each a name the game registers.
@@ -1302,6 +1333,51 @@ impl ScreenFile {
         self.beside_refusal(false)
     }
 
+    /// Why a question cannot be asked on the file, `None` when it can: it
+    /// opens as a data screen, holds, outside a repeat's rows, text keyed
+    /// `question` and `count` and buttons keyed `yes` and `no`, and has no
+    /// `on`, since a question runs its two answers alone.
+    #[must_use]
+    pub fn question_refusal(&self) -> Option<String> {
+        if let Some(why) = self.data_screen_refusal() {
+            return Some(why.to_owned());
+        }
+        let parts = [
+            ("question", "text"),
+            ("count", "text"),
+            ("yes", "button"),
+            ("no", "button"),
+        ];
+        let short = parts.into_iter().find_map(|(key, what)| {
+            let mut found = false;
+            visit(&self.root, "root", false, &mut |node, _, in_row| {
+                let button = node.kind == Kind::Button;
+                let fits = node.kind.holds_text() && button == (what == "button");
+                found |= fits && !in_row && node.key.as_deref() == Some(key);
+            });
+            (!found).then(|| format!("a question's file needs a {what} keyed '{key}'"))
+        });
+        short.or_else(|| {
+            let mut acts = None;
+            visit(&self.root, "root", false, &mut |node, path, _| {
+                if node.on.is_some() && acts.is_none() {
+                    acts = Some(format!("{path}.on: a question runs its two answers alone"));
+                }
+            });
+            acts
+        })
+    }
+
+    /// Whether a node of the file has an `enter`, so the screen opens and
+    /// closes by it alone.
+    pub(crate) fn has_enter(&self) -> bool {
+        let mut found = false;
+        visit(&self.root, "root", false, &mut |node, _, _| {
+            found |= node.enter.is_some();
+        });
+        found
+    }
+
     fn beside_refusal(&self, modal: bool) -> Option<&'static str> {
         let root = &self.root;
         if root.kind != Kind::Root || root.layer == Some(LayerName::Game) {
@@ -1622,6 +1698,9 @@ impl Checker {
             }
         }
         action_check(node, path)?;
+        if let Some(enter) = &node.enter {
+            enter_check(enter, &format!("{path}.enter"), place)?;
+        }
         if let Some(range) = node.range {
             range_check(range, &format!("{path}.range"))?;
         }
@@ -1794,6 +1873,32 @@ impl Node {
             _ => true,
         }
     }
+}
+
+/// Holds an `enter` at `path` to a move that can run: from an offset, a
+/// fade or both, over a time above 0 and after a wait of at least 0, which
+/// only a repeat's rows stagger.
+fn enter_check(enter: &EnterFile, path: &str, place: Place) -> Result<(), ScreenError> {
+    let fail = |field: &str, why: &str| Err(ScreenError::new(format!("{path}{field}"), why));
+    if enter.from.is_none() && !enter.fade {
+        return fail("", "an enter moves from an offset, fades or does both");
+    }
+    let from = enter.from.unwrap_or_default();
+    if !from.iter().all(|value| value.is_finite()) {
+        return fail(".from", "an offset is finite");
+    }
+    if !(enter.secs.is_finite() && enter.secs > 0.0) {
+        return fail(".secs", "it takes a finite time above 0");
+    }
+    for (field, secs) in [(".delay", enter.delay), (".stagger", enter.stagger)] {
+        if !(secs.is_finite() && secs >= 0.0) {
+            return fail(field, "it waits a finite time, at least 0");
+        }
+    }
+    if enter.stagger > 0.0 && place != Place::InRow {
+        return fail(".stagger", "only the rows of a repeat are staggered");
+    }
+    Ok(())
 }
 
 fn not_empty(name: &str, path: &str) -> Result<(), ScreenError> {
@@ -2114,6 +2219,21 @@ pub fn json_schema() -> Value {
         ),
     );
     let number = json!({ "type": "number" });
+    let wait = json!({ "type": "number", "minimum": 0 });
+    let pair = json!({ "type": "array", "items": number, "minItems": 2, "maxItems": 2 });
+    defs.insert(
+        "enter".into(),
+        closed(
+            &[
+                ("from", pair),
+                ("fade", json!({ "type": "boolean" })),
+                ("secs", json!({ "type": "number", "exclusiveMinimum": 0 })),
+                ("delay", wait.clone()),
+                ("stagger", wait),
+            ],
+            &["secs"],
+        ),
+    );
     defs.insert(
         "range".into(),
         closed(

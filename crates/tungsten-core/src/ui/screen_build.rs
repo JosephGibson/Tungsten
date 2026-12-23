@@ -5,7 +5,8 @@
 //! marks nothing, writes a repeat's changed fields into the rows it has,
 //! rebuilds them only when a row comes, goes or moves, and leaves the
 //! control the router has captured alone; [`reload`] rebuilds every live
-//! screen of a changed file under its root, keeping focus by key;
+//! screen of a changed file under its root, keeping focus by key; the nodes
+//! with an `enter` come in as a build ends and again at [`enter`];
 //! [`action`], [`revision`] and [`node`] answer the screen's owner. A
 //! binding is a plain `fn` a plugin registers by name in its `build`; none
 //! takes arguments, so a screen's state that a binding shows lives in a
@@ -17,15 +18,17 @@ use glam::Vec2;
 
 use crate::assets::{AssetRegistry, SpriteAssetId};
 use crate::ecs::World;
+use crate::tween::Easing;
 
+use super::anim::UiTrack;
 use super::event::UiValue;
 use super::id::{UiKey, WidgetId};
 use super::node::UiLayer;
 use super::route::UiRouter;
 use super::screen_file::{
-    AlignName, CornerName, DirectionName, EdgesFile, JustifyName, Kind, LayerName, LayoutFile,
-    Length, LimitFile, Node, ScreenAction, ScreenNames, SizingFile, Spacing, TooltipFile,
-    TrackFile, UiScreenRegistry,
+    AlignName, CornerName, DirectionName, EdgesFile, EnterFile, JustifyName, Kind, LayerName,
+    LayoutFile, Length, LimitFile, Node, ScreenAction, ScreenNames, SizingFile, Spacing,
+    TooltipFile, TrackFile, UiScreenRegistry,
 };
 use super::style::{
     Align, Anchor, Direction, Edges, Grid, Justify, LayoutStyle, Placement, Sizing, Track,
@@ -297,6 +300,8 @@ struct Live {
     /// A `screen`'s card; a bare root itself.
     card: WidgetId,
     shape: Shape,
+    /// Whether its file has an `enter`.
+    has_enter: bool,
     revision: u32,
     part: Part,
     repeats: Vec<Repeat>,
@@ -335,6 +340,8 @@ struct Part {
     owns: Vec<(WidgetId, Named, Option<String>)>,
     /// Each tab rail's looks, when its open tab has one.
     rails: Vec<(WidgetId, TabLooks)>,
+    /// The nodes that come in.
+    enters: Vec<Enter>,
     /// What the fields of a repeat's rows set, written once the tree is
     /// free and again where one changed.
     fields: Vec<RowField>,
@@ -349,6 +356,38 @@ pub enum Tooltip {
     Text(String),
     /// The `ui_screens` file with this ID.
     Screen(String),
+}
+
+/// The rows of a repeat that come in one after another; those past them come
+/// with the last.
+const STAGGERED_ROWS: usize = 10;
+
+/// A node that comes in, by its file's `enter`.
+#[derive(Debug, Clone, Copy)]
+struct Enter {
+    node: WidgetId,
+    /// What moves: a setting row's caption goes with its control.
+    moves: WidgetId,
+    file: EnterFile,
+    /// Its row's place in its repeat; 0 outside one.
+    row: usize,
+}
+
+impl Enter {
+    /// Puts it at its start and runs it into its place.
+    fn play(self, tree: &mut UiTree) {
+        let EnterFile { secs, .. } = self.file;
+        let row = self.row.min(STAGGERED_ROWS - 1) as f32;
+        let wait = self.file.delay + self.file.stagger * row;
+        let eased = |track: UiTrack| track.with_easing(Easing::CubicOut).with_delay(wait);
+        if let Some(from) = self.file.from {
+            let track = UiTrack::translation(from.into(), Vec2::ZERO, secs);
+            tree.animate(self.moves, eased(track));
+        }
+        if self.file.fade {
+            tree.animate(self.moves, eased(UiTrack::opacity(0.0, 1.0, secs)));
+        }
+    }
 }
 
 /// The look of a rail's open tab and that of its others.
@@ -520,8 +559,9 @@ impl Place {
 }
 
 /// Builds the `ui_screens` file `id` as a new root, in file order, records
-/// it in [`UiScreens`], calls each mount with its node, then [`refresh`]es
-/// it. `None` for an ID not loaded, warning once. A name the world's
+/// it in [`UiScreens`], calls each mount with its node, [`refresh`]es it and
+/// plays its opening ([`enter`]). `None` for an ID not loaded, warning once.
+/// A name the world's
 /// [`UiBindings`] lacks warns once and its binding, mount or action is
 /// skipped; `tungsten check` refuses it.
 pub fn build(world: &mut World, id: &str) -> Option<BuiltScreen> {
@@ -563,6 +603,7 @@ pub fn build(world: &mut World, id: &str) -> Option<BuiltScreen> {
         root: built.root,
         card: built.card,
         shape: Shape::of(&file.root),
+        has_enter: file.has_enter(),
         revision: 0,
         part,
         repeats,
@@ -579,7 +620,35 @@ pub fn build(world: &mut World, id: &str) -> Option<BuiltScreen> {
         show_sprite(world, image, &name, fit);
     }
     refresh(world, built.root);
+    enter(world, built.root);
     Some(built)
+}
+
+/// Plays the opening of `node` and of what lies under it, in a screen built
+/// from a file: each with an `enter` goes to its start and comes in, eased
+/// out, on the real clock. [`build`] plays the whole screen's; a refresh and
+/// a [`reload`] play none, so a node they build is in its place at once.
+pub fn enter(world: &mut World, node: WidgetId) {
+    let (Some(live), Some(tree)) = (live_of(world, node), world.get_resource::<UiTree>()) else {
+        return;
+    };
+    let enters = live.parts().flat_map(|part| &part.enters);
+    let under: Vec<Enter> = enters
+        .filter(|enter| tree.is_within(enter.node, node))
+        .copied()
+        .collect();
+    let tree = world.resource_mut::<UiTree>();
+    for enter in under {
+        enter.play(tree);
+    }
+}
+
+/// Whether a node of the screen built at `root` has an `enter`, so the
+/// screen's root neither slides in nor out; `false` for a root no screen
+/// was built at.
+#[must_use]
+pub fn has_enter(world: &World, root: WidgetId) -> bool {
+    live(world, root).is_some_and(|live| live.has_enter)
 }
 
 /// Sets image `image`'s sprite to the one named `name` in the world's
@@ -747,6 +816,7 @@ pub fn reload(world: &mut World, id: &str) {
         sprites.append(&mut builder.part.sprites);
         live.part = std::mem::take(&mut builder.part);
         live.repeats = std::mem::take(&mut builder.repeats);
+        live.has_enter = file.has_enter();
         live.revision += 1;
         mounts.append(&mut builder.mounts);
         warnings.append(&mut builder.warnings);
@@ -931,8 +1001,8 @@ fn show(tree: &mut UiTree, id: WidgetId, shown: bool, off: Visibility) {
     tree.set_visibility(id, if shown { Visibility::Visible } else { off });
 }
 
-/// What shows or hides for a node of `kind` built as `id`: a setting row's
-/// caption goes with its control, which `id` is.
+/// What shows, hides or comes in for a node of `kind` built as `id`: a
+/// setting row's caption goes with its control, which `id` is.
 fn shown_by(tree: &UiTree, id: WidgetId, kind: Kind) -> WidgetId {
     match kind {
         Kind::ChoiceRow | Kind::ToggleRow | Kind::SliderRow => tree.parent(id).unwrap_or(id),
@@ -1391,8 +1461,8 @@ impl<'a> Builder<'a> {
     }
 
     /// What every kind takes: a key, a layout, overrides, a text style, a
-    /// look, the mono and danger text, its row's fields, the bindings and an
-    /// action.
+    /// look, the mono and danger text, its row's fields, the bindings, a
+    /// tooltip, how it comes in and an action.
     fn common(&mut self, tree: &mut UiTree, id: WidgetId, node: &Node, place: Place) {
         if let Some(key) = node.key.as_deref().filter(|_| place != Place::Row) {
             self.key(tree, id, key);
@@ -1493,6 +1563,14 @@ impl<'a> Builder<'a> {
                     TooltipFile::Screen { screen } => Tooltip::Screen(screen.clone()),
                 },
             ));
+        }
+        if let Some(file) = node.enter {
+            self.part.enters.push(Enter {
+                node: id,
+                moves: shown_by(tree, id, node.kind),
+                file,
+                row: self.row.as_ref().map_or(0, |scope| scope.at),
+            });
         }
         if let Some(action) = &node.on {
             let (key, row) = match &self.row {

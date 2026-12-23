@@ -274,6 +274,32 @@ fn a_duration_that_cannot_run_finishes_at_the_next_tick_on_its_end_value() {
 }
 
 #[test]
+fn a_delay_holds_the_start_and_carries_its_remainder() {
+    // The hold ends a third of the way into the second tick.
+    let (values, events) = opacities(UiTrack::opacity(0.0, 1.0, 1.0).with_delay(0.5), 5);
+    assert_eq!(values, [0.0, 0.0, 0.25, 0.625, 1.0, 1.0]);
+    assert_eq!(events.len(), 1, "one end, past the hold");
+    let looped = UiTrack::opacity(0.0, 1.0, 1.0).with_repeat(TweenRepeat::Loop);
+    let (values, _) = opacities(looped.with_delay(0.75), 5);
+    assert_eq!(values, [0.0, 0.0, 0.0, 0.375, 0.75, 0.125], "held once");
+    for none in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
+        let track = UiTrack::opacity(0.0, 1.0, 1.0);
+        assert_eq!(track.with_delay(none), track, "{none}");
+    }
+
+    // A chain's link waits its own.
+    let (mut tree, button) = rig();
+    let link = UiTrack::opacity(0.0, 1.0, 1.0).with_delay(0.5);
+    tree.animate_chain(button, UiTrack::opacity(0.5, 0.5, 0.25).then(link));
+    let mut values = Vec::new();
+    for _ in 0..4 {
+        tick(&mut tree, DT);
+        values.push(tree.opacity(button).unwrap());
+    }
+    assert_eq!(values, [0.0, 0.0, 0.25, 0.625]);
+}
+
+#[test]
 fn a_zero_dt_moves_nothing() {
     let (mut tree, button) = rig();
     tree.animate(button, UiTrack::opacity(0.0, 1.0, 1.0));

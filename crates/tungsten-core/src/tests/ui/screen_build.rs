@@ -1231,6 +1231,156 @@ fn a_tab_rails_open_tab_wears_its_chosen_look() {
     }
 }
 
+/// How far `id` lies from its place and how much of it shows.
+fn came(world: &World, id: WidgetId) -> (Vec2, f32) {
+    let tree = tree(world);
+    (tree.translation(id).unwrap(), tree.opacity(id).unwrap())
+}
+
+const IN_PLACE: (Vec2, f32) = (Vec2::ZERO, 1.0);
+
+/// Ticks the animations `secs` on the real clock.
+fn tick(world: &mut World, secs: f32) {
+    let tree = world.resource_mut::<UiTree>();
+    tree.tick_animations(secs, 0.0, &mut Vec::new());
+}
+
+#[test]
+fn an_enter_starts_at_its_offset_waits_its_delay_and_ends_in_place() {
+    let (mut world, built) = built(
+        r#"{"kind": "panel", "key": "slip", "enter": {"from": [-14, 2], "fade": true, "secs": 0.2, "delay": 0.1}},
+           {"kind": "label", "key": "word", "text": "a", "enter": {"fade": true, "secs": 0.1}},
+           {"kind": "slider_row", "key": "level", "caption": "Level", "range": {"min": 0, "max": 1, "step": 0.5},
+            "enter": {"from": [0, 8], "secs": 0.1}},
+           {"kind": "label", "key": "still", "text": "b"}"#,
+    );
+    assert!(has_enter(&world, built.root));
+    let [slip, word, level, still] =
+        ["slip", "word", "level", "still"].map(|key| keyed(&world, built.root, key));
+    let start = (Vec2::new(-14.0, 2.0), 0.0);
+    assert_eq!(came(&world, slip), start, "from its first frame");
+    assert_eq!(
+        came(&world, word),
+        (Vec2::ZERO, 0.0),
+        "in its place, unseen"
+    );
+    let row = tree(&world).parent(level).unwrap();
+    assert_eq!(came(&world, row), (Vec2::new(0.0, 8.0), 1.0));
+    assert_eq!(came(&world, level), IN_PLACE, "its caption comes with it");
+    assert_eq!(came(&world, still), IN_PLACE);
+
+    tick(&mut world, 0.09);
+    assert_eq!(came(&world, slip), start, "it waits its delay");
+    let shown = came(&world, word).1;
+    assert!(shown > 0.95 && shown < 1.0, "eased out: {shown}");
+    tick(&mut world, 0.11);
+    let (at, shown) = came(&world, slip);
+    assert!(at.x > -7.0 && at.x < 0.0 && at.y < 1.0, "{at}");
+    assert!(shown > 0.5 && shown < 1.0, "{shown}");
+    assert_eq!([word, row].map(|id| came(&world, id)), [IN_PLACE; 2]);
+    tick(&mut world, 0.11);
+    assert_eq!(came(&world, slip), IN_PLACE);
+    assert!(!tree(&world).is_animating(slip));
+}
+
+/// Rows that come in one after another.
+const COMING_ROWS: &str = r#"{"kind": "repeat", "key": "slots", "rows": "rows", "row": {"kind": "button",
+    "field": "name", "enter": {"from": [-10, 0], "fade": true, "secs": 0.1, "delay": 0.05, "stagger": 0.02}}}"#;
+
+fn coming(count: usize) -> Vec<UiRow> {
+    let name = |at: usize| UiRow::new(at.to_string()).with("name", at.to_string());
+    (0..count).map(name).collect()
+}
+
+#[test]
+fn a_repeats_rows_come_in_one_after_another_up_to_the_tenth() {
+    let mut world = world(&[("menu", &screen(COMING_ROWS))]);
+    world.resource_mut::<Values>().rows = coming(12);
+    let built = build(&mut world, "menu").expect("built");
+    let slots = keyed(&world, built.root, "slots");
+    let rows = tree(&world).children(slots).to_vec();
+    let start = (Vec2::new(-10.0, 0.0), 0.0);
+    assert!(rows.iter().all(|row| came(&world, *row) == start));
+    // At 0.1 s the first three are past their waits, each behind the last.
+    tick(&mut world, 0.1);
+    let x: Vec<f32> = rows.iter().map(|row| came(&world, *row).0.x).collect();
+    assert!(x[0] > x[1] && x[1] > x[2] && x[2] > -10.0, "{x:?}");
+    assert!(x[3..].iter().all(|x| *x == -10.0), "{x:?}");
+    // The tenth waits 0.23 s, and what follows it no longer.
+    tick(&mut world, 0.15);
+    let late = [9, 10, 11].map(|at| came(&world, rows[at]));
+    assert!(late[0].0.x > -10.0 && late[0].1 < 1.0, "{late:?}");
+    assert_eq!(late, [late[0]; 3]);
+    tick(&mut world, 0.1);
+    assert!(rows.iter().all(|row| came(&world, *row) == IN_PLACE));
+}
+
+#[test]
+fn a_refresh_and_a_reload_start_no_opening() {
+    let card = format!(
+        r#"{COMING_ROWS}, {{"kind": "label", "key": "word", "text": "a", "enter": {{"fade": true, "secs": 0.1}}}}"#
+    );
+    let mut world = world(&[("menu", &screen(&card))]);
+    world.resource_mut::<Values>().rows = coming(2);
+    let built = build(&mut world, "menu").expect("built");
+    let all = |world: &World| {
+        let slots = keyed(world, built.root, "slots");
+        let mut all = tree(world).children(slots).to_vec();
+        all.push(keyed(world, built.root, "word"));
+        all
+    };
+    let in_place = |world: &World| all(world).iter().all(|id| came(world, *id) == IN_PLACE);
+    // A row changed under the opening stays in it.
+    world.resource_mut::<Values>().rows[1] = UiRow::new("1").with("name", "one");
+    refresh(&mut world, built.root);
+    assert!(!in_place(&world));
+    tick(&mut world, 1.0);
+    assert!(in_place(&world));
+
+    // Rows built anew are in place, and so is what a reload builds.
+    world.resource_mut::<Values>().rows = coming(3);
+    refresh(&mut world, built.root);
+    assert_eq!(all(&world).len(), 4);
+    assert!(in_place(&world));
+    enter(&mut world, built.root);
+    assert!(!in_place(&world), "played again");
+    reload(&mut world, "menu");
+    assert!(in_place(&world));
+    assert!(has_enter(&world, built.root));
+
+    replace(
+        &mut world,
+        "menu",
+        &screen(r#"{"kind": "label", "text": "a"}"#),
+    );
+    reload(&mut world, "menu");
+    assert!(!has_enter(&world, built.root), "the new file has none");
+    let elsewhere = {
+        let tree = world.resource_mut::<UiTree>();
+        tree.add_root(UiLayer::Game, LayoutStyle::default())
+    };
+    assert!(!has_enter(&world, elsewhere), "no file's root");
+    enter(&mut world, elsewhere);
+}
+
+#[test]
+fn enter_plays_again_what_lies_under_a_node() {
+    let (mut world, built) = built(
+        r#"{"kind": "panel", "key": "glass", "children": [
+             {"kind": "label", "key": "in", "text": "a", "enter": {"fade": true, "secs": 0.2}}]},
+           {"kind": "button", "key": "out", "text": "b", "enter": {"from": [4, 0], "secs": 0.2}}"#,
+    );
+    let [glass, inside, out] = ["glass", "in", "out"].map(|key| keyed(&world, built.root, key));
+    tick(&mut world, 1.0);
+    enter(&mut world, glass);
+    assert_eq!(came(&world, inside), (Vec2::ZERO, 0.0));
+    assert_eq!(came(&world, out), IN_PLACE, "not under it");
+    tick(&mut world, 1.0);
+    enter(&mut world, out);
+    assert_eq!(came(&world, inside), IN_PLACE);
+    assert_eq!(came(&world, out), (Vec2::new(4.0, 0.0), 1.0), "itself");
+}
+
 /// Replaces `id`'s file in the world's registry, as a reload's load does.
 fn replace(world: &mut World, id: &str, json: &str) {
     let file = ScreenFile::from_json(json).unwrap_or_else(|e| panic!("{json}: {e}"));
