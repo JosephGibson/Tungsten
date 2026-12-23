@@ -18,6 +18,7 @@ use crate::text::{FontEpoch, StyledText, TextNodeId, TextStyle};
 
 use super::anim::RunningTrack;
 use super::id::{UiKey, WidgetId};
+use super::look::States;
 use super::node::{
     CursorIcon, ImageContent, Node, PointerSprite, Role, TextContent, UiLayer, UiShadow, UiVertex,
     Visibility, WidgetKind,
@@ -25,7 +26,7 @@ use super::node::{
 use super::prompt::Prompt;
 use super::style::LayoutStyle;
 use super::style::{Anchor, Grid, Sizing};
-use super::theme::{self, ResolvedStyle, StyleOverrides, Theme, ThemeEpoch, WidgetState};
+use super::theme::{self, Layers, ResolvedStyle, StyleOverrides, Theme, ThemeEpoch, WidgetState};
 
 /// The key of the root that draws the pointer sprite (redo 7.17).
 pub const POINTER_KEY: UiKey = UiKey::new("pointer");
@@ -48,13 +49,17 @@ pub(crate) enum Warned {
     Key(UiKey),
     /// A text style name the theme lacked at a resolution.
     Style(Box<str>),
+    /// A look name the theme lacked at a resolution.
+    Look(Box<str>),
+    /// A look named a sprite the registry had not registered.
+    LookSprite(Box<str>),
 }
 
 /// Counts from one style resolution pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct StyleStats {
-    /// Nodes resolved: the style-dirty ones and those under a parent whose
-    /// text changed.
+    /// Nodes resolved: the style-dirty ones, those under a parent whose text
+    /// changed and those under a style-dirty one whose look has inks.
     pub(crate) resolved: u32,
     /// Resolved nodes whose text style changed in any property.
     pub(crate) text_changed: u32,
@@ -1380,7 +1385,8 @@ impl UiTree {
 
     /// Makes a panel bare, or not: a bare panel, a root or a scroll panel
     /// among them, paints no surface and no border under any theme, only
-    /// what its own overrides set, and its kind's text still passes down.
+    /// what its look and its own overrides set, and its kind's text still
+    /// passes down.
     /// Does nothing for a widget that is not a panel. Marks its style and
     /// paint; an equal flag marks nothing.
     pub fn set_bare(&mut self, id: WidgetId, bare: bool) {
@@ -1406,19 +1412,19 @@ impl UiTree {
     }
 
     /// Names the theme text style `id` takes, or clears it with `None`: the
-    /// style is a layer between the state variants and the node's own
-    /// overrides, applied at `id` alone, whose text then passes down as any
-    /// text does; it is not applied again under it. A name the theme lacks
-    /// warns once at the resolution that meets it and applies nothing.
-    /// Marks the style; an equal name marks nothing.
+    /// style is a layer between the state variants, its look's among them,
+    /// and the node's own overrides, applied at `id` alone, whose text then
+    /// passes down as any text does; it is not applied again under it. A name
+    /// the theme lacks warns once at the resolution that meets it and applies
+    /// nothing. Marks the style; an equal name marks nothing.
     pub fn set_text_style(&mut self, id: WidgetId, name: Option<&str>) {
         let Some(node) = self.node_mut(id) else {
             return;
         };
-        if node.text_style.as_deref() == name {
+        if node.text_style() == name {
             return;
         }
-        node.text_style = name.map(Into::into);
+        node.names.get_or_insert_default().text_style = name.map(Into::into);
         self.mark_style_dirty(id);
     }
 
@@ -1426,7 +1432,7 @@ impl UiTree {
     /// invalid ID.
     #[must_use]
     pub fn text_style(&self, id: WidgetId) -> Option<&str> {
-        self.node(id)?.text_style.as_deref()
+        self.node(id)?.text_style()
     }
 
     // ---- pixel snapping and world anchors (redo 7.17) ----
@@ -1697,7 +1703,7 @@ impl UiTree {
     /// alone under a disabled ancestor-or-self; otherwise `focused` while
     /// focus is on it and visible, then `hovered`, then `pressed`. `Normal`
     /// fills the slots not applied.
-    fn style_layers(&self, id: WidgetId, node: &Node) -> [WidgetState; 3] {
+    pub(crate) fn style_layers(&self, id: WidgetId, node: &Node) -> States {
         let normal = WidgetState::Normal;
         if !node.enabled || !self.is_enabled_in_tree(id) {
             return [WidgetState::Disabled, normal, normal];
@@ -1727,7 +1733,7 @@ impl UiTree {
     }
 
     /// Marks `id` and every node under it for the next resolution pass.
-    fn mark_subtree_style_dirty(&mut self, id: WidgetId) {
+    pub(crate) fn mark_subtree_style_dirty(&mut self, id: WidgetId) {
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
             self.mark_style_dirty(current);
@@ -1735,8 +1741,9 @@ impl UiTree {
         }
     }
 
-    /// Resolves every style-dirty node, and every node under one whose
-    /// resolved text changed, on the roots that hold one. A node whose
+    /// Resolves every style-dirty node, every node under one whose resolved
+    /// text changed and every one that takes its inks from a style-dirty one
+    /// ([`Look`](super::Look)), on the roots that hold one. A node whose
     /// resolved text style changed in a property that measures marks its
     /// root for layout, since a label's text node must be re-set and
     /// committed again (`D-117`); a change of the text colour alone, or of a
@@ -1751,7 +1758,7 @@ impl UiTree {
             if !self.node(root).is_some_and(|node| node.style_dirty_subtree) {
                 continue;
             }
-            self.resolve_subtree(root, &base, false, &mut stats);
+            self.resolve_subtree(root, &base, false, Inks::default(), &mut stats);
             if let Some(node) = self.node_mut(root) {
                 node.style_dirty_subtree = false;
             }
@@ -1764,6 +1771,7 @@ impl UiTree {
         id: WidgetId,
         parent_text: &TextStyle,
         parent_text_changed: bool,
+        inks: Inks,
         stats: &mut StyleStats,
     ) {
         let Some(node) = self.node(id) else {
@@ -1771,25 +1779,41 @@ impl UiTree {
         };
         let children = node.children.clone();
         let mut text_changed = false;
-        if node.style_dirty || parent_text_changed {
-            let layers = self.style_layers(id, node);
-            let style = node.text_style.as_deref();
+        let worn = self.worn(id, node);
+        let inks = match worn {
+            Some((look, states)) if look.has_inks() => Inks {
+                of: Some((id, states)),
+                changed: node.style_dirty,
+            },
+            _ => inks,
+        };
+        if node.style_dirty || parent_text_changed || inks.changed {
+            let states = worn.map_or_else(|| self.style_layers(id, node), |(_, states)| states);
+            let (style, look) = (node.text_style(), node.look());
             let named = style.and_then(|name| self.theme.text_style(name));
-            let missing = style.filter(|_| named.is_none()).map(str::to_owned);
-            let mut resolved = theme::resolve_layers(
+            let missing = [
+                style
+                    .filter(|_| named.is_none())
+                    .map(|name| Warned::Style(name.into())),
+                look.filter(|_| worn.is_none())
+                    .map(|name| Warned::Look(name.into())),
+            ];
+            let resolved = theme::resolve_layers(
                 &self.theme,
                 node.kind,
-                &layers,
-                named,
+                &Layers {
+                    states: &states,
+                    bare: node.bare,
+                    look: worn.map(|(look, _)| look),
+                    named,
+                    ink: style.and_then(|name| self.ink(inks, name)),
+                },
                 &node.overrides,
                 parent_text,
             );
-            if node.bare {
-                let own = &node.overrides;
-                resolved.background = own.background.unwrap_or_default();
-                resolved.border = own.border.unwrap_or_default();
-                resolved.border_width = own.border_width.unwrap_or_default();
-            }
+            // What a look paints beside the resolved style follows the state
+            // too.
+            let repaints = node.style_dirty && worn.is_some();
             let (changed_text, changed_measure, changed_visual) = match &node.resolved {
                 Some(old) => (
                     old.text != resolved.text,
@@ -1811,13 +1835,18 @@ impl UiTree {
             }
             if changed_measure {
                 self.mark_layout_dirty(id);
-            } else if changed_text || changed_visual {
+            } else if changed_text || changed_visual || repaints {
                 self.paint_dirty = true;
             }
-            if let Some(name) = missing
-                && self.warned.insert(Warned::Style(name.as_str().into()))
-            {
-                log::warn!("UiTree: the theme has no text style `{name}`; {id:?} applies none");
+            for missing in missing.into_iter().flatten() {
+                let what = match &missing {
+                    Warned::Look(name) => format!("look `{name}`"),
+                    Warned::Style(name) => format!("text style `{name}`"),
+                    _ => continue,
+                };
+                if self.warned.insert(missing) {
+                    log::warn!("UiTree: the theme has no {what}; {id:?} applies none");
+                }
             }
             text_changed = changed_text;
         }
@@ -1826,9 +1855,24 @@ impl UiTree {
             .and_then(|node| node.resolved.as_ref())
             .map_or_else(|| parent_text.clone(), |resolved| resolved.text.clone());
         for child in children {
-            self.resolve_subtree(child, &text, text_changed, stats);
+            self.resolve_subtree(child, &text, text_changed, inks, stats);
         }
     }
+
+    /// Text style `style`'s colour in the look `inks` come from.
+    fn ink(&self, inks: Inks, style: &str) -> Option<[u8; 4]> {
+        let (id, states) = inks.of?;
+        self.theme.look(self.look(id)?)?.ink(&states, style)
+    }
+}
+
+/// Where a style pass takes the inks of the nodes it is at: the nearest
+/// widget at or above them whose look has any and the states it applies,
+/// and whether that widget's own style was dirty.
+#[derive(Debug, Clone, Copy, Default)]
+struct Inks {
+    of: Option<(WidgetId, States)>,
+    changed: bool,
 }
 
 #[cfg(test)]

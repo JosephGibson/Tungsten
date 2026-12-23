@@ -33,7 +33,7 @@ use crate::asset_loader::check::check_files;
 use crate::screens::ScreenRegistry;
 
 /// The description's format version; a field added or changed bumps it.
-pub(crate) const DESCRIBE_VERSION: u32 = 3;
+pub(crate) const DESCRIBE_VERSION: u32 = 4;
 
 /// Loads the files `roots` name into `world`, as a check does, and
 /// describes what it then holds; `game_dir` bounds every path.
@@ -118,6 +118,9 @@ fn ui(world: &World) -> Value {
         "fill": names.fill,
         "visible": names.visible,
         "enabled": names.enabled,
+        "image": names.image,
+        "style": names.style,
+        "look": names.look,
         "rows": names.rows,
         "mounts": names.mounts,
         "actions": names.actions,
@@ -172,12 +175,18 @@ fn names_json(names: &ScreenNames) -> Value {
         "fill": names.fill,
         "visible": names.visible,
         "enabled": names.enabled,
+        "image": names.image,
+        "style": names.style,
+        "look": names.look,
         "rows": names.rows,
         "mounts": names.mounts,
         "actions": names.actions,
         "styles": names.styles,
+        "looks": names.looks,
         "sizes": names.sizes,
         "screens": names.screens,
+        "popups": names.popups,
+        "tooltips": names.tooltips,
     })
 }
 

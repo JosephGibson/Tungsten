@@ -1,6 +1,6 @@
 use tungsten_core::ui::{
-    ScreenFile, Tooltip, UiAction, UiBindings, UiKey, UiLayer, UiScreenRegistry, UiTree, WidgetId,
-    widgets,
+    ScreenFile, ThemeFile, Tooltip, UiAction, UiBindings, UiKey, UiLayer, UiScreenRegistry, UiTree,
+    WidgetId, widgets,
 };
 use tungsten_core::{Config, KeyCode, World};
 
@@ -171,6 +171,37 @@ fn tap(ui: &mut UiHarness, key: KeyCode) {
     ui.step(1);
     ui.key_up(key);
     ui.step(1);
+}
+
+#[test]
+fn a_text_tooltip_takes_the_themes_look_style_and_width() {
+    let shown = |theme: &str| {
+        let theme = ThemeFile::from_json(theme).expect("a theme").into_theme();
+        let mut ui = menu();
+        ui.world_mut().resource_mut::<UiTree>().set_theme(theme);
+        let corner = keyed(&ui, "corner");
+        let root = shown_on(&mut ui, corner);
+        let tree = ui.tree();
+        let panel = tree.children(root)[0];
+        let label = tree.children(panel)[0];
+        let named = |name: Option<&str>| name.map(str::to_owned);
+        let width = ui.rect(panel).expect("laid out").width();
+        (
+            named(tree.look(panel)),
+            named(tree.text_style(label)),
+            width,
+        )
+    };
+    let (look, style, width) = shown("{}");
+    assert_eq!((look, style.as_deref()), (None, Some("small")));
+    assert!(width > 200.0 && width <= TOOLTIP_WIDTH, "{width}");
+    let (look, style, width) = shown(
+        r#"{"text_styles": {"tooltip": {"size": 14}}, "looks": {"tooltip": {"border_width": 0}},
+            "sizes": {"tooltip_width": 160}}"#,
+    );
+    let name = Some("tooltip");
+    assert_eq!((look.as_deref(), style.as_deref()), (name, name));
+    assert!(width > 100.0 && width <= 160.0, "{width}");
 }
 
 #[test]

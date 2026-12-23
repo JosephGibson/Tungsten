@@ -17,7 +17,8 @@ use tungsten_core::{EventQueue, InputState, MouseButton, ScaleFactor, Time, Worl
 use super::{DataScreen, idle, insert_resources, push_boxed, toast};
 use crate::state::{RootCover, StateStack};
 
-/// The widest a text tooltip's panel grows, in UI units.
+/// The widest a text tooltip's panel grows, in UI units, where the theme has
+/// no size `tooltip_width`.
 pub const TOOLTIP_WIDTH: f32 = 320.0;
 /// The gap between a widget and its tooltip or popup, in UI units.
 const GAP: f32 = 4.0;
@@ -215,9 +216,11 @@ pub fn tick(world: &mut World, root: WidgetId) {
 }
 
 /// Builds `widget`'s tooltip, hidden until a layout places it: a text's
-/// `small` label in a panel at most [`TOOLTIP_WIDTH`] wide, or a screen
-/// file's bare root, which takes no hits; owned by the state showing it,
-/// hidden while another covers it. A screen file whose root is not a bare,
+/// label in a panel at most the theme's `tooltip_width` wide,
+/// [`TOOLTIP_WIDTH`] without one, in the theme's look and text style
+/// `tooltip` where it has them and in `small` where not, or a screen file's
+/// bare root, which takes no hits; owned by the state showing it, hidden
+/// while another covers it. A screen file whose root is not a bare,
 /// non-modal root shows nothing, warned once.
 fn show(world: &mut World, widget: WidgetId) {
     let Some(tooltip) = tooltip_of(world, widget).cloned() else {
@@ -231,9 +234,10 @@ fn show(world: &mut World, widget: WidgetId) {
             let root = tree.add_root(UiLayer::GamePopup, style);
             tree.set_bare(root, true);
             let mut panel = LayoutStyle::default().with_padding(spacing.sm);
-            panel.max_width = Some(TOOLTIP_WIDTH);
+            panel.max_width = Some(tree.theme().size("tooltip_width", TOOLTIP_WIDTH));
             let panel = tree.panel(root, panel);
-            widgets::small(tree, panel, &text);
+            let label = widgets::small(tree, panel, &text);
+            toast::wear(tree, panel, label, "tooltip");
             (root, false)
         }
         Tooltip::Screen(id) => {

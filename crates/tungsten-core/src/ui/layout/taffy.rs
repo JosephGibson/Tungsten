@@ -531,7 +531,7 @@ fn shrink_of(tree: &UiTree, id: WidgetId) -> Option<f32> {
         .node(id)
         .filter(|node| node.kind == WidgetKind::Label)?;
     let named = |node: &super::super::node::Node| {
-        let name = node.text_style.as_deref()?;
+        let name = node.text_style()?;
         tree.theme().text_style(name)?.shrink
     };
     named(node).or_else(|| {

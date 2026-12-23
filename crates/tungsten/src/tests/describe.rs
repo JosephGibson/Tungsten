@@ -64,7 +64,7 @@ fn a_description_lists_components_with_kit_fields_hooks_and_manifest_ids() {
     app.run_describe(&out, &dir).unwrap();
     let description: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
 
-    assert_eq!(description["version"], 3);
+    assert_eq!(description["version"], 4);
     assert_eq!(description["errors"], json!([]), "{description:#}");
     let components = description["components"].as_array().unwrap();
     let named = |name: &str| components.iter().find(|c| c["name"] == name).cloned();
@@ -140,7 +140,7 @@ fn a_bad_file_is_listed_not_fatal() {
 }
 
 #[test]
-fn describe_lists_each_prefab_resolved_at_version_3() {
+fn describe_lists_each_prefab_resolved_at_version_4() {
     let dir = game_folder();
     write(
         &dir.join("assets/prefabs/goblin.json"),
@@ -166,7 +166,7 @@ fn describe_lists_each_prefab_resolved_at_version_3() {
     app.run_describe(&out, &dir).unwrap();
     let description: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
 
-    assert_eq!(description["version"], 3);
+    assert_eq!(description["version"], 4);
     assert_eq!(description["errors"], json!([]), "{description:#}");
     let sprite = json!({ "asset_id": "dot", "color": [255, 255, 255, 255], "z_order": 2 });
     assert_eq!(
@@ -281,15 +281,22 @@ fn a_description_lists_screens_and_the_names_they_may_use() {
         &dir.join("assets/ui/screens/pause.json"),
         r#"{"version": 1, "root": {"kind": "screen", "width": "menu_width", "children": [
             {"kind": "display", "style": "heading", "bind": {"text": "title"}},
-            {"kind": "button", "key": "save", "text": "Save", "bind": {"enabled": "saving_on"},
-             "on": {"action": "save"}},
+            {"kind": "button", "key": "save", "text": "Save", "look": "slip",
+             "bind": {"enabled": "saving_on", "look": "worn"}, "on": {"action": "save"}},
             {"kind": "button", "key": "settings", "text": "Settings", "on": {"push": "settings"}}
         ]}}"#,
+    );
+    write(
+        &dir.join("assets/ui/theme.json"),
+        r#"{"tokens": {"fonts": {"body": "engine_mono", "heading": "engine_mono",
+                                 "mono": "engine_mono"}},
+            "looks": {"slip": {"picture": "dot"}}}"#,
     );
     write(
         &dir.join("assets/manifest.json"),
         r#"{
             "sprites": { "dot": { "path": "sprites/dot.png" } },
+            "ui_themes": { "main": { "path": "ui/theme.json" } },
             "ui_screens": { "pause": { "path": "ui/screens/pause.json" } }
         }"#,
     );
@@ -297,6 +304,7 @@ fn a_description_lists_screens_and_the_names_they_may_use() {
     let world = app.world_mut();
     tungsten_core::ui::UiBindings::of(world)
         .text("title", title)
+        .look("worn", title)
         .enabled("saving_on", saving_on)
         .action("save", save);
     crate::screens::register(world, "settings", blank);
@@ -305,14 +313,17 @@ fn a_description_lists_screens_and_the_names_they_may_use() {
     app.run_describe(&out, &dir).unwrap();
     let description: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
 
-    assert_eq!(description["version"], 3);
+    assert_eq!(description["version"], 4);
     assert_eq!(description["errors"], json!([]), "{description:#}");
     assert_eq!(description["assets"]["ui_screens"], json!(["pause"]));
     let ui = &description["ui"];
     assert_eq!(ui["text"], json!(["title"]));
     assert_eq!(ui["enabled"], json!(["saving_on"]));
     assert_eq!(ui["actions"], json!(["save"]));
-    assert_eq!(ui["value"], json!([]));
+    assert_eq!(ui["look"], json!(["worn"]));
+    for none in ["value", "image", "style"] {
+        assert_eq!(ui[none], json!([]), "{none}");
+    }
     assert_eq!(ui["screens"], json!(["settings"]));
     assert_eq!(
         description["screens"],
@@ -322,8 +333,10 @@ fn a_description_lists_screens_and_the_names_they_may_use() {
             "keys": ["save", "settings"],
             "uses": {
                 "text": ["title"], "value": [], "fill": [], "visible": [],
-                "enabled": ["saving_on"], "rows": [], "mounts": [], "actions": ["save"],
-                "styles": ["heading"], "sizes": ["menu_width"], "screens": ["settings"]
+                "enabled": ["saving_on"], "image": [], "style": [], "look": ["worn"],
+                "rows": [], "mounts": [], "actions": ["save"],
+                "styles": ["heading"], "looks": ["slip"], "sizes": ["menu_width"],
+                "screens": ["settings"], "popups": [], "tooltips": []
             }
         }])
     );

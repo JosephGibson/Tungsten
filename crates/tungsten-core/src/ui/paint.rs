@@ -14,7 +14,9 @@
 //! [`PaintList::vertices`]; and scroll panels, whose children map through
 //! their offset and whose thumb paints after them. M58 paints a debug
 //! root's units at the paint scale times the debug scale, its text runs at
-//! that scale exactly, and a node's shadow as a mesh before its box.
+//! that scale exactly, and a node's shadow as a mesh before its box. A
+//! node's look puts a picture in its box in place of the fill and a frame
+//! over it, as images, and a scroll panel's track under its thumb.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -29,7 +31,7 @@ use super::control::{self, Control};
 use super::geometry::{Rect, UiTransform};
 use super::id::WidgetId;
 use super::node::{Node, UiLayer, UiShadow, UiVertex, Visibility, WidgetKind};
-use super::scroll::{self, THUMB_WIDTH, children_transform};
+use super::scroll::children_transform;
 use super::tree::{MIN_SCALE, UiTree, Warned};
 
 /// The border colour of the layout-bounds overlay.
@@ -275,7 +277,7 @@ enum PaintStep {
     /// A node to paint, with what it inherits.
     Node(WidgetId, Inherited),
     /// A command to push once the subtree queued above it has painted: a
-    /// scroll panel's thumb (M57).
+    /// scroll panel's thumb (M57) and its look's track.
     After(PaintCommand),
 }
 
@@ -729,6 +731,21 @@ fn push_images(
     }
 }
 
+/// The sprite `name`, which look of `id` names; one not registered warns
+/// once and is `None`.
+fn look_sprite<'a>(
+    name: &str,
+    id: WidgetId,
+    sprites: &'a AssetRegistry,
+    warned: &mut HashSet<Warned>,
+) -> Option<&'a SpriteAsset> {
+    let sprite = sprites.get_sprite(name);
+    if sprite.is_none() && warned.insert(Warned::LookSprite(name.into())) {
+        log::warn!("UiTree: the look of {id:?} names sprite `{name}`, which is not registered");
+    }
+    sprite
+}
+
 /// Pushes a mesh's triangles, when it has any, as one command: each vertex
 /// at its fraction of `rect`, mapped by `transform`, in physical pixels at
 /// `scale`, its colour's alpha times `alpha`; the command's box bounds them.
@@ -846,7 +863,8 @@ fn push_box(
 impl UiTree {
     /// Paints the tree into `out` at `scale` physical pixels per UI unit:
     /// layers low to high, roots and children in order, each node's shadow
-    /// (M58) and its own box when its fill or border is visible, then a
+    /// (M58) and its own box when its fill or border is visible, or its
+    /// look's picture in that box, and its look's frame over it, then a
     /// label's text run, an image's sprite (`sprites` resolves it; an
     /// unregistered sprite warns once per ID and draws nothing), a toggle's
     /// mark when it is on or a mesh's triangles; a slider paints its track,
@@ -937,7 +955,8 @@ impl UiTree {
     }
 
     /// Paints one node and queues its children, last first, on `stack`,
-    /// under a scroll panel's thumb. The node's alpha is `inherited.alpha`
+    /// under a scroll panel's track and thumb. The node's alpha is
+    /// `inherited.alpha`
     /// times its opacity (and a root's fade); its map is the inherited one
     /// after its own, and its children's that after a scroll panel's
     /// offset, in its root's units, which paint at `scale` times its
@@ -995,7 +1014,14 @@ impl UiTree {
         if let Some(shadow) = node.shadow {
             push_shadow(out, rect, shadow, transform, unit, alpha, clip);
         }
-        if node.kind != WidgetKind::Slider {
+        let worn = self.worn(id, node);
+        let image = faded([255; 4], alpha);
+        if let Some(picture) = worn
+            .and_then(|(look, states)| look.picture(&states))
+            .and_then(|name| look_sprite(name, id, sprites, warned))
+        {
+            push_images(out, physical, picture, image, length, clip);
+        } else if node.kind != WidgetKind::Slider {
             push_box(
                 out,
                 physical,
@@ -1005,6 +1031,13 @@ impl UiTree {
                 resolved.corner_radius * length,
                 clip,
             );
+        }
+        if let Some((name, outset)) = worn.and_then(|(look, states)| look.frame(&states))
+            && let Some(frame) = look_sprite(name, id, sprites, warned)
+        {
+            let around = paint_rect(Rect::new(rect.min - outset, rect.max + outset));
+            let around = if snap { snapped(around) } else { around };
+            push_images(out, around, frame, image, length, clip);
         }
         match node.kind {
             WidgetKind::Label => {
@@ -1134,18 +1167,27 @@ impl UiTree {
         } else {
             clip
         };
-        if let Some(thumb) = node
-            .scroll
-            .and_then(|state| scroll::thumb(rect, state, resolved.border_width))
-        {
-            stack.push(PaintStep::After(PaintCommand::Rect {
-                rect: paint_rect(thumb),
-                fill: faded(resolved.text.color, 0.5 * alpha),
-                border: TRANSPARENT,
-                border_width: 0.0,
-                corner_radius: THUMB_WIDTH * 0.5 * length,
-                clip,
-            }));
+        if let Some(thumb) = self.thumb(node) {
+            let half = thumb.rect.width() * 0.5;
+            let bar = |rect: Rect, fill: [u8; 4], radius: f32| {
+                PaintStep::After(PaintCommand::Rect {
+                    rect: paint_rect(rect),
+                    fill,
+                    border: TRANSPARENT,
+                    border_width: 0.0,
+                    corner_radius: radius * length,
+                    clip,
+                })
+            };
+            if let Some(look) = thumb.look {
+                // The last pushed paints first.
+                let radius = resolved.corner_radius.min(half);
+                stack.push(bar(thumb.rect, faded(look.thumb, alpha), radius));
+                stack.push(bar(thumb.track, faded(look.color, alpha), radius));
+            } else {
+                let fill = faded(resolved.text.color, 0.5 * alpha);
+                stack.push(bar(thumb.rect, fill, half));
+            }
         }
         let inherited = Inherited {
             clip: child_clip,

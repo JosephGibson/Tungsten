@@ -122,6 +122,6 @@ fn a_reveal_marks_no_layout_and_leaves_the_tree_its_size() {
     );
 }
 
-/// `UiTree`'s and `Node`'s sizes at 0.120, on 64-bit targets.
+/// `UiTree`'s and `Node`'s sizes at 0.124, on 64-bit targets.
 const UI_TREE_SIZE: usize = 3568;
-const NODE_SIZE: usize = 736;
+const NODE_SIZE: usize = 728;

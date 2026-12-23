@@ -36,6 +36,7 @@ pub mod geometry;
 pub mod hit;
 pub mod id;
 pub mod layout;
+pub mod look;
 pub mod measure;
 pub mod node;
 pub mod paint;
@@ -58,6 +59,7 @@ pub use event::{UiEvent, UiValue};
 pub use focus::NavDirection;
 pub use geometry::Rect;
 pub use id::{UiKey, WidgetId};
+pub use look::{Look, LookState, LookTrack};
 pub use measure::{FixedAdvanceMeasure, MeasureCounts};
 pub use node::{
     CursorIcon, PointerSprite, Role, UiLayer, UiShadow, UiVertex, Visibility, WidgetKind,

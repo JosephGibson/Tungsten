@@ -1200,6 +1200,37 @@ fn a_tab_rails_value_selects_its_bar() {
     assert_eq!(tree(&world).plain_text(tabs[1]), "Audio");
 }
 
+#[test]
+fn a_tab_rails_open_tab_wears_its_chosen_look() {
+    let rail = |look: &str| {
+        format!(
+            r#"{{"kind": "tab_rail", "key": "rail", {look} "chosen": "open", "bind": {{"value": "tab"}},
+                "tabs": [{{"key": "display", "caption": "Display"}}, {{"key": "audio", "caption": "Audio"}}]}}"#
+        )
+    };
+    for (look, rest) in [(r#""look": "tab","#, Some("tab")), ("", None)] {
+        let (mut world, built) = built(&rail(look));
+        let tabs = ["display", "audio"].map(|key| keyed(&world, built.root, key));
+        let worn = |world: &World| tabs.map(|tab| tree(world).look(tab).map(str::to_owned));
+        let named = |looks: [Option<&str>; 2]| looks.map(|look| look.map(str::to_owned));
+        assert_eq!(worn(&world), named([Some("open"), rest]));
+        world.resource_mut::<Values>().tab = 1.0;
+        refresh(&mut world, built.root);
+        assert_eq!(worn(&world), named([rest, Some("open")]));
+        for tab in tabs {
+            let bar = *tree(&world).children(tab).last().unwrap();
+            assert_eq!(
+                tree(&world).visibility(bar),
+                Some(Visibility::Hidden),
+                "its look tells it apart"
+            );
+        }
+        layout(&mut world);
+        refresh(&mut world, built.root);
+        assert!(!tree(&world).is_paint_dirty(), "the same tab marks nothing");
+    }
+}
+
 /// Replaces `id`'s file in the world's registry, as a reload's load does.
 fn replace(world: &mut World, id: &str, json: &str) {
     let file = ScreenFile::from_json(json).unwrap_or_else(|e| panic!("{json}: {e}"));
@@ -1251,6 +1282,32 @@ fn a_reload_keeps_the_root_and_focus_by_key() {
     assert!(world.resource_mut::<UiTree>().focus(elsewhere));
     reload(&mut world, "menu");
     assert_eq!(tree(&world).focused(), Some(elsewhere));
+}
+
+#[test]
+fn a_reload_gives_the_kept_root_its_files_look_and_style() {
+    let root = |more: &str| {
+        format!(r#"{{"version": 1, "root": {{"kind": "root", "layer": "game", {more}}}}}"#)
+    };
+    let first = root(r#""look": "glass", "style": "note""#);
+    let mut world = world(&[("hud", &first)]);
+    UiBindings::of(&mut world).look("text", text);
+    let built = build(&mut world, "hud").expect("built");
+    let worn = |world: &World| {
+        let tree = tree(world);
+        let names = [tree.look(built.root), tree.text_style(built.root)];
+        names.map(|name| name.unwrap_or("none").to_owned())
+    };
+    assert_eq!(worn(&world), ["glass", "note"]);
+    world.resource_mut::<Values>().text = "alert".into();
+    replace(&mut world, "hud", &root(r#""bind": {"look": "text"}"#));
+    reload(&mut world, "hud");
+    assert_eq!(worn(&world), ["alert", "none"], "what the file names alone");
+    // An empty name restores the file's own, not what the binding wrote.
+    reload(&mut world, "hud");
+    world.resource_mut::<Values>().text = String::new();
+    refresh(&mut world, built.root);
+    assert_eq!(worn(&world), ["none", "none"]);
 }
 
 #[test]
@@ -1523,6 +1580,47 @@ fn a_style_binding_or_row_field_names_the_text_style() {
         LayoutStats::default(),
         "an unchanged style marks nothing"
     );
+}
+
+#[test]
+fn a_look_binding_or_row_field_names_the_look() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "panel", "key": "glass", "look": "glass", "bind": {"look": "text"}},
+               {"kind": "repeat", "key": "saves", "rows": "rows",
+                "row": {"kind": "button", "field": "name", "look": "slip", "look_field": "worn"}}"#,
+        ),
+    )]);
+    UiBindings::of(&mut world).look("text", text);
+    let row = |key: &str, worn: &str| UiRow::new(key).with("name", key).with("worn", worn);
+    world.resource_mut::<Values>().rows = vec![row("a", "slip_read"), row("b", "")];
+    let built = build(&mut world, "menu").expect("built");
+    let [glass, saves] = ["glass", "saves"].map(|key| keyed(&world, built.root, key));
+    let rows = tree(&world).children(saves).to_vec();
+    let worn = |world: &World| {
+        let looks = [glass, rows[0], rows[1]].map(|id| tree(world).look(id));
+        looks.map(|look| look.unwrap_or("none").to_owned())
+    };
+    assert_eq!(
+        worn(&world),
+        ["glass", "slip_read", "slip"],
+        "an empty name leaves the node its own"
+    );
+
+    // In place: the nodes stay, and only what changed is written.
+    let values = world.resource_mut::<Values>();
+    values.text = "glass_failing".to_owned();
+    values.rows = vec![UiRow::new("a").with("name", "a"), row("b", "slip_read")];
+    refresh(&mut world, built.root);
+    assert_eq!(worn(&world), ["glass_failing", "slip", "slip_read"]);
+    assert_eq!(tree(&world).children(saves), rows, "the same nodes");
+    layout(&mut world);
+    refresh(&mut world, built.root);
+    assert!(!tree(&world).is_paint_dirty(), "equal looks mark nothing");
+    world.resource_mut::<Values>().text = String::new();
+    refresh(&mut world, built.root);
+    assert_eq!(worn(&world)[0], "glass");
 }
 
 #[test]

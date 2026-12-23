@@ -16259,6 +16259,73 @@ impl core::marker::UnsafeUnpin for tungsten_core::ui::id::WidgetId
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::id::WidgetId
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::id::WidgetId
 pub mod tungsten_core::ui::layout
+pub mod tungsten_core::ui::look
+pub struct tungsten_core::ui::look::Look
+pub tungsten_core::ui::look::Look::disabled: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::Look::focused: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::Look::hovered: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::Look::pressed: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::Look::rest: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::Look::track: core::option::Option<tungsten_core::ui::look::LookTrack>
+impl tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, &str)>
+impl core::clone::Clone for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::clone(&self) -> tungsten_core::ui::look::Look
+impl core::cmp::PartialEq for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::eq(&self, &tungsten_core::ui::look::Look) -> bool
+impl core::default::Default for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::default() -> tungsten_core::ui::look::Look
+impl core::fmt::Debug for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::Look
+impl core::marker::Freeze for tungsten_core::ui::look::Look
+impl core::marker::Send for tungsten_core::ui::look::Look
+impl core::marker::Sync for tungsten_core::ui::look::Look
+impl core::marker::Unpin for tungsten_core::ui::look::Look
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::Look
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::Look
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::Look
+pub struct tungsten_core::ui::look::LookState
+pub tungsten_core::ui::look::LookState::frame: core::option::Option<alloc::string::String>
+pub tungsten_core::ui::look::LookState::inks: alloc::collections::btree::map::BTreeMap<alloc::string::String, [u8; 4]>
+pub tungsten_core::ui::look::LookState::outset: core::option::Option<f32>
+pub tungsten_core::ui::look::LookState::picture: core::option::Option<alloc::string::String>
+pub tungsten_core::ui::look::LookState::style: tungsten_core::ui::theme::StyleOverrides
+impl core::clone::Clone for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::clone(&self) -> tungsten_core::ui::look::LookState
+impl core::cmp::PartialEq for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::eq(&self, &tungsten_core::ui::look::LookState) -> bool
+impl core::default::Default for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::default() -> tungsten_core::ui::look::LookState
+impl core::fmt::Debug for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::LookState
+impl core::marker::Freeze for tungsten_core::ui::look::LookState
+impl core::marker::Send for tungsten_core::ui::look::LookState
+impl core::marker::Sync for tungsten_core::ui::look::LookState
+impl core::marker::Unpin for tungsten_core::ui::look::LookState
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::LookState
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::LookState
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::LookState
+pub struct tungsten_core::ui::look::LookTrack
+pub tungsten_core::ui::look::LookTrack::color: [u8; 4]
+pub tungsten_core::ui::look::LookTrack::thumb: [u8; 4]
+pub tungsten_core::ui::look::LookTrack::width: f32
+impl core::clone::Clone for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::clone(&self) -> tungsten_core::ui::look::LookTrack
+impl core::cmp::PartialEq for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::eq(&self, &tungsten_core::ui::look::LookTrack) -> bool
+impl core::fmt::Debug for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::ui::look::LookTrack
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::LookTrack
+impl core::marker::Freeze for tungsten_core::ui::look::LookTrack
+impl core::marker::Send for tungsten_core::ui::look::LookTrack
+impl core::marker::Sync for tungsten_core::ui::look::LookTrack
+impl core::marker::Unpin for tungsten_core::ui::look::LookTrack
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::LookTrack
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::LookTrack
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::LookTrack
 pub mod tungsten_core::ui::measure
 pub struct tungsten_core::ui::measure::FixedAdvanceMeasure
 pub tungsten_core::ui::measure::FixedAdvanceMeasure::counts: tungsten_core::ui::measure::MeasureCounts
@@ -16850,6 +16917,7 @@ pub fn tungsten_core::ui::screen_build::UiBindings::action_named(&self, &str) ->
 pub fn tungsten_core::ui::screen_build::UiBindings::enabled(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::fill(&mut self, &'static str, tungsten_core::ui::screen_build::FillBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::image(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::look(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::mount(&mut self, &'static str, tungsten_core::ui::screen_build::MountFn) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::names(&self) -> tungsten_core::ui::screen_file::ScreenNames
 pub fn tungsten_core::ui::screen_build::UiBindings::of(&mut tungsten_core::World) -> &mut Self
@@ -17062,6 +17130,8 @@ pub tungsten_core::ui::screen_file::ScreenNames::actions: alloc::collections::bt
 pub tungsten_core::ui::screen_file::ScreenNames::enabled: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::fill: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::image: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::look: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::looks: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::mounts: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::popups: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::refused: alloc::collections::btree::set::BTreeSet<alloc::string::String>
@@ -17673,6 +17743,7 @@ pub tungsten_core::ui::theme::Theme::tokens: tungsten_core::ui::theme::Tokens
 impl tungsten_core::ui::theme::Theme
 pub fn tungsten_core::ui::theme::Theme::base_text(&self) -> tungsten_core::text::TextStyle
 pub fn tungsten_core::ui::theme::Theme::kind(&self, tungsten_core::ui::node::WidgetKind) -> &tungsten_core::ui::theme::KindStyle
+pub fn tungsten_core::ui::theme::Theme::look(&self, &str) -> core::option::Option<&tungsten_core::ui::look::Look>
 pub fn tungsten_core::ui::theme::Theme::size(&self, &str, f32) -> f32
 pub fn tungsten_core::ui::theme::Theme::sounds(&self) -> &tungsten_core::ui::theme::ThemeSounds
 pub fn tungsten_core::ui::theme::Theme::text_style(&self, &str) -> core::option::Option<&tungsten_core::ui::theme::NamedStyle>
@@ -17721,6 +17792,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::ui::theme::ThemeEpoch
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::theme::ThemeEpoch
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::theme::ThemeEpoch
 pub struct tungsten_core::ui::theme::ThemeNames
+pub tungsten_core::ui::theme::ThemeNames::looks: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::ui::look::Look>
 pub tungsten_core::ui::theme::ThemeNames::sizes: alloc::collections::btree::map::BTreeMap<alloc::string::String, f32>
 pub tungsten_core::ui::theme::ThemeNames::sounds: tungsten_core::ui::theme::ThemeSounds
 pub tungsten_core::ui::theme::ThemeNames::text_styles: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::ui::theme::NamedStyle>
@@ -18051,6 +18123,9 @@ pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui:
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::hit_test(&self, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::tree::UiTree::visual_rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::look(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_look(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::paint(&mut self, f32, &tungsten_core::ui::paint::UiDebug, &tungsten_core::assets::registry::AssetRegistry, &mut tungsten_core::ui::paint::PaintList)
 pub fn tungsten_core::ui::tree::UiTree::paint_prewarm(&mut self, f32, &mut tungsten_core::ui::paint::PaintList) -> bool
@@ -19182,6 +19257,72 @@ impl core::marker::Unpin for tungsten_core::ui::style::LayoutStyle
 impl core::marker::UnsafeUnpin for tungsten_core::ui::style::LayoutStyle
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::LayoutStyle
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::LayoutStyle
+pub struct tungsten_core::ui::Look
+pub tungsten_core::ui::Look::disabled: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::Look::focused: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::Look::hovered: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::Look::pressed: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::Look::rest: tungsten_core::ui::look::LookState
+pub tungsten_core::ui::Look::track: core::option::Option<tungsten_core::ui::look::LookTrack>
+impl tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, &str)>
+impl core::clone::Clone for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::clone(&self) -> tungsten_core::ui::look::Look
+impl core::cmp::PartialEq for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::eq(&self, &tungsten_core::ui::look::Look) -> bool
+impl core::default::Default for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::default() -> tungsten_core::ui::look::Look
+impl core::fmt::Debug for tungsten_core::ui::look::Look
+pub fn tungsten_core::ui::look::Look::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::Look
+impl core::marker::Freeze for tungsten_core::ui::look::Look
+impl core::marker::Send for tungsten_core::ui::look::Look
+impl core::marker::Sync for tungsten_core::ui::look::Look
+impl core::marker::Unpin for tungsten_core::ui::look::Look
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::Look
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::Look
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::Look
+pub struct tungsten_core::ui::LookState
+pub tungsten_core::ui::LookState::frame: core::option::Option<alloc::string::String>
+pub tungsten_core::ui::LookState::inks: alloc::collections::btree::map::BTreeMap<alloc::string::String, [u8; 4]>
+pub tungsten_core::ui::LookState::outset: core::option::Option<f32>
+pub tungsten_core::ui::LookState::picture: core::option::Option<alloc::string::String>
+pub tungsten_core::ui::LookState::style: tungsten_core::ui::theme::StyleOverrides
+impl core::clone::Clone for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::clone(&self) -> tungsten_core::ui::look::LookState
+impl core::cmp::PartialEq for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::eq(&self, &tungsten_core::ui::look::LookState) -> bool
+impl core::default::Default for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::default() -> tungsten_core::ui::look::LookState
+impl core::fmt::Debug for tungsten_core::ui::look::LookState
+pub fn tungsten_core::ui::look::LookState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::LookState
+impl core::marker::Freeze for tungsten_core::ui::look::LookState
+impl core::marker::Send for tungsten_core::ui::look::LookState
+impl core::marker::Sync for tungsten_core::ui::look::LookState
+impl core::marker::Unpin for tungsten_core::ui::look::LookState
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::LookState
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::LookState
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::LookState
+pub struct tungsten_core::ui::LookTrack
+pub tungsten_core::ui::LookTrack::color: [u8; 4]
+pub tungsten_core::ui::LookTrack::thumb: [u8; 4]
+pub tungsten_core::ui::LookTrack::width: f32
+impl core::clone::Clone for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::clone(&self) -> tungsten_core::ui::look::LookTrack
+impl core::cmp::PartialEq for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::eq(&self, &tungsten_core::ui::look::LookTrack) -> bool
+impl core::fmt::Debug for tungsten_core::ui::look::LookTrack
+pub fn tungsten_core::ui::look::LookTrack::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::ui::look::LookTrack
+impl core::marker::StructuralPartialEq for tungsten_core::ui::look::LookTrack
+impl core::marker::Freeze for tungsten_core::ui::look::LookTrack
+impl core::marker::Send for tungsten_core::ui::look::LookTrack
+impl core::marker::Sync for tungsten_core::ui::look::LookTrack
+impl core::marker::Unpin for tungsten_core::ui::look::LookTrack
+impl core::marker::UnsafeUnpin for tungsten_core::ui::look::LookTrack
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::look::LookTrack
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::look::LookTrack
 pub struct tungsten_core::ui::MeasureCounts
 pub tungsten_core::ui::MeasureCounts::commits: u32
 pub tungsten_core::ui::MeasureCounts::measure_calls: u32
@@ -19421,6 +19562,8 @@ pub tungsten_core::ui::ScreenNames::actions: alloc::collections::btree::set::BTr
 pub tungsten_core::ui::ScreenNames::enabled: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::fill: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::image: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::look: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::looks: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::mounts: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::popups: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::refused: alloc::collections::btree::set::BTreeSet<alloc::string::String>
@@ -19579,6 +19722,7 @@ pub tungsten_core::ui::Theme::tokens: tungsten_core::ui::theme::Tokens
 impl tungsten_core::ui::theme::Theme
 pub fn tungsten_core::ui::theme::Theme::base_text(&self) -> tungsten_core::text::TextStyle
 pub fn tungsten_core::ui::theme::Theme::kind(&self, tungsten_core::ui::node::WidgetKind) -> &tungsten_core::ui::theme::KindStyle
+pub fn tungsten_core::ui::theme::Theme::look(&self, &str) -> core::option::Option<&tungsten_core::ui::look::Look>
 pub fn tungsten_core::ui::theme::Theme::size(&self, &str, f32) -> f32
 pub fn tungsten_core::ui::theme::Theme::sounds(&self) -> &tungsten_core::ui::theme::ThemeSounds
 pub fn tungsten_core::ui::theme::Theme::text_style(&self, &str) -> core::option::Option<&tungsten_core::ui::theme::NamedStyle>
@@ -19647,6 +19791,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::ui::theme_file::ThemeFile
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::theme_file::ThemeFile
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::theme_file::ThemeFile
 pub struct tungsten_core::ui::ThemeNames
+pub tungsten_core::ui::ThemeNames::looks: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::ui::look::Look>
 pub tungsten_core::ui::ThemeNames::sizes: alloc::collections::btree::map::BTreeMap<alloc::string::String, f32>
 pub tungsten_core::ui::ThemeNames::sounds: tungsten_core::ui::theme::ThemeSounds
 pub tungsten_core::ui::ThemeNames::text_styles: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::ui::theme::NamedStyle>
@@ -19736,6 +19881,7 @@ pub fn tungsten_core::ui::screen_build::UiBindings::action_named(&self, &str) ->
 pub fn tungsten_core::ui::screen_build::UiBindings::enabled(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::fill(&mut self, &'static str, tungsten_core::ui::screen_build::FillBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::image(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::look(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::mount(&mut self, &'static str, tungsten_core::ui::screen_build::MountFn) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::names(&self) -> tungsten_core::ui::screen_file::ScreenNames
 pub fn tungsten_core::ui::screen_build::UiBindings::of(&mut tungsten_core::World) -> &mut Self
@@ -20179,6 +20325,9 @@ pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui:
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::hit_test(&self, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::tree::UiTree::visual_rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::look(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_look(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::paint(&mut self, f32, &tungsten_core::ui::paint::UiDebug, &tungsten_core::assets::registry::AssetRegistry, &mut tungsten_core::ui::paint::PaintList)
 pub fn tungsten_core::ui::tree::UiTree::paint_prewarm(&mut self, f32, &mut tungsten_core::ui::paint::PaintList) -> bool
@@ -27729,6 +27878,9 @@ pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui:
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::hit_test(&self, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::tree::UiTree::visual_rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::look(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_look(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::paint(&mut self, f32, &tungsten_core::ui::paint::UiDebug, &tungsten_core::assets::registry::AssetRegistry, &mut tungsten_core::ui::paint::PaintList)
 pub fn tungsten_core::ui::tree::UiTree::paint_prewarm(&mut self, f32, &mut tungsten_core::ui::paint::PaintList) -> bool

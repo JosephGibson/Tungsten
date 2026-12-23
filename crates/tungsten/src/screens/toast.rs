@@ -38,8 +38,9 @@ fn showing(tree: &UiTree, panel: WidgetId) -> bool {
 }
 
 /// Shows `text` at the bottom of the screen, above every screen, for
-/// [`TOAST_SECS`] on the real clock; the toasts whose time is up leave the
-/// tree here.
+/// [`TOAST_SECS`] on the real clock, in the theme's look and text style
+/// `notice` where it has them and its size `notice_offset` above the bottom,
+/// `spacing.lg` without one; the toasts whose time is up leave the tree here.
 pub fn toast(world: &mut World, text: impl Into<String>) {
     let text = text.into();
     if !world.has_resource::<Toasts>() {
@@ -58,9 +59,10 @@ pub fn toast(world: &mut World, text: impl Into<String>) {
     let root = if let Some(root) = toasts.root.filter(|root| tree.contains(*root)) {
         root
     } else {
+        let offset = tree.theme().size("notice_offset", spacing.lg);
         let mut style = LayoutStyle::column()
             .with_gap(spacing.sm)
-            .anchored(Anchor::BottomCenter, [0.0, spacing.lg].into());
+            .anchored(Anchor::BottomCenter, [0.0, offset].into());
         style.align_items = Align::Center;
         let root = tree.add_root(UiLayer::GamePopup, style);
         tree.set_bare(root, true);
@@ -70,11 +72,23 @@ pub fn toast(world: &mut World, text: impl Into<String>) {
     toasts.root = Some(root);
     let panel = tree.panel(root, LayoutStyle::default().with_padding(spacing.sm));
     let label = tree.label(panel, text.as_str());
+    wear(tree, panel, label, "notice");
     let hold = UiTrack::opacity(1.0, 1.0, TOAST_SECS).then(UiTrack::opacity(0.0, 0.0, 0.0));
     tree.animate_chain(panel, hold);
     tree.raise(root);
     toasts.shown.push((panel, label));
     *world.resource_mut::<Toasts>() = toasts;
+}
+
+/// Has `panel` wear the theme's look `name` and `label` its text style
+/// `name`, each where the theme has it.
+pub(super) fn wear(tree: &mut UiTree, panel: WidgetId, label: WidgetId, name: &str) {
+    if tree.theme().look(name).is_some() {
+        tree.set_look(panel, Some(name));
+    }
+    if tree.theme().text_style(name).is_some() {
+        tree.set_text_style(label, Some(name));
+    }
 }
 
 /// Raises the toasts over every root: after a screen opens.

@@ -1,13 +1,15 @@
 //! The style model (`D-125`, w01 §14): theme tokens, per-kind defaults with
-//! state variants, named text styles and per-node overrides. Non-text
-//! properties never inherit; text properties pass down the tree. No
+//! state variants, named looks and text styles, and per-node overrides.
+//! Non-text properties never inherit; text properties pass down the tree. No
 //! selectors: a named style applies at the node that names it, not to the
-//! nodes under it, which inherit its text as they inherit any.
+//! nodes under it, which inherit its text as they inherit any; only a
+//! look's inks reach down, to the text styles named under it.
 
 use std::collections::BTreeMap;
 
 use crate::text::{TextAlign, TextOutline, TextOverflow, TextShadow, TextStyle, TextWrap};
 
+use super::look::Look;
 use super::node::WidgetKind;
 
 /// Named values the kind styles draw from. Plain data: a game edits a copy
@@ -18,15 +20,15 @@ pub struct Theme {
     pub tokens: Tokens,
     /// One style per widget kind.
     pub kinds: KindStyles,
-    /// Text styles, sizes and sounds by name. Behind one pointer: the tree
-    /// holds its theme, and the app re-inserts the tree each frame it
+    /// Text styles, looks, sizes and sounds by name. Behind one pointer: the
+    /// tree holds its theme, and the app re-inserts the tree each frame it
     /// paints, so what a theme names leaves the theme's size alone.
     pub names: Box<ThemeNames>,
 }
 
 impl Default for Theme {
     /// The built-in theme: a dark surface, the `sans` and `mono` families,
-    /// the built-in text styles, no sizes and no sounds.
+    /// the built-in text styles, no looks, no sizes and no sounds.
     fn default() -> Self {
         let tokens = Tokens::default();
         let kinds = KindStyles::for_tokens(&tokens);
@@ -64,6 +66,12 @@ impl Theme {
         self.names.text_styles.get(name)
     }
 
+    /// The look named `name`; `None` when the theme has none.
+    #[must_use]
+    pub fn look(&self, name: &str) -> Option<&Look> {
+        self.names.looks.get(name)
+    }
+
     /// The menu sounds.
     #[must_use]
     pub fn sounds(&self) -> &ThemeSounds {
@@ -85,13 +93,16 @@ impl Theme {
     }
 }
 
-/// What a [`Theme`] names: text styles, sizes and the menu sounds.
+/// What a [`Theme`] names: text styles, looks, sizes and the menu sounds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThemeNames {
     /// Text styles by name, which a node takes with
     /// [`UiTree::set_text_style`](super::UiTree::set_text_style): the
     /// built-in ones ([`Self::for_tokens`]) and a theme file's.
     pub text_styles: BTreeMap<String, NamedStyle>,
+    /// Looks by name, which a node takes with
+    /// [`UiTree::set_look`](super::UiTree::set_look); none built in.
+    pub looks: BTreeMap<String, Look>,
     /// Sizes by name, in UI units, read with [`Theme::size`]; none built in.
     pub sizes: BTreeMap<String, f32>,
     /// The menu sounds the UI plays.
@@ -99,7 +110,7 @@ pub struct ThemeNames {
 }
 
 impl ThemeNames {
-    /// The built-in names for `tokens`: no sizes, no sounds, and the text
+    /// The built-in names for `tokens`: no looks, sizes or sounds, and the text
     /// styles `heading` (the heading family at the heading size, its line
     /// height in the body's proportion), `note` (the muted colour), `small`
     /// (13 on 18, muted), `mono` (the mono family) and `danger` (the danger
@@ -108,6 +119,7 @@ impl ThemeNames {
     pub fn for_tokens(tokens: &Tokens) -> Self {
         Self {
             text_styles: built_in_text_styles(tokens),
+            looks: BTreeMap::new(),
             sizes: BTreeMap::new(),
             sounds: ThemeSounds::default(),
         }
@@ -115,7 +127,7 @@ impl ThemeNames {
 }
 
 /// A named text style: the text overrides a node naming it layers between
-/// its state variants and its own overrides, and the paint-only parts only
+/// its look or its state variants and its own overrides, and the paint-only parts only
 /// a named style carries, which pass down as text properties do: a theme's
 /// kinds and a node's own overrides keep the size they have, since the app
 /// re-inserts the tree, theme and all, each frame it paints.
@@ -809,9 +821,10 @@ impl ThemeEpoch {
     }
 }
 
-/// A widget's look after resolution: the kind's normal visual, then the
-/// state variants in layer order, then the node's own overrides; text
-/// inherited down the tree with the same layers applied at every node.
+/// A widget's style after resolution: the kind's normal visual, then the
+/// state variants in layer order, then its look's levels, then the node's
+/// own overrides; text inherited down the tree with the same layers applied
+/// at every node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedStyle {
     /// Fill colour.
@@ -852,16 +865,35 @@ pub fn resolve(
     overrides: &StyleOverrides,
     parent_text: &TextStyle,
 ) -> ResolvedStyle {
-    resolve_layers(theme, kind, &[state], None, overrides, parent_text)
+    let layers = Layers {
+        states: &[state],
+        ..Layers::default()
+    };
+    resolve_layers(theme, kind, &layers, overrides, parent_text)
 }
 
-/// [`resolve`] with each of `states`' variants applied in order, the tree's
-/// layers, then the node's `named` text style; `Normal` applies nothing.
+/// What a node brings to its resolution between its kind and its own
+/// overrides, in the order it applies.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Layers<'a> {
+    /// The states whose variants its kind and its look apply, in order;
+    /// `Normal` applies nothing.
+    pub(crate) states: &'a [WidgetState],
+    /// Whether its kind's surface and border are left out.
+    pub(crate) bare: bool,
+    /// The look it names.
+    pub(crate) look: Option<&'a Look>,
+    /// The text style it names.
+    pub(crate) named: Option<&'a NamedStyle>,
+    /// That style's ink in the look over it.
+    pub(crate) ink: Option<[u8; 4]>,
+}
+
+/// [`resolve`] with every one of `layers` applied, the tree's way.
 pub(crate) fn resolve_layers(
     theme: &Theme,
     kind: WidgetKind,
-    states: &[WidgetState],
-    named: Option<&NamedStyle>,
+    layers: &Layers,
     overrides: &StyleOverrides,
     parent_text: &TextStyle,
 ) -> ResolvedStyle {
@@ -869,12 +901,28 @@ pub(crate) fn resolve_layers(
     let mut visual = kind_style.normal.clone();
     let mut text = parent_text.clone();
     visual.text.apply(&mut text);
-    for variant in states.iter().filter_map(|state| kind_style.variant(*state)) {
+    let variants = layers.states.iter();
+    for variant in variants.filter_map(|state| kind_style.variant(*state)) {
         variant.apply_visual(&mut visual);
         variant.text.apply(&mut text);
     }
-    if let Some(named) = named {
+    if layers.bare {
+        (visual.background, visual.border) = ([0; 4], [0; 4]);
+        visual.border_width = 0.0;
+    }
+    for level in layers
+        .look
+        .iter()
+        .flat_map(|look| look.applied(layers.states))
+    {
+        level.style.apply_visual(&mut visual);
+        level.style.text.apply(&mut text);
+    }
+    if let Some(named) = layers.named {
         named.apply(&mut text);
+    }
+    if let Some(ink) = layers.ink {
+        text.color = ink;
     }
     overrides.apply_visual(&mut visual);
     overrides.text.apply(&mut text);

@@ -38,8 +38,9 @@ use super::{SliderRange, Visibility};
 /// A row a provider gives a `repeat`: its key, which keys the row's node
 /// `<repeat key>/<row key>`, and its fields by name, which the row's nodes
 /// read: `field` its text or its image's sprite, `style_field` its text
-/// style, `enabled_field` and `visible_field` whether it is enabled and
-/// shown, off for `false`, and `name_field` its accessible name.
+/// style, `look_field` its look, `enabled_field` and `visible_field` whether
+/// it is enabled and shown, off for `false`, and `name_field` its accessible
+/// name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UiRow {
     /// The row's key: a name without a `/`, unique among the rows.
@@ -119,6 +120,7 @@ pub struct UiBindings {
     actions: HashMap<&'static str, ActionFn>,
     image: HashMap<&'static str, TextBinding>,
     style: HashMap<&'static str, TextBinding>,
+    look: HashMap<&'static str, TextBinding>,
 }
 
 impl UiBindings {
@@ -178,6 +180,14 @@ impl UiBindings {
         self
     }
 
+    /// Registers look binding `name`: a node's theme look by name
+    /// ([`UiTree::set_look`]); an empty name gives the node back the look it
+    /// was built with.
+    pub fn look(&mut self, name: &'static str, read: TextBinding) -> &mut Self {
+        self.look.insert(name, read);
+        self
+    }
+
     /// Registers row provider `name`, a repeat's rows.
     pub fn rows(&mut self, name: &'static str, read: RowProvider) -> &mut Self {
         self.rows.insert(name, read);
@@ -203,7 +213,7 @@ impl UiBindings {
     }
 
     /// The registered names by kind, in a [`ScreenNames`] whose styles,
-    /// sizes and screens are left empty.
+    /// looks, sizes and screens are left empty.
     #[must_use]
     pub fn names(&self) -> ScreenNames {
         fn names<T>(map: &HashMap<&'static str, T>) -> std::collections::BTreeSet<String> {
@@ -220,6 +230,7 @@ impl UiBindings {
             actions: names(&self.actions),
             image: names(&self.image),
             style: names(&self.style),
+            look: names(&self.look),
             ..ScreenNames::default()
         }
     }
@@ -319,8 +330,11 @@ struct Part {
     actions: Vec<(WidgetId, KeyedAction)>,
     tooltips: Vec<(WidgetId, Tooltip)>,
     sprites: Vec<Sprite>,
-    /// Each style-bound node's own style, which an empty name restores.
-    styles: Vec<(WidgetId, Option<String>)>,
+    /// What each node with a style or a look binding names of its own,
+    /// which an empty name restores.
+    owns: Vec<(WidgetId, Named, Option<String>)>,
+    /// Each tab rail's looks, when its open tab has one.
+    rails: Vec<(WidgetId, TabLooks)>,
     /// What the fields of a repeat's rows set, written once the tree is
     /// free and again where one changed.
     fields: Vec<RowField>,
@@ -335,6 +349,38 @@ pub enum Tooltip {
     Text(String),
     /// The `ui_screens` file with this ID.
     Screen(String),
+}
+
+/// The look of a rail's open tab and that of its others.
+#[derive(Debug, Clone)]
+struct TabLooks {
+    chosen: String,
+    look: Option<String>,
+}
+
+/// What of its theme a node names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Style,
+    Look,
+}
+
+impl Named {
+    /// The one `id` names.
+    fn of(self, tree: &UiTree, id: WidgetId) -> Option<&str> {
+        match self {
+            Self::Style => tree.text_style(id),
+            Self::Look => tree.look(id),
+        }
+    }
+
+    /// Has `id` name `name`.
+    fn set(self, tree: &mut UiTree, id: WidgetId, name: Option<&str>) {
+        match self {
+            Self::Style => tree.set_text_style(id, name),
+            Self::Look => tree.set_look(id, name),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -403,8 +449,9 @@ impl RowField {
 enum Sets {
     Text,
     Sprite(Fit),
-    /// The text style; an empty name gives back this one, the node's own.
-    Style(Option<String>),
+    /// The text style or the look; an empty name gives back this one, the
+    /// node's own.
+    Named(Named, Option<String>),
     Enabled,
     /// Whether it is shown, and what it is while it is not.
     Visible(Visibility),
@@ -424,7 +471,7 @@ enum Bound {
     Visible(WidgetId, FlagBinding, Visibility),
     Enabled(WidgetId, FlagBinding),
     Image(WidgetId, TextBinding, Fit),
-    Style(WidgetId, TextBinding),
+    Named(WidgetId, Named, TextBinding),
 }
 
 /// An image whose sprite a build resolves once the tree is free: its node,
@@ -589,11 +636,10 @@ fn show_sprite(world: &mut World, image: WidgetId, name: &str, fit: Fit) {
 /// file's `tooltip` gives it; `None` for a node with none (`D-317`).
 #[must_use]
 pub fn tooltip(world: &World, widget: WidgetId) -> Option<&Tooltip> {
-    let root = world.get_resource::<UiTree>()?.root_of(widget)?;
-    let live = live(world, root)?;
-    std::iter::once(&live.part)
-        .chain(live.repeats.iter().map(|repeat| &repeat.part))
-        .flat_map(|part| &part.tooltips)
+    let mut tooltips = live_of(world, widget)?
+        .parts()
+        .flat_map(|part| &part.tooltips);
+    tooltips
         .find(|(id, _)| *id == widget)
         .map(|(_, tooltip)| tooltip)
 }
@@ -743,16 +789,23 @@ fn first_focusable(tree: &UiTree, root: WidgetId) -> Option<WidgetId> {
     None
 }
 
-/// The style style-bound node `id` was built with, which an empty name
-/// restores.
-fn own_style(world: &World, id: WidgetId) -> Option<&str> {
-    let root = world.get_resource::<UiTree>()?.root_of(id)?;
-    let live = live(world, root)?;
-    std::iter::once(&live.part)
-        .chain(live.repeats.iter().map(|repeat| &repeat.part))
-        .flat_map(|part| &part.styles)
-        .find(|(node, _)| *node == id)
-        .and_then(|(_, style)| style.as_deref())
+/// The name of `kind` that bound node `id` was built with, which an empty
+/// one restores.
+fn own_name(world: &World, id: WidgetId, kind: Named) -> Option<&str> {
+    let own = |(node, named, _): &&(WidgetId, Named, _)| (*node, *named) == (id, kind);
+    let mut owns = live_of(world, id)?.parts().flat_map(|part| &part.owns);
+    owns.find(own).and_then(|(.., name)| name.as_deref())
+}
+
+/// The looks of tab rail `rail`, when its open tab has one.
+fn tab_looks(world: &World, rail: WidgetId) -> Option<&TabLooks> {
+    let mut rails = live_of(world, rail)?.parts().flat_map(|part| &part.rails);
+    rails.find(|(id, _)| *id == rail).map(|(_, looks)| looks)
+}
+
+/// The live screen `id` lies in.
+fn live_of(world: &World, id: WidgetId) -> Option<&Live> {
+    live(world, world.get_resource::<UiTree>()?.root_of(id)?)
 }
 
 /// The live screen built at `root`.
@@ -769,12 +822,15 @@ fn repeat_mut(world: &mut World, root: WidgetId, at: usize) -> Option<&mut Repea
 }
 
 impl Live {
+    /// The body's part, then each repeat's rows'.
+    fn parts(&self) -> impl Iterator<Item = &Part> {
+        std::iter::once(&self.part).chain(self.repeats.iter().map(|repeat| &repeat.part))
+    }
+
     /// The `at`th bound node: the body's, then each repeat's rows'.
     fn bound(&self, at: usize) -> Option<Bound> {
         let mut at = at;
-        for part in
-            std::iter::once(&self.part).chain(self.repeats.iter().map(|repeat| &repeat.part))
-        {
+        for part in self.parts() {
             if let Some(bound) = part.bound.get(at) {
                 return Some(*bound);
             }
@@ -784,9 +840,7 @@ impl Live {
     }
 
     fn actions(&self) -> impl Iterator<Item = &(WidgetId, KeyedAction)> {
-        std::iter::once(&self.part)
-            .chain(self.repeats.iter().map(|repeat| &repeat.part))
-            .flat_map(|part| &part.actions)
+        self.parts().flat_map(|part| &part.actions)
     }
 }
 
@@ -809,7 +863,9 @@ fn write(world: &mut World, bound: Bound, captured: Option<WidgetId>) {
         }
         Bound::Tabs(rail, read) => {
             if let Some(selected) = read(world).as_number() {
-                select(world.resource_mut::<UiTree>(), rail, selected);
+                let looks = tab_looks(world, rail).cloned();
+                let tree = world.resource_mut::<UiTree>();
+                select(tree, rail, selected, looks.as_ref());
             }
         }
         Bound::Fill(meter, color, read) => {
@@ -828,33 +884,40 @@ fn write(world: &mut World, bound: Bound, captured: Option<WidgetId>) {
             let name = read(world);
             show_sprite(world, id, &name, fit);
         }
-        Bound::Style(id, read) => {
+        Bound::Named(id, kind, read) => {
             let name = read(world);
             let shared: &World = world;
             let want = if name.is_empty() {
-                own_style(shared, id)
+                own_name(shared, id, kind)
             } else {
                 Some(name.as_str())
             };
-            if shared.resource::<UiTree>().text_style(id) != want {
+            if kind.of(shared.resource::<UiTree>(), id) != want {
                 let want = want.map(str::to_owned);
-                world
-                    .resource_mut::<UiTree>()
-                    .set_text_style(id, want.as_deref());
+                kind.set(world.resource_mut::<UiTree>(), id, want.as_deref());
             }
         }
     }
 }
 
 /// Shows the bar of the tab rail's tab `selected` and hides the others',
-/// as [`widgets::select_tab`] does; a selection off the rail hides them
-/// all.
-fn select(tree: &mut UiTree, rail: WidgetId, selected: f32) {
+/// as [`widgets::select_tab`] does, or with `looks` has it wear the open
+/// tab's and hides every bar; a selection off the rail opens none.
+fn select(tree: &mut UiTree, rail: WidgetId, selected: f32, looks: Option<&TabLooks>) {
     for at in 0..tree.children(rail).len() {
         let tab = tree.children(rail)[at];
+        let open = at as f32 == selected;
+        if let Some(looks) = looks {
+            let look = if open {
+                Some(&looks.chosen)
+            } else {
+                looks.look.as_ref()
+            };
+            tree.set_look(tab, look.map(String::as_str));
+        }
         if let Some(&bar) = tree.children(tab).last() {
-            let shown =
-                [Visibility::Hidden, Visibility::Visible][usize::from(at as f32 == selected)];
+            let shown = open && looks.is_none();
+            let shown = [Visibility::Hidden, Visibility::Visible][usize::from(shown)];
             tree.set_visibility(bar, shown);
         }
     }
@@ -898,8 +961,8 @@ fn write_rows(world: &mut World, root: WidgetId, at: usize, rows: Vec<UiRow>) {
 }
 
 /// Writes `field`'s value in `rows` to its node. A row without the field
-/// leaves the node its own style and name, enabled and shown; a text or an
-/// image shows empty, warned once a field.
+/// leaves the node its own style, look and name, enabled and shown; a text
+/// or an image shows empty, warned once a field.
 fn write_field(world: &mut World, root: WidgetId, field: &RowField, rows: &[UiRow]) {
     let found = field.of(rows);
     let (id, value) = (field.node, found.unwrap_or_default());
@@ -919,7 +982,7 @@ fn write_field(world: &mut World, root: WidgetId, field: &RowField, rows: &[UiRo
             tree.set_plain_text(id, value);
         }
         Sets::Sprite(fit) => show_sprite(world, id, value, *fit),
-        Sets::Style(own) => tree.set_text_style(id, named.or(own.as_deref())),
+        Sets::Named(kind, own) => kind.set(tree, id, named.or(own.as_deref())),
         Sets::Enabled => tree.set_enabled(id, value != "false"),
         Sets::Visible(off) => show(tree, id, value != "false", *off),
         Sets::Name(own) => {
@@ -1203,10 +1266,18 @@ impl<'a> Builder<'a> {
                 let (tabs, _) = widgets::tab_rail(tree, parent, &captions);
                 for (tab, file) in tabs.iter().zip(&node.tabs) {
                     self.key(tree, *tab, &file.key);
+                    tree.set_look(*tab, node.look.as_deref());
                 }
-                tabs.first()
-                    .and_then(|tab| tree.parent(*tab))
-                    .unwrap_or(parent)
+                let rail = tabs.first().and_then(|tab| tree.parent(*tab));
+                let rail = rail.unwrap_or(parent);
+                if let Some(chosen) = &node.chosen {
+                    let looks = TabLooks {
+                        chosen: chosen.clone(),
+                        look: node.look.clone(),
+                    };
+                    self.part.rails.push((rail, looks));
+                }
+                rail
             }
             Kind::Meter => {
                 let size =
@@ -1297,11 +1368,12 @@ impl<'a> Builder<'a> {
         } else {
             Sets::Text
         };
-        let style = tree.text_style(id).map(str::to_owned);
+        let own = |kind: Named| Sets::Named(kind, kind.of(tree, id).map(str::to_owned));
         let shown = shown_by(tree, id, node.kind);
         for (field, id, sets) in [
             (&node.field, id, shows),
-            (&node.style_field, id, Sets::Style(style)),
+            (&node.style_field, id, own(Named::Style)),
+            (&node.look_field, id, own(Named::Look)),
             (&node.enabled_field, id, Sets::Enabled),
             (&node.visible_field, shown, Sets::Visible(place.off())),
             // A setting row's control is named by its caption.
@@ -1318,8 +1390,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// What every kind takes: a key, a layout, overrides, a text style, the
-    /// mono and danger looks, its row's fields, the bindings and an action.
+    /// What every kind takes: a key, a layout, overrides, a text style, a
+    /// look, the mono and danger text, its row's fields, the bindings and an
+    /// action.
     fn common(&mut self, tree: &mut UiTree, id: WidgetId, node: &Node, place: Place) {
         if let Some(key) = node.key.as_deref().filter(|_| place != Place::Row) {
             self.key(tree, id, key);
@@ -1330,8 +1403,14 @@ impl<'a> Builder<'a> {
         if let Some(overrides) = &node.overrides {
             apply_overrides(tree, id, overrides);
         }
-        if let Some(style) = node.style.as_deref().filter(|_| node.kind != Kind::Display) {
-            tree.set_text_style(id, Some(style));
+        // A reload keeps the root, and with it what the file named before.
+        let kept = matches!(node.kind, Kind::Screen | Kind::Root);
+        if kept || (node.style.is_some() && node.kind != Kind::Display) {
+            tree.set_text_style(id, node.style.as_deref());
+        }
+        // A rail's look went to its tabs.
+        if node.kind != Kind::TabRail {
+            tree.set_look(id, node.look.as_deref());
         }
         if node.mono {
             widgets::mono(tree, id);
@@ -1394,14 +1473,16 @@ impl<'a> Builder<'a> {
             let fit = Fit::of(node, place);
             self.part.bound.push(Bound::Image(id, read, fit));
         }
-        if let Some(read) = bind
-            .style
-            .as_deref()
-            .and_then(|name| self.find(name, "style binding", &bindings.style))
-        {
-            self.part.bound.push(Bound::Style(id, read));
-            let own = tree.text_style(id).map(str::to_owned);
-            self.part.styles.push((id, own));
+        for (name, kind, map, what) in [
+            (&bind.style, Named::Style, &bindings.style, "style binding"),
+            (&bind.look, Named::Look, &bindings.look, "look binding"),
+        ] {
+            let name = name.as_deref();
+            if let Some(read) = name.and_then(|name| self.find(name, what, map)) {
+                self.part.bound.push(Bound::Named(id, kind, read));
+                let own = kind.of(tree, id).map(str::to_owned);
+                self.part.owns.push((id, kind, own));
+            }
         }
         self.row_fields(tree, id, node, place);
         if let Some(tooltip) = &node.tooltip {

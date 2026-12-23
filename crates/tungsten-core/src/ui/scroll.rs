@@ -12,12 +12,13 @@ use glam::Vec2;
 
 use super::geometry::{Rect, UiTransform};
 use super::id::WidgetId;
+use super::look::LookTrack;
 use super::node::{Node, WidgetKind};
 use super::style::LayoutStyle;
 use super::tree::UiTree;
 
-/// The thumb's width in UI units.
-pub(crate) const THUMB_WIDTH: f32 = 4.0;
+/// The thumb's width in UI units, without a look's track.
+const THUMB_WIDTH: f32 = 4.0;
 
 /// The thumb's shortest length in UI units.
 const THUMB_MIN_LENGTH: f32 = 16.0;
@@ -73,6 +74,17 @@ impl ScrollState {
     }
 }
 
+/// A scroll panel's thumb and the track it runs in, both in the panel's own
+/// units, and the look they are drawn with.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Thumb {
+    pub(crate) rect: Rect,
+    /// The panel's inner height, at its inner right edge.
+    pub(crate) track: Rect,
+    /// `None` draws the thumb alone, in the panel's text colour.
+    pub(crate) look: Option<LookTrack>,
+}
+
 /// A scroll panel's thumb held by the pointer.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ThumbDrag {
@@ -110,39 +122,15 @@ pub(crate) fn children_transform(node: &Node, paint_scale: f32) -> UiTransform {
     }
 }
 
-/// A scroll panel's thumb in UI units, for its layout box `rect` inside a
-/// border of `border` units: [`THUMB_WIDTH`] wide at the inner right edge,
-/// as long as the visible share of the content and at least 16 units, placed
-/// along the inner height as far as the offset is along the maximum. `None`
-/// when the content fits or the box has no inner height.
-pub(crate) fn thumb(rect: Rect, state: ScrollState, border: f32) -> Option<Rect> {
-    if state.max <= 0.0 {
-        return None;
-    }
-    let border = border.max(0.0);
-    let top = rect.min.y + border;
-    let track = rect.max.y - border - top;
-    if track <= 0.0 {
-        return None;
-    }
-    let visible = rect.height() / (rect.height() + state.max);
-    let length = (track * visible).max(THUMB_MIN_LENGTH).min(track);
-    let start = top + (track - length) * (state.current() / state.max);
-    let right = rect.max.x - border;
-    Some(Rect::new(
-        Vec2::new(right - THUMB_WIDTH, start),
-        Vec2::new(right, start + length),
-    ))
-}
-
 impl UiTree {
     /// A scroll panel under `parent` (M57): a panel that clips its children
     /// and scrolls them vertically. Its main size, when `Auto`, takes its
     /// content's height up to what its parent's limits leave, so a
     /// `max_height`, a fixed size or `Fill` makes it scroll. While the
-    /// content does not fit, a thumb paints at its inner right edge, in its
-    /// text colour at half its alpha, after its children; a primary press
-    /// within 12 units of that edge, on its length, drags it. The offset
+    /// content does not fit, a thumb paints at its inner right edge after
+    /// its children, in its text colour at half its alpha, or on the track
+    /// its look gives it ([`LookTrack`]); a primary press within 12 units of
+    /// that edge, or on a wider thumb, on its length, drags it. The offset
     /// starts at 0. Panics when `parent` is not in the tree.
     pub fn scroll_panel(&mut self, parent: WidgetId, style: LayoutStyle) -> WidgetId {
         let id = self.add_child(parent, WidgetKind::Panel, style);
@@ -278,25 +266,53 @@ impl UiTree {
         Some(next)
     }
 
-    /// Scroll panel `id`'s thumb in its own units, and how far the content
-    /// moves for each unit the thumb does; `None` without a thumb, or with
-    /// one that fills its track.
-    fn thumb_of(&self, id: WidgetId) -> Option<(Rect, f32)> {
-        let node = self.node(id)?;
+    /// Scroll panel `node`'s thumb: as wide as its look's track, else 4
+    /// units, at the inner right edge, as long as the visible share of the
+    /// content and at least 16 units, placed along the inner height as far
+    /// as the offset is along the maximum. `None` while the content fits or
+    /// the box has no inner height.
+    pub(crate) fn thumb(&self, node: &Node) -> Option<Thumb> {
         let (rect, state) = (node.rect?, node.scroll?);
         let border = node.resolved.as_ref()?.border_width.max(0.0);
-        let thumb = thumb(rect, state, border)?;
-        let travel = rect.height() - 2.0 * border - thumb.height();
-        (travel > 0.0).then_some((thumb, state.max / travel))
+        let (right, top) = (rect.max.x - border, rect.min.y + border);
+        let height = rect.max.y - border - top;
+        if state.max <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        let look = node.look().and_then(|name| self.theme.look(name));
+        let look = look.and_then(|look| look.track);
+        let width = look.map_or(THUMB_WIDTH, |track| track.width);
+        let visible = rect.height() / (rect.height() + state.max);
+        let length = (height * visible).max(THUMB_MIN_LENGTH).min(height);
+        let start = top + (height - length) * (state.current() / state.max);
+        let along = |from: f32, length: f32| {
+            Rect::from_pos_size(Vec2::new(right - width, from), Vec2::new(width, length))
+        };
+        Some(Thumb {
+            rect: along(start, length),
+            track: along(top, height),
+            look,
+        })
+    }
+
+    /// Scroll panel `id`'s thumb, and how far the content moves for each
+    /// unit the thumb does; `None` without a thumb, or with one that fills
+    /// its track.
+    fn thumb_of(&self, id: WidgetId) -> Option<(Rect, f32)> {
+        let node = self.node(id)?;
+        let thumb = self.thumb(node)?;
+        let travel = thumb.track.height() - thumb.rect.height();
+        (travel > 0.0).then_some((thumb.rect, node.scroll?.max / travel))
     }
 
     /// The hold a press at `point`, in viewport space, takes on panel
     /// `id`'s thumb; `None` off the thumb's length or farther in than
-    /// [`THUMB_REACH`].
+    /// [`THUMB_REACH`] and the thumb itself.
     pub(crate) fn take_thumb(&self, id: WidgetId, point: Vec2) -> Option<ThumbDrag> {
         let (thumb, _) = self.thumb_of(id)?;
         let at = self.to_layout(id, point)?;
-        let over = at.x >= thumb.max.x - THUMB_REACH && at.y >= thumb.min.y && at.y <= thumb.max.y;
+        let reach = thumb.width().max(THUMB_REACH);
+        let over = at.x >= thumb.max.x - reach && at.y >= thumb.min.y && at.y <= thumb.max.y;
         let offset = self.scroll(id)?;
         over.then_some(ThumbDrag {
             panel: id,

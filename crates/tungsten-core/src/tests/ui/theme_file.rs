@@ -590,6 +590,11 @@ fn the_theme_schema_lists_every_field_the_model_reads() {
             &defs["ellipsis"],
         ),
         (r#"{"sounds": {"zz": "a"}}"#, &defs["sounds"]),
+        (r#"{"looks": {"a": {"zz": 1}}}"#, &defs["look"]),
+        (
+            r##"{"looks": {"a": {"track": {"width": 1, "color": "#000000", "thumb": "#000000", "zz": 1}}}}"##,
+            &defs["look_track"],
+        ),
     ] {
         let error = ThemeFile::from_json(json).expect_err(json).to_string();
         assert!(error.contains("unknown field `zz`"), "{json}: {error}");
@@ -599,4 +604,133 @@ fn the_theme_schema_lists_every_field_the_model_reads() {
         schema["properties"]["text_styles"]["additionalProperties"]["$ref"],
         "#/$defs/text"
     );
+    assert_eq!(
+        schema["properties"]["looks"]["additionalProperties"]["$ref"],
+        "#/$defs/look"
+    );
+    // A state takes what the look does, but for the states and the track.
+    let mut level = properties(&defs["look"]);
+    for own in ["focused", "disabled", "hovered", "pressed", "track"] {
+        assert!(level.remove(own), "{own}");
+    }
+    assert_eq!(properties(&defs["look_state"]), level);
+}
+
+#[test]
+fn looks_read_from_a_theme_file() {
+    let theme = theme_of(
+        r##"{
+            "text_styles": { "menu_name": { "size": 30 } },
+            "looks": {
+                "menu": {
+                    "background": "accent", "border": "#01020304", "border_width": 2, "corner_radius": 0,
+                    "text": { "color": "text_muted", "letter_spacing": 0.1 },
+                    "picture": "ui_menu", "inks": { "menu_name": "#120c06", "heading": "danger" },
+                    "focused": { "picture": "ui_menu_on", "frame": "ui_focus", "outset": 6,
+                                 "inks": { "menu_name": "#dcf2d2" } },
+                    "disabled": { "border_width": 0 }
+                },
+                "list": { "track": { "width": 20, "color": "surface", "thumb": "#dcf2d280" } }
+            }
+        }"##,
+    );
+    let colors = theme.tokens.colors;
+    let menu = theme.look("menu").expect("read");
+    let own = &menu.rest.style;
+    assert_eq!(own.background, Some(colors.accent), "a token's colour");
+    assert_eq!(own.border, Some([1, 2, 3, 4]));
+    assert_eq!(
+        (own.border_width, own.corner_radius),
+        (Some(2.0), Some(0.0))
+    );
+    assert_eq!(own.text.color, Some(colors.text_muted));
+    assert_eq!(own.text.letter_spacing, Some(0.1));
+    assert_eq!(menu.rest.picture.as_deref(), Some("ui_menu"));
+    assert_eq!((menu.rest.frame.as_deref(), menu.rest.outset), (None, None));
+    let ink = |name: &str, rgba: [u8; 4]| (name.to_owned(), rgba);
+    assert_eq!(
+        menu.rest.inks,
+        [
+            ink("heading", colors.danger),
+            ink("menu_name", [0x12, 0x0c, 0x06, 255])
+        ]
+        .into(),
+        "one of the file's styles and one built in"
+    );
+    let focused = &menu.focused;
+    assert_eq!(focused.style, StyleOverrides::default());
+    assert_eq!(focused.picture.as_deref(), Some("ui_menu_on"));
+    assert_eq!(focused.frame.as_deref(), Some("ui_focus"));
+    assert_eq!(focused.outset, Some(6.0));
+    assert_eq!(
+        focused.inks,
+        [ink("menu_name", [0xdc, 0xf2, 0xd2, 255])].into()
+    );
+    assert_eq!(menu.disabled.style.border_width, Some(0.0));
+    assert_eq!(menu.hovered, LookState::default());
+    assert_eq!(menu.pressed, LookState::default());
+    assert_eq!(menu.track, None);
+    let list = theme.look("list").expect("read");
+    assert_eq!(list.rest, LookState::default());
+    assert_eq!(
+        list.track,
+        Some(LookTrack {
+            width: 20.0,
+            color: colors.surface,
+            thumb: [0xdc, 0xf2, 0xd2, 0x80]
+        })
+    );
+    assert_eq!(theme_of("{}").look("menu"), None, "none built in");
+}
+
+#[test]
+fn a_look_that_cannot_be_drawn_is_refused_with_its_path() {
+    for (look, says) in [
+        (
+            r#"{"picture": ""}"#,
+            "looks.a.picture: a sprite's name is not empty",
+        ),
+        (
+            r#"{"focused": {"frame": ""}}"#,
+            "looks.a.focused.frame: a sprite's name is not empty",
+        ),
+        (r#"{"outset": 1e39}"#, "looks.a.outset: an outset is finite"),
+        (
+            r##"{"inks": {"menu_nam": "#000000"}}"##,
+            "looks.a.inks.menu_nam: the theme has no text style 'menu_nam'",
+        ),
+        (
+            r#"{"hovered": {"inks": {"small": "acent"}}}"#,
+            "looks.a.hovered.inks.small: colour 'acent'",
+        ),
+        (
+            r#"{"background": "acent"}"#,
+            "looks.a.background: colour 'acent'",
+        ),
+        (
+            r#"{"pressed": {"text": {"shrink": 0.5}}}"#,
+            "looks.a.pressed.text.shrink",
+        ),
+        (
+            r#"{"focused": {"track": {"width": 1, "color": "text", "thumb": "text"}}}"#,
+            "looks.a.focused.track: a look has one track, at rest",
+        ),
+        (
+            r#"{"focused": {"hovered": {}}}"#,
+            "looks.a.focused.hovered: a state holds no state of its own",
+        ),
+        (
+            r#"{"track": {"width": 0, "color": "text", "thumb": "text"}}"#,
+            "looks.a.track.width: 0 is not a finite number above 0",
+        ),
+        (
+            r#"{"track": {"width": 1, "color": "text", "thumb": "txt"}}"#,
+            "looks.a.track.thumb: colour 'txt'",
+        ),
+        (r#"{"track": {"width": 1, "color": "text"}}"#, "thumb"),
+    ] {
+        let json = format!(r#"{{"looks": {{"a": {look}}}}}"#);
+        let err = ThemeFile::from_json(&json).unwrap_err().to_string();
+        assert!(err.contains(says), "{json}: {err}");
+    }
 }

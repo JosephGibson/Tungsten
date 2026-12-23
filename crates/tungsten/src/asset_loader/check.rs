@@ -115,7 +115,8 @@ pub(crate) fn check_files(
     }
     world.insert_resource(animations);
 
-    // 4. UI themes; each font token against the families.
+    // 4. UI themes; each font token against the families and each look's
+    // sprites against the manifest.
     let mut themes = UiThemeRegistry::new();
     let mut theme_paths = UiThemePaths::default();
     for id in sorted(manifest.ui_themes.keys()) {
@@ -134,6 +135,18 @@ pub(crate) fn check_files(
                     "ui theme '{id}': fonts.{token} names family '{family}', which no font_families entry declares"
                 ),
             );
+        }
+        for (name, look) in &theme.names.looks {
+            for (field, sprite) in look.sprites() {
+                if !lists_sprite(&manifest, world, sprite) {
+                    errors.push(
+                        path,
+                        format!(
+                            "ui theme '{id}': looks.{name}.{field}: no sprite '{sprite}' is in the manifest"
+                        ),
+                    );
+                }
+            }
         }
         themes.insert(id.clone(), theme);
         theme_paths.register(id.clone(), path.clone());
@@ -323,10 +336,7 @@ fn check_screens(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
             errors.push(path, format!("ui screen '{id}': {issue}"));
         }
         for (field, sprite) in file.sprites() {
-            let registered = world
-                .get_resource::<AssetRegistry>()
-                .is_some_and(|assets| assets.get_sprite(&sprite).is_some());
-            if !manifest.sprites.contains_key(&sprite) && !registered {
+            if !lists_sprite(manifest, world, &sprite) {
                 errors.push(
                     path,
                     format!("ui screen '{id}': {field}: no sprite '{sprite}' is in the manifest"),
@@ -338,9 +348,16 @@ fn check_screens(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
     world.insert_resource(paths);
 }
 
+/// Whether the manifest lists sprite `name`, or the engine reserves it.
+fn lists_sprite(manifest: &ResolvedManifest, world: &World, name: &str) -> bool {
+    let assets = world.get_resource::<AssetRegistry>();
+    manifest.sprites.contains_key(name)
+        || assets.is_some_and(|assets| assets.get_sprite(name).is_some())
+}
+
 /// The names a screen file may use in `world`: the bindings, providers,
-/// mounts and actions its [`UiBindings`] holds; the text styles and sizes
-/// the built-in theme, the tree's and every loaded theme name, with the
+/// mounts and actions its [`UiBindings`] holds; the text styles, looks and
+/// sizes the built-in theme, the tree's and every loaded theme name, with the
 /// widgets' size defaults; and the screens a `push` opens, the registered
 /// ones and `registry`'s files, those a data screen refuses apart, with
 /// the files a `popup` opens and a `tooltip` shows.
@@ -357,6 +374,7 @@ pub(crate) fn screen_names(world: &World, registry: &UiScreenRegistry) -> Screen
     }
     for theme in themes {
         names.styles.extend(theme.names.text_styles.keys().cloned());
+        names.looks.extend(theme.names.looks.keys().cloned());
         names.sizes.extend(theme.names.sizes.keys().cloned());
     }
     names

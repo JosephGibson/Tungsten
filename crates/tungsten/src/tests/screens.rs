@@ -3,7 +3,8 @@ use std::rc::Rc;
 
 use glam::Vec2;
 use tungsten_core::ui::{
-    ScreenFile, UiAction, UiBindings, UiKey, UiRow, UiScreenRegistry, UiTree, UiValue, widgets,
+    ScreenFile, Theme, ThemeFile, UiAction, UiBindings, UiKey, UiLayer, UiRow, UiScreenRegistry,
+    UiTree, UiValue, widgets,
 };
 use tungsten_core::{Config, KeyCode, Settings, World};
 
@@ -443,6 +444,43 @@ fn toasts_stay_above_a_reset_and_leave_on_the_real_clock() {
     assert!(toasts(&harness).is_empty(), "gone after 2.5 s");
     toast(harness.world_mut(), "Again");
     assert_eq!(toasts(&harness), ["Again"], "and the next one shows alone");
+}
+
+#[test]
+fn a_toast_takes_the_themes_notice() {
+    let shown = |theme: &str| {
+        let theme = ThemeFile::from_json(theme).expect("a theme").into_theme();
+        let (mut harness, _) = harness();
+        harness
+            .world_mut()
+            .resource_mut::<UiTree>()
+            .set_theme(theme);
+        toast(harness.world_mut(), "Saved");
+        harness.step(2);
+        let tree = harness.tree();
+        let root = *tree.roots().last().expect("the toasts' root");
+        let panel = tree.children(root)[0];
+        let label = tree.children(panel)[0];
+        assert_eq!(tree.plain_text(label), "Saved");
+        let view = tree.layer_viewport(UiLayer::GamePopup).expect("laid out");
+        let bottom = tree.rect(panel).expect("laid out").max.y;
+        let named = |name: Option<&str>| name.map(str::to_owned);
+        (
+            named(tree.look(panel)),
+            named(tree.text_style(label)),
+            view.y - bottom,
+        )
+    };
+    let lg = Theme::default().tokens.spacing.lg;
+    assert_eq!(shown("{}"), (None, None, lg), "as without looks");
+    let name = Some("notice".to_owned());
+    assert_eq!(
+        shown(
+            r#"{"text_styles": {"notice": {"size": 20}}, "looks": {"notice": {"border_width": 0}},
+                "sizes": {"notice_offset": 40}}"#
+        ),
+        (name.clone(), name, 40.0)
+    );
 }
 
 #[test]

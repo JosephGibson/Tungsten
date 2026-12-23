@@ -281,6 +281,15 @@ pub(crate) struct ImageContent {
     pub(crate) tint: [u8; 4],
 }
 
+/// What a node names of its theme, behind one pointer: most name nothing.
+#[derive(Debug, Default)]
+pub(crate) struct NodeNames {
+    /// The text style, layered before its overrides.
+    pub(crate) text_style: Option<Box<str>>,
+    /// The look, layered before the text style.
+    pub(crate) look: Option<Box<str>>,
+}
+
 /// The record behind a [`WidgetId`].
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)] // One behaviour flag each (w01 §14); no two are a state machine.
@@ -335,8 +344,8 @@ pub(crate) struct Node {
     pub(crate) bare: bool,
     /// The widget's key and the name it was made from.
     pub(crate) key: Option<(UiKey, Box<str>)>,
-    /// The theme text style the node names, layered before its overrides.
-    pub(crate) text_style: Option<Box<str>>,
+    /// What it names of its theme; `None` until it names something.
+    pub(crate) names: Option<Box<NodeNames>>,
     /// Roots: whether its boxes paint on whole physical pixels (redo 7.17).
     pub(crate) pixel_snap: bool,
     /// Roots: the world point its top-left follows and the offset after
@@ -415,7 +424,7 @@ impl Node {
             overrides: StyleOverrides::default(),
             bare: false,
             key: None,
-            text_style: None,
+            names: None,
             pixel_snap: false,
             world_anchor: None,
             resolved: None,
@@ -433,5 +442,15 @@ impl Node {
             root_seq: 0,
             layout_dirty: true,
         }
+    }
+
+    /// The text style it names.
+    pub(crate) fn text_style(&self) -> Option<&str> {
+        self.names.as_ref()?.text_style.as_deref()
+    }
+
+    /// The look it names.
+    pub(crate) fn look(&self) -> Option<&str> {
+        self.names.as_ref()?.look.as_deref()
     }
 }

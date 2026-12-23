@@ -330,6 +330,113 @@ fn a_repeats_row_takes_its_state_by_field() {
 }
 
 #[test]
+fn a_node_names_its_look_and_a_rail_its_open_tabs() {
+    let file = read(&screen(
+        r#"{"kind": "button", "key": "go", "text": "Go", "look": "menu"},
+           {"kind": "panel", "look": "glass", "bind": {"look": "glass_now"}},
+           {"kind": "tab_rail", "look": "tab", "chosen": "tab_open", "bind": {"value": "tab"},
+            "tabs": [{"key": "a", "caption": "A"}]},
+           {"kind": "repeat", "key": "saves", "rows": "saves",
+            "row": {"kind": "button", "field": "name", "look": "slip", "look_field": "look"}}"#,
+    ));
+    let canonical = file.to_canonical();
+    assert_eq!(read(&canonical).to_canonical(), canonical, "it reads back");
+    let set = |names: &[&str]| -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    };
+    let uses = file.uses();
+    assert_eq!(uses.look, set(&["glass_now"]));
+    assert_eq!(
+        uses.looks,
+        set(&["glass", "menu", "slip", "tab", "tab_open"])
+    );
+    let known = ScreenNames {
+        look: set(&[]),
+        looks: set(&["glass", "menu", "tab"]),
+        ..uses
+    };
+    let issues: Vec<(String, String)> = file
+        .check(&known)
+        .into_iter()
+        .map(|issue| (issue.field, issue.message))
+        .collect();
+    let expected = [
+        ("root.children[1].bind.look", "no look binding 'glass_now'"),
+        ("root.children[2].chosen", "no look 'tab_open'"),
+        ("root.children[3].row.look", "no look 'slip'"),
+    ]
+    .map(|(field, message)| (field.to_owned(), message.to_owned()));
+    assert_eq!(issues, expected);
+
+    let rail = |more: &str| {
+        format!(r#"{{"kind": "tab_rail", "tabs": [{{"key": "a", "caption": "A"}}], {more}}}"#)
+    };
+    let row = |node: &str| {
+        format!(r#"{{"kind": "repeat", "key": "saves", "rows": "saves", "row": {node}}}"#)
+    };
+    for (json, field, why) in [
+        (
+            r#"{"kind": "label", "text": "A", "look_field": "look"}"#.to_owned(),
+            "look_field",
+            "look_field is read only inside a repeat's row",
+        ),
+        (
+            row(
+                r#"{"kind": "label", "text": "A", "look_field": "look", "bind": {"look": "worn"}}"#,
+            ),
+            "row.look_field",
+            "a node takes look_field or bind.look, not both",
+        ),
+        (
+            row(&rail(r#""look_field": "look""#)),
+            "row.look_field",
+            "a tab_rail's look and chosen are its tabs'",
+        ),
+        (
+            rail(r#""bind": {"look": "worn"}"#),
+            "bind.look",
+            "a tab_rail takes no look binding",
+        ),
+        (
+            rail(r#""chosen": "tab_open""#),
+            "chosen",
+            "bind.value says which tab is open",
+        ),
+        (
+            r#"{"kind": "button", "text": "A", "chosen": "open"}"#.to_owned(),
+            "chosen",
+            "a button takes no chosen",
+        ),
+        (
+            r#"{"kind": "button", "text": "A", "look": ""}"#.to_owned(),
+            "look",
+            "a name is not empty",
+        ),
+    ] {
+        let error = error(&screen(&json));
+        assert_eq!(error.field, format!("root.children[0].{field}"), "{json}");
+        assert_eq!(error.message, why, "{json}");
+    }
+
+    // A screen's root is its scrim; a bare root wears one.
+    let root = |fields: &str| format!(r#"{{"version": 1, "root": {{{fields}}}}}"#);
+    for (more, field, why) in [
+        (r#""look": "glass""#, "root.look", "a screen takes no look"),
+        (
+            r#""bind": {"look": "worn"}"#,
+            "root.bind.look",
+            "a screen takes no look binding",
+        ),
+    ] {
+        let error = error(&root(&format!(r#""kind": "screen", "width": 200, {more}"#)));
+        assert_eq!((error.field.as_str(), error.message.as_str()), (field, why));
+    }
+    read(&root(
+        r#""kind": "root", "layer": "game", "look": "glass", "bind": {"look": "worn"}"#,
+    ));
+}
+
+#[test]
 fn a_repeat_of_cells_fills_whole_lines_of_its_grid() {
     let grid = |layout: &str, head: &str, row: &str| {
         format!(

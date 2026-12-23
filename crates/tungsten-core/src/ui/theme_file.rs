@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::text::{EllipsisAt, TextAlign, TextOutline, TextOverflow, TextShadow, TextWrap};
 
+use super::look::{Look, LookState, LookTrack};
 use super::screen_file::closed;
 use super::theme::{
     ColorTokens, KindStyle, KindStyles, NamedStyle, StyleOverrides, TextOverrides, Theme,
@@ -48,22 +49,29 @@ pub enum ThemeFileError {
 /// theme's value. `tokens` holds the token groups; `kinds` holds, per widget
 /// kind (`panel`, `label`, `button`, `image`, `toggle`, `slider`), a
 /// `normal` look and the `focused`, `disabled`, `hovered` and `pressed`
-/// variants, each merged over the kind's built-in one; `text_styles` holds
-/// text objects by name, each merged over the built-in style of its name,
-/// which alone take an `outline` (`{ "color", "width" }`) and a `shadow`
-/// (`{ "color", "offset": [x, y] }`) in the text's units and a `shrink`,
-/// the least share of its size a label shrinks to on one line, in (0, 1];
+/// variants, each merged over the kind's built-in one; `looks` holds looks
+/// by name ([`Look`]), each a kind state's fields at rest with a `picture`,
+/// a `frame` and its `outset`, `inks` by text style name and a scroll
+/// panel's `track` (`{ "width", "color", "thumb" }`), and what `focused`,
+/// `disabled`, `hovered` and `pressed` change of all but the track;
+/// `text_styles` holds text objects by name, each merged over the built-in
+/// style of its name, which alone take an `outline` (`{ "color", "width" }`)
+/// and a `shadow` (`{ "color", "offset": [x, y] }`) in the text's units and
+/// a `shrink`, the least share of its size a label shrinks to on one line,
+/// in (0, 1];
 /// `sizes` holds sizes by name in UI units, finite and at least 0; `sounds`
 /// holds the `focus`, `activate` and `back` sounds' manifest IDs. A colour
 /// field takes `#rrggbb`, `#rrggbbaa` or a colour token's name
 /// ([`ColorTokens::NAMES`]), read from the tokens the file makes; a name in
 /// `tokens.colors` reads the file's literal colours. An unknown field or
-/// token name is an error, the name's with its field path.
+/// token name, or an ink for a text style the theme lacks, is an error, a
+/// name's with its field path.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeFile {
     tokens: TokensFile,
     kinds: KindsFile,
+    looks: BTreeMap<String, LookFile>,
     text_styles: BTreeMap<String, TextFile>,
     sizes: BTreeMap<String, f32>,
     sounds: SoundsFile,
@@ -95,9 +103,9 @@ impl ThemeFile {
         Ok(file)
     }
 
-    /// Checks the sizes and turns every colour token's name into the
-    /// token's colour: the token fields' first, against the file's literal
-    /// colours, then the rest against the tokens the file makes.
+    /// Checks the sizes and the looks and turns every colour token's name
+    /// into the token's colour: the token fields' first, against the file's
+    /// literal colours, then the rest against the tokens the file makes.
     fn resolve_names(&mut self) -> Result<(), String> {
         for (name, size) in &self.sizes {
             if !(size.is_finite() && *size >= 0.0) {
@@ -119,18 +127,17 @@ impl ThemeFile {
                 let path = |field: &str| format!("kinds.{kind}.{state}.{field}");
                 resolve(&mut overrides.background, &tokens, &|| path("background"))?;
                 resolve(&mut overrides.border, &tokens, &|| path("border"))?;
-                let text = &mut overrides.text;
-                if let Some(field) = text.named_only() {
-                    return Err(format!(
-                        "{}: an {field} belongs to a named style, in text_styles",
-                        path(&format!("text.{field}"))
-                    ));
-                }
-                text.resolve(&tokens, &|field| path(&format!("text.{field}")))?;
+                overrides.text.resolve_unnamed(&tokens, &path)?;
             }
         }
         for (name, text) in &mut self.text_styles {
             text.resolve(&tokens, &|field| format!("text_styles.{name}.{field}"))?;
+        }
+        let built_in = ThemeNames::for_tokens(&Tokens::default()).text_styles;
+        let styles = &self.text_styles;
+        let styled = |name: &str| styles.contains_key(name) || built_in.contains_key(name);
+        for (name, look) in &mut self.looks {
+            look.resolve(&tokens, &styled, &format!("looks.{name}"))?;
         }
         Ok(())
     }
@@ -166,6 +173,9 @@ impl ThemeFile {
         for (name, file) in self.text_styles {
             file.apply_named(names.text_styles.entry(name).or_default());
         }
+        for (name, look) in self.looks {
+            names.looks.insert(name, look.into_look());
+        }
         names.sizes = self.sizes;
         names.sounds = ThemeSounds {
             focus: self.sounds.focus,
@@ -198,6 +208,23 @@ impl Color {
             Self::Token(_) => [0; 4],
         }
     }
+
+    /// Turns the colour, when it names a token, into that token's colour in
+    /// `tokens`; an unknown name is an error naming `path`.
+    fn resolve(&mut self, tokens: &ColorTokens, path: &dyn Fn() -> String) -> Result<(), String> {
+        let Self::Token(name) = self else {
+            return Ok(());
+        };
+        let Some(rgba) = tokens.named(name) else {
+            return Err(format!(
+                "{}: colour '{name}' is not #rrggbb, #rrggbbaa or a colour token's name ({})",
+                path(),
+                ColorTokens::NAMES.join(", ")
+            ));
+        };
+        *self = Self::Rgba(rgba);
+        Ok(())
+    }
 }
 
 /// `#rrggbb` when opaque, else `#rrggbbaa`; a token by its name.
@@ -228,25 +255,15 @@ impl<'de> Deserialize<'de> for Color {
     }
 }
 
-/// Turns `color`, when it names a token, into that token's colour in
-/// `tokens`; an unknown name is an error naming `path`.
+/// [`Color::resolve`] on a field that may be unset.
 pub(crate) fn resolve(
     color: &mut Option<Color>,
     tokens: &ColorTokens,
     path: &dyn Fn() -> String,
 ) -> Result<(), String> {
-    let Some(Color::Token(name)) = color else {
-        return Ok(());
-    };
-    let Some(rgba) = tokens.named(name) else {
-        return Err(format!(
-            "{}: colour '{name}' is not #rrggbb, #rrggbbaa or a colour token's name ({})",
-            path(),
-            ColorTokens::NAMES.join(", ")
-        ));
-    };
-    *color = Some(Color::Rgba(rgba));
-    Ok(())
+    color
+        .as_mut()
+        .map_or(Ok(()), |color| color.resolve(tokens, path))
 }
 
 /// A `line_height`: finite and above zero, since the text engine cannot lay a
@@ -566,6 +583,156 @@ impl OverridesFile {
     }
 }
 
+/// A look in a theme file: its level at rest, the levels its states add and
+/// a scroll panel's track. A state is one too, held by [`Self::resolve`] to
+/// hold neither.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct LookFile {
+    background: Option<Color>,
+    border: Option<Color>,
+    border_width: Option<f32>,
+    corner_radius: Option<f32>,
+    text: TextFile,
+    picture: Option<String>,
+    frame: Option<String>,
+    outset: Option<f32>,
+    inks: BTreeMap<String, Color>,
+    focused: Option<Box<LookFile>>,
+    disabled: Option<Box<LookFile>>,
+    hovered: Option<Box<LookFile>>,
+    pressed: Option<Box<LookFile>>,
+    track: Option<LookTrackFile>,
+}
+
+/// A look's `track`: its width in UI units and its two colours, all
+/// required.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookTrackFile {
+    width: f32,
+    color: Color,
+    thumb: Color,
+}
+
+impl LookFile {
+    /// Each state's level by its name.
+    fn states(&mut self) -> [(&'static str, &mut Option<Box<Self>>); 4] {
+        [
+            ("focused", &mut self.focused),
+            ("disabled", &mut self.disabled),
+            ("hovered", &mut self.hovered),
+            ("pressed", &mut self.pressed),
+        ]
+    }
+
+    /// Checks the look at `path` and turns its colour names into colours;
+    /// `styled` tells whether the theme has a text style.
+    fn resolve(
+        &mut self,
+        tokens: &ColorTokens,
+        styled: &dyn Fn(&str) -> bool,
+        path: &str,
+    ) -> Result<(), String> {
+        self.resolve_level(tokens, styled, path)?;
+        if let Some(track) = &mut self.track {
+            let width = track.width;
+            if !(width.is_finite() && width > 0.0) {
+                return Err(format!(
+                    "{path}.track.width: {width} is not a finite number above 0"
+                ));
+            }
+            for (field, color) in [("color", &mut track.color), ("thumb", &mut track.thumb)] {
+                color.resolve(tokens, &|| format!("{path}.track.{field}"))?;
+            }
+        }
+        for (state, level) in self.states() {
+            let Some(level) = level else {
+                continue;
+            };
+            let path = format!("{path}.{state}");
+            if level.track.is_some() {
+                return Err(format!("{path}.track: a look has one track, at rest"));
+            }
+            if let Some((inner, _)) = level.states().into_iter().find(|(_, each)| each.is_some()) {
+                return Err(format!("{path}.{inner}: a state holds no state of its own"));
+            }
+            level.resolve_level(tokens, styled, &path)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::resolve`] for the fields a look and its states share.
+    fn resolve_level(
+        &mut self,
+        tokens: &ColorTokens,
+        styled: &dyn Fn(&str) -> bool,
+        path: &str,
+    ) -> Result<(), String> {
+        let at = |field: &str| format!("{path}.{field}");
+        resolve(&mut self.background, tokens, &|| at("background"))?;
+        resolve(&mut self.border, tokens, &|| at("border"))?;
+        self.text.resolve_unnamed(tokens, &at)?;
+        for (style, ink) in &mut self.inks {
+            let path = at(&format!("inks.{style}"));
+            if !styled(style) {
+                return Err(format!("{path}: the theme has no text style '{style}'"));
+            }
+            ink.resolve(tokens, &|| path.clone())?;
+        }
+        for (field, sprite) in [("picture", &self.picture), ("frame", &self.frame)] {
+            if sprite.as_deref() == Some("") {
+                return Err(format!("{}: a sprite's name is not empty", at(field)));
+            }
+        }
+        if self.outset.is_some_and(|outset| !outset.is_finite()) {
+            return Err(format!("{}: an outset is finite", at("outset")));
+        }
+        Ok(())
+    }
+
+    fn into_look(mut self) -> Look {
+        let level = |level: &mut Option<Box<Self>>| {
+            level
+                .take()
+                .map_or_else(LookState::default, |level| level.into_level())
+        };
+        Look {
+            focused: level(&mut self.focused),
+            disabled: level(&mut self.disabled),
+            hovered: level(&mut self.hovered),
+            pressed: level(&mut self.pressed),
+            track: self.track.take().map(|track| LookTrack {
+                width: track.width,
+                color: track.color.rgba(),
+                thumb: track.thumb.rgba(),
+            }),
+            rest: self.into_level(),
+        }
+    }
+
+    /// The look's own level, its states left out.
+    fn into_level(self) -> LookState {
+        let mut style = StyleOverrides::default();
+        let overrides = OverridesFile {
+            background: self.background,
+            border: self.border,
+            border_width: self.border_width,
+            corner_radius: self.corner_radius,
+            text: self.text,
+        };
+        overrides.apply_overrides(&mut style);
+        let inks = self.inks.into_iter();
+        LookState {
+            style,
+            picture: self.picture,
+            frame: self.frame,
+            outset: self.outset,
+            inks: inks.map(|(style, ink)| (style, ink.rgba())).collect(),
+        }
+    }
+}
+
 /// A text object: a named style's in a theme file, or an overrides
 /// object's `text`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -675,6 +842,23 @@ impl TextFile {
         self.apply(&mut style.text);
     }
 
+    /// [`Self::resolve`] for an overrides object's `text`, whose fields
+    /// that only a named style takes are an error; `path` is the object's.
+    fn resolve_unnamed(
+        &mut self,
+        tokens: &ColorTokens,
+        path: &dyn Fn(&str) -> String,
+    ) -> Result<(), String> {
+        let path = |field: &str| path(&format!("text.{field}"));
+        if let Some(field) = self.named_only() {
+            return Err(format!(
+                "{}: an {field} belongs to a named style, in text_styles",
+                path(field)
+            ));
+        }
+        self.resolve(tokens, &path)
+    }
+
     /// Turns the colour fields' token names into colours, an unknown one an
     /// error at `path` of the field.
     pub(crate) fn resolve(
@@ -684,9 +868,7 @@ impl TextFile {
     ) -> Result<(), String> {
         resolve(&mut self.color, tokens, &|| path("color"))?;
         if let Some(outline) = &mut self.outline {
-            let mut color = Some(outline.color.clone());
-            resolve(&mut color, tokens, &|| path("outline.color"))?;
-            outline.color = color.unwrap_or(Color::Rgba([0; 4]));
+            outline.color.resolve(tokens, &|| path("outline.color"))?;
         }
         if let Some(shadow) = &mut self.shadow {
             if !shadow.offset.iter().all(|value| value.is_finite()) {
@@ -695,9 +877,7 @@ impl TextFile {
                     path("shadow.offset")
                 ));
             }
-            let mut color = Some(shadow.color.clone());
-            resolve(&mut color, tokens, &|| path("shadow.color"))?;
-            shadow.color = color.unwrap_or(Color::Rgba([0; 4]));
+            shadow.color.resolve(tokens, &|| path("shadow.color"))?;
         }
         Ok(())
     }
@@ -958,26 +1138,27 @@ pub(crate) fn shared_schema_defs() -> Map<String, Value> {
             &[],
         ),
     );
-    defs.insert(
-        "overrides".into(),
-        closed(
-            &[
-                ("background", reference("color")),
-                ("border", reference("color")),
-                ("border_width", number.clone()),
-                ("corner_radius", number),
-                ("text", reference("text")),
-            ],
-            &[],
-        ),
-    );
+    defs.insert("overrides".into(), closed(&override_fields(), &[]));
     defs
+}
+
+/// An overrides object's fields, which a look's level has too.
+fn override_fields() -> Vec<(&'static str, Value)> {
+    let number = json!({ "type": "number" });
+    let color = json!({ "$ref": "#/$defs/color" });
+    vec![
+        ("background", color.clone()),
+        ("border", color),
+        ("border_width", number.clone()),
+        ("corner_radius", number),
+        ("text", json!({ "$ref": "#/$defs/text" })),
+    ]
 }
 
 /// The JSON Schema (draft 2020-12) of a theme file: every object closed
 /// (`additionalProperties: false`), the token groups, each kind's states,
-/// named text styles, sizes and sounds, the overrides and text objects
-/// shared with the screen file's schema.
+/// looks, named text styles, sizes and sounds, the overrides and text
+/// objects shared with the screen file's schema.
 #[must_use]
 pub fn json_schema() -> Value {
     let mut defs = shared_schema_defs();
@@ -1030,6 +1211,30 @@ pub fn json_schema() -> Value {
     let kinds = ["panel", "label", "button", "image", "toggle", "slider"];
     defs.insert("kinds".into(), of(&kinds, &reference("kind")));
     defs.insert("sounds".into(), of(&["focus", "activate", "back"], &text));
+    let sprite = json!({ "type": "string", "minLength": 1 });
+    let mut level = override_fields();
+    level.extend([
+        ("picture", sprite.clone()),
+        ("frame", sprite),
+        ("outset", json!({ "type": "number" })),
+        (
+            "inks",
+            json!({ "type": "object", "additionalProperties": reference("color") }),
+        ),
+    ]);
+    defs.insert("look_state".into(), closed(&level, &[]));
+    for state in &states[1..] {
+        level.push((state, reference("look_state")));
+    }
+    level.push(("track", reference("look_track")));
+    defs.insert("look".into(), closed(&level, &[]));
+    let colors = [("color", reference("color")), ("thumb", reference("color"))];
+    let width = json!({ "type": "number", "exclusiveMinimum": 0 });
+    let track: Vec<(&str, Value)> = [("width", width)].into_iter().chain(colors).collect();
+    defs.insert(
+        "look_track".into(),
+        closed(&track, &["width", "color", "thumb"]),
+    );
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Tungsten UI theme",
@@ -1039,6 +1244,7 @@ pub fn json_schema() -> Value {
         "properties": {
             "tokens": reference("tokens"),
             "kinds": reference("kinds"),
+            "looks": { "type": "object", "additionalProperties": reference("look") },
             "text_styles": { "type": "object", "additionalProperties": reference("text") },
             "sizes": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
             "sounds": reference("sounds"),

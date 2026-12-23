@@ -938,6 +938,58 @@ fn an_unknown_sprite_in_a_screen_fails_the_check() {
 }
 
 #[test]
+fn an_unknown_look_and_a_looks_unknown_sprite_fail_the_check() {
+    let game = Folder::new();
+    game.png("assets/slip.png", 16);
+    let fonts = r#""tokens": {"fonts": {"body": "engine_mono", "heading": "engine_mono",
+                                      "mono": "engine_mono"}}"#;
+    game.write(
+        "assets/ui/theme.json",
+        &format!(
+            r#"{{{fonts}, "looks": {{"menu": {{
+                "picture": "slip", "focused": {{"frame": "corners"}},
+                "disabled": {{"picture": "engine_white"}}}}}}}}"#
+        ),
+    );
+    game.write(
+        "assets/ui/deep.json",
+        &format!(r#"{{{fonts}, "looks": {{"deep": {{}}}}}}"#),
+    );
+    game.write(
+        "assets/ui/screens/pause.json",
+        r#"{"version": 1, "root": {"kind": "screen", "width": 200, "children": [
+            {"kind": "button", "text": "Resume", "look": "menu"},
+            {"kind": "button", "text": "Saves", "look": "deep", "bind": {"look": "worn"}},
+            {"kind": "button", "text": "Quit", "look": "mnu"},
+            {"kind": "tab_rail", "look": "menu", "chosen": "open", "bind": {"value": "on"},
+             "tabs": [{"key": "a", "caption": "A"}]}]}}"#,
+    );
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"slip": {"path": "slip.png"}},
+            "ui_themes": {"main": {"path": "ui/theme.json"}, "deep": {"path": "ui/deep.json"}},
+            "ui_screens": {"pause": {"path": "ui/screens/pause.json"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    let mut report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    report.sort();
+    let screen = "assets/ui/screens/pause.json: ui screen 'pause': root.children";
+    assert_eq!(
+        report,
+        [
+            format!("{screen}[1].bind.look: no look binding 'worn'"),
+            format!("{screen}[2].look: no look 'mnu'"),
+            format!("{screen}[3].chosen: no look 'open'"),
+            "assets/ui/theme.json: ui theme 'main': looks.menu.focused.frame: no sprite 'corners' is in the manifest".to_owned(),
+        ]
+    );
+}
+
+#[test]
 fn orientation_of_an_isometric_tmj_is_reported_with_its_file() {
     let game = Folder::new();
     game.png("assets/sprites/hero.png", 16);

@@ -196,12 +196,13 @@ pub(crate) enum Kind {
 }
 
 /// The fields every kind takes.
-const COMMON: [&str; 14] = [
+const COMMON: [&str; 16] = [
     "kind",
     "key",
     "layout",
     "overrides",
     "style",
+    "look",
     "mono",
     "danger",
     "bind",
@@ -211,6 +212,7 @@ const COMMON: [&str; 14] = [
     "enabled_field",
     "visible_field",
     "name_field",
+    "look_field",
 ];
 
 impl Kind {
@@ -288,13 +290,20 @@ impl Kind {
             Self::ChoiceRow => &["caption", "text", "field", "on"],
             Self::ToggleRow => &["caption", "on"],
             Self::SliderRow => &["caption", "range", "readout", "on"],
-            Self::TabRail => &["tabs"],
+            Self::TabRail => &["tabs", "chosen"],
             Self::Meter => &["width", "height", "color"],
             Self::Mount => &["mount"],
             Self::Repeat => &["rows", "row", "children", "cells"],
             Self::TextField => &["text", "placeholder", "max", "on"],
             Self::Image => &["sprite", "field", "tint"],
         }
+    }
+
+    /// Whether it takes `field`: one of its own or a common one, but no
+    /// `look` on a screen, whose root is its scrim.
+    fn takes(self, field: &str) -> bool {
+        (COMMON.contains(&field) && !(field == "look" && self == Self::Screen))
+            || self.fields().contains(&field)
     }
 
     /// The fields this kind needs.
@@ -333,7 +342,8 @@ impl Kind {
     }
 
     /// Whether `bind.<binding>` writes to it; `visible` and `enabled` write
-    /// to every kind.
+    /// to every kind, and `look` to all but a screen, which takes none, and a
+    /// tab rail, whose value picks its tabs'.
     fn binds(self, binding: &str) -> bool {
         match binding {
             "text" => self.holds_text() || matches!(self, Self::ChoiceRow | Self::TextField),
@@ -341,6 +351,7 @@ impl Kind {
             "fill" => self == Self::Meter,
             "image" => self == Self::Image,
             "style" => self.holds_text(),
+            "look" => !matches!(self, Self::Screen | Self::TabRail),
             _ => true,
         }
     }
@@ -361,6 +372,9 @@ pub(crate) struct Node {
     pub(crate) overrides: Option<OverridesFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) style: Option<String>,
+    /// The theme look it wears; a tab rail's is every tab's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) look: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(crate) mono: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -405,6 +419,9 @@ pub(crate) struct Node {
     pub(crate) readout: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) tabs: Vec<TabFile>,
+    /// The look of a tab rail's open tab, in place of its bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chosen: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,6 +456,9 @@ pub(crate) struct Node {
     /// A row's field with the node's accessible name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name_field: Option<String>,
+    /// A row's field naming the node's look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) look_field: Option<String>,
     /// What shows while the node is hovered or holds visible focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tooltip: Option<TooltipFile>,
@@ -481,6 +501,9 @@ pub(crate) struct Bind {
     /// A text kind's text style by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) style: Option<String>,
+    /// The node's look by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) look: Option<String>,
 }
 
 impl Bind {
@@ -498,6 +521,7 @@ impl Bind {
             ("enabled", &self.enabled),
             ("image", &self.image),
             ("style", &self.style),
+            ("look", &self.look),
         ]
         .into_iter()
         .filter_map(|(field, name)| name.as_deref().map(|name| (field, name)))
@@ -1133,8 +1157,8 @@ impl ScreenFile {
 
     /// Each name the file uses that `known` lacks, with its field's path:
     /// bindings, providers, mounts and actions the game has not registered,
-    /// text styles and sizes no theme names, and screens a `push` cannot
-    /// open. Empty when every name is known.
+    /// text styles, looks and sizes no theme names, and screens a `push`
+    /// cannot open. Empty when every name is known.
     #[must_use]
     pub fn check(&self, known: &ScreenNames) -> Vec<ScreenError> {
         let mut issues = Vec::new();
@@ -1146,11 +1170,13 @@ impl ScreenFile {
                 Use::Binding("visible") => (&known.visible, "visible binding"),
                 Use::Binding("image") => (&known.image, "image binding"),
                 Use::Binding("style") => (&known.style, "style binding"),
+                Use::Binding("look") => (&known.look, "look binding"),
                 Use::Binding(_) => (&known.enabled, "enabled binding"),
                 Use::Rows => (&known.rows, "row provider"),
                 Use::Mount => (&known.mounts, "mount"),
                 Use::Action => (&known.actions, "action"),
                 Use::Style => (&known.styles, "text style"),
+                Use::Look => (&known.looks, "look"),
                 Use::Size => (&known.sizes, "size"),
                 Use::Push => {
                     if known.refused.contains(name) {
@@ -1200,11 +1226,13 @@ impl ScreenFile {
                 Use::Binding("visible") => &mut names.visible,
                 Use::Binding("image") => &mut names.image,
                 Use::Binding("style") => &mut names.style,
+                Use::Binding("look") => &mut names.look,
                 Use::Binding(_) => &mut names.enabled,
                 Use::Rows => &mut names.rows,
                 Use::Mount => &mut names.mounts,
                 Use::Action => &mut names.actions,
                 Use::Style => &mut names.styles,
+                Use::Look => &mut names.looks,
                 Use::Size => &mut names.sizes,
                 Use::Push => &mut names.screens,
                 Use::Popup => {
@@ -1290,8 +1318,14 @@ impl ScreenFile {
     /// use, in file order.
     fn walk(&self, each: &mut dyn FnMut(String, &str, Use)) {
         visit(&self.root, "root", false, &mut |node, path, _| {
-            if let Some(style) = &node.style {
-                each(format!("{path}.style"), style, Use::Style);
+            for (field, name, use_) in [
+                ("style", &node.style, Use::Style),
+                ("look", &node.look, Use::Look),
+                ("chosen", &node.chosen, Use::Look),
+            ] {
+                if let Some(name) = name {
+                    each(format!("{path}.{field}"), name, use_);
+                }
             }
             for (field, name) in node.bind.named() {
                 each(format!("{path}.bind.{field}"), name, Use::Binding(field));
@@ -1345,6 +1379,7 @@ enum Use {
     Mount,
     Action,
     Style,
+    Look,
     Size,
     Push,
     Popup,
@@ -1379,7 +1414,7 @@ fn kind_fields(node: &Value, path: &str) -> Result<(), ScreenError> {
         return Ok(());
     };
     for field in object.keys() {
-        if !COMMON.contains(&field.as_str()) && !kind.fields().contains(&field.as_str()) {
+        if !kind.takes(field) {
             return Err(ScreenError::new(
                 format!("{path}.{field}"),
                 format!("{} {} takes no {field}", kind.article(), kind.name()),
@@ -1510,6 +1545,7 @@ impl Checker {
                 "visible",
                 &node.bind.visible,
             ),
+            ("look_field", &node.look_field, "look", &node.bind.look),
         ] {
             if name.is_some() && bound.is_some() {
                 return fail(
@@ -1517,6 +1553,15 @@ impl Checker {
                     format!("a node takes {field} or bind.{binding}, not both"),
                 );
             }
+        }
+        if kind == Kind::TabRail && node.look_field.is_some() {
+            return fail(
+                "look_field",
+                "a tab_rail's look and chosen are its tabs'".into(),
+            );
+        }
+        if node.chosen.is_some() && node.bind.value.is_none() {
+            return fail("chosen", "bind.value says which tab is open".into());
         }
         if kind == Kind::Image && node.visible_field.is_some() && node.sprite.is_none() {
             return fail(
@@ -1563,6 +1608,8 @@ impl Checker {
         }
         for (field, name) in [
             ("style", &node.style),
+            ("look", &node.look),
+            ("chosen", &node.chosen),
             ("field", &node.field),
             ("template", &node.template),
             ("readout", &node.readout),
@@ -1719,12 +1766,13 @@ fn action_check(node: &Node, path: &str) -> Result<(), ScreenError> {
 impl Node {
     /// The fields that name a field of the repeat's row the node sits in,
     /// `field` itself aside.
-    fn row_fields(&self) -> [(&'static str, Option<&str>); 4] {
+    fn row_fields(&self) -> [(&'static str, Option<&str>); 5] {
         [
             ("style_field", self.style_field.as_deref()),
             ("enabled_field", self.enabled_field.as_deref()),
             ("visible_field", self.visible_field.as_deref()),
             ("name_field", self.name_field.as_deref()),
+            ("look_field", self.look_field.as_deref()),
         ]
     }
 
@@ -1826,6 +1874,8 @@ pub struct ScreenNames {
     pub image: BTreeSet<String>,
     /// Style bindings: `bind.style`.
     pub style: BTreeSet<String>,
+    /// Look bindings: `bind.look`.
+    pub look: BTreeSet<String>,
     /// Row providers: a repeat's `rows`.
     pub rows: BTreeSet<String>,
     /// Mounts: a mount node's `mount`.
@@ -1834,6 +1884,8 @@ pub struct ScreenNames {
     pub actions: BTreeSet<String>,
     /// Text styles: built in or in a loaded theme's `text_styles`.
     pub styles: BTreeSet<String>,
+    /// Looks: in a loaded theme's `looks`.
+    pub looks: BTreeSet<String>,
     /// Size names: a loaded theme's `sizes` or the widgets' defaults.
     pub sizes: BTreeSet<String>,
     /// Screens a `push` or a `popup` opens, or a `tooltip` shows:
@@ -1937,7 +1989,9 @@ pub fn json_schema() -> Value {
         let mut properties = Map::new();
         properties.insert("kind".into(), json!({ "const": kind.name() }));
         for field in COMMON.iter().skip(1).chain(kind.fields()) {
-            properties.insert((*field).into(), field_schema(field));
+            if kind.takes(field) {
+                properties.insert((*field).into(), field_schema(field));
+            }
         }
         let mut required = vec!["kind"];
         required.extend(kind.required());
@@ -2045,7 +2099,7 @@ pub fn json_schema() -> Value {
         ),
     );
     let bindings = [
-        "text", "value", "fill", "visible", "enabled", "image", "style",
+        "text", "value", "fill", "visible", "enabled", "image", "style", "look",
     ]
     .map(|each| (each, name.clone()));
     defs.insert("bind".into(), closed(&bindings, &[]));
@@ -2112,8 +2166,9 @@ fn field_schema(field: &str) -> Value {
     let reference = |name: &str| json!({ "$ref": format!("#/$defs/{name}") });
     match field {
         "key" => json!({ "type": "string", "pattern": "^[^/]+$" }),
-        "style" | "field" | "template" | "readout" | "mount" | "rows" | "sprite"
-        | "style_field" | "enabled_field" | "visible_field" | "name_field" => {
+        "style" | "look" | "chosen" | "field" | "template" | "readout" | "mount" | "rows"
+        | "sprite" | "style_field" | "enabled_field" | "visible_field" | "name_field"
+        | "look_field" => {
             json!({ "type": "string", "minLength": 1 })
         }
         "tooltip" => json!({ "anyOf": [
