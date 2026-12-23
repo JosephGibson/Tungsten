@@ -1,8 +1,8 @@
 # Screens
 
-The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Step 8c of the game's roadmap builds the parts, Step 8d draws their art, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
+The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Everything on the screen is in this look, the template's menus, questions and notices as much as the game's own pages; only the engine's boot splash (`D-265`) and the developer's views keep theirs. Step 8c of the game's roadmap builds the parts, Step 8d draws their art, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
 
-The owner accepted the look on 2026-12-23, on the third round of a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/round3/`: `index.html` to click through, and `parts.png`, the parts in their states. They saw the HUD, the body and the notebook, in a 1280 × 720 window at a UI scale of 100 %. What they have not seen is [the last section](#not-seen-yet), each with a default.
+The owner accepted the look on 2026-12-23, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/`: the HUD, the body and the notebook on its third round, the title, the settings and the key bindings on its fourth, and with the fourth the rule that everything on the screen is in the look. `round5/index.html` holds all of it to click through; `round3/parts.png` and `round5/parts.png` show the parts in their states. They saw it in a 1280 × 720 window at a UI scale of 100 %. What they have not seen is [the last section](#not-seen-yet), each with a default.
 
 Sizes in **px** are that window's pixels, where a texel of the art is a screen pixel. Sizes in **u** are UI units, 1.75 px each there; a screen file's numbers are units.
 
@@ -10,10 +10,10 @@ Sizes in **px** are that window's pixels, where a texel of the art is a screen p
 
 The pages are a cabinet of black iron, lit by tallow and by green glass. What a thing lies on says what it is:
 
-- **Paper** can be picked: a part of him, an entry, a page's name. An entry he has read lies on dark paper, so what is new is what is lit.
+- **Paper** can be picked: a part of him, an entry, a page's name, a line of the title. An entry he has read lies on dark paper, so what is new is what is lit.
 - **Green glass** is what his lenses read, and whatever is chosen: a slip that is picked turns from paper to glass. In the world his lenses stay cyan.
-- **Brass** is where a hand goes: a key to press, the corners round what the keys stand on, the chosen group.
-- **Amber** is failing, or in dispute. **Red** is worse than that, or refused, or the law's.
+- **Brass** is where a hand goes: a key to press, the corners round what the keys stand on, the chosen group, what a slider or a switch is set to, the pointer.
+- **Amber** is failing, or in dispute. **Red** is worse than that, or refused, or the law's, or his death's.
 - **Iron** says nothing, and is dark so that everything else is read first.
 
 ## The list
@@ -55,10 +55,25 @@ Pages, over a world that stands still, and talk, over the world's foot:
 | 17 | Map | the sites and roads he knows of, who told him, how old the word is, what the way costs | travels | the notebook's **page**: an **entry** a site; on the **glass** the sites as **causes**, each with the day of the word, joined by the tracery as roads; **title**, **lines**, **deed** |
 | 19 | Storylets | who speaks and what they say; what each choice needs or costs | chooses | as Talk: **glass**, **print**, **title**, **deeds** |
 | 20 | Chronicle | the run by day, and how it ended | begins another | the notebook's **page** without its rail: **groups** by day, **entries**; **causes**, **title**, **deed** |
-| 8c | Title, pause, settings, saves, game over | what the template's shell tells | what the shell lets him do | the template's own layout and controls, in these colours and faces: its panels as **glass**, its buttons as **deeds**, its sliders as **gauges**, its tabs as the **rail**'s names |
 | 24 | Hire and trade, not drawn | who or what is to be had, its price, what it costs the town | hires, buys, sells | the notebook's **page**: an **entry** each; **title**, **lines**, **deed** |
 | 25 | Faith tree, not drawn | the blessings, which are his, what each needs | takes one | the **causes**' tracery over the whole **glass**, a pane a blessing |
 | 25 | Indulgences, not drawn | what may be forgiven, and its price | pays | as Talk: **glass**, **print**, **title**, **deeds** |
+
+The menus, which the template's shell runs and the game lays out:
+
+| Step | Screen | What it tells | What he does there | Laid out as, and made of |
+| --- | --- | --- | --- | --- |
+| 8c | Title | the game's name and version, and how old his newest save is | goes on, begins, loads, opens the settings, quits | the **column** at the left, its **name** over five **menu slips**; at the right **him** on a plinth before a rose window wider than the body's, with ten **candles** |
+| 8c | New Game | the three difficulties, and the health each gives | picks one | the title, with three **difficulties** and a **deed** back in place of its slips |
+| 8c | Settings | each setting and what it is set to, on five tabs | sets it, or puts a tab back as it came | the menus' **page**, its tabs' names on the **rail**; on the **glass** **bands** of **settings**, each with a **choice**, a **slider** or a **switch**; two **deeds** |
+| 8c | Key bindings | what each action is bound to: two keys and a pad's button | binds one, or puts one or all back | the menus' **page**; on the **glass** a list of **choices**, an action a row, with its **track**; two **deeds** |
+| 8c | Saves, until Step 20 leaves a run one | each save: where he was, how long ago, how long he had played, and what is wrong with it | loads it, saves over it, deletes it | the menus' **page**; on the **glass** a list of **saves** under two **bands**, with its **track**; a **deed** |
+| 8c | Pause | that the world has stopped | goes on, saves, loads, opens the settings, leaves | the **column** beside the world as it stopped, its **name** over six **menu slips**, with five **candles** |
+| 8c | Game over, until Step 20's chronicle | that he died | tries again, loads, leaves | the **column** beside what is left of the world, its **name** over three **menu slips**, with the same **candles** |
+| 8c | A question | what is about to happen or be lost, and how long is left to answer | answers | a **question** over the screen that asks it, with two **deeds** |
+| 8c | A notice | what was just done, or failed | | a **notice** |
+| 8c | A tooltip | what the thing under the pointer or the keys is | | a **tooltip** |
+| 8c | The pointer | where the mouse is | points, and aims in a fight | the **pointer** |
 
 ## The parts
 
@@ -91,11 +106,11 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 
 | Part | What it is | Its states |
 | --- | --- | --- |
-| **Page** | The whole window: black iron, a fringe of small arches tipped in brass along its top edge, the **rail** under it with the hour at its right, the **foot** along the bottom, a brass line under the one and over the other, and an iron shaft banded in brass between its columns. It has one of two layouts. **The body's** has six slips at the left, him on a plinth before a rose window in the middle, the glass at the right. **The notebook's** has groups over a list at the left, the parish's sign in the iron where the list ends, and a wider glass at the right | **Opening:** its paper slides in and its glass lights. **Open.** It closes at once |
-| **Rail** | A strip of paper, 660 × 38 px, with each page's sign and name, and at its ends the keys that turn it | A name **at rest**, in ink. **Under the pointer**, in red ink. **The page he is on**, glass. **Not yet his**, faded, and nothing opens |
+| **Page** | The whole window: black iron, a fringe of small arches tipped in brass along its top edge, the **rail** under it with the hour at its right, the **foot** along the bottom, a brass line under the one and over the other, and an iron shaft banded in brass between its columns. It has one of three layouts. **The body's** has six slips at the left, him on a plinth before a rose window in the middle, the glass at the right. **The notebook's** has groups over a list at the left, the parish's sign in the iron where the list ends, and a wider glass at the right. **The menus'** has one glass in the middle, wider still, and at each side a blind arch with the sign and four candles; its name stands at the rail's left, and there is no hour | **Opening:** its paper slides in and its glass lights. **Open.** It closes at once |
+| **Rail** | A strip of paper, 660 × 38 px, with each page's sign and name, and at its ends the keys that turn it. In the settings it holds their five tabs, one as wide as the next, without signs | A name **at rest**, in ink. **Under the pointer**, in red ink. **The page he is on**, glass. **Not yet his**, faded, and nothing opens. **Where the keys stand**, on a tab: a brass frame inside the strip, and no corners |
 | **Group** | A name on the iron over the list. At the line's right stands how the list is sorted, with the key that changes it | **At rest.** **Under the pointer:** bone. **Chosen**, and where the keys stand: brass, underlined, no corners. **More that way:** a brass chevron at that end of the line |
 | **Track** | A line 3 px wide beside a list, with a brass thumb | **Shown**, the thumb as long as the share of the list in view. **Gone**, when the list fits |
-| **Foot** | A line at the lower right: what accept, the second deed and back do here, each after its key | **Keys** and **pad:** it names the keys of the device he used last |
+| **Foot** | A line at the lower right: what accept, the second deed and back do here, each after its key. The title has its version at the left | **Keys** and **pad:** it names the keys of the device he used last |
 
 ### On paper
 
@@ -109,7 +124,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 
 | Part | What it is | Its states |
 | --- | --- | --- |
-| **Glass** | The pane the chosen thing is read on, 460 × 578 px on the body's page, 612 × 578 px on the notebook's, in a brass frame with a fringe of the same arches at its head | **Lit.** What it holds changes, and it does not |
+| **Glass** | The pane the chosen thing is read on, 460 × 578 px on the body's page, 612 × 578 px on the notebook's, 760 × 578 px on the menus', in a brass frame with a fringe of the same arches at its head. The menus' has a rose window etched in it, too faint to read through a word | **Lit.** What it holds changes, and it does not |
 | **Print** | The thing itself in the glass's greens, 420 × 160 px between four corners, over a scale | **Sound:** green. **Worn** or **cut:** the place in amber. **Coming:** a line of light crosses it once |
 | **Title** | The thing's name, and under it whose or when, where and how | **On one line**, or **on two** when it must |
 | **Gauge** | A row: a name, a bar of ticks, a word on it, a number | **Well:** green. **Failing:** the bar, the word and the number amber |
@@ -119,13 +134,31 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **Causes** | A window's tracery that stands on what happened and rises to what brought it about, so time runs down the glass. A cause is a pane of two or three words, which every entry keeps beside its own, with its day on a brass tab; a line of light runs from it to what it caused, and a brass joint marks where they meet | A cause **he has an entry for:** a pane that opens it, with a control's states. **Told already** elsewhere in the window: a dim pane, which opens too. **Only heard:** words in italics, no pane. **More behind it:** a brass chevron over the pane |
 | **Other account** | An amber frame at the glass's head: who says otherwise, and what they say | **At rest.** **Under the pointer:** its frame brighter. **Where the keys stand:** the corners, on green. **Pressed:** it opens that entry |
 
+### The menus
+
+| Part | What it is | Its states |
+| --- | --- | --- |
+| **Column** | The left of the title, of pause and of game over: black iron under the fringe of arches, an iron shaft down its right edge, the foot's line along its bottom. It is 624 px wide on the title and 504 px over the world, where he, the hour and the marks stay in sight beside it and the skills' row begins at its edge | **Over the stopped world:** the world and the HUD a third darker. **Over his death:** no HUD, and the world as the template leaves it, in blocks of 48 px under a near-black crimson |
+| **Name** | The screen's name in relief, over a brass line with a diamond in its middle. It is text, so a new name is one edit | **The game's:** 172 px, brass. **Paused:** 129 px, brass. **You died:** 129 px, red, and its line with it |
+| **Menu slip** | 424 × 60 px, eyeleted at the left, torn at the right: what it does, and on Continue the save it opens and how old that is | **Under the pointer** and **pressed** as a slip. **Where the keys stand:** glass, inside the corners. **Cannot:** dark paper, its word dim, and why in red at its right: no save yet, or saving is off |
+| **Difficulty** | A tile 144 px wide in a deed's colours: its name, three pips, his health in it | **At rest**, **under the pointer**, **pressed** and **where the keys stand**, as a deed |
+| **Setting** | A row: its name, its control, and a slider's number at the right. The controls stand on one vertical line with the deeds under them, so down is always the next row | **Can.** **Cannot:** its name, its control and its number dim; the row that rules it out stands beside it |
+| **Choice** | A button of 246 px that turns to the next value at each press. In the key bindings, the key or the button an action is bound to | The five every control has. **Waiting for a press:** dark brass, with the seconds it will still wait |
+| **Slider** | A line of 246 px, brass as far as it is set, with a square thumb | **At rest.** **Under the pointer:** a brighter brass. **Where the keys stand:** the corners. **Cannot:** the brass gone to dark green |
+| **Switch** | A square of 16u, black in a green line | **On:** a brass mark in it. **Off:** empty. **Under the pointer** and **where the keys stand** as a deed. **Cannot:** its line and its mark dark green |
+| **Save** | A row: its slot, where he was, how long ago, how long he had played; and a small Delete beside it while there is a file | The five every control has. **An older version's:** says so in amber where the place was, and asks before it loads. **Empty:** dim, to be saved in and not loaded. **Damaged**, or **a newer version's:** says so in red, and only its Delete works |
+| **Question** | A pane of the glass 455 px wide with the frame and the fringe, in the middle of the screen, over a dark that hides most of it: the words, centred, and two deeds one under the other, the safe one last | **Asking:** the keys stand on the safe answer, and back gives it. **With a time to answer in:** a line in brass counts it down, and at its end the safe answer is given |
+| **Notice** | The hour's tile, 36 px high, in the middle of the foot's line: one line of words | **Shown**, for 2.5 seconds, a newer one under it. **Gone** |
+| **Tooltip** | The same tile beside the thing it explains, at most 320u wide | **Shown**, once the pointer or the keys have stood there for half a second. **Gone** |
+| **Pointer** | 30 × 36 px, the same over everything: a lancet's blade over a diamond, one leaf in bone and one in brass. The tip, at (2, 2), is the spot | **Shown** while the mouse drives. **Gone** while the keys or a pad do |
+
 ### Him
 
 | Part | What it is | Its states |
 | --- | --- | --- |
 | **Him** | The Sexton in his own colours, 200 × 416 px, from the `sexton` family's own model, wearing what he wears, lit green from the plinth and amber from the candles | **Breathing**, in four frames |
 | **Caption** | Three centred lines under his plinth, their numbers bright | One: **shown** |
-| **Candles** | Tallow at the plinth's foot, and the light it throws on the iron | **Burning**, in six frames |
+| **Candles** | Tallow at the plinth's foot, beside the menus' glass and under a column's slips, and the light it throws on the iron | **Burning**, in six frames |
 
 ### The signs
 
@@ -135,12 +168,12 @@ One thing has one sign everywhere, cut in relief: three tones of its colour, lit
 
 | Face | Where | Size, and its line |
 | --- | --- | --- |
-| Jacquard 24 | a title | 43 px on 40 px |
+| Jacquard 24 | a title; a menu's name | 43 px on 40 px; 172 px the game's, 129 px Paused and You died |
 | Jacquard 12 | the time | 42 px |
-| Grenze Gotisch 500 | names | 20u a slip's; 17u a page's on the rail and a deed's; 16u a group's and a sign's; 14u a band's |
-| Grenze 500 | words | 15u on 17u; 16.5u a prompt; 16u news; 14.5u on 14.2u a cause; 14u a slip's small line and the day beside a page's time; 13.5u the caption and the day in the world |
-| Grenze 600 | what happened, a prompt's deed, numbers, keys | 16u what an entry says; 15u its hour and every number; 13.5u a skill's count; 11.5u a skill's key; 11u a cause's day |
-| Grenze 400 italic | how he knows it, whose it was, why | 14u an entry's; 14.5u a slip's; 15u on the glass |
+| Grenze Gotisch 500 | names | 22u a menu slip's; 20u a slip's and a difficulty's; 17u a page's and a tab's on the rail, and a deed's; 16u a group's, a sign's and a save's; 15u a row's Delete or Reset; 14u a band's |
+| Grenze 500 | words | 15u on 17u; 16.5u a prompt; 16u news; 14.5u on 14.2u a cause; 14u a slip's small line and the day beside a page's time; 13.5u the caption and the day in the world; 16.5u on 18.5u a question; 15u a notice; 14.5u on 16.5u a tooltip, and a question's count; 14u how long ago a save was and how long he had played |
+| Grenze 600 | what happened, a prompt's deed, numbers, keys | 16u what an entry says; 15u its hour, every number and a choice; 14.5u a bound key; 13.5u a skill's count; 11.5u a skill's key; 11u a cause's day |
+| Grenze 400 italic | how he knows it, whose it was, where he was, why | 14u an entry's and a menu slip's; 14.5u a slip's and a save's; 15u on the glass |
 
 - Both Jacquards are pixel faces, even only at whole steps: 43 px and its multiples for Jacquard 24, 21 px and its multiples for Jacquard 12.
 - Grenze's figures are old-style and not all one width, so a column of numbers stands on its right edge.
@@ -155,11 +188,12 @@ Words:
 | On | Colours |
 | --- | --- |
 | Paper | every word `#120c06`; an hour, and what is hurt or failing, in red ink, `#4d0d07`; a page not yet his `#4f432c` |
-| Dark paper | what happened `#cdbd9d`, how he knows it `#9a8a6e`, its hour `#b29a5a`, two accounts `#d9963a` |
+| Dark paper | what happened `#cdbd9d`, how he knows it `#9a8a6e`, its hour `#b29a5a`, two accounts `#d9963a`; a menu slip he cannot press `#927f63`, and why not `#ff9a78` |
 | Paper turned to glass | what it says `#dcf2d2`, its small words `#9ccb95`, what is wrong `#ffb84a` |
-| The glass | a title, a number, a deed `#dcf2d2`; words `#9ccb95`; why, whose and a price `#639b69`; what he cannot do `#4d7a55`, and why not `#ff9a78`; what is wrong `#ffb84a` |
-| The iron | a group's name and the sort `#8b7d64`, under the pointer `#efe6cf`; a key, and the chosen group, `#d9c070`; the foot's words and the caption's `#a39782`; the day `#938769` |
+| The glass | a title, a number, a deed `#dcf2d2`; words `#9ccb95`; why, whose and a price `#639b69`; what he cannot do `#4d7a55`, and why not `#ff9a78`; what is wrong `#ffb84a`; an empty slot he can save in `#639b69`; a key waited for and a question's count `#d9c070` |
+| The iron | a group's name and the sort `#8b7d64`, under the pointer `#efe6cf`; a key, and the chosen group, `#d9c070`; the foot's words, the caption's and a menu page's name `#a39782`; the version `#8b7d64`; the day `#938769` |
 | The world | what matters `#dcf2d2`, other words `#9ccb95`, a key `#d9c070`, why not `#ff9a78`, all outlined in `#050705`; a skill he has not enough for `#4d7a55`, a prompt he cannot use `#5d8a65`; the eye that saw an offence `#ff7a50` |
+| A name in relief | brass: its face `#b89848`, its lit edge `#e6cf86`, its depth `#8f7230` `#665021` `#3d3116`, its shade `#040403`. Red: `#c44a30`, `#f29a72`, `#832b18` `#591b10` `#36110a`, the same shade, over a line of `#8a3420` with a diamond of `#d9603c` |
 
 A word keeps a contrast of 4.5 to 1 with what lies under it, read over the paper's own texels. Red ink and what he cannot do may fall to 3.7, since each is said a second way: in bold, or by its reason.
 
@@ -167,7 +201,12 @@ Grounds and lines:
 
 | What | Colours |
 | --- | --- |
-| A deed | `#101f16` in a line of `#386043`; under the pointer `#1d3b29` in `#9ccb95`; pressed `#0a130d`; cannot `#0b130e` in `#22382a` |
+| A deed, a choice, a save, a difficulty | `#101f16` in a line of `#386043`; under the pointer `#1d3b29` in `#9ccb95`; pressed `#0a130d`; cannot `#0b130e` in `#22382a` |
+| A choice that waits | `#1f1a0e` in brass |
+| A slider, a switch | the line `#22382a`, what is set `#b89848`, under the pointer `#d9c070`, cannot `#2c4a36`, the thumb's edge `#1f1a0e`; a switch `#050805` in `#386043`, its mark `#b89848`; a difficulty's pips the same brass in `#665021` |
+| A track | `#14181c` on the iron, `#1a2a20` on the glass, its thumb brass |
+| The dark over a screen | under a question `#040504` at 72 %, beside pause at 35 % |
+| The pointer | bone `#f0e2bd`; brass `#b89848`, `#8f7230` and `#d9c070`; its edge `#040403` |
 | A cause | `#1b3726` down to `#13271b` in `#5c9463`; under the pointer `#28513a` in `#dcf2d2`; pressed `#0a130d`; told already `#0c1610` in `#386043`; its day in `#1a1206` on brass, `#b89848` |
 | The other account | `#140b04` in `#a8641a`, under the pointer in `#ffb84a` |
 | Where the keys stand | under a deed, a cause and the other account, `#1d3b29` |
@@ -195,7 +234,7 @@ The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it kee
 | Black iron | `#050607` `#07090a` `#0a0c0e` `#0d1012` `#12161a` `#191e23` `#232a31` |
 | The same by tallow | `#070504` `#0c0805` `#130d07` `#1e1409` `#2e1e0d` `#432b12` `#5c3a16` |
 | The same by the glass | `#050705` `#070b08` `#0a110c` `#0e1811` `#142219` `#1d3123` `#28432f` |
-| The glass | `#060a07` `#080e0a` `#0b130d` `#0e1912` `#122118` `#182c1f` `#213b29` |
+| The glass | `#060a07` `#080e0a` `#0b130d` `#0e1912` `#122118` `#182c1f` `#213b29`; the menus' etched rose `#16271c` |
 | The recess behind him | `#040604` `#060906` `#08100b` `#0b1610` `#101f16` `#172c1f` `#203c2a` `#2c5139` |
 | Its rose window | `#0a130d` `#0e1a12` `#12231a` `#182e21` `#203d2c` `#2b5039` `#386648` |
 | Paper | `#3c3324` `#574c38` `#6b5f48` `#7a6d54` `#887a5f` `#94866a` `#a09275` |
@@ -219,13 +258,22 @@ The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it kee
 - **The glass.** 20 px at each side, 26 px over what the body's holds and 34 px over the notebook's; the deeds 18 px off its foot and 7 px apart; a title that stands under its causes 16 px off it.
 - **A card's rows** share one grid, so names, bars and numbers line up down the glass: 45u for the name, 84 px for the bar, what is left for why, 41u for the number, 8 px between them. A row is 16u high, a band 14.5u, a deed 20u.
 - **The causes.** Panes at least 16 px apart, 30 px wider than their words and never under 104; rows 28 to 74 px apart, as the glass has room. The farthest causes wait behind a chevron when the rows would not fit.
+- **The title.** Its slips at 76, the first at 262 and each 74 px under the last; the name centred over them, its line at 226, from 60 to 516. The difficulties stand 12 px apart across that line's width, with the deed under them. His frame at (812, 154), his plinth centred at 930, the version 20 px from the left.
+- **Pause and game over.** The slips at 31, the first at 188 and each 74 px under the last; the name centred over them, its line at 156, from 15 to 471; the candles stand on the foot's line, whose words end at 455.
+- **The menus' page.** The glass at (260, 86), 28 px at each side and 32 px over what it holds. A setting's row is 20u high, 6 px over the next; the controls are centred on 771, the numbers end at 992. The deeds stand 18 px off the glass's foot, 7 px apart, centred on 771 too.
+- **The key bindings.** Rows of 18u, 9 px apart, in columns of 126, 132, 132, 182 and 74 px, 12 px apart, over 438 px of the glass. The heads stand over the list and the two deeds, side by side, under it, so both are always in reach.
+- **The saves.** Rows as the key bindings': a save 590 px wide, 12 px, and its Delete 84 px; in it 65u for the slot and 73u for how long he had played. The list takes 475 px of the glass, its bands scroll with it, and the deed under it is centred on 640, so that up from it is the last save.
+- **A question.** 34 px at each side, 46 px over its words, 32 px under its deeds, which are 7 px apart.
+- **A notice.** Its foot 1 px off the window's, so it lies on the foot's line and over nothing that can be pressed.
 
 ## How it moves
 
 | When | What moves | For |
 | --- | --- | --- |
-| A page opens | Its paper slides in from 14 px to the left, each slip 22 ms after the last; the cords and the caption fade in; the print fades in and a line of light crosses it; the causes light from the sill upward, 75 ms a row | 0.2 s; 0.3 s; 0.62 s; about 0.5 s |
+| A page or a menu opens | Its paper slides in from 14 px to the left, each slip 22 ms after the last; what a menu's glass holds fades in; the cords and the caption fade in; the print fades in and a line of light crosses it; the causes light from the sill upward, 75 ms a row | 0.2 s; 0.22 s; 0.3 s; 0.62 s; about 0.5 s |
 | Something is picked | It turns from paper to glass; what the glass holds fades in, its print and its causes as above; no paper slides | 0.14 s; 0.22 s |
+| A question opens, and goes | It rises 6u into its place as it fades in, and goes as it came, which is the template's own move | 0.1 s; 0.08 s |
+| He dies | The world breaks into blocks and darkens while the name comes through; then the slips do | 1.6 s; 0.3 s |
 | The pointer comes to paper | It shifts to the right, as the states say | 0.1 s |
 | A skill is used | Its light falls; its frame flashes | 0.16 s; 0.34 s |
 | A use is refused | The window shakes by 3 px; its frame stays red | 0.22 s; 0.9 s |
@@ -242,10 +290,12 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 ## How he works them
 
 - **A page opens** with the keys on what is chosen, not on the rail.
+- **A menu opens** with the keys on its first slip that can be pressed, New Game on Normal, the settings on the open tab, the key bindings and the saves on their first row. A question opens on the safe answer.
 - **The mouse:** a click picks, and the wheel or a drag of its thumb moves a list. The corners are never drawn while it drives.
-- **The keys and the pad:** each press moves to what is nearest that way. To stand on a slip, an entry or a group is to pick it; a deed, a cause and the other account wait for accept.
+- **The keys and the pad:** each press moves to what is nearest that way. To stand on a slip, an entry or a group is to pick it; a deed, a cause, the other account and everything in the menus wait for accept. Left and right move the slider they stand on.
 - **Into the glass and out:** right goes from the list to the glass, to its first deed or its nearest cause. Up and down then stay in the glass, and left comes back to what is chosen. Accept on what is already chosen goes into the glass too.
-- **Back** goes one step at a time: from a followed cause to the entry it was followed from, from the glass to the list, and then it closes the page.
+- **Binding a key:** accept, then the key or the button within five seconds, whatever it is; back is taken like any other. One that another action has is swapped, after a question.
+- **Back** goes one step at a time: from a followed cause to the entry it was followed from, from the glass to the list, and then it closes the page. On a question it is the safe answer, on pause it goes on with the game, and on game over it does nothing.
 - **Every deed is in reach of both**, and each prompt names the key of the device he used last.
 - **The keys** are the mockup's until Step 8c settles the pages' and Step 10 the fight's: Enter and Esc, or A and B, accept and go back; Q and E, or LB and RB, turn the page; B or View opens Body, N or Y the notebook; T or Y sorts; X is the second deed; in a fight Q, the right button, R and F, or RB, RT, LB and LT.
 
@@ -253,7 +303,7 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 
 1. It never shows what he has not seen, felt or been told: no name he does not know, no site he has not heard of, no thought of another's but what they show him.
 2. It never says that something is wrong without saying what, and by when where he can know it.
-3. It never refuses without the reason, in the place of the price.
+3. It never refuses without the reason, in the place of the price; for a setting, the row beside it that rules it out.
 4. In the world it never shows what is well. At rest there are the signs, the hour and the marks, and the foot is empty.
 5. It never covers the fight: the HUD at its worst takes under 5 % of the window, all of it at the edges.
 6. A number on a skill is never anything but the uses left. His corruption is never a number: it has its stages.
@@ -266,6 +316,7 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 13. Nothing on it moves without a cause but him and the flames.
 14. It never needs the mouse for what the pad cannot do, or the pad for what the keys cannot.
 15. The direction's own "Never" line holds here as it does in the world, its list of marks with it.
+16. It never leaves an element in the engine's look or the template's: one that has no part yet is a line of [the last section](#not-seen-yet).
 
 ## Not seen yet
 
@@ -273,6 +324,7 @@ What the mockup did not show, each with the default its step starts from. A step
 
 | What | Default | Step |
 | --- | --- | --- |
+| Pause, game over, the saves, a question, a notice, a tooltip and the pointer, drawn once the owner wanted everything in the look | As the mockup's fifth round has them | 8c |
 | The UI scale the game opens at, 75 % today | 100 %, as accepted | 8c |
 | Other windows | A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges | 8c |
 | The player's UI and text scales, which the game's tests hold at up to 200 % | They move the words and leave the art. Under 100 % the words are smaller in the same frames, as the mockup's UI 75 % shows; over it a slip, an entry and a deed grow by their lines, lists and the glass scroll, and a name in a gothic face shrinks to its line | 8c |
@@ -281,7 +333,8 @@ What the mockup did not show, each with the default its step starts from. A step
 | The signs. Most of the mockup's are stand-ins by Lorc and Delapouite from game-icons.net, under CC BY 3.0, and none ships | The game's own, traced from its own models where it has one, as the mockup's fist and shin are | 8d |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |
 | A skill's slot that is empty, cooling or locked | Empty: a dark window with no sign. Cooling: its sign dim, lit again from the foot up. Locked: its frame amber, and a mark says which part and why | 10 |
+| The numbers over whoever is struck, which the settings can switch and the game does not draw | The number alone, outlined as every word in the world is: Grenze 600 at 15u, bright over a foe and red over him; it rises 10 px as it fades | 10 |
 | Talk, the map and a bark | As the list lays them out | 15, 17, 19 |
-| Every other screen of the list but the body and the notebook | As the list lays them out, from these parts | its own |
+| Every other page of the list, but for the body, the notebook and the menus | As the list lays them out, from these parts | its own |
 
-What a screen file cannot hold today, and Rust draws on the UI tree: a list that scrolls, until Step 8c gives a screen file its `scroll` node; the tracery and the cords, which are meshes; a window's light, cut off at its fuel's height; the corners where the keys stand, and where a press goes next when it is not to the nearest; every move; and what hangs over a thing or a person in the world.
+What a screen file cannot hold today, and Rust draws on the UI tree: a list that scrolls, until Step 8c gives a screen file its `scroll` node; a picture in place of a panel's fill, which a question, a notice and a tooltip need, until that step gives a theme one; the rows of the key bindings and of the saves, which the template builds; the tracery and the cords, which are meshes; a window's light, cut off at its fuel's height; the corners where the keys stand, and where a press goes next when it is not to the nearest; every move, while the template's own slide, which carries a menu's iron with it, has to go; and what hangs over a thing or a person in the world.
