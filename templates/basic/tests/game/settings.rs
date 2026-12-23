@@ -3,7 +3,7 @@
 
 use std::num::NonZeroU32;
 
-use tungsten::core::post::{BloomParams, PostPass, PostStack, VignetteParams};
+use tungsten::core::post::{BloomParams, ColorAdjustParams, PostPass, PostStack, VignetteParams};
 use tungsten::core::ui::{UiKey, UiTree, WidgetId, WidgetKind, widgets};
 use tungsten::core::{
     AudioBus, AudioCommand, CameraController, DisplayMode, DisplayState, FrameRateCap, InputState,
@@ -17,7 +17,7 @@ use tungsten::{WindowSize, shipped_volume};
 use tungsten_template_basic::game;
 use tungsten_template_basic::sample::CAMERA_SHAKE;
 use tungsten_template_basic::save::SaveGame;
-use tungsten_template_basic::shell::options::GameOptions;
+use tungsten_template_basic::shell::options::{BRIGHTNESS, GameOptions};
 use tungsten_template_basic::shell::settings::{self, SETTINGS};
 use tungsten_template_basic::shell::{AUTOSAVES, Difficulty};
 
@@ -52,13 +52,14 @@ fn nudge(harness: &mut UiHarness, name: &str, action: &str) {
 
 /// The settings rows' keys by caption: a row's caption label takes its
 /// control's name, so the tests read the control by its key.
-const KEYS: [(&str, &str); 20] = [
+const KEYS: [(&str, &str); 21] = [
     ("Window mode", "window_mode"),
     ("Window size", "window_size"),
     ("VSync", "vsync"),
     ("Frame rate limit", "frame_rate_limit"),
     ("Uncapped", "uncapped"),
     ("Bloom", "bloom"),
+    ("Brightness", "brightness"),
     ("Apply", "apply"),
     ("Master", "master"),
     ("Music", "music"),
@@ -550,6 +551,9 @@ fn an_off_grid_cap_keeps_its_value_until_moved() {
 fn every_slider_shows_its_value_as_it_moves() {
     let mut harness = harness();
     from_title(&mut harness);
+    assert_eq!(readout(&harness, "Brightness"), "100%");
+    nudge(&mut harness, "Brightness", "ui_left");
+    assert_eq!(readout(&harness, "Brightness"), "95%");
     press(&mut harness, "Audio");
     for name in ["Master", "Music", "Effects"] {
         assert_eq!(readout(&harness, name), "80%", "{name}");
@@ -1031,6 +1035,13 @@ fn shell_values_clamp_and_ignore_non_finite_input() {
     assert_eq!(options.screen_shake(), 0.0);
     options.set_screen_shake(f32::NAN);
     assert_eq!(options.screen_shake(), 0.0, "ignored");
+    let [least, most] = BRIGHTNESS;
+    options.set_brightness(9.0);
+    assert_eq!(options.brightness(), most);
+    options.set_brightness(0.0);
+    assert_eq!(options.brightness(), least);
+    options.set_brightness(f32::NAN);
+    assert_eq!(options.brightness(), least, "ignored");
 }
 
 /// A game's stack: a bloom, then a vignette.
@@ -1100,6 +1111,47 @@ fn the_bloom_option_writes_the_engine_switch() {
         Some(false),
         "kept across a restart"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn brightness_adds_a_pass_only_off_its_default() {
+    let dir = user_folder("brightness");
+    let mut harness = harness_with(UserFolder::At(dir.clone()));
+    let game = game_stack();
+    let stack = PostStack(game.clone());
+    harness.world_mut().insert_resource(stack.clone());
+    from_title(&mut harness);
+    assert_eq!(readout(&harness, "Brightness"), "100%");
+    assert_eq!(drawn_post(&harness), game, "the default adds no pass");
+    nudge(&mut harness, "Brightness", "ui_right");
+    harness.step(1);
+    assert_eq!(readout(&harness, "Brightness"), "105%");
+    let bright = drawn_post(&harness);
+    let adjust = ColorAdjustParams {
+        gamma: 1.05,
+        ..ColorAdjustParams::default()
+    };
+    let after = [game.clone(), vec![PostPass::ColorAdjust(adjust)]].concat();
+    assert_eq!(bright, after, "after the game's own");
+    press(&mut harness, "Gameplay");
+    press(&mut harness, "Reset tab");
+    harness.step(1);
+    assert_eq!(drawn_post(&harness), bright, "Gameplay's Reset keeps it");
+    press(&mut harness, "Back");
+    let mut restarted = harness_with(UserFolder::At(dir.clone()));
+    restarted.world_mut().insert_resource(stack);
+    restarted.step(1);
+    assert_eq!(drawn_post(&restarted), bright, "kept across a restart");
+    from_title(&mut restarted);
+    press(&mut restarted, "Reset tab");
+    restarted.step(1);
+    assert_eq!(drawn_post(&restarted), game, "Display's Reset sets it back");
+    // A file edited by hand past the range: its end.
+    let file = dir.join("settings").join("settings.json");
+    std::fs::write(&file, r#"{ "game": { "brightness": 9 } }"#).unwrap();
+    let edited = harness_with(UserFolder::At(dir.clone()));
+    assert_eq!(options(&edited).brightness(), BRIGHTNESS[1], "clamped");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

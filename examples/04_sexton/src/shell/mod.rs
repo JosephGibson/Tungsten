@@ -26,7 +26,7 @@ pub mod theme;
 pub mod title;
 
 use serde::{Deserialize, Serialize};
-use tungsten::core::post::PostTail;
+use tungsten::core::post::{PostPass, PostTail};
 use tungsten::core::save::SaveError;
 use tungsten::core::ui::{
     UiBindings, UiEvent, UiKey, UiRouter, UiTree, WidgetId, screen_build, widgets,
@@ -195,6 +195,9 @@ pub(crate) struct Shell {
     /// Real seconds since game over came on, while it is on the stack: the
     /// clock of its post passes.
     died: Option<f32>,
+    /// The passes the shell has in the tail, as `shell_frame` last wrote
+    /// them: its own share, any other pass there being the game's.
+    tail: Vec<PostPass>,
 }
 
 /// The shell as a plugin: `tungsten::screens`, the title first, the run's
@@ -718,7 +721,7 @@ fn save_due(world: &mut World) {
     }
 }
 
-/// `shell_frame`: game over's passes, the run's playtime, the exit's save
+/// `shell_frame`: the shell's post passes, the run's playtime, the exit's save
 /// of the Settings screen's changes while it is open, after a confirm's
 /// safe answer, the pause key while no cutscene runs, focus loss and the
 /// end of game over's entrance.
@@ -728,10 +731,22 @@ fn frame(world: &mut World) {
         *secs += real;
         *secs
     });
-    // Game over's passes, which draw after the game's stack while it shows.
-    if let (Some(secs), Some(tail)) = (died, world.get_resource_mut::<PostTail>()) {
-        tail.0.clear();
-        tail.0.extend(game_over::passes(secs));
+    // The shell's passes, which draw after the game's stack and any pass the
+    // game has in the tail: game over's while it shows, then the brightness
+    // while it is off its default.
+    let brightness = world.resource::<options::GameOptions>().pass();
+    let died = died.into_iter().flat_map(game_over::passes);
+    let passes: Vec<PostPass> = died.chain(brightness).collect();
+    let before = std::mem::replace(&mut world.resource_mut::<Shell>().tail, passes.clone());
+    if let Some(tail) = world.get_resource_mut::<PostTail>() {
+        // Each of its own once, the last such: an equal pass of the game's
+        // stays.
+        for pass in &before {
+            if let Some(at) = tail.0.iter().rposition(|held| held == pass) {
+                tail.0.remove(at);
+            }
+        }
+        tail.0.extend(passes);
     }
     let delta = f64::from(world.resource::<Time>().delta());
     if let Some(run) = world.get_resource_mut::<RunState>() {

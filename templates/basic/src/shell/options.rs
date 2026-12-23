@@ -1,20 +1,21 @@
-//! The player's gameplay options: the game section of the engine's
-//! `Settings` (`settings.json`'s `game`), read once into a `World` resource,
-//! the live copy, and written back by [`save`]. Bloom and the mute while the
-//! window has no focus are the engine's own switches (`Settings::bloom`,
-//! `Settings::mute_unfocused`). The options file of a shell before the game
-//! section, `<user folder>/options/options.json`, is read once, into both,
-//! while `Settings` holds no game section.
+//! The player's gameplay options and the picture's brightness: the game
+//! section of the engine's `Settings` (`settings.json`'s `game`), read once
+//! into a `World` resource, the live copy, and written back by [`save`].
+//! Bloom and the mute while the window has no focus are the engine's own
+//! switches (`Settings::bloom`, `Settings::mute_unfocused`). The options file
+//! of a shell before the game section, `<user folder>/options/options.json`,
+//! is read once, into both, while `Settings` holds no game section.
 
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
+use tungsten::core::post::{ColorAdjustParams, PostPass};
 use tungsten::core::settings::SettingsError;
 use tungsten::core::{CameraController, SaveData, SaveSlots, Settings, World};
 
 /// The older shell's options slot and its folder under the user folder.
 const OLD: &str = "options";
 
-/// The gameplay options: a `World` resource.
+/// The gameplay options and the brightness: a `World` resource.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameOptions {
@@ -26,7 +27,11 @@ pub struct GameOptions {
     /// the exit, and when the game asks.
     pub autosave: bool,
     screen_shake: f32,
+    brightness: f32,
 }
+
+/// The least and the most of the brightness, the picture's gamma.
+pub const BRIGHTNESS: [f32; 2] = [0.5, 1.5];
 
 impl Default for GameOptions {
     fn default() -> Self {
@@ -35,6 +40,7 @@ impl Default for GameOptions {
             damage_numbers: true,
             autosave: true,
             screen_shake: 1.0,
+            brightness: 1.0,
         }
     }
 }
@@ -52,6 +58,31 @@ impl GameOptions {
         if shake.is_finite() {
             self.screen_shake = shake.clamp(0.0, 1.0);
         }
+    }
+
+    /// The picture's gamma, 1 as the game draws it.
+    #[must_use]
+    pub fn brightness(&self) -> f32 {
+        self.brightness
+    }
+
+    /// Sets the brightness, clamped to [`BRIGHTNESS`]; a value that is not
+    /// finite is ignored.
+    pub fn set_brightness(&mut self, brightness: f32) {
+        if brightness.is_finite() {
+            self.brightness = brightness.clamp(BRIGHTNESS[0], BRIGHTNESS[1]);
+        }
+    }
+
+    /// The pass the brightness draws, after the game's stack; none at 1.
+    #[must_use]
+    pub fn pass(&self) -> Option<PostPass> {
+        let gamma = self.brightness;
+        let adjust = ColorAdjustParams {
+            gamma,
+            ..ColorAdjustParams::default()
+        };
+        (gamma != 1.0).then_some(PostPass::ColorAdjust(adjust))
     }
 }
 
@@ -115,10 +146,11 @@ fn adopt_old(world: &mut World) {
 pub(crate) fn load(world: &mut World) {
     adopt_old(world);
     let mut options: GameOptions = world.resource::<Settings>().game();
-    // Serde writes the fields as they are; the setter checks them.
-    let shake = options.screen_shake;
-    options.screen_shake = 1.0;
+    // Serde writes the fields as they are; the setters check them.
+    let (shake, brightness) = (options.screen_shake, options.brightness);
+    (options.screen_shake, options.brightness) = (1.0, 1.0);
     options.set_screen_shake(shake);
+    options.set_brightness(brightness);
     world.insert_resource(options);
 }
 

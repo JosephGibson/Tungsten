@@ -260,6 +260,10 @@ pub(super) fn bind(bindings: &mut UiBindings) {
         .value("bloom", |w| {
             on(w.resource::<Settings>().bloom() != Some(false))
         })
+        .value("brightness", |w| number(options(w).brightness() * 100.0))
+        .text("brightness_text", |w| {
+            format!("{:.0}%", options(w).brightness() * 100.0)
+        })
         .enabled("pending", |w| view(w).pending != (None, None))
         .value("master", |w| number(volume(w, None)))
         .value("music", |w| number(volume(w, Some(AudioBus::Music))))
@@ -417,12 +421,13 @@ impl SettingsState {
             "ui_scale" | "text_scale" => set_scale(world, key == "text_scale", number),
             "bloom" => change(world, |settings| settings.set_bloom(Some(on))),
             "mute_unfocused" => change(world, |settings| settings.set_mute_unfocused(Some(on))),
-            "damage_numbers" | "pause_unfocused" | "autosave" | "screen_shake" => {
+            "damage_numbers" | "pause_unfocused" | "autosave" | "screen_shake" | "brightness" => {
                 let options = world.resource_mut::<GameOptions>();
                 match key {
                     "damage_numbers" => options.damage_numbers = on,
                     "pause_unfocused" => options.pause_unfocused = on,
                     "autosave" => options.autosave = on,
+                    "brightness" => options.set_brightness(number / 100.0),
                     _ => options.set_screen_shake(number / 100.0),
                 }
                 options::apply(world);
@@ -435,11 +440,14 @@ impl SettingsState {
     /// display's picks.
     fn reset(&self, world: &mut World) {
         let tab = view(world).tab;
+        let brightness = options(world).brightness();
         if tab == 0 {
             view_mut(world).pending = (None, None);
+            world.resource_mut::<GameOptions>().set_brightness(1.0);
         }
-        // Each tab's own values only: Display's with Bloom, Audio's with the
-        // mute, and Gameplay's options.
+        // Each tab's own values only: Display's with Bloom and the
+        // brightness, Audio's with the mute, and Gameplay's options, which
+        // keep the brightness beside them.
         change(world, |settings| match tab {
             0 => {
                 settings.set_display_mode(None);
@@ -464,7 +472,9 @@ impl SettingsState {
         match tab {
             3 => keybindings::reset(world, None),
             GAMEPLAY_TAB => {
-                *world.resource_mut::<GameOptions>() = GameOptions::default();
+                let options = world.resource_mut::<GameOptions>();
+                *options = GameOptions::default();
+                options.set_brightness(brightness);
                 options::apply(world);
             }
             _ => {}

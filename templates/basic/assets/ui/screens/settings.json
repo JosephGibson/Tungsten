@@ -73,6 +73,9 @@
                 "caption": "Frame rate limit",
                 "key": "frame_rate_limit",
                 "kind": "slider_row",
+                "layout": {
+                  "width": 144
+                },
                 "range": {
                   "max": 480,
                   "min": 60,
@@ -95,6 +98,23 @@
                 "caption": "Bloom",
                 "key": "bloom",
                 "kind": "toggle_row"
+              },
+              {
+                "bind": {
+                  "value": "brightness"
+                },
+                "caption": "Brightness",
+                "key": "brightness",
+                "kind": "slider_row",
+                "layout": {
+                  "width": 144
+                },
+                "range": {
+                  "max": 150,
+                  "min": 50,
+                  "step": 5
+                },
+                "readout": "brightness_text"
               },
               {
                 "bind": {

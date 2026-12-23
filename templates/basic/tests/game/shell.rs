@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use tungsten::core::post::{PostPass, PostStack, VignetteParams};
+use tungsten::core::post::{ColorAdjustParams, PostPass, PostStack, PostTail, VignetteParams};
 use tungsten::core::text::{TextAlign, TextNodeStore};
 use tungsten::core::ui::{ThemeFile, UiTree, Visibility, WidgetId, contrast_ratio, widgets};
 use tungsten::core::{
@@ -589,6 +589,47 @@ fn game_over_pixelates_and_dims_and_removes_exactly_its_passes() {
         .any(|pass| matches!(pass, PostPass::Pixelate(_) | PostPass::Fade(_)));
     assert!(!left, "none of its passes after Retry: {after:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_shell_keeps_to_its_share_of_the_tail() {
+    let mut harness = harness();
+    start(&mut harness);
+    let tail = |harness: &UiHarness| harness.world().resource::<PostTail>().0.clone();
+    // Two passes of a screen of the game's own, one as the brightness's.
+    let own = PostPass::Vignette(VignetteParams::default());
+    let same = PostPass::ColorAdjust(ColorAdjustParams {
+        gamma: 1.5,
+        ..ColorAdjustParams::default()
+    });
+    let game = harness.world_mut().resource_mut::<PostTail>();
+    game.0.extend([own, same]);
+    harness.step(1);
+    assert_eq!(tail(&harness), [own, same], "the default adds none");
+    let options = harness.world_mut().resource_mut::<GameOptions>();
+    options.set_brightness(1.5);
+    let bright = options.pass().expect("off its default");
+    harness.step(3);
+    assert_eq!(tail(&harness), [own, same, bright], "after three frames");
+    kill(&mut harness);
+    let dead = tail(&harness);
+    let [
+        first,
+        second,
+        PostPass::Pixelate(_),
+        PostPass::Fade(_),
+        last,
+    ] = dead[..]
+    else {
+        panic!("{dead:?}");
+    };
+    assert_eq!([first, second, last], [own, same, bright], "over the dead");
+    press(&mut harness, "Retry");
+    assert_eq!(tail(&harness), [own, same, bright]);
+    let options = harness.world_mut().resource_mut::<GameOptions>();
+    options.set_brightness(1.0);
+    harness.step(1);
+    assert_eq!(tail(&harness), [own, same]);
 }
 
 #[test]

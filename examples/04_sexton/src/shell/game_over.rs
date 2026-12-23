@@ -9,7 +9,7 @@
 //! Retry loads the run's last good save at the run's difficulty, or starts
 //! the run fresh when it has none.
 
-use tungsten::core::post::{PostPass, PostTail};
+use tungsten::core::post::PostPass;
 use tungsten::core::ui::{UiKey, UiTree, Visibility, WidgetId, widgets};
 use tungsten::core::{Easing, World};
 use tungsten::{GameState, RootCover, StateContext, StateId, StateMusic, TransitionEffect};
@@ -112,11 +112,8 @@ impl GameState for GameOverState {
 
     fn on_exit(&mut self, ctx: &mut StateContext) {
         let shell = ctx.world.resource_mut::<Shell>();
+        // Its passes go with it, as `shell_frame` writes the tail next.
         (shell.entrance, shell.died) = (None, None);
-        // Its passes, which `shell_frame` wrote after the game's stack.
-        if let Some(tail) = ctx.world.get_resource_mut::<PostTail>() {
-            tail.0.clear();
-        }
     }
 
     fn music(&self) -> Option<StateMusic> {
