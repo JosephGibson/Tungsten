@@ -10,11 +10,12 @@
 //! blocks the pointer and, when modal, the keyboard (M56); the pointer maps
 //! through translation and scale as paint does. M56 also adds the
 //! capture-next-input mode for rebinding and resolves prompts after each
-//! routing. M57's wheel moves the scroll panels under the pointer, and a
-//! primary press on a drag handle drags its root once the pointer moves
-//! past the drag threshold. M58 raises a `Role::Window` root on a primary
-//! press over it, and drags a debug root and scrolls its panels in its own
-//! units.
+//! routing. M57's wheel moves the scroll panels under the pointer, a
+//! primary press on such a panel's thumb drags it, over any control under
+//! it, and a primary press on a drag handle drags its root once the pointer
+//! moves past the drag threshold. M58 raises a `Role::Window` root on a
+//! primary press over it, and drags a debug root and scrolls its panels in
+//! its own units.
 
 use glam::Vec2;
 
@@ -34,6 +35,7 @@ use super::id::{UiKey, WidgetId};
 use super::node::{CursorIcon, Role, UiLayer, WidgetKind};
 use super::paint::UiDebug;
 use super::prompt;
+use super::scroll::ThumbDrag;
 use super::style::{Anchor, LayoutStyle, Sizing};
 use super::tree::UiTree;
 
@@ -259,6 +261,9 @@ pub struct UiRouter {
     drag: Option<Drag>,
     /// The captured widget's drag, when it is a drag source (`D-317`).
     item: Option<ItemDrag>,
+    /// The scroll panel's thumb a primary press took, until its release;
+    /// `captured` stays `None` for that press, which presses no widget.
+    thumb: Option<ThumbDrag>,
     /// Other buttons' presses on targets, until their releases.
     presses: Vec<(MouseButton, WidgetId)>,
     /// Keys, pad buttons, stick directions and mouse buttons whose presses
@@ -308,10 +313,11 @@ impl UiRouter {
 
     /// The widget a primary press captured, from the press to its release
     /// or cancel: a slider's drag keeps it while the pointer leaves the
-    /// slider, which the pressed look does not (redo 7.20).
+    /// slider, which the pressed look does not (redo 7.20). While a scroll
+    /// panel's thumb is dragged, that panel, which no event calls pressed.
     #[must_use]
     pub fn captured(&self) -> Option<WidgetId> {
-        self.captured
+        self.captured.or(self.thumb.map(|thumb| thumb.panel))
     }
 
     /// The source a drag is carrying, from its `DragStarted` to its
@@ -685,7 +691,8 @@ struct Routing<'a> {
     /// The top modal root that takes input; fixed for the routing, since
     /// only game code shows or hides roots.
     modal: Option<WidgetId>,
-    /// The scroll panels the wheel moved, in the order it first moved them.
+    /// The scroll panels the wheel or a thumb moved, in the order they first
+    /// moved.
     scrolled: Vec<WidgetId>,
 }
 
@@ -729,6 +736,7 @@ impl Routing<'_> {
         match input {
             RawInput::PointerMoved { x, y } => {
                 self.router.pointer = Some(Vec2::new(x, y));
+                self.thumb_to_pointer();
                 self.update_hover();
                 if let Some(captured) = self.router.captured {
                     self.drag_to_pointer();
@@ -871,7 +879,8 @@ impl Routing<'_> {
 
     /// The widget under the pointer, and its target: the nearest
     /// interactive or drag handle ancestor-or-self that is enabled, its
-    /// ancestors too; no target in a frozen root.
+    /// ancestors too; no target in a frozen root or, unless a press holds a
+    /// widget, under a scroll panel's thumb, which would take the press.
     fn hit(&self) -> (Option<WidgetId>, Option<WidgetId>) {
         let Some(point) = self.point() else {
             return (None, None);
@@ -880,6 +889,7 @@ impl Routing<'_> {
         if hit
             .and_then(|hit| self.tree.root_of(hit))
             .is_some_and(|root| self.tree.frozen(root))
+            || (self.router.captured.is_none() && self.thumb_over(hit).is_some())
         {
             return (hit, None);
         }
@@ -919,6 +929,23 @@ impl Routing<'_> {
         None
     }
 
+    /// The hold a press would take on a scroll panel's thumb: the innermost
+    /// panel's at or above `hit`, the widget under the pointer, that takes
+    /// input and whose thumb lies there.
+    fn thumb_over(&self, hit: Option<WidgetId>) -> Option<ThumbDrag> {
+        let point = self.point()?;
+        let mut current = hit;
+        while let Some(panel) = current {
+            if let Some(thumb) = self.tree.take_thumb(panel, point)
+                && self.takes_input(panel)
+            {
+                return Some(thumb);
+            }
+            current = self.tree.parent(panel);
+        }
+        None
+    }
+
     /// Whether a press or the wheel now is the UI's.
     fn pointer_takes(&self) -> bool {
         self.modal.is_some() || self.hit().0.is_some()
@@ -926,9 +953,12 @@ impl Routing<'_> {
 
     /// Hovers the target under the pointer, or only the captured widget
     /// while there is one, and shows that one pressed while it hovers;
-    /// while a source's drag lasts, the drop target under the pointer.
+    /// while a source's drag lasts, the drop target under the pointer, and
+    /// while a thumb's does, nothing.
     fn update_hover(&mut self) {
-        let hovered = if self.router.item.is_some_and(|item| item.moving) {
+        let hovered = if self.router.thumb.is_some() {
+            None
+        } else if self.router.item.is_some_and(|item| item.moving) {
             self.drop_target()
         } else {
             let target = self.hit().1;
@@ -970,6 +1000,11 @@ impl Routing<'_> {
         self.router.ui_buttons.push(button);
         if button == MouseButton::Left {
             self.raise_window();
+            if let Some(thumb) = self.thumb_over(self.hit().0) {
+                self.router.thumb = Some(thumb);
+                self.update_hover();
+                return;
+            }
         }
         let Some(widget) = self.hit().1 else {
             return;
@@ -998,6 +1033,9 @@ impl Routing<'_> {
         };
         self.router.ui_buttons.swap_remove(at);
         if button == MouseButton::Left {
+            if self.router.thumb.take().is_some() {
+                self.update_hover();
+            }
             if let Some(widget) = self.router.captured.take() {
                 self.router
                     .events
@@ -1058,14 +1096,32 @@ impl Routing<'_> {
         let mut current = hit;
         while let Some(id) = current {
             if self.takes_input(id) && self.tree.scroll_by(id, -y).is_some() {
-                if !self.scrolled.contains(&id) {
-                    self.scrolled.push(id);
-                }
+                self.report_scroll(id);
                 self.update_hover();
                 return;
             }
             current = self.tree.parent(id);
         }
+    }
+
+    /// Reports `panel` scrolled at the routing's end, once however often it
+    /// moved.
+    fn report_scroll(&mut self, panel: WidgetId) {
+        if !self.scrolled.contains(&panel) {
+            self.scrolled.push(panel);
+        }
+    }
+
+    /// Drags a taken thumb with the pointer: its panel scrolls in the
+    /// proportion of its track, with no threshold, and stops at either end.
+    fn thumb_to_pointer(&mut self) {
+        let (Some(mut drag), Some(point)) = (self.router.thumb, self.point()) else {
+            return;
+        };
+        if self.tree.drag_thumb(&mut drag, point) {
+            self.report_scroll(drag.panel);
+        }
+        self.router.thumb = Some(drag);
     }
 
     /// A primary press on `widget`: a drag handle starts a drag of its
@@ -1251,9 +1307,10 @@ impl Routing<'_> {
         }
     }
 
-    /// Ends every press without a release; a drag leaves its root where it
-    /// is.
+    /// Ends every press without a release; a drag leaves its root, or its
+    /// panel's offset, where it is.
     fn cancel_presses(&mut self) {
+        self.router.thumb = None;
         if let Some(widget) = self.router.captured.take() {
             self.router.events.push(UiEvent::PressCancelled { widget });
             self.commit_drag(widget);
@@ -1270,6 +1327,11 @@ impl Routing<'_> {
     /// Ends the presses whose widget was removed, hidden or disabled, or
     /// whose root stopped taking input, since the last routing.
     fn check_presses(&mut self) {
+        if let Some(thumb) = self.router.thumb
+            && !self.takes_input(thumb.panel)
+        {
+            self.router.thumb = None;
+        }
         if let Some(widget) = self.router.captured
             && !self.takes_input(widget)
         {
@@ -1724,7 +1786,9 @@ impl Routing<'_> {
         self.router.wants_keyboard = self.modal.is_some()
             || self.router.capture.is_some()
             || (self.focus_in_play().is_some() && self.tree.focus_visible());
-        let mut source = self.router.captured.or(hit);
+        let thumb = self.router.thumb.or_else(|| self.thumb_over(hit));
+        let thumb = thumb.map(|thumb| thumb.panel);
+        let mut source = self.router.captured.or(thumb).or(hit);
         let mut cursor = None;
         while let Some(id) = source {
             cursor = self

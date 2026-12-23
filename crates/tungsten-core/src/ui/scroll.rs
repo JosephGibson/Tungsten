@@ -2,10 +2,11 @@
 //! them under a paint-only offset. Layout rects never move: paint, hit
 //! testing and [`UiTree::visual_rect`] map a panel's children through a
 //! translation of minus its offset, rounded to whole physical pixels as
-//! translations are, while directional focus keeps the layout rects. The
-//! router's wheel moves the innermost panel that can move that way, every
-//! focus change scrolls the new focus into view, and a thumb shows where the
-//! view sits in the content.
+//! translations are, and directional focus reads each box with the offsets
+//! above it applied. The router's wheel moves the innermost panel that can
+//! move that way, every focus change scrolls the new focus into view, at
+//! the layout that gives it a box when it had none, and a thumb shows where
+//! the view sits in the content and is dragged to move it.
 
 use glam::Vec2;
 
@@ -20,6 +21,10 @@ pub(crate) const THUMB_WIDTH: f32 = 4.0;
 
 /// The thumb's shortest length in UI units.
 const THUMB_MIN_LENGTH: f32 = 16.0;
+
+/// How far in from a panel's inner right edge a press takes its thumb, in
+/// UI units: wider than the thumb, which is thin to aim at.
+const THUMB_REACH: f32 = 12.0;
 
 /// A scroll panel's state.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -42,6 +47,12 @@ impl ScrollState {
         self.offset.clamp(0.0, self.max)
     }
 
+    /// The top and bottom of the view inside the padding of a panel of box
+    /// `rect`, in the units of the box.
+    pub(crate) fn view(self, rect: Rect) -> (f32, f32) {
+        (rect.min.y + self.insets.0, rect.max.y - self.insets.1)
+    }
+
     /// `offset` against a known `max`: at or past the end, it follows the
     /// end; a panel whose content fits keeps 0 as it is.
     fn settle(offset: f32, max: f32) -> f32 {
@@ -60,6 +71,21 @@ impl ScrollState {
         self.laid_out = true;
         self.offset = Self::settle(self.offset, max);
     }
+}
+
+/// A scroll panel's thumb held by the pointer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ThumbDrag {
+    /// The scroll panel.
+    pub(crate) panel: WidgetId,
+    /// The pointer's height at the last step, in the panel's units.
+    at: f32,
+    /// The offset the pointer asks for, past either end too: a pointer that
+    /// overshot an end comes back to it before the thumb leaves it.
+    wanted: f32,
+    /// The panel's offset after the last step: another now, and something
+    /// else has moved it.
+    left: f32,
 }
 
 /// The map a node's children paint and hit through on top of the node's
@@ -115,8 +141,9 @@ impl UiTree {
     /// content's height up to what its parent's limits leave, so a
     /// `max_height`, a fixed size or `Fill` makes it scroll. While the
     /// content does not fit, a thumb paints at its inner right edge, in its
-    /// text colour at half its alpha, after its children. The offset starts
-    /// at 0. Panics when `parent` is not in the tree.
+    /// text colour at half its alpha, after its children; a primary press
+    /// within 12 units of that edge, on its length, drags it. The offset
+    /// starts at 0. Panics when `parent` is not in the tree.
     pub fn scroll_panel(&mut self, parent: WidgetId, style: LayoutStyle) -> WidgetId {
         let id = self.add_child(parent, WidgetKind::Panel, style);
         if let Some(node) = self.node_mut(id) {
@@ -130,10 +157,21 @@ impl UiTree {
     /// content. It is clamped to `0..=`[`Self::scroll_max`] where it is
     /// used, so it can be set before a layout; an offset at or past the end
     /// follows the end through later layouts, and `f32::INFINITY` follows it
-    /// from the start. NaN, `-∞` and negative offsets are 0. Returns whether
+    /// from the start. NaN, `-∞` and negative offsets are 0. Set after the
+    /// focus went to a widget in the panel that has no box yet, it stands:
+    /// the layout that gives the widget one scrolls nothing. Returns whether
     /// the stored offset changed, and then marks paint, never layout; does
     /// nothing for a widget that is not a scroll panel.
     pub fn set_scroll(&mut self, id: WidgetId, offset: f32) -> bool {
+        if self.scroll(id).is_none() {
+            return false;
+        }
+        if self
+            .focused
+            .is_some_and(|focused| self.is_within(focused, id))
+        {
+            self.focus_unplaced = false;
+        }
         let Some(state) = self.node_mut(id).and_then(|node| node.scroll.as_mut()) else {
             return false;
         };
@@ -178,7 +216,8 @@ impl UiTree {
     /// further out fit the box where the inner ones leave it. Returns
     /// whether any panel moved, and then marks paint; before a first layout
     /// nothing moves. Every focus change, the router's or the game's, calls
-    /// it for the new focus.
+    /// it for the new focus, and the layout that gives a focused widget its
+    /// first box calls it then.
     pub fn scroll_into_view(&mut self, id: WidgetId) -> bool {
         let Some(mut target) = self.rect(id) else {
             return false;
@@ -196,8 +235,7 @@ impl UiTree {
             if !state.laid_out {
                 continue;
             }
-            let top = rect.min.y + state.insets.0;
-            let bottom = rect.max.y - state.insets.1;
+            let (top, bottom) = state.view(rect);
             let offset = state.current();
             let mut next = offset;
             if target.max.y > bottom + next {
@@ -221,19 +259,74 @@ impl UiTree {
     }
 
     /// Moves a scroll panel's offset by `change` UI units, positive towards
-    /// the end, clamped; reaching the end follows it. Returns the offset it
-    /// left, or `None` when `id` is not a scroll panel or cannot move that
-    /// way.
+    /// the end, as [`Self::scroll_to`] does.
     pub(crate) fn scroll_by(&mut self, id: WidgetId, change: f32) -> Option<f32> {
+        self.scroll_to(id, self.scroll(id)? + change)
+    }
+
+    /// Moves a scroll panel's offset to `offset`, clamped; reaching the end
+    /// follows it. Returns the offset it has now, or `None` when `id` is not
+    /// a scroll panel or already lay there.
+    pub(crate) fn scroll_to(&mut self, id: WidgetId, offset: f32) -> Option<f32> {
         let state = self.node_mut(id)?.scroll.as_mut()?;
-        let offset = state.current();
-        let next = (offset + change).clamp(0.0, state.max);
-        if next == offset {
+        let next = offset.clamp(0.0, state.max);
+        if next == state.current() {
             return None;
         }
         state.offset = ScrollState::settle(next, state.max);
         self.mark_paint_dirty();
         Some(next)
+    }
+
+    /// Scroll panel `id`'s thumb in its own units, and how far the content
+    /// moves for each unit the thumb does; `None` without a thumb, or with
+    /// one that fills its track.
+    fn thumb_of(&self, id: WidgetId) -> Option<(Rect, f32)> {
+        let node = self.node(id)?;
+        let (rect, state) = (node.rect?, node.scroll?);
+        let border = node.resolved.as_ref()?.border_width.max(0.0);
+        let thumb = thumb(rect, state, border)?;
+        let travel = rect.height() - 2.0 * border - thumb.height();
+        (travel > 0.0).then_some((thumb, state.max / travel))
+    }
+
+    /// The hold a press at `point`, in viewport space, takes on panel
+    /// `id`'s thumb; `None` off the thumb's length or farther in than
+    /// [`THUMB_REACH`].
+    pub(crate) fn take_thumb(&self, id: WidgetId, point: Vec2) -> Option<ThumbDrag> {
+        let (thumb, _) = self.thumb_of(id)?;
+        let at = self.to_layout(id, point)?;
+        let over = at.x >= thumb.max.x - THUMB_REACH && at.y >= thumb.min.y && at.y <= thumb.max.y;
+        let offset = self.scroll(id)?;
+        over.then_some(ThumbDrag {
+            panel: id,
+            at: at.y,
+            wanted: offset,
+            left: offset,
+        })
+    }
+
+    /// Scrolls `drag`'s panel by the pointer's way to `point`, in viewport
+    /// space, in the proportion of its track, on from wherever something
+    /// else (the wheel, the game, content that grew under a panel at its
+    /// end) has moved it since. Returns whether it scrolled.
+    pub(crate) fn drag_thumb(&mut self, drag: &mut ThumbDrag, point: Vec2) -> bool {
+        let at = self.to_layout(drag.panel, point);
+        let Some(at) = at.map(|at| at.y).filter(|at| at.is_finite()) else {
+            return false;
+        };
+        let way = at - std::mem::replace(&mut drag.at, at);
+        let (Some((_, ratio)), Some(offset)) = (self.thumb_of(drag.panel), self.scroll(drag.panel))
+        else {
+            return false;
+        };
+        if offset != drag.left {
+            drag.wanted = offset;
+        }
+        drag.wanted += way * ratio;
+        let moved = self.scroll_to(drag.panel, drag.wanted);
+        drag.left = moved.unwrap_or(offset);
+        moved.is_some()
     }
 }
 

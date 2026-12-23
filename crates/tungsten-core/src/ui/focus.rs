@@ -48,15 +48,27 @@ impl NavDirection {
         }
     }
 
-    /// Where a wrapped search starts: on `scope`'s edge behind this
-    /// direction, level with `from`.
-    fn wrap_origin(self, scope: Rect, from: Vec2) -> Vec2 {
+    /// Whether `to`'s centre lies past `from`'s edge this way: a box beside
+    /// `from`, its centre a little lower, is not past it down.
+    fn past(self, from: Rect, to: Rect) -> bool {
+        let to = centre(to);
         match self {
-            Self::Up => Vec2::new(from.x, scope.max.y),
-            Self::Down => Vec2::new(from.x, scope.min.y),
-            Self::Left => Vec2::new(scope.max.x, from.y),
-            Self::Right => Vec2::new(scope.min.x, from.y),
+            Self::Up => to.y < from.min.y,
+            Self::Down => to.y > from.max.y,
+            Self::Left => to.x < from.min.x,
+            Self::Right => to.x > from.max.x,
         }
+    }
+
+    /// Where a wrapped search starts: level with `from`, behind the farthest
+    /// of `boxes`, so that each lies this way of it.
+    fn behind(self, from: Vec2, boxes: &[(WidgetId, Rect)]) -> Vec2 {
+        boxes.iter().fold(from, |at, (_, each)| match self {
+            Self::Up => Vec2::new(at.x, at.y.max(each.max.y)),
+            Self::Down => Vec2::new(at.x, at.y.min(each.min.y)),
+            Self::Left => Vec2::new(at.x.max(each.max.x), at.y),
+            Self::Right => Vec2::new(at.x.min(each.min.x), at.y),
+        })
     }
 }
 
@@ -68,15 +80,15 @@ fn centre(rect: Rect) -> Vec2 {
 /// the distance that way plus twice the offset across it (`D-149`); the
 /// first in tab order on a tie. `inclusive` lets a centre level with
 /// `origin` count.
-fn nearest(
+fn nearest<'a>(
     dir: NavDirection,
     origin: Vec2,
-    candidates: &[(WidgetId, Vec2)],
+    candidates: impl IntoIterator<Item = &'a (WidgetId, Rect)>,
     inclusive: bool,
 ) -> Option<WidgetId> {
     let mut best: Option<(WidgetId, f32)> = None;
-    for &(id, centre) in candidates {
-        let (along, across) = dir.axes(origin, centre);
+    for &(id, rect) in candidates {
+        let (along, across) = dir.axes(origin, centre(rect));
         if along < 0.0 || (along == 0.0 && !inclusive) {
             continue;
         }
@@ -261,10 +273,21 @@ impl UiTree {
     /// widget that can, in the focused
     /// widget's scope, whose centre lies that way, scored by the distance
     /// that way plus twice the offset across it, the first in tab order on a
-    /// tie. When none lies that way and the scope wraps
+    /// tie.
+    ///
+    /// Boxes are read where the scroll panels' offsets put them, whatever
+    /// translation or scale paints them. Of a panel the focus is not in,
+    /// only what its view shows counts, by the part in view. Up and down
+    /// stay in the innermost scroll panel around the focus that holds a
+    /// widget whose centre lies past the focused one's box, in view or not,
+    /// so a list is walked to its end before it is left.
+    ///
+    /// When none lies that way and the scope wraps
     /// ([`Self::set_focus_wrap`]), the search runs again from the scope's
-    /// opposite edge. Returns the widget focused; `None`, focus unchanged,
-    /// when nothing is focused or nothing lies that way.
+    /// opposite side. Up and down, each scroll panel around the focus is
+    /// then one box, and what it holds is searched only once that box is the
+    /// nearest. Returns the widget focused; `None`, focus unchanged, when
+    /// nothing is focused or nothing lies that way.
     pub fn focus_direction(&mut self, dir: NavDirection) -> Option<WidgetId> {
         let focused = self.focused?;
         if let Some(neighbor) = self.focus_neighbor(focused, dir)
@@ -273,23 +296,128 @@ impl UiTree {
         {
             return self.focus(neighbor).then_some(neighbor);
         }
-        let from = centre(self.rect(focused)?);
+        let from = self.rect(focused)?;
         let scope = self.scope_of(focused)?;
+        let panels = self.scroll_panels_over(focused, scope);
         let mut order = Vec::new();
         self.collect_focusables(scope, &mut order);
-        let candidates: Vec<(WidgetId, Vec2)> = order
+        let candidates: Vec<(WidgetId, Rect)> = order
             .into_iter()
             .filter(|id| *id != focused)
-            .filter_map(|id| Some((id, centre(self.rect(id)?))))
+            .filter_map(|id| Some((id, self.box_from_focus(id, scope, &panels)?)))
             .collect();
-        let target = nearest(dir, from, &candidates, false).or_else(|| {
-            if !self.focus_wrap(scope) {
-                return None;
+        // A list's rows lie one under another: only up and down walk it.
+        let vertical = matches!(dir, NavDirection::Up | NavDirection::Down);
+        let lists: Vec<(WidgetId, Rect)> = panels
+            .iter()
+            .filter(|_| vertical)
+            .filter_map(|(list, _)| Some((*list, self.box_from_focus(*list, scope, &panels)?)))
+            .collect();
+        let list = lists.iter().map(|(list, _)| *list).find(|list| {
+            candidates
+                .iter()
+                .any(|(id, rect)| dir.past(from, *rect) && self.is_within(*id, *list))
+        });
+        let listed = candidates
+            .iter()
+            .filter(|(id, _)| list.is_none_or(|list| self.is_within(*id, list)));
+        let from = centre(from);
+        let target = match nearest(dir, from, listed, false) {
+            Some(target) => target,
+            None if self.focus_wrap(scope) => {
+                self.nearest_wrapped(dir, from, &lists, candidates)?
             }
-            let origin = dir.wrap_origin(self.rect(scope)?, from);
-            nearest(dir, origin, &candidates, true)
-        })?;
+            None => return None,
+        };
         self.focus(target).then_some(target)
+    }
+
+    /// The nearest of `candidates` from the far side, once none lies `dir`
+    /// of `from`. Each of `lists`, the scroll panels around the focus and
+    /// their boxes, innermost first, stands from the outermost in for the
+    /// candidates it holds, which are searched once its box is the nearest.
+    fn nearest_wrapped(
+        &self,
+        dir: NavDirection,
+        from: Vec2,
+        lists: &[(WidgetId, Rect)],
+        candidates: Vec<(WidgetId, Rect)>,
+    ) -> Option<WidgetId> {
+        let mut boxes = candidates;
+        for &(list, rect) in lists.iter().rev() {
+            let (inside, mut around): (Vec<_>, Vec<_>) = boxes
+                .into_iter()
+                .partition(|(id, _)| self.is_within(*id, list));
+            if inside.is_empty() {
+                boxes = around;
+                continue;
+            }
+            around.push((list, rect));
+            let found = nearest(dir, dir.behind(from, &around), &around, true)?;
+            if found != list {
+                return Some(found);
+            }
+            boxes = inside;
+        }
+        nearest(dir, dir.behind(from, &boxes), &boxes, true)
+    }
+
+    /// The scroll panels `focused` is in, innermost first, up to `scope`
+    /// and `scope` itself, each with the sum of the offsets from the
+    /// innermost to it.
+    fn scroll_panels_over(&self, focused: WidgetId, scope: WidgetId) -> Vec<(WidgetId, f32)> {
+        let mut panels = Vec::new();
+        let (mut at, mut sum) = (focused, 0.0);
+        while at != scope
+            && let Some(parent) = self.parent(at)
+        {
+            at = parent;
+            if let Some(offset) = self.scroll(at) {
+                sum += offset;
+                panels.push((at, sum));
+            }
+        }
+        panels
+    }
+
+    /// `id`'s box in the units of the focused widget's, whose scroll panels
+    /// up to `scope` are `panels`: moved by the offsets that lie between
+    /// the two, and cut to the view of each panel that holds it and not the
+    /// focus; `None` when such a panel shows none of it.
+    fn box_from_focus(
+        &self,
+        id: WidgetId,
+        scope: WidgetId,
+        panels: &[(WidgetId, f32)],
+    ) -> Option<Rect> {
+        let mut rect = self.rect(id)?;
+        let mut shared = panels.len();
+        let mut at = id;
+        while at != scope {
+            at = self.parent(at)?;
+            if let Some(found) = panels.iter().position(|(panel, _)| *panel == at) {
+                shared = found;
+                break;
+            }
+            let node = self.node(at)?;
+            if let Some(state) = node.scroll {
+                let (top, bottom) = state.view(node.rect?);
+                let offset = state.current();
+                rect.min.y = (rect.min.y - offset).max(top);
+                rect.max.y = (rect.max.y - offset).min(bottom);
+                if rect.min.y >= rect.max.y {
+                    return None;
+                }
+            }
+        }
+        // The offsets inside the innermost panel both are in move the focus
+        // alone; under the same panels there are none, and boxes stand as
+        // they are laid out.
+        if let Some((_, shift)) = shared.checked_sub(1).and_then(|last| panels.get(last)) {
+            rect.min.y += shift;
+            rect.max.y += shift;
+        }
+        Some(rect)
     }
 
     /// Sets `id`'s explicit neighbour `dir`, which
@@ -347,7 +475,8 @@ impl UiTree {
     }
 
     /// Writes the focused widget, marks both widgets for resolution and
-    /// scrolls the new focus into view (M57).
+    /// scrolls the new focus into view (M57), at the layout that gives it a
+    /// box when it has none yet.
     pub(crate) fn set_focused(&mut self, next: Option<WidgetId>) {
         if self.focused == next {
             return;
@@ -356,6 +485,7 @@ impl UiTree {
             self.mark_style_dirty(previous);
         }
         self.focused = next;
+        self.focus_unplaced = next.is_some_and(|next| self.rect(next).is_none());
         if let Some(next) = next {
             self.mark_style_dirty(next);
             self.scroll_into_view(next);

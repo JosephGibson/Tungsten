@@ -127,27 +127,32 @@ impl UiTree {
     /// when nothing moves it; `None` when that is.
     #[must_use]
     pub fn visual_rect(&self, id: WidgetId) -> Option<Rect> {
-        let mut chain = Vec::new();
-        let mut current = Some(id);
-        while let Some(at) = current {
-            let node = self.node(at)?;
-            chain.push((node, node.rect?));
-            current = node.parent;
-        }
-        let (own, ancestors) = chain.split_first()?;
-        let layer = self.layer_scale(own.0.layer);
-        let unit = self.unit_scale(own.0.layer);
-        let parent = ancestors
-            .iter()
-            .rev()
-            .fold(UiTransform::IDENTITY, |parent, (node, rect)| {
-                parent
-                    .compose(node_transform(node, *rect, unit))
-                    .compose(children_transform(node, unit))
-            });
-        let transform = parent.compose(node_transform(own.0, own.1, unit));
-        let rect = transform.rect(own.1);
+        let node = self.node(id)?;
+        let layer = self.layer_scale(node.layer);
+        let rect = self.paint_map(id)?.rect(node.rect?);
         Some(Rect::new(rect.min * layer, rect.max * layer))
+    }
+
+    /// The map from `id`'s layout box to where it paints, in its root's
+    /// units; `None` when it or an ancestor has no box.
+    fn paint_map(&self, id: WidgetId) -> Option<UiTransform> {
+        let node = self.node(id)?;
+        let unit = self.unit_scale(node.layer);
+        let parent = match node.parent {
+            Some(parent) => self
+                .paint_map(parent)?
+                .compose(children_transform(self.node(parent)?, unit)),
+            None => UiTransform::IDENTITY,
+        };
+        Some(parent.compose(node_transform(node, node.rect?, unit)))
+    }
+
+    /// `point`, in viewport space, in the units `id`'s layout box is in;
+    /// `None` when it or an ancestor has no box.
+    pub(crate) fn to_layout(&self, id: WidgetId, point: Vec2) -> Option<Vec2> {
+        let map = self.paint_map(id)?;
+        let layer = self.layer_scale(self.node(id)?.layer);
+        Some((point / layer - map.offset) / map.scale)
     }
 }
 

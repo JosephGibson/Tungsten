@@ -937,6 +937,7 @@ impl<'a> Builder<'a> {
             Kind::Row => widgets::row(tree, parent),
             Kind::Column => widgets::column(tree, parent),
             Kind::Panel => tree.panel(parent, LayoutStyle::default()),
+            Kind::Scroll => widgets::scroll(tree, parent),
             Kind::Label => tree.label(parent, text.as_str()),
             Kind::Heading => widgets::heading(tree, parent, &text, node.centred),
             Kind::Display => {

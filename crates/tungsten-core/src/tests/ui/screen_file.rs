@@ -49,6 +49,8 @@ fn every_kind_reads_with_its_fields() {
               { "kind": "row", "children": [ { "kind": "note", "text": "B" } ] },
               { "kind": "column", "children": [ { "kind": "small", "bind": { "text": "age" } } ] },
               { "kind": "panel", "overrides": { "border": "accent" }, "children": [] },
+              { "kind": "scroll", "key": "list", "layout": { "height": 120 }, "children": [
+                { "kind": "label", "text": "C" } ] },
               { "kind": "heading", "text": "Paused", "centred": true },
               { "kind": "display", "text": "YOU DIED", "style": "died",
                 "overrides": { "text": { "color": "#a01818", "letter_spacing": 0.3 } } },
@@ -85,12 +87,12 @@ fn every_kind_reads_with_its_fields() {
     );
     assert_eq!(file.version, SCREEN_VERSION);
     assert_eq!(file.root.kind, Kind::Screen);
-    assert_eq!(file.root.children.len(), 15);
+    assert_eq!(file.root.children.len(), 16);
     assert_eq!(file.root.over.len(), 1);
     assert_eq!(
         file.keys(),
         [
-            "menu", "save", "mode", "vsync", "master", "display", "audio", "cards", "slots"
+            "menu", "list", "save", "mode", "vsync", "master", "display", "audio", "cards", "slots"
         ]
     );
     let uses = file.uses();
@@ -731,7 +733,7 @@ fn drag_and_drop_flags_parse_on_every_kind() {
         );
         kinds += 1;
     }
-    assert_eq!(kinds, 20, "every kind a card holds");
+    assert_eq!(kinds, 21, "every kind a card holds");
     // The root kinds take them too.
     let root = r#"{"version": 1, "root": {"kind": "screen", "width": 260, "drop": true}}"#;
     assert!(read(root).to_canonical().contains(r#""drop": true"#));

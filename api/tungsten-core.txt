@@ -18165,6 +18165,7 @@ pub fn tungsten_core::ui::widgets::radial(&mut tungsten_core::ui::tree::UiTree, 
 pub fn tungsten_core::ui::widgets::restyle(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, impl core::ops::function::FnOnce(&mut tungsten_core::ui::theme::TextOverrides))
 pub fn tungsten_core::ui::widgets::row(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::screen(&mut tungsten_core::ui::tree::UiTree, f32) -> (tungsten_core::ui::id::WidgetId, tungsten_core::ui::id::WidgetId)
+pub fn tungsten_core::ui::widgets::scroll(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::select_tab(&mut tungsten_core::ui::tree::UiTree, &[tungsten_core::ui::id::WidgetId], usize)
 pub fn tungsten_core::ui::widgets::set_radial(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, f32, [u8; 4])
 pub fn tungsten_core::ui::widgets::set_width(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, tungsten_core::ui::style::Sizing)

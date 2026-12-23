@@ -149,6 +149,9 @@ pub struct UiTree {
     pub(crate) pressed: Option<WidgetId>,
     /// Whether focus is hidden, after pointer use; visible on a new tree.
     pub(crate) focus_hidden: bool,
+    /// Whether the focused widget had no box when it took focus: the layout
+    /// that gives it one scrolls it into view.
+    pub(crate) focus_unplaced: bool,
     /// The scale of the last [`Self::paint`]; translations round to its
     /// whole pixels, in hit testing too. `None` before the first.
     pub(crate) paint_scale: Option<f32>,

@@ -191,6 +191,18 @@ pub fn column(tree: &mut UiTree, parent: WidgetId) -> WidgetId {
     group(tree, parent, LayoutStyle::column(), Align::Stretch)
 }
 
+/// A list under `parent` that scrolls: a [`column()`] whose children are
+/// clipped and move under the wheel, a drag of its thumb and the focus
+/// ([`UiTree::scroll_panel`]). It scrolls once its content passes the
+/// height its layout or its parent leaves it.
+pub fn scroll(tree: &mut UiTree, parent: WidgetId) -> WidgetId {
+    let mut style = LayoutStyle::column().with_gap(tree.theme().tokens.spacing.sm);
+    style.align_items = Align::Stretch;
+    let id = tree.scroll_panel(parent, style);
+    tree.set_bare(id, true);
+    id
+}
+
 /// A layout-only row under `parent`, its children centred on it.
 pub fn row(tree: &mut UiTree, parent: WidgetId) -> WidgetId {
     group(tree, parent, LayoutStyle::row(), Align::Center)

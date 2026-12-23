@@ -2,7 +2,7 @@ use super::*;
 use crate::assets::AssetRegistry;
 use crate::display::ScaleFactor;
 use crate::ecs::{EventQueue, World};
-use crate::input::{ActionMap, InputState, RoutedInput};
+use crate::input::{ActionMap, InputState, MouseButton, RoutedInput};
 use crate::time::Time;
 use crate::ui::{
     Anchor, Edges, FixedAdvanceMeasure, PaintCommand, PaintList, Sizing, StyleOverrides, UiDebug,
@@ -427,12 +427,16 @@ fn focus_scrolls_into_view_from_focus_next_and_from_a_games_focus() {
         "nothing moves before a layout"
     );
     layout(&mut tree);
-    assert_eq!(tree.scroll(panel), Some(0.0), "nor at the layout");
+    assert_eq!(
+        tree.scroll(panel),
+        Some(90.0),
+        "the layout that gives it a box does"
+    );
 
     tree.blur();
     tree.focus_next();
     assert_eq!(tree.focused(), Some(buttons[0]));
-    assert_eq!(tree.scroll(panel), Some(0.0), "already in view");
+    assert_eq!(tree.scroll(panel), Some(0.0), "back to the first");
     for _ in 0..3 {
         tree.focus_next();
     }
@@ -464,6 +468,229 @@ fn focus_scrolls_into_view_from_focus_next_and_from_a_games_focus() {
         Some(0.0),
         "the inner view is inside the outer one"
     );
+}
+
+/// The 200 by 100 panel of [`panel_rows_at`] holding ten buttons as wide
+/// as it is, so the thumb lies over them: a track of 98 inside its 1-unit
+/// border, a thumb of 98 · 100 / 310 and a maximum of 210.
+fn panel_buttons() -> (UiTree, WidgetId, WidgetId, Vec<WidgetId>) {
+    let mut tree = UiTree::new();
+    let root = tree.add_root(UiLayer::Game, at(0.0, 0.0, 200.0, 100.0));
+    tree.set_overrides(root, bare());
+    let panel = tree.scroll_panel(root, padded());
+    let buttons = (0..10)
+        .map(|_| {
+            let button = tree.button(panel, "x");
+            tree.set_layout_style(button, fixed(198.0, 30.0));
+            button
+        })
+        .collect();
+    layout(&mut tree);
+    (tree, root, panel, buttons)
+}
+
+/// How far that panel's content moves for each unit its thumb does.
+const THUMB_RATIO: f32 = 210.0 / (98.0 - 98.0 * 100.0 / 310.0);
+
+/// A drag adds up its steps, so its offsets are near, not equal.
+fn assert_near(offset: Option<f32>, wanted: f32) {
+    let offset = offset.unwrap();
+    assert!((offset - wanted).abs() < 1e-2, "{offset} for {wanted}");
+}
+
+#[test]
+fn a_press_on_the_thumb_drags_it_and_presses_nothing_under_it() {
+    let (tree, _root, panel, buttons) = panel_buttons();
+    let mut rig = Rig::new(tree);
+    let events = rig.frame(|input| input.update_cursor_position(188.0, 20.0));
+    assert!(events.is_empty(), "no button under a thumb hovers");
+    let events = rig.frame(|input| input.mouse_down(MouseButton::Left));
+    assert!(events.is_empty(), "no press, no focus: {events:?}");
+    assert_eq!(rig.world.resource::<UiRouter>().captured(), Some(panel));
+    assert_eq!(rig.tree().focused(), None);
+
+    // The least move counts, sideways motion does not, and one event says so.
+    let events = rig.frame(|input| input.update_cursor_position(20.0, 21.0));
+    assert_eq!(scrolled(&events), [(panel, THUMB_RATIO)]);
+    assert_eq!(events.len(), 1, "nothing hovers in a drag: {events:?}");
+    let events = rig.frame(|input| {
+        input.update_cursor_position(188.0, 30.0);
+        input.update_cursor_position(188.0, 40.0);
+    });
+    assert_eq!(scrolled(&events).len(), 1, "one for the two moves");
+    assert_near(rig.tree().scroll(panel), 20.0 * THUMB_RATIO);
+
+    // Past the end it waits there for the pointer to come back.
+    rig.frame(|input| input.update_cursor_position(188.0, 290.0));
+    assert_eq!(rig.tree().scroll(panel), Some(210.0));
+    let events = rig.frame(|input| input.update_cursor_position(188.0, 295.0));
+    assert!(scrolled(&events).is_empty(), "still at its end");
+    rig.frame(|input| input.update_cursor_position(188.0, 30.0));
+    let left = rig.tree().scroll(panel);
+    assert_near(left, 10.0 * THUMB_RATIO);
+
+    let events = rig.frame(|input| input.mouse_up(MouseButton::Left));
+    assert!(events.is_empty(), "a release over it: {events:?}");
+    assert_eq!(rig.world.resource::<UiRouter>().captured(), None);
+    rig.frame(|input| input.update_cursor_position(188.0, 60.0));
+    assert_eq!(rig.tree().scroll(panel), left, "let go");
+    assert!(
+        !rig.world
+            .resource::<RoutedInput>()
+            .is_mouse_pressed(MouseButton::Left),
+        "the press stayed the UI's"
+    );
+
+    // Farther in, and past the thumb's length, the button takes the press.
+    rig.tree_mut().set_scroll(panel, 0.0);
+    for at in [Vec2::new(186.0, 20.0), Vec2::new(188.0, 60.0)] {
+        let events = rig.frame(|input| {
+            input.update_cursor_position(at.x, at.y);
+            input.mouse_down(MouseButton::Left);
+        });
+        let pressed = events.iter().any(
+            |event| matches!(event, UiEvent::Pressed { widget, .. } if buttons.contains(widget)),
+        );
+        assert!(pressed, "{at}: {events:?}");
+        rig.frame(|input| input.mouse_up(MouseButton::Left));
+    }
+    // A press beside it that ends over it is still the button's click.
+    rig.frame(|input| {
+        input.update_cursor_position(186.0, 20.0);
+        input.mouse_down(MouseButton::Left);
+    });
+    let events = rig.frame(|input| {
+        input.update_cursor_position(188.0, 20.0);
+        input.mouse_up(MouseButton::Left);
+    });
+    assert!(
+        events.iter().any(
+            |event| matches!(event, UiEvent::Activated { widget, .. } if *widget == buttons[0])
+        ),
+        "{events:?}"
+    );
+    // Another button's press moves no thumb, and does not go through it.
+    let events = rig.frame(|input| {
+        input.update_cursor_position(188.0, 20.0);
+        input.mouse_down(MouseButton::Right);
+    });
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, UiEvent::Pressed { .. })),
+        "{events:?}"
+    );
+    rig.frame(|input| input.update_cursor_position(188.0, 40.0));
+    assert_eq!(rig.tree().scroll(panel), Some(0.0));
+}
+
+#[test]
+fn a_thumb_follows_the_pointer_under_a_scale_and_a_translation() {
+    let (mut tree, root, panel, _buttons) = panel_buttons();
+    // Twice as large about the root's centre, (100, 50), then 10 down: the
+    // panel's box runs from (-100, -40) to (300, 160).
+    tree.set_scale(root, 2.0);
+    tree.set_translation(root, Vec2::new(0.0, 10.0));
+    let mut rig = Rig::new(tree);
+    rig.world.resource_mut::<ScaleFactor>().set_os(1.5);
+    rig.frame(|input| {
+        input.update_cursor_position(285.0 * 1.5, 0.0);
+        input.mouse_down(MouseButton::Left);
+    });
+    rig.frame(|input| input.update_cursor_position(285.0 * 1.5, 30.0));
+    let offset = rig.tree().scroll(panel).unwrap();
+    // 30 physical pixels are 20 units, 10 of the panel's.
+    assert!((offset - 10.0 * THUMB_RATIO).abs() < 1e-2, "{offset}");
+}
+
+#[test]
+fn a_thumbs_drag_goes_on_from_wherever_something_else_scrolled_its_panel() {
+    let (tree, _root, panel, _buttons) = panel_buttons();
+    let mut rig = Rig::new(tree);
+    rig.frame(|input| {
+        input.update_cursor_position(190.0, 10.0);
+        input.mouse_down(MouseButton::Left);
+    });
+    // The wheel, a line of 40, while it is held.
+    rig.frame(|input| input.add_scroll_line_delta(0.0, -1.0));
+    let events = rig.frame(|input| input.update_cursor_position(188.0, 10.0));
+    assert!(scrolled(&events).is_empty(), "no jump back: {events:?}");
+    assert_near(rig.tree().scroll(panel), 40.0);
+    rig.frame(|input| input.update_cursor_position(188.0, 12.0));
+    assert_near(rig.tree().scroll(panel), 40.0 + 2.0 * THUMB_RATIO);
+
+    // Rows added under a panel at its end, which it follows.
+    rig.frame(|input| input.mouse_up(MouseButton::Left));
+    rig.tree_mut().set_scroll(panel, f32::INFINITY);
+    rig.frame(|input| {
+        input.update_cursor_position(188.0, 80.0);
+        input.mouse_down(MouseButton::Left);
+    });
+    for _ in 0..2 {
+        let button = rig.tree_mut().button(panel, "x");
+        rig.tree_mut().set_layout_style(button, fixed(198.0, 30.0));
+    }
+    rig.frame(|_| {});
+    let events = rig.frame(|input| input.update_cursor_position(190.0, 80.0));
+    assert!(scrolled(&events).is_empty(), "nor off its end: {events:?}");
+    assert_near(rig.tree().scroll(panel), 270.0);
+    rig.frame(|input| input.update_cursor_position(190.0, 79.0));
+    let step = 270.0 / (98.0 - 98.0 * 100.0 / 370.0);
+    assert_near(rig.tree().scroll(panel), 270.0 - step);
+
+    // While the content fits there is no thumb; the hold outlives that, and
+    // the panel comes back at its end.
+    for id in rig.tree().children(panel).to_vec().split_off(2) {
+        rig.tree_mut().remove(id);
+    }
+    rig.frame(|_| {});
+    rig.frame(|input| input.update_cursor_position(190.0, 20.0));
+    assert_near(rig.tree().scroll(panel), 0.0);
+    for _ in 0..8 {
+        let button = rig.tree_mut().button(panel, "x");
+        rig.tree_mut().set_layout_style(button, fixed(198.0, 30.0));
+    }
+    rig.frame(|_| {});
+    rig.frame(|input| input.update_cursor_position(190.0, 19.0));
+    assert_near(rig.tree().scroll(panel), 210.0 - THUMB_RATIO);
+}
+
+#[test]
+fn a_thumbs_drag_ends_with_its_panel_the_pointer_or_the_window() {
+    type End = fn(&mut Rig, WidgetId);
+    let ends: [(&str, End); 4] = [
+        ("disabled", |rig, panel| {
+            rig.tree_mut().set_enabled(panel, false);
+            rig.frame(|_| {});
+            rig.tree_mut().set_enabled(panel, true);
+        }),
+        ("removed", |rig, panel| rig.tree_mut().remove(panel)),
+        ("the pointer left", |rig, _| {
+            rig.frame(InputState::pointer_left);
+        }),
+        ("the window lost focus", |rig, _| {
+            rig.frame(|input| input.set_focused(false));
+        }),
+    ];
+    for (why, end) in ends {
+        let (tree, _root, panel, _buttons) = panel_buttons();
+        let mut rig = Rig::new(tree);
+        rig.frame(|input| {
+            input.update_cursor_position(190.0, 10.0);
+            input.mouse_down(MouseButton::Left);
+        });
+        rig.frame(|input| input.update_cursor_position(190.0, 12.0));
+        let left = rig.tree().scroll(panel);
+        assert_eq!(left, Some(2.0 * THUMB_RATIO), "{why}");
+        end(&mut rig, panel);
+        let events = rig.frame(|input| input.update_cursor_position(190.0, 40.0));
+        assert!(scrolled(&events).is_empty(), "{why}: {events:?}");
+        assert_eq!(
+            rig.tree().scroll(panel),
+            left.filter(|_| rig.tree().contains(panel)),
+            "{why}"
+        );
+    }
 }
 
 #[test]

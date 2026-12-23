@@ -175,8 +175,9 @@ pub enum UiEvent {
         /// The track's tag.
         tag: u32,
     },
-    /// The wheel moved a scroll panel (M57): one per panel per routing,
-    /// after the routing's other events, with the offset it left.
+    /// The wheel or a drag of its thumb moved a scroll panel (M57): one per
+    /// panel per routing, after the routing's other events, with the offset
+    /// it left.
     /// [`UiTree::set_scroll`](super::UiTree::set_scroll) and focus scrolling
     /// into view send none.
     #[non_exhaustive]

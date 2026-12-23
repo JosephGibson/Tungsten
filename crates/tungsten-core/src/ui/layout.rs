@@ -27,7 +27,8 @@ impl UiTree {
     /// since the last pass relayouts every root with text, since their
     /// commits are stale (`D-117`); a viewport that differs from the last
     /// pass's relayouts every root, so a static UI follows a resize. A root
-    /// with no change costs nothing.
+    /// with no change costs nothing. A widget focused before it had a box is
+    /// scrolled into view by the pass that gives it one.
     pub fn layout(&mut self, viewport: Vec2, text: &mut dyn TextNodeStore) -> LayoutStats {
         for node in self.pending_text_release.drain(..) {
             text.remove_node(node);
@@ -87,6 +88,13 @@ impl UiTree {
             // Boxes moved, so the paint list must follow, whichever order a
             // caller runs its layout and paint in.
             self.paint_dirty = true;
+        }
+        if self.focus_unplaced
+            && let Some(focused) = self.focused
+            && self.rect(focused).is_some()
+        {
+            self.focus_unplaced = false;
+            self.scroll_into_view(focused);
         }
         stats
     }

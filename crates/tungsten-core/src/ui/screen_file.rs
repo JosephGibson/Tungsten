@@ -164,8 +164,9 @@ impl ScreenSetting {
     }
 }
 
-/// A node's kind: a root (`screen`, `root`), a layout node, text, a control,
-/// a meter, a mount the game fills or a repeat of rows from a provider.
+/// A node's kind: a root (`screen`, `root`), a layout node, a list that
+/// scrolls, text, a control, a meter, a mount the game fills or a repeat of
+/// rows from a provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
@@ -175,6 +176,7 @@ pub(crate) enum Kind {
     Row,
     Column,
     Panel,
+    Scroll,
     Label,
     Heading,
     Display,
@@ -209,13 +211,14 @@ const COMMON: [&str; 11] = [
 ];
 
 impl Kind {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Screen,
         Self::Root,
         Self::Group,
         Self::Row,
         Self::Column,
         Self::Panel,
+        Self::Scroll,
         Self::Label,
         Self::Heading,
         Self::Display,
@@ -242,6 +245,7 @@ impl Kind {
             Self::Row => "row",
             Self::Column => "column",
             Self::Panel => "panel",
+            Self::Scroll => "scroll",
             Self::Label => "label",
             Self::Heading => "heading",
             Self::Display => "display",
@@ -271,7 +275,7 @@ impl Kind {
         match self {
             Self::Screen => &["width", "children", "card", "over"],
             Self::Root => &["layer", "modal", "children"],
-            Self::Group | Self::Row | Self::Column | Self::Panel => &["children"],
+            Self::Group | Self::Row | Self::Column | Self::Panel | Self::Scroll => &["children"],
             Self::Label | Self::Display | Self::Note | Self::Small => {
                 &["text", "field", "style_field"]
             }

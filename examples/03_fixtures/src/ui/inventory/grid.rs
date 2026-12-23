@@ -4,8 +4,9 @@
 //! border and focus ring come from the theme's `panel` kind, whose state
 //! variants set only the border (`D-148`, `D-149`). Its icon, count and
 //! rarity stripe take no hits, so a click lands on the slot. Directional
-//! focus moves by the slots' layout boxes and scrolls the panel to the
-//! focused slot.
+//! focus moves by the slots' boxes where the scroll puts them, walks the
+//! grid to its last row before it leaves for what lies under it, and
+//! scrolls the panel to the focused slot.
 
 use glam::Vec2;
 use tungsten::core::AssetRegistry;

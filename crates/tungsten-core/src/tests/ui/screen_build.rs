@@ -2,10 +2,13 @@ use glam::Vec2;
 
 use super::*;
 use crate::display::ScaleFactor;
-use crate::input::{ActionMap, InputState, MouseButton, RoutedInput};
+use crate::input::{
+    ActionMap, GamepadButton, GamepadId, InputState, KeyCode, MouseButton, RoutedInput,
+};
 use crate::time::Time;
 use crate::ui::{
-    FixedAdvanceMeasure, LayoutStats, ScreenFile, Theme, UiEvent, WidgetKind, ui_route_system,
+    ClipRect, FixedAdvanceMeasure, LayoutStats, PaintList, ScreenFile, Theme, UiDebug, UiEvent,
+    WidgetKind, to_physical, ui_route_system,
 };
 
 const VIEWPORT: Vec2 = Vec2::new(800.0, 600.0);
@@ -471,12 +474,8 @@ fn frame(world: &mut World, feed: impl FnOnce(&mut InputState)) {
     layout(world);
 }
 
-#[test]
-fn a_refresh_leaves_the_captured_control_alone() {
-    let (mut world, built) = built(
-        r#"{"kind": "slider_row", "key": "slider", "caption": "Level",
-            "range": {"min": 0, "max": 1, "step": 0.25}, "bind": {"value": "number"}}"#,
-    );
+/// What a routing reads, for [`frame`].
+fn route(world: &mut World) {
     world.insert_resource(InputState::new());
     world.insert_resource(ActionMap::default_map());
     world.insert_resource(Time::new());
@@ -484,7 +483,115 @@ fn a_refresh_leaves_the_captured_control_alone() {
     world.insert_resource(UiRouter::default());
     world.insert_resource(RoutedInput::default());
     world.register_event::<UiEvent>();
-    layout(&mut world);
+    layout(world);
+}
+
+#[test]
+fn a_scroll_node_clips_scrolls_by_each_input_and_follows_the_focus() {
+    let rows: Vec<String> = (0..8)
+        .map(|at| {
+            format!(
+                r#"{{"kind": "button", "key": "row{at}", "text": "{at}", "layout": {{"height": 30}}}}"#
+            )
+        })
+        .collect();
+    let (mut world, built) = built(&format!(
+        r#"{{"kind": "scroll", "key": "list", "layout": {{"height": 100, "gap": 0}}, "children": [{}]}},
+           {{"kind": "button", "key": "deed", "text": "Deed"}}"#,
+        rows.join(", ")
+    ));
+    route(&mut world);
+    let list = keyed(&world, built.root, "list");
+    let rows: Vec<WidgetId> = (0..8)
+        .map(|at| keyed(&world, built.root, &format!("row{at}")))
+        .collect();
+    let view = tree(&world).rect(list).expect("laid out");
+    assert!(tree(&world).bare(list), "nothing of its own is painted");
+    assert_eq!(tree(&world).scroll_max(list), Some(140.0), "240 in 100");
+
+    // Clipped: the rows past its box paint in its clip and are not hit.
+    let mut painted = PaintList::default();
+    world.resource_mut::<UiTree>().paint(
+        1.0,
+        &UiDebug::default(),
+        &AssetRegistry::new(),
+        &mut painted,
+    );
+    let hidden = tree(&world).rect(rows[7]).expect("laid out");
+    let clips: Vec<ClipRect> = painted
+        .commands
+        .iter()
+        .filter(|command| command.rect() == hidden)
+        .map(|command| painted.clip_of(command))
+        .collect();
+    assert_eq!(clips, [to_physical(view, 1.0)]);
+    let under = Vec2::new(view.min.x + 20.0, hidden.min.y + 5.0);
+    assert_ne!(tree(&world).hit_test(under), Some(rows[7]));
+
+    let offset = |world: &World| tree(world).scroll(list).expect("a scroll");
+    let shows = |world: &World, id: WidgetId| {
+        let own = tree(world).visual_rect(id).expect("laid out");
+        own.min.y >= view.min.y && own.max.y <= view.max.y
+    };
+    frame(&mut world, |input| {
+        input.update_cursor_position(view.min.x + 20.0, view.min.y + 50.0);
+        input.add_scroll_line_delta(0.0, -1.0);
+    });
+    assert_eq!(offset(&world), 40.0, "the wheel");
+
+    // A thumb of 100 · 100 / 240 leaves 58.3 of track for 140 of content.
+    let (x, y) = (view.max.x - 2.0, view.min.y + 40.0);
+    frame(&mut world, |input| {
+        input.update_cursor_position(x, y);
+        input.mouse_down(MouseButton::Left);
+    });
+    frame(&mut world, |input| {
+        input.update_cursor_position(x, y + 25.0);
+        input.mouse_up(MouseButton::Left);
+    });
+    assert!(
+        (offset(&world) - 100.0).abs() < 0.01,
+        "a drag: {}",
+        offset(&world)
+    );
+    assert_eq!(
+        tree(&world).focused(),
+        Some(rows[0]),
+        "the drag moved no focus"
+    );
+
+    // By the keys, then by the pad, down the list and out of it.
+    let pad = GamepadId::new(0);
+    for (at, &row) in rows.iter().enumerate().skip(1) {
+        frame(&mut world, |input| {
+            if at % 2 == 0 {
+                input.key_down(KeyCode::ArrowDown);
+            } else {
+                input.gamepad_button_down(pad, GamepadButton::DPadDown);
+            }
+        });
+        frame(&mut world, |input| {
+            input.key_up(KeyCode::ArrowDown);
+            input.gamepad_button_up(pad, GamepadButton::DPadDown);
+        });
+        assert_eq!(tree(&world).focused(), Some(row), "row {at}");
+        assert!(shows(&world, row), "row {at} is in view");
+    }
+    assert_eq!(offset(&world), 140.0);
+    frame(&mut world, |input| input.key_down(KeyCode::ArrowDown));
+    assert_eq!(
+        tree(&world).focused(),
+        Some(keyed(&world, built.root, "deed"))
+    );
+}
+
+#[test]
+fn a_refresh_leaves_the_captured_control_alone() {
+    let (mut world, built) = built(
+        r#"{"kind": "slider_row", "key": "slider", "caption": "Level",
+            "range": {"min": 0, "max": 1, "step": 0.25}, "bind": {"value": "number"}}"#,
+    );
+    route(&mut world);
     let slider = keyed(&world, built.root, "slider");
     let rect = tree(&world).rect(slider).expect("laid out");
     let left = MouseButton::Left;
