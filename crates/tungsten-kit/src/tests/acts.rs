@@ -12,10 +12,12 @@ use crate::react::cues::{CUES, CueAction, CueEvent, Cues, CuesOnEvent, CuesPlugi
 use crate::sim::SimClock;
 use serde_json::json;
 use std::rc::Rc;
-use tungsten_core::physics::{Collider, PhysicsPlugin, Position, RigidBodyBundle, physics_step};
+use tungsten_core::physics::{
+    Collider, PhysicsPlugin, Position, RigidBodyBundle, physics_step, teleport,
+};
 use tungsten_core::{
-    Bundle, CommandBuffer, DataRef, EventQueue, LayerKind, Plugin, Schedule, Stage, TileProps,
-    TilemapData, TilemapInstance, TilemapRegistry, system,
+    AmbientLight, Bundle, CommandBuffer, DataRef, EventQueue, LayerKind, Plugin, Schedule, Stage,
+    TileProps, TilemapData, TilemapInstance, TilemapRegistry, system,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -393,7 +395,7 @@ fn records_are_bounded_and_forgotten() {
         told: true,
         passed: false,
     };
-    assert!(!keep(&mut world, onlooker, stale));
+    assert!(!keep(&mut world, onlooker, stale, true));
     assert_eq!(records(&world, onlooker).len(), 4);
     assert_eq!(records(&world, onlooker)[0].1, actors[1], "none replaced");
     let slights = TagFilter::new().any(["act.slight"]);
@@ -702,18 +704,19 @@ fn a_seen_act_sends_witnessed_to_the_victim_and_each_who_sees_it() {
     assert!(make_act(&mut world, "theft", thief, Some(mark)));
     assert!(sent(&world).is_empty(), "sent at the pass, not at the act");
     step(&mut world, &mut schedule);
-    let seen = |witness: Entity| Witnessed {
+    let known = |witness: Entity, saw: bool| Witnessed {
         witness,
         act: "theft".to_owned(),
         actor: thief,
         told: false,
+        saw,
         at,
         world: None,
     };
     assert_eq!(
         sent(&world),
-        [seen(mark), seen(onlooker)],
-        "the victim, then each that sees it"
+        [known(mark, false), known(onlooker, true)],
+        "the victim, which saw nothing, then each that sees it"
     );
     assert!(!kept(&world, far), "past its range: no record, no event");
     // An act no one keeps a record of sends none, and each is sent once.
@@ -721,6 +724,35 @@ fn a_seen_act_sends_witnessed_to_the_victim_and_each_who_sees_it() {
     world.despawn(onlooker);
     steps(&mut world, &mut schedule, 5);
     assert_eq!(sent(&world).len(), 2);
+}
+
+#[test]
+fn a_victim_saw_its_actor_only_where_its_sight_does() {
+    let (mut world, mut schedule) = rig();
+    // A mark facing right that sees 150 px ahead of it, 40 in the dark.
+    let eyes = sight(150.0).with_cone(120.0).with_dark(0.25, 40.0);
+    let mark = witness(&mut world, Vec2::ZERO, eyes);
+    let thief = rogue(&mut world, Vec2::ZERO);
+    for (x, ambient, saw) in [
+        (-30.0, 1.0, false),
+        (100.0, 1.0, true),
+        (100.0, 0.0, false),
+        (30.0, 0.0, true),
+        (200.0, 1.0, false),
+    ] {
+        world.insert_resource(AmbientLight(glam::Vec3::splat(ambient)));
+        teleport(&mut world, thief, Vec2::new(x, 0.0));
+        index(&mut world);
+        assert!(make_act(&mut world, "theft", thief, Some(mark)));
+        step(&mut world, &mut schedule);
+        let last = sent(&world).pop().expect("the victim knows of it");
+        assert_eq!(
+            (last.witness, last.told, last.saw),
+            (mark, false, saw),
+            "{x} px off, under {ambient}"
+        );
+    }
+    assert_eq!(sent(&world).len(), 5, "each act once");
 }
 
 #[test]
@@ -751,6 +783,7 @@ fn a_told_act_sends_witnessed_told_once_to_each_new_listener() {
             act: "theft".to_owned(),
             actor: thief,
             told: true,
+            saw: false,
             at,
             world: None,
         }],
@@ -783,6 +816,7 @@ fn a_told_record_keeps_the_acts_world_time() {
         act: "theft".to_owned(),
         actor: thief,
         told,
+        saw: !told,
         at,
         world: Some(7_200_000),
     };

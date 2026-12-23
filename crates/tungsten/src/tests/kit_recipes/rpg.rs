@@ -3213,11 +3213,12 @@ fn a_seen_theft_turns_the_constable() {
 }
 
 /// Sexton's grey-box kit: the pilferer's theft as events. The stallholder,
-/// its victim, and the onlooker and the constable, who see it, are each
-/// sent one `Witnessed`, seen; the gossip facing away is sent one, told by
-/// the onlooker. All four name the theft and the pilferer and carry the
-/// theft's game second and world time, the told one too, though each is
-/// read later than that; and the second after sends no more.
+/// its victim, who has no sight and saw nobody, and the onlooker and the
+/// constable, who saw it, are each sent one `Witnessed`; the gossip facing
+/// away is sent one, told by the onlooker. All four name the theft and the
+/// pilferer and carry the theft's game second and world time, the told one
+/// too, though each is read later than that; and the second after sends no
+/// more.
 #[test]
 fn a_seen_theft_sends_one_witnessed_each_seen_or_told() {
     use crate::kit::Witnessed;
@@ -3268,11 +3269,11 @@ fn a_seen_theft_sends_one_witnessed_each_seen_or_told() {
             stolen_at > 0.0 && (before..=sim_now(&harness)).contains(&stolen),
             "dt {dt}: {seen:?}"
         );
-        for (witness, told) in [
-            (stall, false),
-            (onlooker, false),
-            (constable, false),
-            (gossip, true),
+        for (witness, told, saw) in [
+            (stall, false, false),
+            (onlooker, false, true),
+            (constable, false, true),
+            (gossip, true, false),
         ] {
             let events = of(witness);
             assert_eq!(events.len(), 1, "dt {dt}: one each: {events:?}");
@@ -3282,10 +3283,11 @@ fn a_seen_theft_sends_one_witnessed_each_seen_or_told() {
                     event.act.as_str(),
                     event.actor,
                     event.told,
+                    event.saw,
                     event.at,
                     event.world
                 ),
-                ("theft", pilferer, told, stolen_at, Some(stolen)),
+                ("theft", pilferer, told, saw, stolen_at, Some(stolen)),
                 "dt {dt}: the theft's own times"
             );
             assert!(
@@ -3295,7 +3297,7 @@ fn a_seen_theft_sends_one_witnessed_each_seen_or_told() {
         }
         assert!(
             known.iter().position(|(event, _)| event.told) == Some(3),
-            "dt {dt}: told after the three saw it"
+            "dt {dt}: told after the three knew of it"
         );
         for _ in 0..frames_for(1.0, dt) {
             harness.step(1);

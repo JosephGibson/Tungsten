@@ -15311,6 +15311,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Who
 pub tungsten_kit::Witnessed::act: alloc::string::String
 pub tungsten_kit::Witnessed::actor: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::Witnessed::at: f64
+pub tungsten_kit::Witnessed::saw: bool
 pub tungsten_kit::Witnessed::told: bool
 pub tungsten_kit::Witnessed::witness: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::Witnessed::world: core::option::Option<u64>

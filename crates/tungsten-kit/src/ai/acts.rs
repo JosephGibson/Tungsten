@@ -179,6 +179,10 @@ pub struct Witnessed {
     pub actor: Entity,
     /// Whether it was told of the act; else it saw it, or was its victim.
     pub told: bool,
+    /// Whether it saw the actor, by its sight's own test at the pass: never
+    /// one told, and a victim only where that test passes. One neither told
+    /// nor seen was done to its witness by someone it could not see.
+    pub saw: bool,
     /// The game second the act was done, as its record keeps: a told
     /// one's too, not its telling's.
     pub at: f64,
@@ -390,7 +394,10 @@ fn witness_one(
             told: false,
             passed: false,
         };
-        if !keep(world, witness, record) {
+        // A victim knows of it whatever it could see.
+        let saw = Some(witness) != made.victim
+            || point.is_some_and(|point| sees(world, witness, made.actor, point));
+        if !keep(world, witness, record, saw) {
             continue;
         }
         let by = if Some(witness) == made.victim {
@@ -440,8 +447,9 @@ pub(crate) fn forgotten(world: &World, record: &ActRecord, now: f64) -> bool {
 /// Keeps `record` among `holder`'s records (§2.8): not when it keeps that
 /// act already; the forgotten dropped first, then, with 4 kept, the oldest
 /// replaced, unless `record` is older still. Whether it was kept: a record
-/// kept sends its holder's [`Witnessed`], where the event is registered.
-fn keep(world: &mut World, holder: Entity, record: ActRecord) -> bool {
+/// kept sends its holder's [`Witnessed`], where the event is registered,
+/// with whether it `saw` the actor.
+fn keep(world: &mut World, holder: Entity, record: ActRecord, saw: bool) -> bool {
     let Some(relations) = world.get_mut::<Relations>(holder) else {
         return false;
     };
@@ -477,6 +485,7 @@ fn keep(world: &mut World, holder: Entity, record: ActRecord) -> bool {
         act: record.act.clone(),
         actor: record.actor,
         told: record.told,
+        saw,
         at: record.at,
         world: record.world,
     });
@@ -571,7 +580,7 @@ pub(crate) fn tell_acts(world: &mut World, teller: Entity, listeners: &[Entity])
     }
     for (listener, record, by) in tells {
         let actor = record.actor;
-        if keep(world, listener, record) && by != 0 {
+        if keep(world, listener, record, false) && by != 0 {
             add_opinion(world, listener, actor, by);
         }
     }

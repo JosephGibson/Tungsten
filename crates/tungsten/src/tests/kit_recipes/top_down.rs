@@ -5741,11 +5741,11 @@ fn a_keepers_sight_of_a_poach_is_one_witnessed() {
                 seen.witness,
                 seen.act.as_str(),
                 seen.actor,
-                seen.told,
+                (seen.told, seen.saw),
                 seen.at,
                 seen.world
             ),
-            (keeper, "poach", poacher, false, second, Some(made)),
+            (keeper, "poach", poacher, (false, true), second, Some(made)),
             "dt {dt}: the poach's own times"
         );
         assert!(sim_now(&harness) > made, "dt {dt}: read after it was made");
