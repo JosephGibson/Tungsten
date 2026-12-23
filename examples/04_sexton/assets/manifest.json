@@ -568,6 +568,9 @@
       },
       "beat": {
         "path": "data/behaviours/beat.json"
+      },
+      "hunt": {
+        "path": "data/behaviours/hunt.json"
       }
     },
     "damage_types": {
@@ -631,6 +634,9 @@
       },
       "skirmish": {
         "path": "data/patterns/skirmish.json"
+      },
+      "search": {
+        "path": "data/patterns/search.json"
       }
     },
     "loot_tables": {

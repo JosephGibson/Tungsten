@@ -6,7 +6,7 @@
     "navigator": { "goals": [{ "point": [0, 0] }], "on": false },
     "facing": { "snap": "eight" },
     "relations": {},
-    "perception": { "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] } } },
+    "perception": { "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] }, "dark": { "below": 0.16, "range": 48 } } },
     "mind": { "mind": "warden" },
     "depth_sort": {}
   }

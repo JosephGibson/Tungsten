@@ -25,7 +25,7 @@
     "mind": { "mind": "townsfolk", "schedule": "townsfolk" },
     "relations": {},
     "perception": {
-      "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] } },
+      "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] }, "dark": { "below": 0.16, "range": 48 } },
       "share": { "radius": 120, "with": { "any": ["team.town", "team.law"] } }
     },
     "counters": { "offence": 0 },

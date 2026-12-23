@@ -69,7 +69,8 @@
     "perception": {
       "sight": {
         "range": 240,
-        "see": { "any": ["team.town", "team.law", "team.turned", "machine", "lamp", "remains"] }
+        "see": { "any": ["team.town", "team.law", "team.turned", "machine", "lamp", "remains", "team.foe"] },
+        "dark": { "below": 0.16, "range": 48 }
       }
     },
     "counters": { "offence": 0 },
@@ -107,6 +108,13 @@
               { "counter": { "name": "offence", "min": 1 } }
             ]
           }
+        },
+        {
+          "id": "hunted",
+          "tags": ["advert.hunt"],
+          "behaviour": "hunt",
+          "capacity": 16,
+          "when": { "tags": { "all": ["team.foe"], "target": "other" } }
         }
       ]
     }

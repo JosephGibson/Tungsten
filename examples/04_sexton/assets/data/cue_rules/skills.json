@@ -1,3 +1,4 @@
 [
-  { "on": "ability_used", "ability": "wrack", "do": [{ "act": { "name": "heresy" } }] }
+  { "on": "ability_used", "ability": "wrack", "do": [{ "act": { "name": "heresy" } }, { "noise": { "radius": 150 } }] },
+  { "on": "ability_used", "ability": "gun", "do": [{ "noise": { "radius": 345 } }] }
 ]

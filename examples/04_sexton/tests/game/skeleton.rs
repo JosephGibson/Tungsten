@@ -140,7 +140,7 @@ fn the_manifest_loads_every_data_file() {
         ("edicts", &["pit"]),
         ("cue_rules", &["skills"]),
         ("loot_tables", &["raider_drops", "gaunt_drops"]),
-        ("patterns", &["stalk", "lunge", "skirmish"]),
+        ("patterns", &["stalk", "lunge", "skirmish", "search"]),
         (
             "effects",
             &[
@@ -168,7 +168,9 @@ fn the_manifest_loads_every_data_file() {
         ("minds", &["townsfolk", "gaunt", "raider", "warden"]),
         (
             "behaviours",
-            &["use", "sit", "greet", "maul", "harry", "confront", "beat"],
+            &[
+                "use", "sit", "greet", "maul", "harry", "hunt", "confront", "beat",
+            ],
         ),
         ("storytellers", &["spiral"]),
         (

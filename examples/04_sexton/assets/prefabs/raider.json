@@ -11,9 +11,13 @@
     "cues": {
       "killed": [{ "prefab": "remains" }, { "roll": { "table": "raider_drops", "offset": [0, 16] } }]
     },
-    "pattern": { "pattern": "skirmish" },
+    "navigator": { "goals": [{ "remembered": { "within": 6 } }] },
+    "pattern": { "pattern": "search" },
     "mind": { "mind": "raider" },
     "relations": {},
-    "perception": { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
+    "perception": {
+      "sight": { "range": 320, "see": { "any": ["team.player"] }, "dark": { "below": 0.16, "range": 48 } },
+      "hearing": { "hear": { "any": ["team.player"] } }
+    }
   }
 }

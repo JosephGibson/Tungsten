@@ -10,7 +10,12 @@
     "hitbox": { "shape": { "circle": 14 }, "damage": { "claw": 1 }, "filter": { "all": ["team.player"] }, "window": 0.1 },
     "abilities": ["claw"],
     "cues": { "killed": [{ "roll": "gaunt_drops" }] },
-    "pattern": { "pattern": "stalk" },
-    "mind": { "mind": "gaunt" }
+    "navigator": { "goals": [{ "remembered": { "within": 6 } }] },
+    "pattern": { "pattern": "search" },
+    "mind": { "mind": "gaunt" },
+    "perception": {
+      "sight": { "range": 256, "see": { "any": ["team.player"] }, "dark": { "below": 0.16, "range": 48 } },
+      "hearing": { "hear": { "any": ["team.player"] } }
+    }
   }
 }

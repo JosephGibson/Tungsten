@@ -1,7 +1,7 @@
 {
   "contributors": [
-    { "keep_range": { "of": { "nearest": { "any": ["team.player"], "range": 320 } }, "near": 110, "far": 160 } },
-    { "strafe": { "of": { "nearest": { "any": ["team.player"], "range": 320 } }, "switch": 2, "weight": 0.5 } },
+    { "keep_range": { "of": { "object": {} }, "near": 110, "far": 160 } },
+    { "strafe": { "of": { "object": {} }, "switch": 2, "weight": 0.5 } },
     { "separation": { "with": { "any": ["team.foe"] }, "radius": 8 } },
     { "walls": {} }
   ]

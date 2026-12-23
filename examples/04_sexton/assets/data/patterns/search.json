@@ -1,0 +1,7 @@
+{
+  "contributors": [
+    { "path": {} },
+    { "separation": { "with": { "any": ["team.foe"] }, "radius": 8 } },
+    { "walls": {} }
+  ]
+}

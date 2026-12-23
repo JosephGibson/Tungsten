@@ -16,7 +16,8 @@
 //! or ticked, `district` the district's
 //! discord by the hour and the dawn's reckoning, `law` the edict's
 //! judging, the Warden's beat and his confrontation, `notebook` what
-//! reaches him, by sight, telling or feeling, and its screen, `stages` a body's
+//! reaches him, by sight, telling or feeling, and its screen, `dark` the one
+//! rule by which what stands unlit goes unseen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `session`
 //! the truth log and the tester's keys, `ten_days` ten days idle, again
 //! and fed, `view` the keys that step its zoom, `fit` every screen at six windows and the scale extremes,
@@ -26,6 +27,7 @@ mod annals;
 mod blight;
 mod boot;
 mod clock;
+mod dark;
 mod dead;
 mod director;
 mod district;

@@ -1,6 +1,9 @@
 {
   "considerations": [
-    { "input": "distance", "curve": [[0, 1], [320, 0]], "with": { "all": ["advert.fight"] } }
+    { "input": "threat", "curve": [[0.6, 1], [1.2, 0]], "with": { "all": ["advert.fight"] } },
+    { "input": "threat", "curve": [[0.6, 0], [1.2, 0.5], [5.8, 0.5], [6, 0]], "with": { "all": ["advert.hunt"] } }
   ],
-  "search": 320
+  "recheck": { "near": 0.5 },
+  "search": 1600,
+  "hostile": { "any": ["team.player"] }
 }
