@@ -331,7 +331,8 @@ impl TryFrom<TraitsData> for Traits {
 }
 
 /// The light the hour gives: the ambient by day and by night, the hours
-/// dawn and dusk ease between them over, and a lamp's full intensity.
+/// dawn and dusk ease between them over, a lamp's full intensity and the
+/// engine's fire's.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HourLight {
@@ -347,6 +348,8 @@ pub struct HourLight {
     pub dusk: [f32; 2],
     /// A lamp's intensity in full night.
     pub lamp: f32,
+    /// The engine's fire's intensity, at any hour while it runs.
+    pub fire: f32,
 }
 
 /// 0 at and below `from`, 1 at and above `to`, eased between (smoothstep);

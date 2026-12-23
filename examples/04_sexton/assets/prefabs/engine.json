@@ -17,6 +17,7 @@
     "contributes": {
       "lines": [{ "stat": "hymn", "modifier": { "add": 1 }, "while": { "none": ["engine.silent"] } }]
     },
+    "light": { "kind": "point", "radius": 120, "color": [1.0, 0.6, 0.25], "intensity": 0 },
     "interactable": { "verb": "Tend" },
     "smart_object": {
       "adverts": [

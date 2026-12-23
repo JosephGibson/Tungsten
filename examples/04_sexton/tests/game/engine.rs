@@ -57,6 +57,16 @@ fn lamps(harness: &UiHarness) -> Vec<f32> {
         .collect()
 }
 
+/// The engine's fire's intensity, and the parish's for it while it runs.
+fn fire(harness: &UiHarness) -> (f32, f32) {
+    let light = harness.world().get::<Light>(engine(harness));
+    let runs = parish::data(harness.world())
+        .expect("the parish")
+        .light
+        .fire;
+    (light.expect("the engine's fire").intensity, runs)
+}
+
 /// A fresh run, its stokers gone when `unfed`, skipped past the time the
 /// tallow's record gives for its empty band and stepped once: that time
 /// and the crossings of the engine's `tallow` band the step sent.
@@ -113,6 +123,8 @@ fn the_engine_unfed_stops_and_the_chapels_lines_change() {
     start(&mut harness);
     assert!(!silent(&harness));
     assert_eq!(chapel(&harness), (Some(1.0), 1), "the engine sings");
+    let (now, runs) = fire(&harness);
+    assert!(runs > 0.0 && now == runs, "by day its fire burns: {now}");
 
     let mut harness = self::harness();
     let (empty, crossed) = past_the_tallow(&mut harness, true);
@@ -129,6 +141,7 @@ fn the_engine_unfed_stops_and_the_chapels_lines_change() {
     let dark = lamps(&harness);
     assert_eq!(dark.len(), 6);
     assert!(dark.iter().all(|&lamp| lamp == 0.0), "{dark:?}");
+    assert_eq!(fire(&harness).0, 0.0, "its fire is out");
 
     // The control: its stokers kept, the same skips leave it singing.
     let mut harness = self::harness();
@@ -139,6 +152,8 @@ fn the_engine_unfed_stops_and_the_chapels_lines_change() {
     skip_to(&mut harness, 1, 21.0);
     let lit = lamps(&harness);
     assert!(lit.iter().all(|&lamp| lamp > 0.0), "{lit:?}");
+    let (now, runs) = fire(&harness);
+    assert_eq!(now, runs, "and by night");
 }
 
 /// The engine's `stat` now.
