@@ -91,7 +91,8 @@ pub enum InputDevice {
     /// A key press. The device at start, so a focus set at build shows.
     #[default]
     Keyboard,
-    /// A mouse button press or the wheel; a move alone changes nothing.
+    /// A mouse button press or the wheel; a move alone changes nothing,
+    /// unless [`UiRouteSettings::pointer_drives`] is on.
     Pointer,
     /// A gamepad button or stick direction press (M54).
     Gamepad,
@@ -147,6 +148,11 @@ pub struct UiRouteSettings {
     /// a drag handle before the drag moves its root; 4, the double-click
     /// distance (M57). A value that is not finite and above 0 acts as 4.
     pub drag_threshold: f32,
+    /// Whether one device drives the UI at a time; off. On, a move of the
+    /// pointer past [`Self::drag_threshold`] since the last key or pad press
+    /// makes it the last device, which hides the focus; and while the keys
+    /// or a pad are, nothing is hovered, a press held apart.
+    pub pointer_drives: bool,
 }
 
 /// [`UiRouteSettings::scroll_line`]'s default.
@@ -164,6 +170,7 @@ impl Default for UiRouteSettings {
             double_click_distance: 4.0,
             scroll_line: SCROLL_LINE,
             drag_threshold: DRAG_THRESHOLD,
+            pointer_drives: false,
         }
     }
 }
@@ -253,6 +260,9 @@ pub struct UiRouter {
     /// The pointer in physical pixels; `None` before the first move, after
     /// it leaves the window and after focus loss.
     pointer: Option<Vec2>,
+    /// Where the pointer was, in UI units, at the last key or pad press, or
+    /// at its first move since when it was nowhere.
+    rested: Option<Vec2>,
     /// The hovered target, as the last events reported it.
     hovered: Option<WidgetId>,
     /// The widget a primary press captured, until its release.
@@ -736,6 +746,7 @@ impl Routing<'_> {
         match input {
             RawInput::PointerMoved { x, y } => {
                 self.router.pointer = Some(Vec2::new(x, y));
+                self.pointer_to_device();
                 self.thumb_to_pointer();
                 self.update_hover();
                 if let Some(captured) = self.router.captured {
@@ -951,12 +962,36 @@ impl Routing<'_> {
         self.modal.is_some() || self.hit().0.is_some()
     }
 
+    /// Under [`UiRouteSettings::pointer_drives`], a pointer that has moved
+    /// past the drag threshold since the last key or pad press is the last
+    /// device again.
+    fn pointer_to_device(&mut self) {
+        if !self.router.settings.pointer_drives || self.router.last_device == InputDevice::Pointer {
+            return;
+        }
+        let Some(point) = self.point() else {
+            return;
+        };
+        let from = *self.router.rested.get_or_insert(point);
+        if point.distance(from) > self.router.settings.threshold() {
+            self.set_device(InputDevice::Pointer);
+        }
+    }
+
+    /// Whether the keys or a pad drive the UI, so that nothing is hovered:
+    /// under [`UiRouteSettings::pointer_drives`], while no press is held.
+    fn hover_rests(&self) -> bool {
+        self.router.settings.pointer_drives
+            && self.router.last_device != InputDevice::Pointer
+            && self.router.captured.is_none()
+    }
+
     /// Hovers the target under the pointer, or only the captured widget
     /// while there is one, and shows that one pressed while it hovers;
     /// while a source's drag lasts, the drop target under the pointer, and
-    /// while a thumb's does, nothing.
+    /// while a thumb's does or the keys drive, nothing.
     fn update_hover(&mut self) {
-        let hovered = if self.router.thumb.is_some() {
+        let hovered = if self.router.thumb.is_some() || self.hover_rests() {
             None
         } else if self.router.item.is_some_and(|item| item.moving) {
             self.drop_target()
@@ -1755,6 +1790,12 @@ impl Routing<'_> {
     fn set_device(&mut self, device: InputDevice) {
         self.router.last_device = device;
         self.tree.set_focus_visible(device != InputDevice::Pointer);
+        if device != InputDevice::Pointer {
+            self.router.rested = self.point();
+            if self.router.settings.pointer_drives {
+                self.update_hover();
+            }
+        }
     }
 
     /// Reports a focus change since the last report: the router's or the

@@ -2202,6 +2202,38 @@ fn debug_views_keep_their_size_under_a_reference_height() {
     }
 }
 
+#[test]
+fn debug_views_keep_their_size_under_a_page() {
+    let run = |page: Option<Vec2>, os: f32| {
+        let mut harness = sized(app(), 2560, 1440, os);
+        {
+            let world = harness.world_mut();
+            world.resource_mut::<ScaleFactor>().set_page(page);
+            world
+                .resource_mut::<tungsten_core::UiTree>()
+                .set_snap(page.is_some());
+            world.resource_mut::<DebugHud>().enabled = true;
+        }
+        harness.step(4);
+        let hud = roots(&harness)[0].unwrap();
+        (
+            harness.world().resource::<ScaleFactor>().get(),
+            harness.tree().debug_scale(),
+            physical(&harness, hud),
+        )
+    };
+    for os in [1.0, 1.75] {
+        let (_, _, plain) = run(None, os);
+        let (factor, debug, root) = run(Some(Vec2::new(1280.0, 720.0)), os);
+        assert_eq!(factor, 2.0, "the page's");
+        assert!((factor * debug - os).abs() < 1e-5, "{factor} × {debug}");
+        assert!(
+            (root.size() - plain.size()).abs().max_element() < 0.01,
+            "OS {os}: {root:?} and {plain:?}"
+        );
+    }
+}
+
 // ---- debug-pass: the UI pass's surface ----
 
 /// The five views open at 1280×720 on 1.75, the console on 60 records of

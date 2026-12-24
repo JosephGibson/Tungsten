@@ -697,6 +697,10 @@ fn show_sprite(world: &mut World, image: WidgetId, name: &str, fit: Fit) {
             tree.set_visibility(image, Visibility::Visible);
         }
     } else {
+        // Without a size it has no sprite to show, whatever its flags say.
+        if let Some(old) = tree.node(image).and_then(|node| node.image) {
+            tree.set_image(image, old.sprite, Vec2::ZERO);
+        }
         tree.set_visibility(image, fit.off);
     }
 }
@@ -972,11 +976,13 @@ fn write(world: &mut World, bound: Bound, captured: Option<WidgetId>) {
 
 /// Shows the bar of the tab rail's tab `selected` and hides the others',
 /// as [`widgets::select_tab`] does, or with `looks` has it wear the open
-/// tab's and hides every bar; a selection off the rail opens none.
+/// tab's and takes every bar out of the layout, so a name stands alone in
+/// its tab; a selection off the rail opens none.
 fn select(tree: &mut UiTree, rail: WidgetId, selected: f32, looks: Option<&TabLooks>) {
     for at in 0..tree.children(rail).len() {
         let tab = tree.children(rail)[at];
         let open = at as f32 == selected;
+        let mut shown = [Visibility::Hidden, Visibility::Visible][usize::from(open)];
         if let Some(looks) = looks {
             let look = if open {
                 Some(&looks.chosen)
@@ -984,10 +990,9 @@ fn select(tree: &mut UiTree, rail: WidgetId, selected: f32, looks: Option<&TabLo
                 looks.look.as_ref()
             };
             tree.set_look(tab, look.map(String::as_str));
+            shown = Visibility::Collapsed;
         }
         if let Some(&bar) = tree.children(tab).last() {
-            let shown = open && looks.is_none();
-            let shown = [Visibility::Hidden, Visibility::Visible][usize::from(shown)];
             tree.set_visibility(bar, shown);
         }
     }
@@ -1336,7 +1341,6 @@ impl<'a> Builder<'a> {
                 let (tabs, _) = widgets::tab_rail(tree, parent, &captions);
                 for (tab, file) in tabs.iter().zip(&node.tabs) {
                     self.key(tree, *tab, &file.key);
-                    tree.set_look(*tab, node.look.as_deref());
                 }
                 let rail = tabs.first().and_then(|tab| tree.parent(*tab));
                 let rail = rail.unwrap_or(parent);
@@ -1475,11 +1479,11 @@ impl<'a> Builder<'a> {
         }
         // A reload keeps the root, and with it what the file named before.
         let kept = matches!(node.kind, Kind::Screen | Kind::Root);
-        if kept || (node.style.is_some() && node.kind != Kind::Display) {
+        let rail = node.kind == Kind::TabRail;
+        if kept || (node.style.is_some() && node.kind != Kind::Display && !rail) {
             tree.set_text_style(id, node.style.as_deref());
         }
-        // A rail's look went to its tabs.
-        if node.kind != Kind::TabRail {
+        if !rail {
             tree.set_look(id, node.look.as_deref());
         }
         if node.mono {
@@ -1487,6 +1491,9 @@ impl<'a> Builder<'a> {
         }
         if node.danger {
             widgets::danger(tree, id);
+        }
+        if rail && (node.style.is_some() || node.look.is_some()) {
+            dress_tabs(tree, id, node);
         }
         if node.drag {
             tree.set_draggable(id, true);
@@ -1779,6 +1786,18 @@ fn edges(tree: &UiTree, file: &EdgesFile, base: Edges) -> Edges {
         }
     }
     edges
+}
+
+/// Gives each tab of `rail` the text style and the look `node` names, and
+/// over them the text the rail overrides, as on any node that names them.
+fn dress_tabs(tree: &mut UiTree, rail: WidgetId, node: &Node) {
+    let text = tree.overrides(rail).map(|own| own.text.clone());
+    let text = text.unwrap_or_default();
+    for tab in tree.children(rail).to_vec() {
+        tree.set_text_style(tab, node.style.as_deref());
+        tree.set_look(tab, node.look.as_deref());
+        tree.edit_overrides(tab, |own| own.text = text.clone());
+    }
 }
 
 /// Sets `file`'s overrides over `id`'s own, the others kept, its colour

@@ -49,6 +49,9 @@ const MAX_STEPS_PER_FRAME_EXPECTED: &str = "an integer >= 1";
 const VOLUME_EXPECTED: &str = "a number from 0 to 1";
 const GRAVITY_EXPECTED: &str = "two finite numbers, px/s² with y down";
 const BROADPHASE_CELL_EXPECTED: &str = "a finite number of pixels above 0";
+const UI_PAGE_EXPECTED: &str = "a width and a height in UI units, both finite and above 0";
+const UI_PAGE_ALONE_EXPECTED: &str =
+    "a page without ui.reference_height, ui.min_viewport and ui.scale, which it replaces";
 const PHYSICS_WORKERS_EXPECTED: &str = "a whole number from 0, automatic, to 64";
 /// The most `physics.workers` takes; the step itself clamps to
 /// `PhysicsWorkers::MAX`.
@@ -887,11 +890,49 @@ pub struct UiConfig {
     pub min_viewport: Option<[f32; 2]>,
     /// The UI scale an unset `Settings::ui_scale` applies as.
     pub scale: Option<f32>,
+    /// The size in UI units the game's pages are drawn for, width and
+    /// height: a unit is then whole physical pixels, as many as let the
+    /// window hold a page (`ScaleFactor::set_page`), every root is painted
+    /// on whole pixels (`UiTree::set_snap`), and the player's UI scale and
+    /// text scale both scale the words. It stands without the three fields
+    /// above, which it replaces.
+    pub page: Option<[f32; 2]>,
     /// The corner the debug HUD sits in.
     pub hud_corner: Option<UiCorner>,
     /// The pointer sprite the app gives the tree at startup, which the game
     /// shows.
     pub cursor: Option<UiCursorConfig>,
+}
+
+impl UiConfig {
+    /// Checks that a page has two sides, finite and above 0, and stands
+    /// without the reference height, the floor and the scale it replaces.
+    /// `Config::load` and `App::new` both call this, since a config built in
+    /// code skips the load.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidValue`] with an empty `path` for field
+    /// `ui.page`.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let Some([width, height]) = self.page else {
+            return Ok(());
+        };
+        let sized = |side: f32| side.is_finite() && side > 0.0;
+        let alone =
+            self.reference_height.is_none() && self.min_viewport.is_none() && self.scale.is_none();
+        let expected = match (sized(width) && sized(height), alone) {
+            (true, true) => return Ok(()),
+            (false, _) => UI_PAGE_EXPECTED,
+            (true, false) => UI_PAGE_ALONE_EXPECTED,
+        };
+        Err(ConfigError::InvalidValue {
+            path: String::new(),
+            field: "ui.page",
+            value: format!("[{width}, {height}]"),
+            expected,
+        })
+    }
 }
 
 /// `tungsten.json`'s `physics` (redo 7.12, S-85): the World's gravity and
@@ -1132,6 +1173,7 @@ impl Config {
                 parsed.time.validate().map_err(|e| e.with_path(path))?;
                 parsed.audio.validate().map_err(|e| e.with_path(path))?;
                 parsed.physics.validate().map_err(|e| e.with_path(path))?;
+                parsed.ui.validate().map_err(|e| e.with_path(path))?;
                 if parsed.logging.level.parse::<log::LevelFilter>().is_err() {
                     return Err(ConfigError::InvalidValue {
                         path: path.display().to_string(),

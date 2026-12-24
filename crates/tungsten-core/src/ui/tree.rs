@@ -119,6 +119,7 @@ pub struct WidgetDirty {
 /// theme, focus and the solver state. Every mutation is a method call that
 /// marks what it changes layout- or paint-dirty; nothing draws (`D-125`).
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // Independent flags; no two are a state machine.
 pub struct UiTree {
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -157,6 +158,8 @@ pub struct UiTree {
     /// Whether the focused widget had no box when it took focus: the layout
     /// that gives it one scrolls it into view.
     pub(crate) focus_unplaced: bool,
+    /// Whether every root but a debug one paints on whole pixels.
+    pub(crate) snap: bool,
     /// The scale of the last [`Self::paint`]; translations round to its
     /// whole pixels, in hit testing too. `None` before the first.
     pub(crate) paint_scale: Option<f32>,
@@ -1457,6 +1460,27 @@ impl UiTree {
     #[must_use]
     pub fn pixel_snap(&self, root: WidgetId) -> bool {
         self.node(root).is_some_and(|node| node.pixel_snap)
+    }
+
+    /// Paints every root but a debug one on whole physical pixels, a page's
+    /// rule (`UiConfig::page`): each box, each part of a control, a scroll
+    /// panel's track and thumb and each border, at least one pixel of what
+    /// is not empty. An image paints at a whole multiple of its natural
+    /// size, and fills a box smaller than that; a nine-sliced one keeps its
+    /// box, its cuts on whole pixels. Off on a new tree, where
+    /// [`Self::set_pixel_snap`] snaps one root. Marks paint; an equal flag
+    /// marks nothing.
+    pub fn set_snap(&mut self, on: bool) {
+        if self.snap != on {
+            self.snap = on;
+            self.paint_dirty = true;
+        }
+    }
+
+    /// Whether every root but a debug one paints on whole pixels.
+    #[must_use]
+    pub fn snap(&self) -> bool {
+        self.snap
     }
 
     /// Anchors `root`'s top-left to the world `point`, moved by `offset` UI

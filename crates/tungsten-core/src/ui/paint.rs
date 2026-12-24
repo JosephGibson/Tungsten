@@ -240,6 +240,77 @@ fn snapped(rect: Rect) -> Rect {
     Rect::new(rect.min.round(), rect.max.round())
 }
 
+/// `rect` on whole physical pixels as [`snapped`] puts it, a side that is
+/// not empty at least one pixel long: a page's line one unit thick stays
+/// drawn where a unit is less than a pixel.
+fn snapped_whole(rect: Rect) -> Rect {
+    let Rect { min, max } = snapped(rect);
+    let size = rect.size();
+    let side = |min: f32, max: f32, size: f32| if size > 0.0 { max.max(min + 1.0) } else { max };
+    Rect::new(
+        min,
+        Vec2::new(side(min.x, max.x, size.x), side(min.y, max.y, size.y)),
+    )
+}
+
+/// How a root's boxes land on physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Snap {
+    /// Where the layout puts them.
+    Off,
+    /// A root of its own on whole pixels ([`UiTree::set_pixel_snap`]).
+    Root,
+    /// A page's root ([`UiTree::set_snap`]).
+    Page,
+}
+
+impl Snap {
+    /// A node's own box.
+    fn node(self, rect: Rect) -> Rect {
+        match self {
+            Self::Off => rect,
+            Self::Root => snapped(rect),
+            Self::Page => snapped_whole(rect),
+        }
+    }
+
+    /// A part of a control inside its box, or a panel's track or thumb.
+    fn part(self, rect: Rect) -> Rect {
+        match self {
+            Self::Off | Self::Root => rect,
+            Self::Page => snapped_whole(rect),
+        }
+    }
+
+    /// A border's width.
+    fn border(self, width: f32) -> f32 {
+        if self == Self::Page && width > 0.0 {
+            width.round().max(1.0)
+        } else {
+            width
+        }
+    }
+
+    /// The box an image of `natural` size paints in, inside `rect`; a
+    /// `sliced` one stretches.
+    fn image(self, rect: Rect, natural: Vec2, sliced: bool) -> Rect {
+        let smaller = (rect.size() / natural).min_element() < 1.0;
+        match self {
+            Self::Off => rect,
+            Self::Page if sliced || smaller => rect,
+            Self::Root | Self::Page => whole_multiple(rect, natural),
+        }
+    }
+
+    /// A text run's command.
+    fn text(self, command: PaintCommand) -> PaintCommand {
+        match self {
+            Self::Off => command,
+            Self::Root | Self::Page => snap_text(command),
+        }
+    }
+}
+
 /// A text command moved so its box starts on a whole physical pixel, its
 /// size kept.
 fn snap_text(mut command: PaintCommand) -> PaintCommand {
@@ -657,15 +728,31 @@ fn split_axis(start: f32, end: f32, a: f32, b: f32) -> [f32; 4] {
     [start, start + a, end - b, end]
 }
 
+/// The cuts of [`split_axis`] on whole pixels, an edge of any width kept a
+/// pixel wide, as a border is, where the axis has room for both.
+fn whole_cuts(cuts: [f32; 4]) -> [f32; 4] {
+    let [start, a, b, end] = cuts.map(f32::round);
+    let edge = |thick: bool| if thick { 1.0 } else { 0.0 };
+    let low = start + edge(cuts[1] > cuts[0]);
+    let high = end - edge(cuts[3] > cuts[2]);
+    if low > high {
+        return [start, a, b, end];
+    }
+    let a = a.clamp(low, high);
+    [start, a, b.clamp(a, high), end]
+}
+
 /// Pushes `sprite` into `rect`: one image, or nine when the sprite has
 /// insets, the corners at source size times `scale` and the edges and the
-/// centre stretched (no repeat, w01 §6). Slices with no area are skipped.
+/// centre stretched (no repeat, w01 §6), cut on whole pixels under a page.
+/// Slices with no area are skipped.
 fn push_images(
     out: &mut PaintList,
     rect: Rect,
     sprite: &SpriteAsset,
     tint: [u8; 4],
     scale: f32,
+    snap: Snap,
     clip: u32,
 ) {
     let image = |rect: Rect, uv: UvRect| PaintCommand::Image {
@@ -687,18 +774,16 @@ fn push_images(
     let (width, height) = (sprite.width as f32, sprite.height as f32);
     let uv = sprite.uv;
     let (uv_width, uv_height) = (uv.max[0] - uv.min[0], uv.max[1] - uv.min[1]);
-    let xs = split_axis(
-        rect.min.x,
-        rect.max.x,
-        left as f32 * scale,
-        right as f32 * scale,
-    );
-    let ys = split_axis(
-        rect.min.y,
-        rect.max.y,
-        top as f32 * scale,
-        bottom as f32 * scale,
-    );
+    let cut = |start: f32, end: f32, a: u32, b: u32| {
+        let cuts = split_axis(start, end, a as f32 * scale, b as f32 * scale);
+        if snap == Snap::Page {
+            whole_cuts(cuts)
+        } else {
+            cuts
+        }
+    };
+    let xs = cut(rect.min.x, rect.max.x, left, right);
+    let ys = cut(rect.min.y, rect.max.y, top, bottom);
     let us = split_axis(
         uv.min[0],
         uv.max[0],
@@ -1004,10 +1089,9 @@ impl UiTree {
         // Lengths in physical pixels per UI unit, under this node's scale.
         let length = unit * transform.scale;
         // A snapped root's boxes sit on whole physical pixels (redo 7.17).
-        let snap = self.node(node.root).is_some_and(|root| root.pixel_snap);
-        let physical = scaled(transform.rect(rect), unit);
-        let physical = if snap { snapped(physical) } else { physical };
-        let paint_rect = |part: Rect| scaled(transform.rect(part), unit);
+        let snap = self.snap_of(node);
+        let physical = snap.node(scaled(transform.rect(rect), unit));
+        let paint_rect = |part: Rect| snap.part(scaled(transform.rect(part), unit));
         if let Some(bounds) = bounds {
             bounds.push((physical, clip));
         }
@@ -1020,14 +1104,14 @@ impl UiTree {
             .and_then(|(look, states)| look.picture(&states))
             .and_then(|name| look_sprite(name, id, sprites, warned))
         {
-            push_images(out, physical, picture, image, length, clip);
+            push_images(out, physical, picture, image, length, snap, clip);
         } else if node.kind != WidgetKind::Slider {
             push_box(
                 out,
                 physical,
                 faded(resolved.background, alpha),
                 faded(resolved.border, alpha),
-                resolved.border_width * length,
+                snap.border(resolved.border_width * length),
                 resolved.corner_radius * length,
                 clip,
             );
@@ -1035,29 +1119,26 @@ impl UiTree {
         if let Some((name, outset)) = worn.and_then(|(look, states)| look.frame(&states))
             && let Some(frame) = look_sprite(name, id, sprites, warned)
         {
-            let around = paint_rect(Rect::new(rect.min - outset, rect.max + outset));
-            let around = if snap { snapped(around) } else { around };
-            push_images(out, around, frame, image, length, clip);
+            let around = Rect::new(rect.min - outset, rect.max + outset);
+            let around = snap.node(scaled(transform.rect(around), unit));
+            push_images(out, around, frame, image, length, snap, clip);
         }
         match node.kind {
             WidgetKind::Label => {
                 let color = faded(resolved.text.color, alpha);
                 if let Some(command) = text_command(node, rect, transform, unit, layer, color, clip)
                 {
-                    let command = if snap { snap_text(command) } else { command };
-                    push_text(out, node, command, &resolved.text, alpha);
+                    push_text(out, node, snap.text(command), &resolved.text, alpha);
                 }
             }
             WidgetKind::Image => {
                 if let Some(image) = node.image {
                     match sprites.sprite(image.sprite) {
                         Some(sprite) => {
-                            let at = if snap {
-                                whole_multiple(physical, image.natural_size)
-                            } else {
-                                physical
-                            };
-                            push_images(out, at, sprite, faded(image.tint, alpha), length, clip);
+                            let sliced = sprite.nine_slice.is_some();
+                            let at = snap.image(physical, image.natural_size, sliced);
+                            let tint = faded(image.tint, alpha);
+                            push_images(out, at, sprite, tint, length, snap, clip);
                         }
                         None => {
                             if warned.insert(Warned::Sprite(image.sprite)) {
@@ -1109,7 +1190,7 @@ impl UiTree {
                         paint_rect(parts.thumb),
                         faded(resolved.text.color, alpha),
                         faded(resolved.border, alpha),
-                        resolved.border_width * length,
+                        snap.border(resolved.border_width * length),
                         resolved.corner_radius * length,
                         clip,
                     );
@@ -1153,12 +1234,18 @@ impl UiTree {
             return;
         }
         let child_clip = if node.clip_children {
+            // A page's box is on whole pixels, so its clip is that box.
+            let area = if snap == Snap::Page {
+                to_physical(physical, 1.0)
+            } else {
+                to_physical(transform.rect(rect), unit)
+            };
             let inner = out
                 .clips
                 .get(clip as usize)
                 .copied()
                 .unwrap_or_default()
-                .intersect(to_physical(transform.rect(rect), unit));
+                .intersect(area);
             if inner.is_empty() {
                 return;
             }
@@ -1196,6 +1283,18 @@ impl UiTree {
         };
         for child in node.children.iter().rev() {
             stack.push(PaintStep::Node(*child, inherited));
+        }
+    }
+
+    /// How `node`'s boxes land on physical pixels: a page's rule on every
+    /// layer but the debug ones, else its root's own flag.
+    fn snap_of(&self, node: &Node) -> Snap {
+        if self.snap && !node.layer.is_debug() {
+            Snap::Page
+        } else if self.node(node.root).is_some_and(|root| root.pixel_snap) {
+            Snap::Root
+        } else {
+            Snap::Off
         }
     }
 
@@ -1281,15 +1380,13 @@ impl UiTree {
             return;
         }
         if node.kind == WidgetKind::Label {
-            out.commands.extend(text_command(
-                node,
-                rect,
-                transform,
-                unit,
-                layer,
-                resolved.text.color,
-                0,
-            ));
+            // Snapped as the paint will be, so its glyphs fall in the same
+            // fractions of a pixel.
+            let color = resolved.text.color;
+            let command = text_command(node, rect, transform, unit, layer, color, 0);
+            let snap = self.snap_of(node);
+            out.commands
+                .extend(command.map(|command| snap.text(command)));
         }
         let children = transform.compose(children_transform(node, unit));
         for child in node.children.iter().rev() {

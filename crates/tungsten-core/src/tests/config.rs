@@ -1399,12 +1399,45 @@ fn the_ui_section_reads_each_field() {
 }
 
 #[test]
+fn a_page_stands_without_what_it_replaces() {
+    let (_, loaded) = load_json("page", r#"{ "ui": { "page": [1280, 720] } }"#);
+    assert_eq!(loaded.unwrap().ui.page, Some([1280.0, 720.0]));
+    for (tag, field) in [
+        ("page-reference", r#""reference_height": 720"#),
+        ("page-floor", r#""min_viewport": [731, 411]"#),
+        ("page-scale", r#""scale": 0.75"#),
+    ] {
+        let json = format!(r#"{{ "ui": {{ "page": [1280, 720], {field} }} }}"#);
+        let (path, loaded) = load_json(tag, &json);
+        let error = loaded.expect_err(tag).to_string();
+        assert_eq!(
+            error,
+            format!(
+                "invalid ui.page='[1280, 720]' in '{}': expected a page without \
+                 ui.reference_height, ui.min_viewport and ui.scale, which it replaces",
+                path.display()
+            ),
+        );
+    }
+    for (tag, page) in [("page-zero", "[0, 720]"), ("page-below", "[1280, -1]")] {
+        let (_, loaded) = load_json(tag, &format!(r#"{{ "ui": {{ "page": {page} }} }}"#));
+        let error = loaded.expect_err(tag).to_string();
+        assert!(
+            error.ends_with("expected a width and a height in UI units, both finite and above 0"),
+            "{error}"
+        );
+    }
+    assert!(UiConfig::default().validate().is_ok());
+}
+
+#[test]
 fn an_absent_ui_section_keeps_the_defaults() {
     let config: Config = serde_json::from_str("{}").expect("an empty config");
     assert_eq!(config.ui, UiConfig::default());
     let ui = UiConfig::default();
     assert!(ui.theme.is_none() && ui.reference_height.is_none() && ui.min_viewport.is_none());
     assert!(ui.scale.is_none() && ui.hud_corner.is_none() && ui.cursor.is_none());
+    assert!(ui.page.is_none());
     let empty: Config = serde_json::from_str(r#"{ "ui": {} }"#).expect("an empty section");
     assert_eq!(empty.ui, UiConfig::default());
 }

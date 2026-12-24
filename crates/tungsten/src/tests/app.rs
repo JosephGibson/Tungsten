@@ -1705,6 +1705,29 @@ fn the_configured_floor_and_reference_height_reach_the_scale_factor() {
     );
 }
 
+#[test]
+fn the_configured_page_reaches_the_scale_factor_and_the_tree() {
+    use tungsten_core::ui::UiTree;
+    let mut config = Config::default();
+    config.ui.page = Some([1280.0, 720.0]);
+    config.window.width = 2560;
+    config.window.height = 1440;
+    let app = App::new(config.clone()).unwrap();
+    let scale = app.world.resource::<tungsten_core::ScaleFactor>();
+    assert_eq!(scale.page(), Some(glam::Vec2::new(1280.0, 720.0)));
+    assert_eq!(scale.get(), 2.0);
+    assert!(app.world.resource::<UiTree>().snap());
+
+    config.ui.scale = Some(0.75);
+    let error = App::new(config).err().expect("a page beside a scale");
+    assert!(format!("{error:#}").contains("ui.page"), "{error:#}");
+
+    let plain = App::new(Config::default()).unwrap();
+    let scale = plain.world.resource::<tungsten_core::ScaleFactor>();
+    assert_eq!(scale.page(), None, "none unless set");
+    assert!(!plain.world.resource::<UiTree>().snap());
+}
+
 // Debug draw through the isometric view (redo 8.12): the drain draws each
 // ground point at its view point.
 

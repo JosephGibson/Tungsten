@@ -587,6 +587,7 @@ impl App {
             .or_else(|| config.time.validate().err())
             .or_else(|| config.audio.validate().err())
             .or_else(|| config.physics.validate().err())
+            .or_else(|| config.ui.validate().err())
             .or_else(|| invalid_logging_level(&config.logging.level));
         let user_dirs = match (&invalid, &script_path) {
             (Some(_), _) => None,
@@ -669,7 +670,7 @@ impl App {
             .inspect_err(|err| log::error!("{err:#}"))?;
         let mut scale_factor = tungsten_core::ScaleFactor::default();
         // The player's UI scale, else `tungsten.json`'s `ui` (redo 7.17),
-        // with its reference height and floor.
+        // with its reference height and floor, or its page.
         if let Some(ui_scale) = settings.ui_scale().or(config.ui.scale) {
             scale_factor.set_ui_scale(ui_scale);
         }
@@ -678,6 +679,9 @@ impl App {
         }
         if let Some([width, height]) = config.ui.min_viewport {
             scale_factor.set_min_viewport(Some(Vec2::new(width, height)));
+        }
+        if let Some([width, height]) = config.ui.page {
+            scale_factor.set_page(Some(Vec2::new(width, height)));
         }
         scale_factor.set_window_size(
             resolved_display.resolution.width,
@@ -702,9 +706,8 @@ impl App {
             }
         }
         let mut ui_tree = UiTree::new();
-        if let Some(text_scale) = settings.text_scale() {
-            ui_tree.set_text_scale(text_scale);
-        }
+        ui_tree.set_text_scale(scale_factor.words_scale(settings.text_scale().unwrap_or(1.0)));
+        ui_tree.set_snap(config.ui.page.is_some());
         // The player's stick response from the start (P7-12).
         let mut input = InputState::new();
         input.set_stick_response(settings.stick_response());

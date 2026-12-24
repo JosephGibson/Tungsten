@@ -226,6 +226,92 @@ fn a_release_off_the_captured_widget_releases_without_activating() {
 }
 
 #[test]
+fn a_pointer_that_drives_hides_the_focus_by_a_move_and_a_key_ends_its_hover() {
+    let (mut rig, _root, a, b) = Rig::new();
+    let (at_a, at_b) = (rig.centre(a), rig.centre(b));
+    let drives = |rig: &mut Rig| {
+        rig.world
+            .resource_mut::<UiRouter>()
+            .settings_mut()
+            .pointer_drives = true;
+    };
+    let state = |rig: &Rig| {
+        (
+            rig.router().last_device(),
+            rig.tree().hovered(),
+            rig.tree().focus_visible(),
+        )
+    };
+    let down = |input: &mut InputState| {
+        input.key_down(KeyCode::ArrowDown);
+        input.key_up(KeyCode::ArrowDown);
+    };
+
+    // As ever: a move alone changes no device, a key leaves the hover.
+    rig.tree_mut().focus(a);
+    rig.frame(|input| input.update_cursor_position(at_a.x, at_a.y));
+    rig.frame(|input| input.update_cursor_position(at_b.x, at_b.y));
+    assert_eq!(state(&rig), (InputDevice::Keyboard, Some(b), true));
+    rig.frame(down);
+    assert_eq!(rig.tree().focused(), Some(b));
+    assert_eq!(state(&rig), (InputDevice::Keyboard, Some(b), true));
+
+    // One device at a time: the keys had it last, so nothing is hovered.
+    drives(&mut rig);
+    let events = rig.frame(|_| {});
+    assert_eq!(events, [UiEvent::PointerLeft { widget: b }]);
+    assert_eq!(state(&rig), (InputDevice::Keyboard, None, true));
+    // A shake within the threshold is not a move.
+    rig.frame(|input| input.update_cursor_position(at_b.x + 3.0, at_b.y));
+    rig.frame(|input| input.update_cursor_position(at_b.x - 3.0, at_b.y));
+    assert_eq!(state(&rig), (InputDevice::Keyboard, None, true));
+    let events = rig.frame(|input| input.update_cursor_position(at_b.x + 5.0, at_b.y));
+    assert_eq!(events, [UiEvent::PointerEntered { widget: b }]);
+    assert_eq!(state(&rig), (InputDevice::Pointer, Some(b), false));
+    assert_eq!(rig.tree().focused(), Some(b), "the focus stays, unmarked");
+
+    // A key or a pad ends the hover in its own frame, until the next move.
+    rig.frame(|input| {
+        input.key_down(KeyCode::ArrowUp);
+        input.key_up(KeyCode::ArrowUp);
+    });
+    assert_eq!(state(&rig), (InputDevice::Keyboard, None, true));
+    rig.frame(|input| input.update_cursor_position(at_a.x, at_a.y));
+    assert_eq!(state(&rig), (InputDevice::Pointer, Some(a), false));
+    rig.frame(|input| {
+        input.gamepad_connected(GamepadId::new(0));
+        input.gamepad_button_down(GamepadId::new(0), GamepadButton::South);
+        input.gamepad_button_up(GamepadId::new(0), GamepadButton::South);
+    });
+    assert_eq!(state(&rig), (InputDevice::Gamepad, None, true));
+
+    // A click needs no move, and a key in the middle of it does not end it.
+    let events = rig.frame(|input| input.mouse_down(LEFT));
+    assert!(events.contains(&UiEvent::PointerEntered { widget: a }));
+    rig.frame(|input| input.key_down(KeyCode::KeyW));
+    assert_eq!(state(&rig), (InputDevice::Keyboard, Some(a), true));
+    let events = rig.frame(|input| input.mouse_up(LEFT));
+    assert_eq!(activations(&events), [a]);
+    assert_eq!(rig.tree().hovered(), None, "the keys had it last");
+}
+
+#[test]
+fn a_pointer_that_comes_from_nowhere_counts_its_move_from_where_it_came() {
+    let (mut rig, _root, a, _b) = Rig::new();
+    rig.world
+        .resource_mut::<UiRouter>()
+        .settings_mut()
+        .pointer_drives = true;
+    let at_a = rig.centre(a);
+    rig.frame(|input| input.update_cursor_position(at_a.x, at_a.y));
+    assert_eq!(rig.router().last_device(), InputDevice::Keyboard);
+    assert_eq!(rig.tree().hovered(), None);
+    rig.frame(|input| input.update_cursor_position(at_a.x + 6.0, at_a.y));
+    assert_eq!(rig.router().last_device(), InputDevice::Pointer);
+    assert_eq!(rig.tree().hovered(), Some(a));
+}
+
+#[test]
 fn another_button_presses_and_releases_its_target_and_does_nothing_else() {
     let (mut rig, _root, a, _b) = Rig::new();
     let at_a = rig.centre(a);

@@ -10,8 +10,8 @@
 //! content size the solve gave it, and at its text's width when the solve
 //! landed a rounding error under it, so a box sized to its text never wraps
 //! it. A shrinking label (its named style's `shrink`) keeps to one line and
-//! commits at the largest scale its content box holds, never under its
-//! least share. A grid's container (`D-317`) holds synthetic flex rows
+//! commits at the largest scale its content box holds, and the height it is
+//! held to ([`line_room`]), never under its least share. A grid's container (`D-317`) holds synthetic flex rows
 //! of its cells, which only its root's tree builds and [`place`] adds back
 //! to their cells' locations; its `Auto` columns are solved at max-content
 //! first and fixed at their widest cell.
@@ -23,11 +23,11 @@ use taffy::prelude::*;
 use taffy::style_helpers::{auto, length, percent};
 use taffy::{AvailableSpace, Display, FlexDirection, NodeId, Overflow, Position, TaffyTree};
 
-use crate::text::{MeasureWidth, TextMetrics, TextNodeStore, TextStyle, TextWrap};
+use crate::text::{MeasureWidth, TextMetrics, TextNodeStore, TextOverflow, TextStyle, TextWrap};
 
 use super::super::geometry::Rect;
 use super::super::id::WidgetId;
-use super::super::node::{Visibility, WidgetKind};
+use super::super::node::{Node, Visibility, WidgetKind};
 use super::super::style::{
     Align, Anchor, Direction, Edges, Justify, LayoutStyle, Placement, Sizing, Track,
 };
@@ -524,21 +524,67 @@ fn clear_rects(tree: &mut UiTree, id: WidgetId) {
 }
 
 /// A label's least share of its text size when it shrinks to fit: its named
-/// style's `shrink`, else the named style's of the button it captions;
-/// `None` for a label that wraps instead.
+/// style's `shrink`, or, for a label that names none, the named style's of
+/// the button it captions; `None` for a label that wraps instead.
 fn shrink_of(tree: &UiTree, id: WidgetId) -> Option<f32> {
     let node = tree
         .node(id)
         .filter(|node| node.kind == WidgetKind::Label)?;
-    let named = |node: &super::super::node::Node| {
-        let name = node.text_style()?;
-        tree.theme().text_style(name)?.shrink
-    };
-    named(node).or_else(|| {
+    let name = node.text_style().or_else(|| {
         let parent = tree.node(node.parent?)?;
-        (parent.kind == WidgetKind::Button)
-            .then(|| named(parent))
-            .flatten()
+        let captions = parent.kind == WidgetKind::Button;
+        captions.then(|| parent.text_style()).flatten()
+    })?;
+    tree.theme().text_style(name)?.shrink
+}
+
+/// The height a shrinking label's line is held to: the first one fixed (a
+/// `height` in units or a `max_height`, the smaller, but no less than a
+/// `min_height`) of the label's own, then those of the boxes above it for as
+/// long as it stands alone in each or in its one row, less the padding and
+/// margins between. `None` when nothing fixes one, so the line sets the
+/// height.
+fn line_room(tree: &UiTree, id: WidgetId) -> Option<f32> {
+    let mut at = id;
+    let mut between = 0.0;
+    loop {
+        let node = tree.node(at)?;
+        let style = &node.layout_style;
+        between += style.padding.top + style.padding.bottom;
+        let fixed = match style.height {
+            Sizing::Px(height) => Some(height),
+            _ => None,
+        };
+        if let Some(height) = fixed.into_iter().chain(style.max_height).reduce(f32::min) {
+            let height = height.max(style.min_height.unwrap_or(0.0));
+            return Some((height - between).max(0.0));
+        }
+        between += style.margin.top + style.margin.bottom;
+        let parent = node.parent?;
+        let above = tree.node(parent)?;
+        let across = match (tree.grid(parent), above.layout_style.direction) {
+            (Some(grid), _) => grid.columns().len(),
+            (None, Direction::Row) => usize::MAX,
+            (None, Direction::Column) => 1,
+        };
+        let flows = |child: &WidgetId| {
+            tree.node(*child).is_some_and(|child| {
+                child.visibility != Visibility::Collapsed
+                    && child.layout_style.placement == Placement::Flow
+            })
+        };
+        if !flows(&at) || above.children.iter().filter(|child| flows(child)).count() > across {
+            return None;
+        }
+        at = parent;
+    }
+}
+
+/// Whether `node`'s text keeps a number of its lines and cuts the rest.
+fn cuts_lines(node: &Node) -> bool {
+    node.resolved.as_ref().is_some_and(|resolved| {
+        let overflow = resolved.text.layout.overflow;
+        matches!(overflow, TextOverflow::Ellipsis { lines: Some(_), .. })
     })
 }
 
@@ -617,8 +663,8 @@ pub(crate) fn lay_out_root(
     result.taffy_nodes = taffy.total_node_count() as u32;
 
     let mut measure_calls = 0_u32;
-    // Each label's unwrapped width as the solve measured it, for the
-    // commit.
+    // Each label's unwrapped size as the solve measured it, for its box and
+    // the commit.
     let mut natural: HashMap<WidgetId, TextMetrics> = HashMap::new();
     let tree_ref: &UiTree = tree;
     let mut measure = |inputs: taffy::LayoutInput,
@@ -639,6 +685,16 @@ pub(crate) fn lay_out_root(
                     return Size::ZERO;
                 };
                 if let (Some(width), Some(height)) = (known.width, known.height) {
+                    // A box fixed both ways is asked for no size, and a
+                    // shrinking line in it still for its scale.
+                    if let Some(text_node) = node.text_id
+                        && !natural.contains_key(&id)
+                        && shrink_of(tree, id).is_some()
+                    {
+                        measure_calls += 1;
+                        let line = store.measure(text_node, None, MeasureWidth::MaxContent);
+                        natural.insert(id, line);
+                    }
                     return Size { width, height };
                 }
                 if let Some(image) = node.image {
@@ -666,9 +722,9 @@ pub(crate) fn lay_out_root(
                 };
                 measure_calls += 1;
                 if let Some(least) = shrink_of(tree, id) {
-                    // One line at most the space's width, never
-                    // under its least share, its height in
-                    // proportion.
+                    // One line at most the space's width and the height
+                    // it is held to, never under its least share, its
+                    // height in proportion.
                     let line = store.measure(text_node, None, MeasureWidth::MaxContent);
                     natural.insert(id, line);
                     let room = known.width.or(match space.width {
@@ -676,7 +732,11 @@ pub(crate) fn lay_out_root(
                         AvailableSpace::MinContent => Some(0.0),
                         AvailableSpace::MaxContent => None,
                     });
-                    let fit = shrink_fit(line.size.x, room, least);
+                    let fit = shrink_fit(line.size.x, room, least).min(shrink_fit(
+                        line.size.y,
+                        line_room(tree, id),
+                        least,
+                    ));
                     return Size {
                         width: known.width.unwrap_or(line.size.x * fit),
                         height: known.height.unwrap_or(line.size.y * fit),
@@ -689,8 +749,20 @@ pub(crate) fn lay_out_root(
                     AvailableSpace::Definite(content) => content,
                     _ => width,
                 });
-                let metrics = store.measure(text_node, width, available(space.width));
-                if width.is_none() && space.width == AvailableSpace::MaxContent {
+                // A box that took its line's width gives it back within
+                // rounding, which holds the line here as at the commit.
+                let room = width.or(match space.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let metrics = match (room, natural.get(&id)) {
+                    (Some(room), Some(line)) if holds(room, line.size.x) => *line,
+                    _ => store.measure(text_node, width, available(space.width)),
+                };
+                let unbounded = width.is_none() && space.width == AvailableSpace::MaxContent;
+                // One line of a text cut to so many may be a part of it.
+                let whole = metrics.line_count == 1 && !cuts_lines(node);
+                if unbounded || whole {
                     natural.insert(id, metrics);
                 }
                 Size {
@@ -759,10 +831,16 @@ pub(crate) fn lay_out_root(
         let Some(text_node) = node.text_id else {
             continue;
         };
-        let line = natural.get(&id).map(|metrics| metrics.size.x);
+        let size = natural.get(&id).map(|metrics| metrics.size);
+        let line = size.map(|size| size.x);
         let mut width = content.x;
         if let Some(least) = shrink_of(tree, id) {
-            let fit = shrink_fit(line.unwrap_or(0.0), Some(content.x), least);
+            let tall = size.map_or(0.0, |size| size.y);
+            let fit = shrink_fit(line.unwrap_or(0.0), Some(content.x), least).min(shrink_fit(
+                tall,
+                line_room(tree, id),
+                least,
+            ));
             if fit < 1.0
                 && let (Some(text), Some(resolved)) = (&node.text, &node.resolved)
             {
@@ -785,11 +863,12 @@ pub(crate) fn lay_out_root(
     result
 }
 
-/// The scale a shrinking line `width` wide takes in `room`: the largest at
-/// most 1 at which it fits, at least `least`; 1 without room or a width.
-fn shrink_fit(width: f32, room: Option<f32>, least: f32) -> f32 {
+/// The scale a shrinking line `side` long, across or down, takes in `room`:
+/// the largest at most 1 at which it fits, at least `least`; 1 without room
+/// or a length.
+fn shrink_fit(side: f32, room: Option<f32>, least: f32) -> f32 {
     match room {
-        Some(room) if width > 0.0 && !holds(room, width) => (room / width).clamp(least, 1.0),
+        Some(room) if side > 0.0 && !holds(room, side) => (room / side).clamp(least, 1.0),
         _ => 1.0,
     }
 }

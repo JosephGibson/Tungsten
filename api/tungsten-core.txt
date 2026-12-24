@@ -9390,9 +9390,12 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::config::TimeConfig
 pub tungsten_core::config::UiConfig::cursor: core::option::Option<tungsten_core::config::UiCursorConfig>
 pub tungsten_core::config::UiConfig::hud_corner: core::option::Option<tungsten_core::config::UiCorner>
 pub tungsten_core::config::UiConfig::min_viewport: core::option::Option<[f32; 2]>
+pub tungsten_core::config::UiConfig::page: core::option::Option<[f32; 2]>
 pub tungsten_core::config::UiConfig::reference_height: core::option::Option<f32>
 pub tungsten_core::config::UiConfig::scale: core::option::Option<f32>
 pub tungsten_core::config::UiConfig::theme: core::option::Option<alloc::string::String>
+impl tungsten_core::config::UiConfig
+pub fn tungsten_core::config::UiConfig::validate(&self) -> core::result::Result<(), tungsten_core::config::ConfigError>
 impl core::clone::Clone for tungsten_core::config::UiConfig
 pub fn tungsten_core::config::UiConfig::clone(&self) -> tungsten_core::config::UiConfig
 impl core::cmp::PartialEq for tungsten_core::config::UiConfig
@@ -9675,13 +9678,16 @@ impl tungsten_core::display::ScaleFactor
 pub fn tungsten_core::display::ScaleFactor::get(&self) -> f32
 pub fn tungsten_core::display::ScaleFactor::min_viewport(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::display::ScaleFactor::os(&self) -> f32
+pub fn tungsten_core::display::ScaleFactor::page(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::display::ScaleFactor::reference_height(&self) -> core::option::Option<f32>
 pub fn tungsten_core::display::ScaleFactor::set_min_viewport(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
 pub fn tungsten_core::display::ScaleFactor::set_os(&mut self, f32)
+pub fn tungsten_core::display::ScaleFactor::set_page(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
 pub fn tungsten_core::display::ScaleFactor::set_reference_height(&mut self, core::option::Option<f32>)
 pub fn tungsten_core::display::ScaleFactor::set_ui_scale(&mut self, f32)
 pub fn tungsten_core::display::ScaleFactor::set_window_size(&mut self, u32, u32)
 pub fn tungsten_core::display::ScaleFactor::ui_scale(&self) -> f32
+pub fn tungsten_core::display::ScaleFactor::words_scale(&self, f32) -> f32
 impl core::clone::Clone for tungsten_core::display::ScaleFactor
 pub fn tungsten_core::display::ScaleFactor::clone(&self) -> tungsten_core::display::ScaleFactor
 impl core::cmp::PartialEq for tungsten_core::display::ScaleFactor
@@ -16778,6 +16784,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::route::InputDev
 pub tungsten_core::ui::route::UiRouteSettings::double_click_distance: f32
 pub tungsten_core::ui::route::UiRouteSettings::double_click_time: f32
 pub tungsten_core::ui::route::UiRouteSettings::drag_threshold: f32
+pub tungsten_core::ui::route::UiRouteSettings::pointer_drives: bool
 pub tungsten_core::ui::route::UiRouteSettings::repeat_delay: f32
 pub tungsten_core::ui::route::UiRouteSettings::repeat_interval: f32
 pub tungsten_core::ui::route::UiRouteSettings::scroll_line: f32
@@ -18061,6 +18068,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_pointer_sprite(&mut self, core::opti
 pub fn tungsten_core::ui::tree::UiTree::set_role(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Role)
 pub fn tungsten_core::ui::tree::UiTree::set_scale(&mut self, tungsten_core::ui::id::WidgetId, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_shadow(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::node::UiShadow>)
+pub fn tungsten_core::ui::tree::UiTree::set_snap(&mut self, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_text(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<tungsten_core::text::StyledText>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_text_scale(&mut self, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_text_style(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
@@ -18070,6 +18078,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_translation(&mut self, tungsten_core
 pub fn tungsten_core::ui::tree::UiTree::set_visibility(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Visibility)
 pub fn tungsten_core::ui::tree::UiTree::shadow(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::node::UiShadow>
 pub fn tungsten_core::ui::tree::UiTree::show_pointer_sprite(&mut self, bool)
+pub fn tungsten_core::ui::tree::UiTree::snap(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::text(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::text::StyledText>
 pub fn tungsten_core::ui::tree::UiTree::text_scale(&self) -> f32
 pub fn tungsten_core::ui::tree::UiTree::text_style(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
@@ -19997,6 +20006,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::reveal::UiRevea
 pub tungsten_core::ui::UiRouteSettings::double_click_distance: f32
 pub tungsten_core::ui::UiRouteSettings::double_click_time: f32
 pub tungsten_core::ui::UiRouteSettings::drag_threshold: f32
+pub tungsten_core::ui::UiRouteSettings::pointer_drives: bool
 pub tungsten_core::ui::UiRouteSettings::repeat_delay: f32
 pub tungsten_core::ui::UiRouteSettings::repeat_interval: f32
 pub tungsten_core::ui::UiRouteSettings::scroll_line: f32
@@ -20265,6 +20275,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_pointer_sprite(&mut self, core::opti
 pub fn tungsten_core::ui::tree::UiTree::set_role(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Role)
 pub fn tungsten_core::ui::tree::UiTree::set_scale(&mut self, tungsten_core::ui::id::WidgetId, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_shadow(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::node::UiShadow>)
+pub fn tungsten_core::ui::tree::UiTree::set_snap(&mut self, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_text(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<tungsten_core::text::StyledText>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_text_scale(&mut self, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_text_style(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
@@ -20274,6 +20285,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_translation(&mut self, tungsten_core
 pub fn tungsten_core::ui::tree::UiTree::set_visibility(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Visibility)
 pub fn tungsten_core::ui::tree::UiTree::shadow(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::node::UiShadow>
 pub fn tungsten_core::ui::tree::UiTree::show_pointer_sprite(&mut self, bool)
+pub fn tungsten_core::ui::tree::UiTree::snap(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::text(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::text::StyledText>
 pub fn tungsten_core::ui::tree::UiTree::text_scale(&self) -> f32
 pub fn tungsten_core::ui::tree::UiTree::text_style(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
@@ -26305,13 +26317,16 @@ impl tungsten_core::display::ScaleFactor
 pub fn tungsten_core::display::ScaleFactor::get(&self) -> f32
 pub fn tungsten_core::display::ScaleFactor::min_viewport(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::display::ScaleFactor::os(&self) -> f32
+pub fn tungsten_core::display::ScaleFactor::page(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::display::ScaleFactor::reference_height(&self) -> core::option::Option<f32>
 pub fn tungsten_core::display::ScaleFactor::set_min_viewport(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
 pub fn tungsten_core::display::ScaleFactor::set_os(&mut self, f32)
+pub fn tungsten_core::display::ScaleFactor::set_page(&mut self, core::option::Option<glam::f32::vec2::Vec2>)
 pub fn tungsten_core::display::ScaleFactor::set_reference_height(&mut self, core::option::Option<f32>)
 pub fn tungsten_core::display::ScaleFactor::set_ui_scale(&mut self, f32)
 pub fn tungsten_core::display::ScaleFactor::set_window_size(&mut self, u32, u32)
 pub fn tungsten_core::display::ScaleFactor::ui_scale(&self) -> f32
+pub fn tungsten_core::display::ScaleFactor::words_scale(&self, f32) -> f32
 impl core::clone::Clone for tungsten_core::display::ScaleFactor
 pub fn tungsten_core::display::ScaleFactor::clone(&self) -> tungsten_core::display::ScaleFactor
 impl core::cmp::PartialEq for tungsten_core::display::ScaleFactor
@@ -27819,6 +27834,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_pointer_sprite(&mut self, core::opti
 pub fn tungsten_core::ui::tree::UiTree::set_role(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Role)
 pub fn tungsten_core::ui::tree::UiTree::set_scale(&mut self, tungsten_core::ui::id::WidgetId, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_shadow(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::node::UiShadow>)
+pub fn tungsten_core::ui::tree::UiTree::set_snap(&mut self, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_text(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<tungsten_core::text::StyledText>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_text_scale(&mut self, f32)
 pub fn tungsten_core::ui::tree::UiTree::set_text_style(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<&str>)
@@ -27828,6 +27844,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_translation(&mut self, tungsten_core
 pub fn tungsten_core::ui::tree::UiTree::set_visibility(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::node::Visibility)
 pub fn tungsten_core::ui::tree::UiTree::shadow(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::node::UiShadow>
 pub fn tungsten_core::ui::tree::UiTree::show_pointer_sprite(&mut self, bool)
+pub fn tungsten_core::ui::tree::UiTree::snap(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::text(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::text::StyledText>
 pub fn tungsten_core::ui::tree::UiTree::text_scale(&self) -> f32
 pub fn tungsten_core::ui::tree::UiTree::text_style(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>

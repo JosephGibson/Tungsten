@@ -2183,6 +2183,160 @@ fn a_snapped_image_scales_by_whole_art_pixels() {
     assert_eq!(centred.min, Vec2::new(6.0, 6.0), "centred in its 28 px box");
 }
 
+/// Whether each side of `rect` is a whole pixel.
+fn on_whole_pixels(rect: Rect) -> bool {
+    rect.min == rect.min.round() && rect.max == rect.max.round()
+}
+
+/// The boxes of `list`'s images, in paint order.
+fn image_boxes(list: &PaintList) -> Vec<Rect> {
+    list.commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::Image { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_page_paints_every_root_but_a_debug_one_on_whole_pixels() {
+    let mut tree = UiTree::new();
+    assert!(!tree.snap(), "off on a new tree");
+    let paint_all = |tree: &mut UiTree, scale: f32| {
+        paint(tree, scale, UiDebug::default(), &AssetRegistry::new())
+    };
+    // A box at half a pixel, a line half a unit thick, a label, each control
+    // with parts of its own and a list with a thumb, on the game's layer; a
+    // box on the debug's.
+    let root = bare_root(&mut tree, at(0.0, 0.0, 400.0, 300.0));
+    let half = tree.panel(root, at(10.5, 7.5, 21.0, 11.0));
+    tree.panel(root, at(10.5, 40.3, 100.0, 0.5));
+    let label = tree.label(root, "hi");
+    tree.set_layout_style(label, at(30.4, 1.3, 16.0, 20.0));
+    let toggle = tree.toggle(root, true);
+    tree.set_layout_style(toggle, at(60.5, 80.5, 21.0, 21.0));
+    let slider = tree.slider(root, crate::ui::SliderRange::new(0.0, 1.0), 0.3);
+    tree.set_layout_style(slider, at(60.5, 120.5, 101.0, 21.0));
+    let list = tree.scroll_panel(root, at(200.5, 20.5, 60.0, 41.0));
+    tree.panel(list, fixed(40.0, 200.0));
+    let debug = tree.add_root(UiLayer::Debug, at(10.3, 200.3, 20.0, 20.0));
+    tree.set_bare(debug, true);
+    tree.panel(debug, fixed(9.3, 9.3));
+
+    let loose = paint_all(&mut tree, 1.0);
+    assert!(
+        !on_whole_pixels(loose.commands[0].rect()),
+        "off, a half stays"
+    );
+    assert!(!tree.is_paint_dirty());
+    tree.set_snap(true);
+    assert!(tree.snap() && tree.is_paint_dirty(), "a change paints");
+    for scale in [1.0, 0.8, 2.0] {
+        let list = paint_all(&mut tree, scale);
+        assert_eq!(list.commands.len(), loose.commands.len());
+        let (last, game) = list.commands.split_last().expect("commands");
+        for command in game {
+            let rect = command.rect();
+            if command.is_text() {
+                assert_eq!(rect.min, rect.min.round(), "at {scale}: {command:?}");
+            } else {
+                assert!(on_whole_pixels(rect), "at {scale}: {command:?}");
+                assert!(rect.width() >= 1.0 && rect.height() >= 1.0, "{command:?}");
+            }
+        }
+        assert!(
+            !on_whole_pixels(last.rect()),
+            "the debug layer's own: {last:?}"
+        );
+    }
+    let half_box = paint_all(&mut tree, 1.0).commands[0].rect();
+    assert_eq!(
+        half_box,
+        rect(11.0, 8.0, 21.0, 11.0),
+        "each edge at the nearest"
+    );
+    assert_eq!(tree.rect(half), Some(rect(10.5, 7.5, 21.0, 11.0)));
+}
+
+#[test]
+fn an_image_under_a_page_fills_a_box_under_its_size() {
+    let (sprites, sprite) = registry("icon", None);
+    let image_in = |side: f32, scale: f32| {
+        let mut tree = UiTree::new();
+        tree.set_snap(true);
+        let root = bare_root(&mut tree, at(0.5, 0.0, 100.0, 100.0));
+        tree.image(root, sprite, Vec2::splat(16.0), fixed(side, side));
+        let list = paint(&mut tree, scale, UiDebug::default(), &sprites);
+        image_boxes(&list)[0]
+    };
+    assert_eq!(image_in(10.0, 1.0), rect(1.0, 0.0, 10.0, 10.0), "filled");
+    assert_eq!(image_in(16.0, 0.8).size(), Vec2::splat(13.0), "12.8 pixels");
+    assert_eq!(image_in(16.0, 2.0).size(), Vec2::splat(32.0));
+    let larger = image_in(40.0, 1.0);
+    assert_eq!(
+        larger.size(),
+        Vec2::splat(32.0),
+        "whole art pixels, as a root's"
+    );
+    assert_eq!(larger.min, Vec2::new(5.0, 4.0), "centred on whole pixels");
+}
+
+#[test]
+fn a_sliced_image_under_a_page_keeps_its_box_and_cuts_on_whole_pixels() {
+    let (sprites, sprite) = registry("card", Some([5, 5, 5, 5]));
+    for scale in [0.8, 1.0, 2.0] {
+        for moved in [Vec2::ZERO, Vec2::new(-13.7, 0.0), Vec2::new(-6.3, 2.1)] {
+            let mut tree = UiTree::new();
+            tree.set_snap(true);
+            let root = bare_root(&mut tree, at(20.5, 10.5, 200.0, 100.0));
+            let image = tree.image(root, sprite, Vec2::splat(16.0), fixed(61.0, 33.0));
+            tree.set_translation(image, moved);
+            let list = paint(&mut tree, scale, UiDebug::default(), &sprites);
+            let slices = image_boxes(&list);
+            assert_eq!(slices.len(), 9, "at {scale}, moved {moved}");
+            for slice in &slices {
+                assert!(
+                    on_whole_pixels(*slice),
+                    "at {scale}, moved {moved}: {slice:?}"
+                );
+            }
+            let (first, last) = (slices[0], slices[8]);
+            let size = last.max - first.min;
+            let asked = Vec2::new(61.0, 33.0) * scale;
+            assert!(
+                (size - asked).abs().max_element() < 1.0,
+                "it keeps its box, each edge at the nearest: {size} for {asked}"
+            );
+            // The next slice begins where the last one ended.
+            assert_eq!(first.max.x, slices[1].min.x);
+            assert_eq!(slices[4].max, last.min);
+        }
+    }
+    // An edge too thin for a pixel takes one, where the box has two.
+    let (frames, frame) = registry("frame", Some([1, 1, 1, 1]));
+    for (asked, corner) in [(60.0, Vec2::ONE), (5.0, Vec2::ONE), (2.0, Vec2::ZERO)] {
+        let mut tree = UiTree::new();
+        tree.set_snap(true);
+        let root = bare_root(&mut tree, at(0.0, 0.0, 200.0, 100.0));
+        tree.image(root, frame, Vec2::splat(16.0), fixed(asked, asked));
+        let slices = image_boxes(&paint(&mut tree, 0.4, UiDebug::default(), &frames));
+        let box_of = |at: usize| slices.get(at).map_or(Vec2::ZERO, Rect::size);
+        let (first, last) = (box_of(0), box_of(slices.len() - 1));
+        if corner == Vec2::ONE {
+            assert_eq!((first, last), (corner, corner), "{asked}");
+        } else {
+            assert_eq!(slices.len(), 1, "{asked}: one pixel holds no edge");
+        }
+    }
+    // Without a page its cuts stay where the scale puts them.
+    let mut tree = UiTree::new();
+    let root = bare_root(&mut tree, at(0.0, 0.0, 200.0, 100.0));
+    tree.image(root, sprite, Vec2::splat(16.0), fixed(60.0, 30.0));
+    let list = paint(&mut tree, 0.75, UiDebug::default(), &sprites);
+    assert_eq!(image_boxes(&list)[0].max.x, 3.75);
+}
+
 #[test]
 fn the_pointer_sprite_paints_last_at_the_pointer() {
     use crate::ui::PointerSprite;

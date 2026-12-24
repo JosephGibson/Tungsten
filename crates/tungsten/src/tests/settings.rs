@@ -182,6 +182,46 @@ fn apply_settings_sets_the_trees_text_scale_and_unset_returns_it_to_one() {
 }
 
 #[test]
+fn under_a_page_the_ui_scale_multiplies_the_words_alone() {
+    let mut config = Config::default();
+    config.ui.page = Some([1280.0, 720.0]);
+    let dir = tempdir();
+    let mut app = app_at(&dir, config.clone());
+    let world = app.world_mut();
+    let read = |world: &World| {
+        (
+            world.resource::<ScaleFactor>().get(),
+            world.resource::<UiTree>().text_scale(),
+        )
+    };
+    assert_eq!(read(world), (1.0, 1.0));
+    for (ui, text, words) in [
+        (Some(2.0), Some(2.0), 2.0),
+        (Some(0.5), Some(0.5), 0.5),
+        (Some(1.5), None, 1.5),
+        (Some(2.0), Some(0.5), 1.0),
+        (None, Some(1.25), 1.25),
+        (None, None, 1.0),
+    ] {
+        let settings = world.resource_mut::<Settings>();
+        settings.set_ui_scale(ui);
+        settings.set_text_scale(text);
+        apply_settings(world);
+        assert_eq!(read(world), (1.0, words), "UI {ui:?} × text {text:?}");
+    }
+
+    // A restart reads the same words from the file.
+    let settings = world.resource_mut::<Settings>();
+    settings.set_ui_scale(Some(1.5));
+    settings.set_text_scale(Some(1.2));
+    settings.save().unwrap();
+    let app = app_at(&dir, config);
+    let (unit, words) = read(app.world());
+    assert_eq!(unit, 1.0);
+    assert!((words - 1.8).abs() < 1e-6, "{words}");
+}
+
+#[test]
 fn a_window_resized_by_hand_keeps_its_size_at_the_next_apply() {
     let dir = tempdir();
     let mut app = app_at(&dir, Config::default());

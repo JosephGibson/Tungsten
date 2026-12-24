@@ -169,13 +169,16 @@ fn area(size: Resolution) -> u64 {
 /// `D-144`, `D-159`). A game may size the UI from the window instead
 /// (`D-184`): a [reference height](Self::set_reference_height) and a
 /// [minimum viewport](Self::set_min_viewport), read against the
-/// [window size](Self::set_window_size) the app keeps here.
+/// [window size](Self::set_window_size) the app keeps here; or a
+/// [page](Self::set_page), whose units are whole pixels whatever the
+/// others say.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScaleFactor {
     os: f32,
     ui: f32,
     reference: Option<f32>,
     floor: Option<Vec2>,
+    page: Option<Vec2>,
     window: (u32, u32),
     /// What `get` returns, recomputed whenever an input changes.
     factor: f32,
@@ -187,7 +190,8 @@ impl ScaleFactor {
     /// size, the larger of the OS scale and the window's height over the
     /// reference; then, with a minimum viewport and a window size, at most
     /// the window's width over the floor's and its height over the floor's.
-    /// Without either, the OS scale times the UI scale. Cached, so a call
+    /// Without either, the OS scale times the UI scale. With a
+    /// [page](Self::set_page) none of these has a part. Cached, so a call
     /// costs a read.
     #[must_use]
     pub fn get(&self) -> f32 {
@@ -268,10 +272,49 @@ impl ScaleFactor {
         self.floor
     }
 
-    /// The window's size in physical pixels, which the reference height and
-    /// the floor read: the app sets it wherever it sets `WindowSize`, and
-    /// `UiHarness` before each frame and each layout. 0×0, the default, or
-    /// any 0 side leaves both out.
+    /// The size in UI units the game's pages are drawn for: a unit is then
+    /// as many whole physical pixels as let the window hold a page on both
+    /// sides, so a texel laid out at its own size covers whole pixels, and
+    /// under one page a pixel's fraction that shows all of it. A 1280×720
+    /// page is 1 pixel a unit in a 1280×720 and a 1920×1080 window, 2 at
+    /// 2560×1440 and 0.8 at 1024×576. The OS scale, the reference height,
+    /// the floor and the player's UI scale have no part in it; the last
+    /// scales the words ([`words_scale`](Self::words_scale)). `None`, the
+    /// default, sets none. A page with a side that is not finite or not
+    /// positive is ignored.
+    pub fn set_page(&mut self, page: Option<Vec2>) {
+        match page {
+            Some(page) if !(page.is_finite() && page.x > 0.0 && page.y > 0.0) => {}
+            page => {
+                self.page = page;
+                self.refresh();
+            }
+        }
+    }
+
+    /// The page [`set_page`](Self::set_page) set; `None` by default.
+    #[must_use]
+    pub fn page(&self) -> Option<Vec2> {
+        self.page
+    }
+
+    /// The scale the UI's words take (`UiTree::set_text_scale`) for the
+    /// player's text scale `text`: `text` itself, or, with a
+    /// [page](Self::set_page), the UI scale times it, held to 0.5..=2.0,
+    /// since a page's boxes follow the window alone.
+    #[must_use]
+    pub fn words_scale(&self, text: f32) -> f32 {
+        if self.page.is_some() {
+            (self.ui * text).clamp(0.5, 2.0)
+        } else {
+            text
+        }
+    }
+
+    /// The window's size in physical pixels, which the reference height, the
+    /// floor and the page read: the app sets it wherever it sets
+    /// `WindowSize`, and `UiHarness` before each frame and each layout. 0×0,
+    /// the default, or any 0 side leaves the first two out and a page at 1.
     pub fn set_window_size(&mut self, width: u32, height: u32) {
         self.window = (width, height);
         self.refresh();
@@ -281,6 +324,15 @@ impl ScaleFactor {
         let (width, height) = self.window;
         let sized = width > 0 && height > 0;
         let (width, height) = (width as f32, height as f32);
+        if let Some(page) = self.page {
+            let pages = if sized {
+                (width / page.x).min(height / page.y)
+            } else {
+                1.0
+            };
+            self.factor = if pages < 1.0 { pages } else { pages.floor() };
+            return;
+        }
         let mut base = self.os;
         if let Some(reference) = self.reference
             && sized
@@ -304,6 +356,7 @@ impl Default for ScaleFactor {
             ui: 1.0,
             reference: None,
             floor: None,
+            page: None,
             window: (0, 0),
             factor: 1.0,
         }

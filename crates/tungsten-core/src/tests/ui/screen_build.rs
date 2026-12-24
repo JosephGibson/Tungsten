@@ -761,6 +761,37 @@ fn a_row_disabled_or_hidden_ends_what_the_router_holds_on_it() {
 }
 
 #[test]
+fn an_image_whose_name_goes_empty_is_shown_by_no_binding() {
+    let mut world = world(&[(
+        "menu",
+        &screen(
+            r#"{"kind": "image", "key": "face", "bind": {"image": "text", "visible": "shown"},
+                "layout": {"width": 20, "height": 20}},
+               {"kind": "repeat", "key": "cells", "rows": "rows",
+                "row": {"kind": "image", "field": "icon", "bind": {"visible": "shown"},
+                        "layout": {"width": 20, "height": 20}}}"#,
+        ),
+    )]);
+    with_sprites(&mut world);
+    UiBindings::of(&mut world).image("text", text);
+    let write = |world: &mut World, name: &str| {
+        let values = world.resource_mut::<Values>();
+        values.shown = true;
+        values.text = name.to_owned();
+        values.rows = vec![UiRow::new("a").with("icon", name)];
+    };
+    write(&mut world, "gem");
+    let built = build(&mut world, "menu").expect("built");
+    let ids = ["face", "cells/a"].map(|key| keyed(&world, built.root, key));
+    for (name, expected) in [("gem", true), ("", false), ("heart", true)] {
+        write(&mut world, name);
+        refresh(&mut world, built.root);
+        let shown = ids.map(|id| tree(&world).visibility(id) == Some(Visibility::Visible));
+        assert_eq!(shown, [expected; 2], "'{name}'");
+    }
+}
+
+#[test]
 fn cells_lie_in_one_grid_under_a_head_built_once() {
     let mut world = world(&[(
         "menu",
@@ -1221,13 +1252,36 @@ fn a_tab_rails_open_tab_wears_its_chosen_look() {
             let bar = *tree(&world).children(tab).last().unwrap();
             assert_eq!(
                 tree(&world).visibility(bar),
-                Some(Visibility::Hidden),
+                Some(Visibility::Collapsed),
                 "its look tells it apart"
             );
         }
         layout(&mut world);
         refresh(&mut world, built.root);
         assert!(!tree(&world).is_paint_dirty(), "the same tab marks nothing");
+    }
+}
+
+#[test]
+fn a_tab_rails_text_style_is_each_tabs_under_what_the_rail_overrides() {
+    let (mut world, built) = built(
+        r#"{"kind": "tab_rail", "key": "rail", "style": "heading",
+            "mono": true, "danger": true, "overrides": {"text": {"size": 9}},
+            "tabs": [{"key": "display", "caption": "Display"}, {"key": "audio", "caption": "Audio"}]}"#,
+    );
+    let style = |key| tree(&world).text_style(keyed(&world, built.root, key));
+    assert_eq!(["display", "audio"].map(style), [Some("heading"); 2]);
+    assert_eq!(style("rail"), None, "a caption shrinks by its button's");
+    layout(&mut world);
+    let tree = tree(&world);
+    let tokens = &tree.theme().tokens;
+    for key in ["display", "audio"] {
+        let caption = tree.children(keyed(&world, built.root, key))[0];
+        let text = &tree.resolved_style(caption).expect("laid out").text;
+        let heading = tree.theme().text_style("heading").expect("built in");
+        assert_eq!(Some(text.line_height), heading.text.line_height);
+        assert_eq!((text.size, text.color), (9.0, tokens.colors.danger));
+        assert_eq!(text.family, tokens.fonts.mono);
     }
 }
 

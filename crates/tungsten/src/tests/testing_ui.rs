@@ -467,6 +467,32 @@ fn ui_harness_lays_out_at_the_window_relative_factor() {
     assert!((width - 731.0).abs() < 1e-3, "the floor holds: {width}");
 }
 
+#[test]
+fn ui_harness_lays_out_a_page_in_whole_pixels() {
+    use tungsten_core::ScaleFactor;
+    let mut harness = UiHarness::new(app());
+    let (root, button) = menu(&mut harness);
+    let world = harness.world_mut();
+    world
+        .resource_mut::<ScaleFactor>()
+        .set_page(Some(Vec2::new(1280.0, 720.0)));
+    for (width, height, factor, units) in [
+        (1920, 1080, 1.0, 1920.0),
+        (2560, 1440, 2.0, 1280.0),
+        (1024, 576, 0.8, 1280.0),
+    ] {
+        *harness.world_mut().resource_mut::<WindowSize>() = WindowSize { width, height };
+        harness.step(1);
+        assert_eq!(harness.world().resource::<ScaleFactor>().get(), factor);
+        let laid = harness.rect(root).unwrap().width();
+        assert!((laid - units).abs() < 1e-3, "{width}×{height}: {laid}");
+        // The pointer maps through the same factor.
+        let rect = harness.rect(button).unwrap();
+        let centre = (rect.min + rect.max) * 0.5 * factor;
+        assert!(harness.hit(centre.x, centre.y).is_some());
+    }
+}
+
 /// A root of `width` × `height` units at the top-left.
 fn sized_root(harness: &mut UiHarness, width: f32, height: f32) -> WidgetId {
     harness.tree_mut().add_root(

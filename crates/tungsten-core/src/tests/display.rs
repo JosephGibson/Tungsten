@@ -425,6 +425,73 @@ fn the_floor_holds_the_factor_down_on_either_axis() {
 }
 
 #[test]
+fn a_page_gives_a_unit_whole_pixels_whatever_the_scales() {
+    let mut scale = ScaleFactor::default();
+    assert_eq!(scale.page(), None);
+    scale.set_page(Some(Vec2::new(1280.0, 720.0)));
+    assert_eq!(scale.page(), Some(Vec2::new(1280.0, 720.0)));
+    assert_eq!(scale.get(), 1.0, "no window size yet: a page at its size");
+    for os in [1.0, 1.75] {
+        for ui in [0.5, 1.0, 3.0] {
+            scale.set_os(os);
+            scale.set_ui_scale(ui);
+            for (width, height, factor) in [
+                (1280, 720, 1.0),
+                (1920, 1080, 1.0),
+                (2560, 1440, 2.0),
+                (3840, 2160, 3.0),
+                (1024, 576, 0.8),
+                // The narrower side of the two binds.
+                (3440, 1440, 2.0),
+                (2560, 1000, 1.0),
+                (640, 720, 0.5),
+            ] {
+                scale.set_window_size(width, height);
+                assert_eq!(
+                    scale.get(),
+                    factor,
+                    "{width}×{height} at OS {os} and UI {ui}"
+                );
+            }
+        }
+    }
+    scale.set_window_size(0, 1080);
+    assert_eq!(scale.get(), 1.0, "a window with a 0 side");
+    for bad in [
+        Vec2::new(0.0, 720.0),
+        Vec2::new(1280.0, -1.0),
+        Vec2::new(f32::NAN, 720.0),
+        Vec2::new(1280.0, f32::INFINITY),
+    ] {
+        scale.set_page(Some(bad));
+        assert_eq!(scale.page(), Some(Vec2::new(1280.0, 720.0)), "{bad}");
+    }
+    scale.set_page(None);
+    scale.set_ui_scale(1.0);
+    assert_eq!(scale.get(), 1.75, "without a page the scales are back");
+}
+
+#[test]
+fn a_pages_words_take_the_ui_scale_times_the_text_scale() {
+    let mut scale = ScaleFactor::default();
+    for (ui, text) in [(2.0, 2.0), (0.5, 0.5), (1.5, 1.0)] {
+        scale.set_ui_scale(ui);
+        assert_eq!(scale.words_scale(text), text, "no page: the text scale");
+    }
+    scale.set_page(Some(Vec2::new(1280.0, 720.0)));
+    for (ui, text, words) in [
+        (2.0, 2.0, 2.0),
+        (0.5, 0.5, 0.5),
+        (2.0, 0.5, 1.0),
+        (1.5, 1.0, 1.5),
+        (1.0, 1.25, 1.25),
+    ] {
+        scale.set_ui_scale(ui);
+        assert_eq!(scale.words_scale(text), words, "UI {ui} × text {text}");
+    }
+}
+
+#[test]
 fn bad_reference_or_floor_values_are_ignored() {
     let mut scale = ScaleFactor::default();
     scale.set_reference_height(Some(720.0));

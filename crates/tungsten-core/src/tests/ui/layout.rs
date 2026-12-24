@@ -2,10 +2,11 @@ use glam::Vec2;
 
 use super::*;
 use crate::assets::SpriteAssetId;
-use crate::text::{TextMeasure, TextNodeStore, TextWrap};
+use crate::text::{EllipsisAt, TextMeasure, TextNodeStore, TextOverflow, TextWrap};
 use crate::ui::theme::{StyleOverrides, TextOverrides, Theme};
 use crate::ui::{
-    Align, Anchor, FixedAdvanceMeasure, LayoutStyle, Sizing, UiLayer, UiTree, Visibility, WidgetId,
+    Align, Anchor, Edges, FixedAdvanceMeasure, Grid, LayoutStyle, Sizing, Track, UiLayer, UiTree,
+    Visibility, WidgetId,
 };
 
 /// 8 px per glyph at the theme's size 16; lines are 20 tall.
@@ -903,6 +904,51 @@ fn a_debug_root_lays_out_in_the_viewport_over_the_debug_scale_without_the_text_s
     assert_eq!(tree.layer_viewport(UiLayer::Debug), Some(VIEWPORT * 2.0));
 }
 
+#[test]
+fn a_box_as_wide_as_its_line_is_one_line_high() {
+    // A box takes its line's width and its padding, and gives the line the
+    // rest back, which rounding can leave an ulp short of it.
+    let mut store = FixedAdvanceMeasure::new(0.6);
+    for length in 1..40 {
+        for padding in [0.0, 3.3, 13.1, 24.7] {
+            let mut tree = UiTree::new();
+            let words = ["a".repeat(length), "b".to_owned()].join(" ");
+            let menu = tree.add_root(
+                UiLayer::Game,
+                LayoutStyle::column().anchored(Anchor::TopStart, Vec2::new(64.1, 16.0)),
+            );
+            let tab = tree.panel(menu, LayoutStyle::column());
+            tree.edit_layout(tab, |style| style.padding = Edges::all(padding));
+            let label = tree.label(tab, words.as_str());
+            tree.layout(VIEWPORT * 4.0, &mut store);
+            let height = tree.rect(label).expect("laid out").height();
+            assert!(near(height, 20.0), "{length} in {padding}: {height}");
+        }
+    }
+}
+
+#[test]
+fn a_line_cut_short_where_it_was_narrow_is_whole_where_it_is_wide() {
+    // Before the row gives a `Fill` column its share, the solve asks for the
+    // column's height at no width.
+    let mut tree = UiTree::new();
+    let row = tree.add_root(UiLayer::Game, LayoutStyle::row());
+    let mut style = LayoutStyle::column();
+    style.width = Sizing::Fill;
+    style.align_items = Align::Start;
+    let column = tree.panel(row, style);
+    let label = tree.label(column, "Hello, world");
+    let mut cut = StyleOverrides::default();
+    cut.text.overflow = Some(TextOverflow::Ellipsis {
+        at: EllipsisAt::End,
+        lines: Some(1),
+    });
+    tree.set_overrides(label, cut);
+    tree.layout(VIEWPORT, &mut store());
+    let width = tree.rect(label).expect("laid out").width();
+    assert!(near(width, 96.0), "its twelve glyphs: {width}");
+}
+
 /// A tree whose theme names `fit`, 20 on 25 shrinking to `least` of that,
 /// holding a label of `text` in it in a column `width` wide; the double
 /// advances 10 a glyph at size 20, so ten glyphs are 100 wide.
@@ -992,6 +1038,104 @@ fn a_shrinking_label_stops_at_its_least_share() {
         near(rect.width(), 20.0),
         "its box keeps the column's width: {rect:?}"
     );
+}
+
+#[test]
+fn a_shrinking_label_keeps_to_a_height_that_holds_it() {
+    let mut store = store();
+    // Its own, both sides fixed or one.
+    for width in [Sizing::Auto, Sizing::Px(200.0)] {
+        let (mut tree, label) = shrinking(0.25, "ABCDEFGHIJ", 300.0);
+        tree.edit_layout(label, |style| {
+            style.width = width;
+            style.height = Sizing::Px(10.0);
+        });
+        tree.layout(VIEWPORT, &mut store);
+        let committed = committed_of(&tree, label, &store);
+        assert!(
+            near(committed.size.x, 40.0) && near(committed.size.y, 10.0),
+            "ten of its 25, its width in proportion: {committed:?}"
+        );
+        // Back to its size once nothing holds it, its width still a limit.
+        tree.edit_layout(label, |style| style.height = Sizing::Auto);
+        tree.layout(VIEWPORT, &mut store);
+        assert!(near(committed_of(&tree, label, &store).size.y, 25.0));
+        let root = tree.root_of(label).expect("in the tree");
+        tree.edit_layout(root, |style| style.width = Sizing::Px(20.0));
+        tree.edit_layout(label, |style| {
+            style.width = Sizing::Auto;
+            style.height = Sizing::Px(10.0);
+        });
+        tree.layout(VIEWPORT, &mut store);
+        let committed = committed_of(&tree, label, &store);
+        assert!(
+            near(committed.size.x, 25.0),
+            "the tighter of the two, down to its least share: {committed:?}"
+        );
+    }
+
+    // Its button's, less the padding, in a row that would hold it to more;
+    // then the row's, a sibling beside it.
+    let (mut tree, label) = shrinking(0.25, "x", 300.0);
+    let root = tree.root_of(label).expect("in the tree");
+    let row = tree.panel(
+        root,
+        LayoutStyle::row().with_size(Sizing::Auto, Sizing::Px(20.0)),
+    );
+    let button = tree.button(row, "ABCDEFGHIJ");
+    tree.set_text_style(button, Some("fit"));
+    tree.button(row, "x");
+    let name = tree.node(button).expect("a button").children[0];
+    tree.edit_layout(button, |style| {
+        style.padding = Edges::all(2.5);
+        style.height = Sizing::Px(15.0);
+    });
+    tree.layout(VIEWPORT, &mut store);
+    assert!(near(committed_of(&tree, name, &store).size.y, 10.0));
+    // Its limits hold the height as they hold the box, the least one last.
+    for (least, most, line) in [(None, Some(12.5), 7.5), (Some(17.5), Some(12.5), 12.5)] {
+        tree.edit_layout(button, |style| {
+            (style.min_height, style.max_height) = (least, most);
+        });
+        tree.layout(VIEWPORT, &mut store);
+        let height = committed_of(&tree, name, &store).size.y;
+        assert!(near(height, line), "{height} for {line}");
+    }
+    tree.edit_layout(button, |style| {
+        style.height = Sizing::Auto;
+        (style.min_height, style.max_height) = (None, None);
+    });
+    tree.layout(VIEWPORT, &mut store);
+    assert!(near(committed_of(&tree, name, &store).size.y, 15.0));
+
+    // One line of a grid's cells is a row; two share the height, which
+    // then says nothing of a line's.
+    tree.set_grid(row, Some(Grid::new([Track::Fr(1.0), Track::Fr(1.0)])));
+    tree.layout(VIEWPORT, &mut store);
+    assert!(near(committed_of(&tree, name, &store).size.y, 15.0));
+    tree.button(row, "x");
+    tree.layout(VIEWPORT, &mut store);
+    assert!(near(committed_of(&tree, name, &store).size.y, 25.0));
+}
+
+#[test]
+fn a_label_with_a_style_of_its_own_takes_no_shrink_from_its_button() {
+    let (mut tree, label) = shrinking(0.25, "x", 60.0);
+    let mut theme = tree.theme().clone();
+    let plain = crate::ui::NamedStyle::default();
+    theme.names.text_styles.insert("plain".to_owned(), plain);
+    tree.set_theme(theme);
+    let root = tree.root_of(label).expect("in the tree");
+    let button = tree.button(root, "ABCDEFGHIJ");
+    tree.set_text_style(button, Some("fit"));
+    let caption = tree.node(button).expect("a button").children[0];
+    let more = tree.label(button, "ABCDE FGHIJ");
+    tree.set_text_style(more, Some("plain"));
+    let mut store = store();
+    tree.layout(VIEWPORT, &mut store);
+    let committed = committed_of(&tree, caption, &store);
+    assert!(near(committed.size.x, 60.0), "it shrinks: {committed:?}");
+    assert_eq!(committed_of(&tree, more, &store).line_count, 2, "it wraps");
 }
 
 #[test]
