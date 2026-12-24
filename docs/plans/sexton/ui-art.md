@@ -1,6 +1,6 @@
-# The screens' art (`sexton` step 8d) — draft
+# The screens' art (`sexton` step 8d) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Every screen the game has, drawn (the roadmap's Step 8d). Five families take the place of Step 8c's flat stand-ins, under their names and at their sizes: the iron and its candles (`ui_iron`), the paper (`ui_paper`), the glass and the brass (`ui_glass`), the Sexton and the prints of his six parts (`ui_him`), and the game's own signs (`ui_signs`). The look is the one the owner accepted in the mockup and [`ui.md`](../../../examples/04_sexton/tools/ui.md) holds, so the run ports it, and the signs alone are new. The families are checked, looked at by a fresh context, taken through the owner's rounds in the game itself, and locked. The body's page and his prints wait in their families for Step 9's screen. This plan is the brief (§2); its run is one session on Opus 5.5 at max.
 - **non-goals:**
   - Rust, in the game, the engine or the tools' CLI. What a picture cannot do without it is a forced-change row (§2.6).
@@ -425,8 +425,11 @@ assert theme == want, 'theme'
 
 ## Evidence log
 
+`BASE` is `1c4f161907aad86927e3279f4d582c589ae95fe2`. The stills are machine-local, named from `examples/04_sexton/target/tungsten/`.
+
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-24 | landed | `rg -c '^  - \*\*\w+\*\* ' examples/04_sexton/tools/direction.md` → `25`; the thirteen ramps compared with §2.2's table by a script: equal, no ramp's first colour on another ramp. `NP; TOOLS` → `Ran 57 tests in 0.632s`, `OK`, none skipped. `NP; CLI asset build --check` → exit 0, `no drift: 10 families, 235 files and 198 entries hold`, 3 min 2 s. `just repo-check` → exit 0, `just ctx` → exit 0. `git diff --quiet HEAD -- FROZEN examples/04_sexton/assets examples/04_sexton/tools/families` → exit 0. `/code-review medium` on the diff: three findings, all right, all mended: `slope` read a cliff past its array's edge (a flat plate now gives 0.0), `arch` ran its jambs six rows past their foot (now cut square at it), and `Sheet.light`'s words had iron keep its eighth step where either light has seven. Beyond the step's text, for Step 2: `screens.py` holds the pane too, its glass, moulding and fringe, since `ui_iron` and `ui_glass` both draw one; and the direction's Flame line lets its first three steps lie on the iron right behind a flame, since Candlelit ends far under the glow the owner accepted | `examples/04_sexton/tools/`: `direction.md`, `house.py`, `test_house.py`, `README.md`, `screens.py`, `test_screens.py` |
 
 ## Follow-ups
 

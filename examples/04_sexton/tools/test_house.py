@@ -18,8 +18,8 @@ sys.path.insert(0, str(TOOLS))
 import house  # noqa: E402
 from test_toolkit import UNRULY  # noqa: E402
 
-# A ramp's line under the direction's Palette line: its name in bold, then
-# its colours in backticks, darkest first.
+# A ramp's line under one of the direction's two palettes: its name in bold,
+# then its colours in backticks, darkest first.
 RAMP_LINE = re.compile(r'^  - \*\*(\w+)\*\* ((?:`#[0-9a-f]+` ?)+):', re.M)
 
 
@@ -46,7 +46,7 @@ def on_numpy(source):
 
 
 class House(unittest.TestCase):
-    def test_the_ramps_are_the_directions_palette_line(self):
+    def test_the_ramps_are_the_directions_palettes(self):
         written = direction_ramps()
         shade = written.pop('shade', None)
         self.assertEqual(list(written), list(house.RAMPS), 'the ramps and their order')
@@ -57,9 +57,11 @@ class House(unittest.TestCase):
         self.assertEqual(house.palette(*house.RAMPS, 'shade'),
                          [c for colours in written.values() for c in colours] + shade)
 
-    def test_the_eleven_ramps_and_what_glows(self):
+    def test_the_ramps_and_what_glows(self):
         self.assertEqual(list(house.RAMPS), ['soot', 'brass', 'verdigris', 'bone', 'flesh', 'rust', 'amber',
-                                             'gaze', 'oxblood', 'gunmetal', 'cyan'])
+                                             'gaze', 'oxblood', 'gunmetal', 'cyan', 'cabinet', 'candlelit',
+                                             'glasslit', 'glass', 'paper', 'foxed', 'picked', 'print', 'worn',
+                                             'red', 'tallow', 'flame', 'relief'])
         self.assertEqual(house.GLOW, {'amber': ('#e0861a', '#ffb84a', '#ffe2a0'),
                                       'gaze': ('#5f8fb8', '#a4cde6', '#e4f4ff'),
                                       'cyan': ('#0c86a0', '#2ccbe6', '#a8f6ff')})

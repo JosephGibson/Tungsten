@@ -3,9 +3,10 @@
 `direction.md` is the game's direction; this file holds the parts of it a
 builder needs as values, so the families share one copy:
 
-- the eleven ramps of its Palette line by name, darkest first, as `#rrggbb`
-  text (`RAMPS`), as (r, g, b) levels (`rgb`) and as a family file's
-  `palette` (`palette`), in the direction's order;
+- the eleven ramps of its Palette line and the thirteen of its screens'
+  palette by name, darkest first (`relief` alone goes three steps to a
+  tone), as `#rrggbb` text (`RAMPS`), as (r, g, b) levels (`rgb`) and as a
+  family file's `palette` (`palette`), in the direction's order;
 - the shade, the one translucent colour, the shadow a figure or a prop lays
   on the ground under it (`SHADE`);
 - what glows (`GLOW`), the upper three steps of amber, gaze and cyan, for
@@ -13,7 +14,7 @@ builder needs as values, so the families share one copy:
 - the Choir's sign (`choir_sign`), three upright bars, the middle one
   tallest, under a half ring: the one function that draws it.
 
-`test_house.py` keeps the ramps equal to the direction's Palette line and
+`test_house.py` keeps the ramps equal to the direction's two palettes and
 holds every family file's `palette` to them, so a colour changes in
 `direction.md` and here together, with the art that follows from it. It
 also reads this file's source, and every script's here that draws on numpy,
@@ -31,7 +32,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from toolkit import colour  # noqa: E402
 
-# The direction's ramps, darkest first, in its Palette line's order.
+# The direction's ramps, darkest first, in the order of its Palette line and
+# of its screens' palette after it.
 RAMPS = {
     'soot': ('#0d0d0f', '#19181c', '#28272c', '#3a383e', '#4f4c52', '#68646a', '#858083', '#a39e9f'),
     'brass': ('#1f1a0e', '#3d3116', '#665021', '#8f7230', '#b89848', '#d9c070'),
@@ -44,6 +46,22 @@ RAMPS = {
     'oxblood': ('#1c0709', '#3a0d10', '#5c1418', '#801c1e', '#a02a26'),
     'gunmetal': ('#0d1013', '#161b20', '#20272e', '#2c353e', '#3a4550', '#4c5864', '#617080', '#7d8c9a'),
     'cyan': ('#03222a', '#06485a', '#0c86a0', '#2ccbe6', '#a8f6ff'),
+    # The screens', whose steps in `relief` go three to a tone.
+    'cabinet': ('#050607', '#07090a', '#0a0c0e', '#0d1012', '#12161a', '#191e23', '#232a31', '#333d47'),
+    'candlelit': ('#070504', '#0c0805', '#130d07', '#1e1409', '#2e1e0d', '#432b12', '#5c3a16'),
+    'glasslit': ('#050705', '#070b08', '#0a110c', '#0e1811', '#142219', '#1d3123', '#28432f'),
+    'glass': ('#040604', '#060906', '#08100b', '#0b1610', '#101f16', '#172c1f', '#203c2a', '#2c5139', '#386648'),
+    'paper': ('#3c3324', '#574c38', '#6b5f48', '#7a6d54', '#887a5f', '#94866a', '#a09275'),
+    'foxed': ('#090704', '#130f0a', '#1a150e', '#211b12', '#282117', '#30281c', '#393023'),
+    'picked': ('#0c1710', '#12241a', '#193324', '#21442f', '#2b573c', '#376c4a', '#4a8560'),
+    'print': ('#0a110b', '#122015', '#1b2f20', '#2a4a34', '#3f6e4a', '#5c9463', '#86bb82', '#b4dda6', '#dcf6cf'),
+    'worn': ('#1a0d04', '#2c1505', '#4a2208', '#7a3a0a', '#a8560e', '#d07a16', '#f0a030', '#ffc460', '#ffe2a0'),
+    'red': ('#1c0808', '#330e0c', '#501712', '#6c2218', '#b0452a', '#d8522c', '#f29a72', '#ffc9b0'),
+    'tallow': ('#1a130c', '#2f2518', '#4d3f2b', '#77664a', '#a8946e', '#d3c094', '#f0e2bd'),
+    'flame': ('#7a2f08', '#b85a10', '#c86a1c', '#ee9222', '#ffc458', '#fff0c0'),
+    'relief': ('#657664', '#dcf2d2', '#edf9e5', '#2f4f35', '#639b69', '#b7d2b5', '#755c27', '#ffb84a', '#fddfa8',
+               '#75665a', '#ffd0bc', '#fdeadb', '#25402c', '#4d7a55', '#adc3ac', '#75402a', '#ff7a50', '#fdc3aa',
+               '#754733', '#ff8a66', '#fdcab4', '#15281d', '#2a4634', '#9dac9e', '#0a0603', '#1f160b', '#5b4c33'),
 }
 # The one translucent colour: the shadow under a figure or a prop.
 SHADE = '#0d0d0f59'
