@@ -240,15 +240,23 @@ def sized(n):
 
 
 def gun(n):
-    """A stubby handgun, side on, its muzzle a little up."""
-    stock = any_of(box(6.6, 10.4, 15.0, 23.4, 1.8), poly((6.6, 18), (15.0, 18), (15.4, 23.0), (12.8, 28.6), (11.0, 34.0),
-                                                         (2.8, 34.0), (3.4, 28.6), (6.0, 24.0), soft=0.6))
-    hammer = poly((8.2, 12.0), (4.0, 9.0), (2.8, 4.8), (6.0, 4.4), (7.8, 7.0), (12.6, 10.8), soft=0.4)
-    guard, trigger = both(ring(20.4, 22.4, 5.8, 2.2), under(19)), bar(((21.4, 18), (21.0, 21.6), (19.6, 24.2)), 2.2)
-    pieces = [*laid(guard, hammer), *laid(trigger, stock, line=0.0),
-              *laid(box(1.4, 32.6, 12.4, 36.8, 1.2), box(15.6, 11.0, 37, 20.4, 0.6), line=1.0),
-              *laid(box(35.6, 9.0, 39.8, 22.4, 1.2), line=1.0)]
-    return relief(n, *((turned(-9, 21, 21, shape), *how) for shape, *how in pieces))
+    """A heavy sidearm, side on: a deep casing over a riveted plate, a thick
+    barrel to a round muzzle turned enough to show its bore, a ribbed grip
+    raked back and an upright magazine, clear of the count in its window's
+    corner. Its long edges lie on whole texels, so none of them steps."""
+    casing, plate = poly((4, 5), (24, 5), (24, 15), (0, 15), (0, 9)), poly((0, 15), (24, 15), (29, 17), (29, 22), (2, 22), (0, 20))
+    sights, rivets = (box(4, 1, 9, 5), box(19, 2, 22, 5)), [box(x, 18, x + 2, 20) for x in (4, 13, 22)]
+    barrel, muzzle = box(23, 6, 36, 18), any_of(box(29.6, 3.6, 36.6, 20.4), oval(36.6, 12, 3.4, 8.4))
+    face, bore = oval(36.8, 12, 3.0, 7.6), oval(37.0, 12, 2.0, 5.4)
+    guard, trigger = less(box(9, 21, 20, 30, 1.0), box(11, 21, 18, 28)), box(14, 21, 16, 26)
+    grip = poly((4, 21), (12, 21), (9.4, 31.4), (10, 35), (0, 35), (0.4, 32))
+    ribs = [box(x, y, x + 5, y + 1) for x, y in ((4.6, 24), (3.6, 27), (2.8, 30))]
+    magazine, foot = box(21, 20, 29, 36), box(21, 36, 29, 39.4)
+    # A lean of 9 is one tone all over, whatever its bevel.
+    return relief(n, *laid(guard, trigger, line=0.0), *laid(grip, line=1.0), *gone(*ribs), *laid(magazine, foot, line=1.0),
+                  *laid(barrel, muzzle, line=0.0, cut=3.0), *laid(face, line=0.0, lean=-9.0), *gone(bore, deep=True),
+                  *laid(plate, line=1.0, lean=-1.0), *laid(casing, line=1.0), *laid(*sights, line=0.0), *gone(box(6, 6, 7, 14)),
+                  *gone(box(9, 8, 20, 11), deep=True), *laid(box(11, 9, 17, 11), line=0.0), *laid(*rivets, line=0.0, lean=9.0))
 
 
 def litany(n):

@@ -169,7 +169,7 @@ One thing has one sign everywhere, cut in relief: three tones of its colour, lit
 | For | Its sign |
 | --- | --- |
 | **Saw** | His iron fist, as he strikes |
-| **Gun** | A stubby handgun, side on |
+| **Gun** | A heavy sidearm, side on: a deep casing over a riveted plate, a fat muzzle that shows its bore, a box magazine |
 | **Litany** | Two hands joined, the left one iron |
 | **Wrack** | A round maw ringed with teeth, on the folds of its neck |
 | **Body** | A heart with two cut pipes, as high as the span his health lights, y 2 to 40 |
