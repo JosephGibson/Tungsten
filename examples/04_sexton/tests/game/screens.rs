@@ -15,21 +15,21 @@ use super::{
     harness, harness_with, player_entity, press, set_scales, settle, start, tap, top, user_folder,
 };
 
-/// Each file, opened alone over the title as a data screen, fits at the
-/// page's own window and at a 1920 × 1080 one, at words of 100 and 200 %.
+/// Each file a data screen opens, alone over the title, fits at the page's
+/// own window and at a 1920 × 1080 one, at words of 100 and 200 %. The
+/// HUD's two are none, and `fit.rs` holds them in play.
 #[test]
 fn every_screen_file_fits() {
-    let ids: Vec<String> = harness()
-        .world()
-        .resource::<UiScreenRegistry>()
-        .ids()
+    let title = harness();
+    let files = title.world().resource::<UiScreenRegistry>().ids();
+    let (screens, others): (Vec<&str>, Vec<&str>) = files
         .into_iter()
-        .map(str::to_owned)
-        .collect();
-    assert!(!ids.is_empty());
-    for id in ids {
+        .partition(|id| tungsten::screens::refusal(title.world(), id).is_none());
+    assert_eq!(others, ["hud", "prompt"]);
+    assert!(!screens.is_empty());
+    for id in screens {
         let mut harness = harness();
-        assert!(tungsten::screens::open(harness.world_mut(), &id), "{id}");
+        assert!(tungsten::screens::open(harness.world_mut(), id), "{id}");
         harness.step(12);
         for window in [[1280, 720], [1920, 1080]] {
             for words in [1.0, 2.0] {

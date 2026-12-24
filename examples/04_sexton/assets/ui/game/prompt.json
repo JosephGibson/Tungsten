@@ -1,0 +1,69 @@
+{
+  "root": {
+    "children": [
+      {
+        "bind": {
+          "look": "prompt_look"
+        },
+        "children": [
+          {
+            "bind": {
+              "visible": "prompt_keyed"
+            },
+            "kind": "prompt",
+            "style": "prompt_key",
+            "template": "{action:interact}"
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "text": "prompt_deed"
+                },
+                "kind": "label",
+                "style": "prompt_deed"
+              },
+              {
+                "bind": {
+                  "visible": "prompt_can"
+                },
+                "kind": "panel",
+                "layout": {
+                  "height": 2
+                },
+                "look": "underline"
+              }
+            ],
+            "kind": "column",
+            "layout": {
+              "align_items": "stretch",
+              "gap": 0
+            }
+          },
+          {
+            "bind": {
+              "text": "prompt_price",
+              "visible": "prompt_priced"
+            },
+            "kind": "label",
+            "style": "prompt"
+          }
+        ],
+        "key": "offer",
+        "kind": "row",
+        "layout": {
+          "align_items": "start",
+          "gap": 16
+        },
+        "look": "clear"
+      }
+    ],
+    "kind": "root",
+    "layer": "game",
+    "layout": {
+      "align_self": "start"
+    },
+    "look": "clear"
+  },
+  "version": 1
+}

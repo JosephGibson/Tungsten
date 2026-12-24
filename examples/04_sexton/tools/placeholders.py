@@ -650,11 +650,14 @@ def ui():
     }
     for name in PAGES:
         drawn[f'ui_sign_{name}'] = sign(name)
-        drawn[f'ui_sign_{name}_rest'] = sign(name, alpha=0.72)
-        drawn[f'ui_sign_{name}_shut'] = sign(name, alpha=0.42)
+        # At 72 and 42 % as `ui.md` means them, to the eye: the engine blends
+        # in linear light, where a pale sign on a dark ground takes less.
+        drawn[f'ui_sign_{name}_rest'] = sign(name, alpha=0.58)
+        drawn[f'ui_sign_{name}_shut'] = sign(name, alpha=0.26)
         drawn[f'ui_sign_{name}_rail'] = sign(name, '#1f160b', 28, **paper_sign)
         drawn[f'ui_sign_{name}_rail_on'] = sign(name, '#dcf2d2', 28)
     drawn['ui_sign_body_empty'] = sign('body', '#2a4634')
+    drawn['ui_sign_body_low'] = sign('body', '#ff8a66')
     for name in SKILLS:
         drawn[f'ui_sign_{name}'] = sign(name, '#dcf2d2')
         drawn[f'ui_sign_{name}_dim'] = sign(name, '#4d7a55')

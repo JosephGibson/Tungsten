@@ -19,12 +19,9 @@ use tungsten::{GameState, SceneEntity, StateContext, StateId, StateStack};
 
 pub use components::Town;
 
-use crate::features::harm;
-use crate::features::hud::{self, Hud};
-use crate::features::parish;
 use crate::features::sexton::{self, Sexton};
-use crate::features::skills;
 use crate::features::trip::{self, Trip};
+use crate::features::{harm, hud, parish, skills};
 use crate::game::GAMEPLAY;
 use crate::save::SaveGame;
 use crate::shell::{self, RunStart};
@@ -174,17 +171,13 @@ impl GameState for GameplayState {
         // Every run starts its view on him, a load's too.
         let at = world.get::<Position>(sexton).map_or(town.start, |at| at.0);
         world.resource_mut::<CameraController>().cut_to(at);
-        // His needs' HUD: its first lines wait for the clock's first step.
-        let hud = hud::build(world);
-        shell::enter(world, hud.root);
-        world.insert_resource(hud);
+        hud::build(world);
         // They leave the World after gameplay's exit.
         let stack = world.resource_mut::<StateStack>();
         stack.own_resource::<Trip>();
         stack.own_resource::<Town>();
         stack.own_resource::<Sexton>();
         stack.own_resource::<SaveState>();
-        stack.own_resource::<Hud>();
     }
 
     fn on_exit(&mut self, ctx: &mut StateContext) {

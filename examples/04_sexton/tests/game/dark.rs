@@ -557,6 +557,9 @@ fn a_shot_out_of_the_dark_names_nobody() {
         assert_eq!(last.by.as_deref(), lit.then_some("kind.raider"));
         let shown = harm::shown(harness.world()).expect("fresh");
         assert_eq!(shown.contains("raider"), lit, "{shown}");
+        harness.step(12);
+        let line = super::hud_reads(&harness, "foot").swap_remove(0);
+        assert_eq!(line.contains("raider"), lit, "{line}");
     }
 }
 

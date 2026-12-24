@@ -33,7 +33,7 @@ impl Why {
 pub struct Refusal {
     /// The skill's ability.
     pub what: String,
-    /// The skill's fuel, whose HUD row shows it.
+    /// The skill's fuel, whose window in the HUD shows it.
     pub fuel: String,
     pub why: Why,
     /// The game time of the press, `Time::elapsed`'s.

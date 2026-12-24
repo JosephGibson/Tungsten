@@ -58,6 +58,7 @@ mod view;
 
 use std::path::PathBuf;
 
+use example_04_sexton::features::hud::Hud;
 use example_04_sexton::features::people::{Townsperson, people as townspeople};
 use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
 use example_04_sexton::features::spiral;
@@ -71,7 +72,7 @@ use tungsten::core::input::{ActionMap, Binding};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveId, Saved, Value};
 use tungsten::core::script::ScriptHooks;
-use tungsten::core::ui::{Visibility, WidgetId};
+use tungsten::core::ui::{UiKey, Visibility, WidgetId};
 use tungsten::core::{
     Config, Entity, Position, ScaleFactor, Settings, Transform, UserFolder, Vec2, World,
 };
@@ -225,6 +226,40 @@ fn reach_all(harness: &mut UiHarness, what: &str) {
         .collect();
     assert!(missed.is_empty(), "{what}: the D-pad misses {missed:?}");
     assert!(harness.focus(opened));
+}
+
+/// The first thing that offers `advert`.
+pub fn offers(harness: &UiHarness, advert: &str) -> Entity {
+    let mut things = harness.world().query::<(Entity, &SmartObject)>();
+    let found = things.find(|(_, smart)| smart.advert(advert).is_some());
+    found
+        .map(|(thing, _)| thing)
+        .expect("a thing that offers it")
+}
+
+/// The HUD's part keyed `key`, in the root that is not the prompt's.
+pub fn hud_part(harness: &UiHarness, key: &str) -> Option<WidgetId> {
+    let root = harness.world().resource::<Hud>().root;
+    harness.tree().find_key(root, UiKey::new(key))
+}
+
+/// The texts under `id` in tree order, but for the hidden and the empty.
+pub fn reads(harness: &UiHarness, id: WidgetId) -> Vec<String> {
+    let tree = harness.tree();
+    if tree.visibility(id) != Some(Visibility::Visible) {
+        return Vec::new();
+    }
+    let own = tree.text(id).map(|_| tree.plain_text(id));
+    let mut read: Vec<String> = own.into_iter().filter(|text| !text.is_empty()).collect();
+    for child in tree.children(id) {
+        read.extend(reads(harness, *child));
+    }
+    read
+}
+
+/// What the HUD's part `key` reads.
+pub fn hud_reads(harness: &UiHarness, key: &str) -> Vec<String> {
+    hud_part(harness, key).map_or_else(Vec::new, |id| reads(harness, id))
 }
 
 /// Whether `id`'s box, moved as the scroll panels above it are scrolled,

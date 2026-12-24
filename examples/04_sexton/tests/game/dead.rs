@@ -14,12 +14,12 @@ use tungsten::core::assets::room::PlaceShape;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Saved;
 use tungsten::core::{Entity, Position, Transform, Vec2, World};
-use tungsten::kit::{Hit, Pickup, carried_by, kill};
+use tungsten::kit::{Hit, Interactor, Pickup, carried_by, kill};
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, centre, find_named, harness, home, player_entity, start, start_with, step_until, to_site,
-    value,
+    at, centre, find_named, harness, home, offers, player_entity, start, start_with, step_until,
+    to_site, using, value,
 };
 
 /// Where `entity` stands: its body's point, else its transform's.
@@ -172,4 +172,29 @@ fn a_body_laid_in_the_chapel_feeds_the_engine() {
     };
     assert!(point(world, back).distance(lay) < 0.5, "where it lay");
     assert_eq!(area(world, back).as_deref(), Some(TOWN), "the town's");
+}
+
+#[test]
+fn a_press_that_lays_a_body_uses_nothing_else() {
+    let mut harness = harness();
+    start(&mut harness);
+    let sexton = player_entity(&harness);
+    let beside = at(&harness) + Vec2::new(20.0, 0.0);
+    let body = dead::spawn(harness.world_mut(), beside).expect("a body spawns");
+    press(&mut harness);
+    assert_eq!(carried_by(harness.world(), sexton), Some(body), "lifted");
+
+    // On a cot, which is nearer than the body in his hold.
+    let cot = offers(&harness, "sleep");
+    let on = point(harness.world(), cot);
+    teleport(harness.world_mut(), sexton, on);
+    harness.step(2);
+    let focus = harness.world().get::<Interactor>(sexton);
+    assert_eq!(focus.and_then(Interactor::focus), Some(cot));
+    press(&mut harness);
+    assert_eq!(carried_by(harness.world(), sexton), None, "laid down");
+    assert_eq!(using(&harness), None, "the cot is not his");
+    // The next press is the cot's.
+    press(&mut harness);
+    assert_eq!(using(&harness).as_deref(), Some("sleep"));
 }

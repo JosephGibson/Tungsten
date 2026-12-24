@@ -10,8 +10,8 @@
 //! ability at a stat's cap. So the press goes to `use_ability`, whose
 //! answer is the reason, and the forbidden skill's cap is the game's own
 //! gate: a gap worked around here, in the roadmap's forced-change log.
-//! [`Refusal`] keeps the last such press, which its fuel's HUD row shows
-//! for [`SHOWN`] game seconds ([`shown`]).
+//! [`Refusal`] keeps the last such press, which its window in the HUD wears
+//! and a line over it says for [`SHOWN`] game seconds ([`shown`]).
 
 pub mod components;
 pub mod systems;
@@ -22,7 +22,7 @@ use tungsten::kit::{ACTION_INPUT, AIM, Phase, ensure_phases};
 
 pub use components::{Refusal, Why};
 
-use crate::features::parish;
+use crate::features::parish::{self, capital};
 
 /// The game seconds the HUD shows a refusal for.
 pub const SHOWN: f64 = 2.0;
@@ -54,16 +54,19 @@ pub fn end_run(world: &mut World) {
     world.remove_resource::<Refusal>();
 }
 
-/// The last refusal's reason in the parish's words, while it is fresh and
-/// `fuel` is its skill's: `empty`, `not ready`. `None` with none, for
-/// another fuel, or once [`SHOWN`] game seconds have passed.
+/// The last refusal in the parish's words while it is fresh, what was asked
+/// and why it did nothing: `The gun: empty`, `The road: too little supply`.
+/// `None` with none, or once [`SHOWN`] game seconds have passed.
 #[must_use]
-pub fn shown(world: &World, fuel: &str) -> Option<String> {
+pub fn shown(world: &World) -> Option<String> {
     let refusal = world.get_resource::<Refusal>()?;
     let now = world.get_resource::<Time>()?.elapsed();
-    if refusal.fuel != fuel || now - refusal.at >= SHOWN {
+    if now - refusal.at >= SHOWN {
         return None;
     }
     let words = &parish::data(world)?.hud;
-    Some(words.word(refusal.why.word()).to_owned())
+    let own = |name: &str| words.words.get(&format!("{name}.{}", refusal.what));
+    let what = own("skill").or(own("cause")).unwrap_or(&refusal.what);
+    let why = own("refused").map_or_else(|| words.word(refusal.why.word()), String::as_str);
+    Some(format!("{}: {why}", capital(what)))
 }

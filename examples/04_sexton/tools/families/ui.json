@@ -42,6 +42,7 @@
       "ui_bead_off": { "path": "sprites/ui_bead_off.png", "filter": "nearest", "expect": { "size": [26, 18] } },
       "ui_sign_body": { "path": "sprites/ui_sign_body.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_body_empty": { "path": "sprites/ui_sign_body_empty.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_body_low": { "path": "sprites/ui_sign_body_low.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_body_rail": { "path": "sprites/ui_sign_body_rail.png", "filter": "nearest", "expect": { "size": [28, 28] } },
       "ui_sign_body_rail_on": { "path": "sprites/ui_sign_body_rail_on.png", "filter": "nearest", "expect": { "size": [28, 28] } },
       "ui_sign_body_rest": { "path": "sprites/ui_sign_body_rest.png", "filter": "nearest", "expect": { "size": [42, 42] } },

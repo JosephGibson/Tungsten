@@ -31,6 +31,7 @@
     { "frame": 641, "cursor": { "world": [4653, 378] } },
     { "frame": 642, "press": "skill_gun" },
     { "frame": 643, "release": "skill_gun" },
+    { "frame": 645, "capture": "target/tungsten/review/ui/fight.png" },
     { "frame": 700, "assert": { "probe": "site", "path": "/foes", "op": "==", "value": 1 } },
     { "frame": 700, "assert": { "probe": "site", "path": "/remains", "op": "==", "value": 2 } },
     { "frame": 700, "assert": { "probe": "site", "path": "/salvage", "op": "==", "value": 2 } },

@@ -25,7 +25,7 @@ use tungsten::kit::{Damaged, Phase, ensure_phases};
 
 pub use components::{LastHarm, Starving};
 
-use crate::features::parish;
+use crate::features::parish::{self, capital};
 
 /// The damage type the starving charge deals.
 pub const HUNGER: &str = "hunger";
@@ -87,9 +87,9 @@ pub fn end_run(world: &mut World) {
     world.remove_resource::<LastHarm>();
 }
 
-/// The last harm in the parish's words, while it is fresh: its amount,
-/// its damage types and the kind of what dealt it, as `-1 claws  a
-/// demon`. `None` with none, or once [`SHOWN`] game seconds have passed.
+/// The last harm in the parish's words, while it is fresh: the kind of what
+/// dealt it, if he saw it, and its damage types, as `A demon: claws`. `None`
+/// with none, or once [`SHOWN`] game seconds have passed.
 #[must_use]
 pub fn shown(world: &World) -> Option<String> {
     let harm = world.get_resource::<LastHarm>()?;
@@ -98,15 +98,13 @@ pub fn shown(world: &World) -> Option<String> {
         return None;
     }
     let words = &parish::data(world)?.hud;
-    let mut text = format!("-{}", harm.amount);
-    for kind in &harm.kinds {
-        let key = format!("harm.{kind}");
-        text.push(' ');
-        text.push_str(words.words.get(&key).map_or(kind, String::as_str));
-    }
-    if let Some(by) = &harm.by {
-        text.push_str("  ");
-        text.push_str(words.word(by));
-    }
-    Some(text)
+    let word = |kind: &String| {
+        let own = words.words.get(&format!("harm.{kind}"));
+        own.unwrap_or(kind).clone()
+    };
+    let what = harm.kinds.iter().map(word).collect::<Vec<_>>().join(", ");
+    Some(match &harm.by {
+        Some(by) => format!("{}: {what}", capital(words.word(by))),
+        None => capital(&what),
+    })
 }

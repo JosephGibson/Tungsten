@@ -263,7 +263,7 @@ fn starving_wears_his_health_ticked_or_slept() {
     assert_eq!(health(&slept), whole - 2.0, "two charges, slept");
     let last = slept.world().resource::<LastHarm>().clone();
     assert_eq!(last.kinds, ["hunger"]);
-    assert_eq!(harm::shown(slept.world()).as_deref(), Some("-1 hunger"));
+    assert_eq!(harm::shown(slept.world()).as_deref(), Some("Hunger"));
 
     // A meal leaves the band, and twelve more hours take nothing.
     let board = slept

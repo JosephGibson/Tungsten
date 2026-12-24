@@ -1,11 +1,9 @@
 //! The four skills (SX12's share): each fuel's cost refusing at empty
-//! with its reason on its HUD row, the forbidden skill raising his
+//! with its reason on the HUD, the forbidden skill raising his
 //! corruption and making its act before a witness, and what the saw, the
 //! gun and the litany do. Each press is an action's tap with the cursor
 //! on the ground, as a player's is.
 
-use example_04_sexton::features::hud::Hud;
-use example_04_sexton::features::parish;
 use example_04_sexton::features::skills::{self, Refusal, Why};
 use tungsten::core::save::Value;
 use tungsten::core::{Entity, EventCursor, EventQueue, Vec2};
@@ -14,8 +12,8 @@ use tungsten::kit::{AbilityUsed, Damaged, Health, Stats, Used, Witnessed, damage
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, mend, player_entity, probe, quiet_site, sim_clock, start, stat, step_until,
-    tagged, to_site, value,
+    at, foe, harness, hud_reads, mend, player_entity, probe, quiet_site, sim_clock, start, stat,
+    step_until, tagged, to_site, value,
 };
 
 /// What a test reads of each frame's events, which a queue keeps for a
@@ -102,14 +100,9 @@ fn famish(harness: &mut UiHarness) {
     });
 }
 
-/// The line of `fuel`'s HUD row as it reads.
-fn line(harness: &UiHarness, fuel: &str) -> String {
-    let rows = &parish::data(harness.world()).expect("the parish").hud.rows;
-    let row = rows.iter().position(|row| row.stat() == fuel);
-    let hud = harness.world().resource::<Hud>();
-    harness
-        .tree()
-        .plain_text(hud.rows[row.expect("the fuel's row")].line)
+/// The HUD's line over his beads as it reads.
+fn line(harness: &UiHarness) -> String {
+    hud_reads(harness, "foot").swap_remove(0)
 }
 
 /// The run's refusal as `(what, fuel, why)`.
@@ -128,11 +121,11 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
     let mut watch = Watch::default();
 
     let spent = [
-        ("skill_saw", "saw", "stamina", 3.0),
-        ("skill_gun", "gun", "supply", 1.0),
-        ("skill_rite", "litany", "faith", 0.25),
+        ("skill_saw", "saw", "stamina", 3.0, "The saw: empty"),
+        ("skill_gun", "gun", "supply", 1.0, "The gun: empty"),
+        ("skill_rite", "litany", "faith", 0.25, "The litany: empty"),
     ];
-    for (action, ability, fuel, cost) in spent {
+    for (action, ability, fuel, cost, said) in spent {
         // Under its cost: nothing used, nothing spent, and why.
         set(&mut harness, fuel, cost * 0.5);
         assert_eq!(press(&mut harness, &mut watch, action, east), [""; 0]);
@@ -140,12 +133,9 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
         let why = Why::Refused(Used::NoCost);
         let named = (ability.to_owned(), fuel.to_owned(), why);
         assert_eq!(refusal(&harness), Some(named));
-        assert_eq!(
-            skills::shown(harness.world(), fuel).as_deref(),
-            Some("empty")
-        );
+        assert_eq!(skills::shown(harness.world()).as_deref(), Some(said));
         harness.step(1);
-        assert_eq!(line(&harness, fuel), "empty");
+        assert_eq!(line(&harness), said);
 
         // At its cost exactly: used, and the fuel empty.
         set(&mut harness, fuel, cost);
@@ -163,12 +153,12 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
     let named = ("wrack".to_owned(), "corruption".to_owned(), Why::Lost);
     assert_eq!(refusal(&harness), Some(named));
     harness.step(1);
-    assert_eq!(line(&harness, "corruption"), "nothing left to give");
+    assert_eq!(line(&harness), "The wrack: nothing left to give");
 
-    // Two game seconds on the row reads its own line again.
+    // Two game seconds on, no more is said of it.
     harness.step(150);
-    assert_eq!(skills::shown(harness.world(), "corruption"), None);
-    assert_ne!(line(&harness, "corruption"), "nothing left to give");
+    assert_eq!(skills::shown(harness.world()), None);
+    assert_ne!(line(&harness), "The wrack: nothing left to give");
 }
 
 #[test]
@@ -296,5 +286,5 @@ fn the_saw_cuts_what_he_faces_the_gun_reaches_and_the_litany_mends() {
     assert_eq!(refusal(&harness), Some(named));
     assert!((level(&harness, "faith") - (faith - 0.25)).abs() < 1e-6);
     harness.step(1);
-    assert_eq!(line(&harness, "faith"), "not ready");
+    assert_eq!(line(&harness), "The litany: not ready");
 }

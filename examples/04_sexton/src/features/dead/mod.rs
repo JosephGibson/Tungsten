@@ -1,8 +1,9 @@
 //! The dead (SX13, SX26): a body he lifts, carries and lays down. A
 //! `remains` is an `interactable`: his press on one lifts it into his
-//! hold, and a press while he carries lays the body where he holds it
-//! ([`press`]). One laid inside the town's [`CHAPEL`] is rendered: it
-//! goes, and the engine's tallow rises by the parish's `render`.
+//! hold ([`press`]), and a press while he carries lays the body where he
+//! holds it and does no more ([`lay_down`]). One laid inside the town's
+//! [`CHAPEL`] is rendered: it goes, and the engine's tallow rises by the
+//! parish's `render`.
 //!
 //! The areas driver's leave unloads the site and with it every entity the
 //! site's area owns, a carried one too, and nothing gives an entity to
@@ -16,7 +17,8 @@ use tungsten::core::save::Saved;
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Schedule, Vec2, World, system};
 use tungsten::kit::sim::add_delta;
 use tungsten::kit::{
-    Hold, Intent, Interacted, Phase, Tags, carried_by, carry, ensure_phases, release,
+    ACTION_INPUT, Hold, INTERACT, Intent, Interacted, Phase, Tags, carried_by, carry,
+    ensure_phases, release,
 };
 use tungsten::{Plugin, SceneEntity};
 
@@ -36,16 +38,24 @@ pub const SLOT: &str = "interact";
 /// for a carrier facing right.
 pub const HOLD: Vec2 = Vec2::new(12.0, -6.0);
 
-/// [`press`]'s name in the schedule.
+/// [`lay_down`] and [`press`]'s names in the schedule.
+pub const LAY: &str = "dead_lay";
 pub const PRESS: &str = "dead_press";
 
-/// Adds [`press`] to the react phase, after the intent phase's `interact`
-/// has sent the step's presses.
+/// Adds [`lay_down`] to the intent phase, between his input and the kit's
+/// `interact`, and [`press`] to the react phase, after `interact` has sent
+/// the step's presses.
 pub struct DeadPlugin;
 
 impl Plugin for DeadPlugin {
     fn build(&self, schedule: &mut Schedule, _: &mut World) {
         ensure_phases(schedule);
+        let mut spent = false;
+        let lay = Phase::Intent.join(system(LAY, move |world: &mut World| {
+            lay_down(world, &mut spent);
+        }));
+        let lay = lay.after(ACTION_INPUT).before(INTERACT);
+        schedule.add(Phase::Intent.stage(), lay);
         let (mut presses, mut down) = (EventCursor::<Interacted>::new(), false);
         let press = system(PRESS, move |world: &mut World| {
             press(world, &mut presses, &mut down);
@@ -61,12 +71,38 @@ pub fn is_remains(world: &World, entity: Entity) -> bool {
     tags.is_some_and(|tags| tags.has(REMAINS))
 }
 
-/// `dead_press`, each step in the react phase: while he carries, a press
-/// lays the body down, whatever stands nearer in his reach; else his
-/// press on a `remains` lifts it. Nothing once the driver has taken a leg
-/// of the trip, whose bodies [`set_down`] and [`bring_home`] have placed.
-/// `down` holds his slot as the last step read it, so a press two steps
-/// of one frame both read is one press.
+/// Whether no body changes hands: the driver has taken a leg of the trip,
+/// whose bodies [`set_down`] and [`bring_home`] have placed.
+fn away(world: &World) -> bool {
+    let trip = world.get_resource::<Trip>();
+    trip.is_some_and(|trip| trip.leaving) || areas::changing(world)
+}
+
+/// `dead_lay`, each step in the intent phase: while he carries, a press
+/// lays the body down, whatever stands nearer in his reach. The press is
+/// `spent` by it, taken off his slot for as long as the frame's steps read
+/// it, so the kit's `interact` uses no cot he stands on with it.
+pub fn lay_down(world: &mut World, spent: &mut bool) {
+    let sexton = sexton::entity(world);
+    let slot = sexton.and_then(|sexton| world.get::<Intent>(sexton));
+    let pressed = slot.is_some_and(|slot| slot.pressed(SLOT));
+    let Some(sexton) = sexton.filter(|_| pressed) else {
+        *spent = false;
+        return;
+    };
+    if !*spent && !away(world) && carried_by(world, sexton).is_some() {
+        lay(world, sexton);
+        *spent = true;
+    }
+    if let Some(slot) = world.get_mut::<Intent>(sexton).filter(|_| *spent) {
+        let held = slot.held(SLOT);
+        slot.set_slot(SLOT, held, false);
+    }
+}
+
+/// `dead_press`, each step in the react phase: his press on a `remains`
+/// lifts it. `down` holds his slot as the last step read it, so a press two
+/// steps of one frame both read is one press.
 pub fn press(world: &mut World, presses: &mut EventCursor<Interacted>, down: &mut bool) {
     let Some(queue) = world.get_resource::<EventQueue<Interacted>>() else {
         return;
@@ -80,14 +116,7 @@ pub fn press(world: &mut World, presses: &mut EventCursor<Interacted>, down: &mu
     let (now, held) = slot.map_or((false, false), |slot| (slot.pressed(SLOT), slot.held(SLOT)));
     let fresh = now && !*down;
     *down = now || held;
-    let leaving = world
-        .get_resource::<Trip>()
-        .is_some_and(|trip| trip.leaving);
-    if !fresh || leaving || areas::changing(world) {
-        return;
-    }
-    if carried_by(world, sexton).is_some() {
-        lay(world, sexton);
+    if !fresh || away(world) {
         return;
     }
     let on =

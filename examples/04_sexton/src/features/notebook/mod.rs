@@ -43,8 +43,9 @@ use tungsten::{GameState, Plugin, StateContext, StateId};
 pub use components::{Entry, Lying, Notebook};
 
 use crate::features::annals::{self, ActRef, Annals, Cause, Event, How, Kind};
+use crate::features::parish::{self, capital, night};
 use crate::features::stages::{self, Stages};
-use crate::features::{dead, law, parish, sexton, site, spiral};
+use crate::features::{dead, hud, law, sexton, site, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -330,18 +331,6 @@ fn tell(world: &mut World, partner: Entity, now: u64) {
     }
 }
 
-/// Whether it is night by the parish's reckoning, the hours its lamps
-/// burn.
-fn night(world: &World) -> bool {
-    let rule = parish::data(world).map(|parish| parish.spiral);
-    let clock = world.get_resource::<SimClock>();
-    let (Some(rule), Some(clock)) = (rule, clock) else {
-        return false;
-    };
-    let hour = clock.calendar().hour;
-    hour >= rule.dusk || hour < rule.dawn
-}
-
 /// Whether `event`'s state still stands and `sexton`'s last look saw its
 /// subject: the engine while this silence lasts, a lamp while the lamps
 /// of this night are dark, a townsperson while they bear the marks, their
@@ -398,13 +387,6 @@ fn stands_seen(world: &World, sexton: Entity, event: &Event) -> bool {
         }
         _ => false,
     }
-}
-
-/// `text` with its first letter a capital.
-fn capital(text: &str) -> String {
-    let mut letters = text.chars();
-    let first = letters.next().map(char::to_uppercase);
-    first.into_iter().flatten().chain(letters).collect()
 }
 
 /// The world time `at` by the run's days and the calendar's clock: its
@@ -464,24 +446,48 @@ pub fn rows(world: &World) -> Vec<Row> {
     rows.collect()
 }
 
-fn row(world: &World, event: &Event, entry: &Entry) -> Row {
-    let did = annals::word(world, &format!("event.{}", event.detail));
+/// Whether `entry` is of what someone he could not see did to him. By his
+/// save ID: the parish's word for him may have changed since.
+fn unseen(world: &World, event: &Event, entry: &Entry) -> bool {
     let him = sexton::entity(world).map(|sexton| annals::subject(world, sexton));
-    // By his save ID: the parish's word for him may have changed since.
-    let unseen = entry.how == How::Felt && him.is_some_and(|him| him.id != event.subject.id);
-    let name = match unseen {
+    entry.how == How::Felt && him.is_some_and(|him| him.id != event.subject.id)
+}
+
+/// What happened, as `The engine fell silent`.
+fn what(world: &World, event: &Event, entry: &Entry) -> String {
+    let did = annals::word(world, &format!("event.{}", event.detail));
+    let name = match unseen(world, event, entry) {
         true => annals::word(world, annals::SOMEONE),
         false => event.subject.name.clone(),
     };
-    let what = capital(&format!("{name} {did}"));
-    let reached = when(world, entry.at, false);
-    let how = match (entry.how, &entry.by) {
+    capital(&format!("{name} {did}"))
+}
+
+/// How it reached him, as `seen` or `told by Berta Holt`.
+fn way(world: &World, entry: &Entry) -> String {
+    match (entry.how, &entry.by) {
         (How::Felt, _) => annals::word(world, FELT),
-        (How::Saw, _) => format!("{}, {reached}", annals::word(world, SAW)),
-        (How::Told, Some(by)) => format!("{} {by}, {reached}", annals::word(world, TOLD)),
-        (How::Told, None) => format!("{}, {reached}", annals::word(world, HEARD)),
-    };
-    let causes: Vec<String> = match unseen {
+        (How::Saw, _) => annals::word(world, SAW),
+        (How::Told, Some(by)) => format!("{} {by}", annals::word(world, TOLD)),
+        (How::Told, None) => annals::word(world, HEARD),
+    }
+}
+
+/// The newest entry as the HUD says it: what happened, and how it reached
+/// him.
+#[must_use]
+pub fn news(world: &World) -> Option<(String, String)> {
+    let entry = world.get_resource::<Notebook>()?.entries.last()?;
+    let event = world.get_resource::<Annals>()?.event(entry.event)?;
+    Some((what(world, event, entry), way(world, entry)))
+}
+
+fn row(world: &World, event: &Event, entry: &Entry) -> Row {
+    let (what, mut how) = (what(world, event, entry), way(world, entry));
+    if entry.how != How::Felt {
+        how = format!("{how}, {}", when(world, entry.at, false));
+    }
+    let causes: Vec<String> = match unseen(world, event, entry) {
         true => vec![annals::word(world, UNSEEN)],
         false => event.causes.iter().map(cause).collect(),
     };
@@ -492,12 +498,14 @@ fn row(world: &World, event: &Event, entry: &Entry) -> Row {
     }
 }
 
-/// `notebook_open`, each frame: [`ACTION`] pressed with gameplay on top,
-/// no screen change running and no cutscene playing opens the screen.
+/// `notebook_open`, each frame: [`ACTION`] pressed, or the HUD's sign, with
+/// gameplay on top, no screen change running and no cutscene playing opens
+/// the screen.
 pub fn open(world: &mut World) {
     let open = shell::idle(world) && shell::top(world) == Some(GAMEPLAY);
     let cutscene = tungsten::kit::cutscene::running(world).is_some();
-    if open && !cutscene && shell::pressed(world, ACTION, true) {
+    let asked = shell::pressed(world, ACTION, true) || hud::asked(world);
+    if open && !cutscene && asked {
         shell::push(world, NotebookState::default());
     }
 }
@@ -535,6 +543,7 @@ impl GameState for NotebookState {
     }
 
     fn on_enter(&mut self, ctx: &mut StateContext) {
+        hud::opened(ctx.world);
         let rows = rows(ctx.world);
         let title = annals::word(ctx.world, TITLE);
         let none = annals::word(ctx.world, NONE);

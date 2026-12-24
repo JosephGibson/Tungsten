@@ -25,7 +25,8 @@ pub struct Parish {
     pub sleep: Sleep,
     /// What a starving body pays.
     pub starve: Starve,
-    /// The Sexton's skills, in the order a step tries the pressed ones.
+    /// The Sexton's skills, in the order of their windows on the HUD and in
+    /// which a step tries the pressed ones.
     pub skills: Vec<Skill>,
     /// The skill his corruption fuels.
     pub forbidden: Forbidden,
@@ -40,20 +41,25 @@ pub struct Parish {
     pub stages: StageRule,
     /// How much of the town's ground the district's discord blights.
     pub blight: BlightRule,
-    /// The HUD's labels and words.
+    /// The HUD's rules and the game's words.
     pub hud: HudWords,
 }
 
-/// The HUD's words: its rows in order, and the words its lines use, by
-/// what they name: `at`, `until`, `rising`, `falling` and `steady`; a
-/// band as `<stat>.<index>`; a cause by its effect's ID, its line's
-/// source, or `line:<stat>` for a line the stat declares; a tag that holds
-/// a plain stat's regain by its own name. A name with no word shows as
-/// itself.
+/// The HUD's rules and words. A word goes by what it names: `at`, `until`,
+/// `rising`, `falling` and `steady`; a band as `<stat>.<index>`; a cause by
+/// its effect's ID, its line's source, or `line:<stat>` for a line the stat
+/// declares; a skill as `skill.<ability>`; why a press did nothing as
+/// `refused.<why>`, or as `refused.<what>` where that says it better; a deed
+/// as `prompt.<advert>`. A name with no word shows as itself.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HudWords {
-    pub rows: Vec<HudRow>,
+    /// What can be wrong with him, in the order it hangs.
+    pub marks: Vec<MarkRule>,
+    /// The health at which he is near death, and under it.
+    pub low: f32,
+    /// The first days' names, `first` on.
+    pub days: Vec<String>,
     pub words: BTreeMap<String, String>,
 }
 
@@ -65,64 +71,60 @@ impl HudWords {
     }
 }
 
-/// One of the HUD's rows, by its `kind`: what its meter and its line
-/// read.
+/// A mark: a stat of his the sim moves that calls for him while it holds a
+/// band, as bad as the worst band it holds.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum HudRow {
-    /// His health: `Health`'s current over its max, its line the last
-    /// harm.
-    Health { label: String },
-    /// A stat the sim moves by the world hour: its meter full at `max`,
-    /// the stat's own maximum, which the kit gives a game no read of, its
-    /// line the sim's record of its rate.
-    Sim {
-        stat: String,
-        label: String,
-        max: f64,
-    },
-    /// A plain stat, moved by the game second: its meter full at the
-    /// value of the stat `max` names, its line what the effect that
-    /// restores it gives a second, or the word of the tag that holds
-    /// that effect.
-    Plain {
-        stat: String,
-        label: String,
-        max: String,
-    },
+#[serde(deny_unknown_fields)]
+pub struct MarkRule {
+    pub stat: String,
+    /// Its sign's name among the pictures: `ui_sign_<sign>_<grade>`.
+    pub sign: String,
+    /// How bad each of the stat's bands is, in the bands' order.
+    pub grades: Vec<Grade>,
+    /// A need: the world hours before its first band from which it is noted,
+    /// its words giving the band's time and the next one's. `None` for a
+    /// stage, which hangs by its name alone once it is reached.
+    #[serde(default)]
+    pub soon: Option<f64>,
 }
 
-impl HudRow {
-    /// The name [`HudRow::Health`]'s row goes by, as a stat's row goes by
-    /// its stat.
-    pub const HEALTH: &'static str = "health";
+/// How bad a mark is, the least first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grade {
+    /// It is on its way.
+    Noted,
+    Mind,
+    Failing,
+    /// It calls for him at once.
+    Once,
+}
 
+impl Grade {
+    /// Its name among the pictures and the theme's looks: `mark_<grade>`.
     #[must_use]
-    pub fn label(&self) -> &str {
+    pub const fn name(self) -> &'static str {
         match self {
-            Self::Health { label } | Self::Sim { label, .. } | Self::Plain { label, .. } => label,
-        }
-    }
-
-    /// The stat it reads, [`HudRow::HEALTH`] for his health.
-    #[must_use]
-    pub fn stat(&self) -> &str {
-        match self {
-            Self::Health { .. } => Self::HEALTH,
-            Self::Sim { stat, .. } | Self::Plain { stat, .. } => stat,
+            Self::Noted => "noted",
+            Self::Mind => "mind",
+            Self::Failing => "failing",
+            Self::Once => "once",
         }
     }
 }
 
 /// One of the Sexton's skills: the intent slot that fires it, his
-/// `abilities` name for it and the stat it spends or raises, whose HUD row
-/// shows why a press did nothing.
+/// `abilities` name for it and the stat it spends or raises, whose level is
+/// the light in its window on the HUD.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Skill {
     pub slot: String,
     pub ability: String,
     pub fuel: String,
+    /// The stat whose value fills the window; a fuel with none fills it at 1.
+    #[serde(default)]
+    pub full: Option<String>,
 }
 
 /// The forbidden skill: the ability a use of which raises its fuel

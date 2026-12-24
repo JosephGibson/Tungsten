@@ -1,124 +1,510 @@
-//! The HUD (SX52's share): the Sexton's health, his three needs and his
-//! four fuels at the top left, each a row of its label, a meter of its
-//! level and a line of what moves it. The rows are the parish's data, in
-//! its order, each of a kind: a stat the sim moves reads the sim's own
-//! record of its rate ([`explain_rate`](tungsten::kit::sim::explain_rate)),
-//! the rate an hour, the cause that moves it most and the next band with
-//! its time by the calendar; a plain stat reads what the effect that
-//! restores it gives a second, or the tag that holds it; his health reads
-//! `Health`. Labels and words are the parish's too. A root gameplay owns,
-//! drawn and frozen under a pause, with no node the pointer can hit, so a
-//! click over it still reaches the ground.
+//! The HUD (SX52's share), as `tools/ui.md` has it in the world. What is well
+//! is not there: the pages' signs stand down the left edge, the first of them
+//! his health, and the hour at the top right; under it hangs what is wrong
+//! with him ([`marks`]), at the foot come the windows of his skills, lit as
+//! high as their fuels, with his health in beads over them ([`windows`]) while
+//! there is a use for them, beside the notebook's sign what he has just
+//! learned, and by a thing in his reach what a press would do ([`prompt`]).
+//!
+//! Its two files, [`SCREEN`] and [`PROMPT`], hold what it is made of, and the
+//! bindings [`HudPlugin`] registers what they read, [`EVERY`] so many game
+//! seconds or at once on [`refresh`]; what moves between two reads, a light,
+//! a shake, a part that comes and goes, [`update`] moves each frame by the
+//! game clock. Its roots are gameplay's, drawn and frozen under a pause but
+//! for the prompt. The signs alone take the pointer, and none the focus, so
+//! a click over the rest still walks him.
 
+pub mod marks;
+pub mod prompt;
+pub mod showing;
 pub mod systems;
+pub mod windows;
 
-use tungsten::Plugin;
-use tungsten::core::ui::widgets::{self, Meter};
-use tungsten::core::ui::{Align, Anchor, Grid, LayoutStyle, Track, UiLayer, UiTree, WidgetId};
-use tungsten::core::{Schedule, Stage, World, system};
+use std::collections::BTreeMap;
 
+use tungsten::core::ui::{
+    InputDevice, LayoutStyle, UiBindings, UiKey, UiLayer, UiRouter, UiRow, UiTree, Visibility,
+    WidgetId, screen_build,
+};
+use tungsten::core::{Entity, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system};
+use tungsten::kit::sim::SimClock;
+use tungsten::kit::{Health, INTERACT_PROMPT, LABEL_TICK, Perception, Phase, SAY_TICK, Tags};
+use tungsten::{Plugin, RootCover, StateStack};
+
+use crate::features::harm::LastHarm;
+use crate::features::notebook::{self, Notebook, dated};
 use crate::features::parish;
+use crate::features::skills::Refusal;
+use crate::features::{foes, sexton};
+use crate::game::GAMEPLAY;
+use crate::shell;
 
-/// [`systems::update`]'s name in the schedule.
+use marks::Mark;
+use prompt::Offer;
+use showing::Showing;
+use windows::Window;
+
+/// [`update`] and [`prompt::quiet`]'s names in the schedule.
 pub const UPDATE: &str = "hud_update";
+pub const QUIET: &str = "hud_quiet";
 
-/// The game seconds between two reads of the lines.
-pub const EVERY: f32 = 0.5;
+/// Its files, by their manifest IDs.
+pub const SCREEN: &str = "hud";
+pub const PROMPT: &str = "prompt";
 
-/// A meter's size, in UI units.
-const METER: [f32; 2] = [96.0, 8.0];
+/// The game seconds between two reads of what the files show.
+pub const EVERY: f32 = 0.1;
 
-/// One row: three cells of the HUD's grid.
-#[derive(Debug, Clone, Copy)]
-pub struct Row {
-    pub label: WidgetId,
-    /// Its fill as wide as the level over the row's full.
-    pub meter: Meter,
-    /// What moves it, in the mono family.
-    pub line: WidgetId,
-    /// His level over the row's full, as last read; `None` hides it.
-    share: Option<f32>,
-    /// Whether its line said the stat is held or holds a band: its meter
-    /// in the danger colour.
-    low: bool,
-}
+/// The game seconds the windows stay after what brought them, a mark's words
+/// after it came or worsened and after the pointer left it, and news.
+pub const STAYS: f64 = 4.0;
+pub const SAID: f64 = 3.6;
+const HELD: f64 = 0.1;
+pub const NEWS: f64 = 5.0;
 
-/// The HUD's widgets: a `World` resource while gameplay runs.
-#[derive(Debug, Clone)]
+/// The pages' signs, by their pages' names, and the one that opens today.
+pub const SIGNS: [&str; 5] = ["body", "skills", "notebook", "map", "law"];
+pub const NOTEBOOK: UiKey = UiKey::new("sign_notebook");
+
+/// How high the heart's light is when he is whole, in UI units.
+const HEART: f32 = 38.0;
+
+/// The HUD while gameplay runs: a `World` resource gameplay owns.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Hud {
+    /// Its root and the prompt's.
     pub root: WidgetId,
-    /// A row a row of the parish's `hud.rows`, in its order.
-    pub rows: Vec<Row>,
-    /// The game seconds since the lines were read.
+    pub prompt: WidgetId,
+    /// What is wrong with him, as last read.
+    pub marks: Vec<Mark>,
+    /// What a press would do, as last read.
+    pub offer: Option<Offer>,
+    /// A window a skill, in the parish's order.
+    pub windows: Vec<Window>,
+    /// What the pointer is over, by its name: a sign's page, a mark's stat or
+    /// a skill's slot.
+    over: Option<String>,
+    /// When the foot, the news and each mark's words show.
+    foot: Showing,
+    news: Showing,
+    said: BTreeMap<String, Showing>,
+    /// How many entries the notebook held at the last look, and how many when
+    /// he last had it open.
+    known: usize,
+    read: usize,
+    /// When the harm and the refusal it last showed were.
+    harmed: Option<f64>,
+    refused: Option<f64>,
+    /// The game seconds since the files were refreshed; none before the
+    /// first.
     since: f32,
 }
 
-/// Adds [`systems::update`] to the frame's update.
+/// Registers what the two files read and adds [`update`] to the frame's
+/// update and [`prompt::quiet`] to the present phase.
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
-    fn build(&self, schedule: &mut Schedule, _world: &mut World) {
-        schedule.add(Stage::Update, system(UPDATE, systems::update));
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        bind(UiBindings::of(world));
+        schedule.add(Stage::Update, system(UPDATE, update));
+        tungsten::kit::ensure_phases(schedule);
+        // The kit's prompt is the first to word a label: a bark's and a
+        // cue's come after it and stay.
+        let quiet = Phase::Present.join(system(QUIET, prompt::quiet));
+        let quiet = quiet.after(INTERACT_PROMPT).before(SAY_TICK);
+        schedule.add(Phase::Present.stage(), quiet.before(LABEL_TICK));
     }
 }
 
-/// Has the next [`systems::update`] read every line again, whatever the
-/// time since the last: for a change a player should see at once.
+/// What `hud.json` and `prompt.json` read.
+fn bind(bindings: &mut UiBindings) {
+    bindings
+        .text("hud_day", day)
+        .text("hud_time", |world| {
+            let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+            let (_, hour, minute) = dated(world, now);
+            format!("{hour:02}:{minute:02}")
+        })
+        .image("hud_heart", |world| {
+            let health = sexton::entity(world).and_then(|sexton| world.get::<Health>(sexton));
+            let low = health.is_some_and(|health| windows::low(world, health));
+            ["ui_sign_body", "ui_sign_body_low"][usize::from(low)].to_owned()
+        })
+        .image("hud_skills", |world| sign(world, "skills", "_shut"))
+        .image("hud_notebook", |world| {
+            let hud = world.get_resource::<Hud>();
+            let unread = hud.is_some_and(|hud| hud.known > hud.read);
+            sign(world, "notebook", ["_rest", ""][usize::from(unread)])
+        })
+        .image("hud_map", |world| sign(world, "map", "_shut"))
+        .image("hud_law", |world| sign(world, "law", "_shut"))
+        .text("hud_news", |world| {
+            notebook::news(world).map_or_else(String::new, |(what, _)| what)
+        })
+        .text("hud_news_how", |world| {
+            notebook::news(world).map_or_else(String::new, |(_, how)| how)
+        })
+        .rows("hud_marks", mark_rows)
+        .rows("hud_beads", windows::beads)
+        .rows("hud_skills", windows::rows)
+        .text("hud_line", windows::line)
+        .style("hud_line_style", windows::line_style)
+        .look("prompt_look", prompt::look)
+        .visible("prompt_keyed", prompt::keyed)
+        .visible("prompt_can", prompt::can)
+        .visible("prompt_priced", prompt::priced)
+        .text("prompt_deed", prompt::deed)
+        .text("prompt_price", prompt::price_or_why);
+}
+
+/// The day and whether it is night: `fourth night`.
+fn day(world: &World) -> String {
+    let Some(words) = parish::data(world).map(|parish| &parish.hud) else {
+        return String::new();
+    };
+    let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+    let (day, ..) = dated(world, now);
+    let half = words.word(["day", "night"][usize::from(parish::night(world))]);
+    let named = (day as usize)
+        .checked_sub(1)
+        .and_then(|day| words.days.get(day));
+    named.map_or_else(
+        || format!("{} {day}, {half}", words.word("day")),
+        |named| format!("{named} {half}"),
+    )
+}
+
+/// The picture of `page`'s sign: its own under the pointer, else as `rest`
+/// has it.
+fn sign(world: &World, page: &str, rest: &str) -> String {
+    let hud = world.get_resource::<Hud>();
+    let under = hud.is_some_and(|hud| hud.over.as_deref() == Some(page));
+    format!("ui_sign_{page}{}", if under { "" } else { rest })
+}
+
+/// The marks' rows: `tile` and `said` name the looks of its tile and of its
+/// words' ground, `sign` its picture, and `words`.
+fn mark_rows(world: &World) -> Vec<UiRow> {
+    let marks = world.get_resource::<Hud>().map(|hud| hud.marks.iter());
+    let row = |mark: &Mark| {
+        let grade = mark.grade.name();
+        UiRow::new(mark.stat.as_str())
+            .with("tile", format!("mark_{grade}"))
+            .with("said", format!("said_{grade}"))
+            .with("sign", format!("ui_sign_{}_{grade}", mark.sign))
+            .with("words", mark.words.as_str())
+    };
+    marks.into_iter().flatten().map(row).collect()
+}
+
+/// Has the next [`update`] read everything again, whatever the time since the
+/// last: for a change a player should see at once.
 pub fn refresh(world: &mut World) {
     if let Some(hud) = world.get_resource_mut::<Hud>() {
         hud.since = EVERY;
     }
 }
 
-/// Makes `id` and every node under it pass the pointer through.
-fn pass_through(tree: &mut UiTree, id: WidgetId) {
-    tree.set_hit_testable(id, false);
-    for child in tree.children(id).to_vec() {
-        pass_through(tree, child);
+/// The skill in `slot` ran: its window's frame flashes, over a refusal's
+/// red, and the foot comes.
+pub fn used(world: &mut World, slot: &str) {
+    let now = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
+    let skills = parish::data(world).map(|parish| parish.skills.iter());
+    let at = skills.and_then(|mut skills| skills.position(|skill| skill.slot == slot));
+    let Some(hud) = world.get_resource_mut::<Hud>() else {
+        return;
+    };
+    if let Some(window) = at.and_then(|at| hud.windows.get_mut(at)) {
+        (window.used, window.refused) = (now, f64::NEG_INFINITY);
+    }
+    hud.foot.show(now, STAYS);
+}
+
+/// Whether he pressed the notebook's sign at this routing.
+#[must_use]
+pub fn asked(world: &World) -> bool {
+    let root = world.get_resource::<Hud>().map(|hud| hud.root);
+    let pressed = root.and_then(|root| shell::activated(world, root));
+    pressed.is_some_and(|(_, key)| key == NOTEBOOK)
+}
+
+/// He has the notebook open: nothing in it is unread.
+pub fn opened(world: &mut World) {
+    if let Some(hud) = world.get_resource_mut::<Hud>() {
+        (hud.read, hud.news) = (hud.known, Showing::default());
+        hud.since = EVERY;
     }
 }
 
-/// Builds the HUD at the top left, its rows labelled from the parish and
-/// its lines due at the next [`systems::update`]: a grid of a label, a
-/// meter and a line a row, the labels' column as wide as the widest, so
-/// the meters line up at any text scale, and spaced to fit eight rows in
-/// the smallest window at the largest text.
-pub fn build(world: &mut World) -> Hud {
-    let labels: Vec<String> = parish::data(world).map_or_else(Vec::new, |parish| {
-        let rows = parish.hud.rows.iter();
-        rows.map(|row| row.label().to_owned()).collect()
+/// Builds the HUD for the run that starts, from its two files, and gives its
+/// roots and itself to the state entering, gameplay. Its first read waits for
+/// the clock's first step.
+pub fn build(world: &mut World) {
+    let [root, prompt] = [SCREEN, PROMPT].map(|file| {
+        let built = screen_build::build(world, file).map(|built| built.root);
+        built.unwrap_or_else(|| {
+            let tree = world.resource_mut::<UiTree>();
+            tree.add_root(UiLayer::Game, LayoutStyle::column())
+        })
     });
-    let tree = world.resource_mut::<UiTree>();
-    let spacing = tree.theme().tokens.spacing;
-    let style = LayoutStyle::column()
-        .with_padding(spacing.xs)
-        .anchored(Anchor::TopStart, [spacing.lg; 2].into());
-    let root = tree.add_root(UiLayer::Game, style);
-    let mut cells = LayoutStyle::column().with_gap(spacing.xs);
-    cells.align_items = Align::Center;
-    let grid = tree.group(root, cells);
-    tree.set_grid(
-        grid,
-        Some(Grid::new([Track::Auto, Track::Px(METER[0]), Track::Auto])),
-    );
-    let row = |text: String| {
-        let label = tree.label(grid, text);
-        let meter = widgets::meter(tree, grid, METER[0], METER[1]);
-        let line = tree.label(grid, "");
-        widgets::mono(tree, line);
-        Row {
-            label,
-            meter,
-            line,
-            share: None,
-            low: false,
-        }
-    };
-    let rows = labels.into_iter().map(row).collect();
-    pass_through(tree, root);
-    Hud {
+    let skills = parish::data(world).map_or(0, |parish| parish.skills.len());
+    let known = entries(world);
+    world.insert_resource(Hud {
         root,
-        rows,
-        since: EVERY,
+        prompt,
+        marks: Vec::new(),
+        offer: None,
+        windows: vec![Window::default(); skills],
+        over: None,
+        foot: Showing::default(),
+        news: Showing::default(),
+        said: BTreeMap::new(),
+        known,
+        read: known,
+        harmed: world.get_resource::<LastHarm>().map(|harm| harm.at),
+        refused: None,
+        since: f32::INFINITY,
+    });
+    let hud = world.resource::<Hud>().clone();
+    dress(world.resource_mut::<UiTree>(), &hud, false);
+    shell::enter(world, root);
+    let stack = world.resource_mut::<StateStack>();
+    stack.own_root(prompt, RootCover::Hide);
+    stack.own_resource::<Hud>();
+}
+
+/// How many entries the notebook holds.
+fn entries(world: &World) -> usize {
+    let notebook = world.get_resource::<Notebook>();
+    notebook.map_or(0, |notebook| notebook.entries.len())
+}
+
+/// `hud_update`, each frame while a run lives: looks for what brings a part of
+/// the HUD, reads the files' bindings again when that is due, a frame later
+/// while the sim has a change of his still to read, and moves what moves. He
+/// has none once he is dead.
+pub fn update(world: &mut World) {
+    let clock = world.get_resource::<SimClock>();
+    let started = clock.is_some_and(SimClock::started);
+    let Some(sexton) = sexton::entity(world).filter(|_| started) else {
+        return;
+    };
+    let Some(mut hud) = world.remove_resource::<Hud>() else {
+        return;
+    };
+    let due = look(world, &mut hud, sexton);
+    let (root, prompt) = (hud.root, hud.prompt);
+    // Back before the files read it.
+    world.insert_resource(hud);
+    if due {
+        screen_build::refresh(world, root);
+        screen_build::refresh(world, prompt);
+    }
+    let Some(mut hud) = world.remove_resource::<Hud>() else {
+        return;
+    };
+    let struck = hud.harmed.unwrap_or(f64::NEG_INFINITY);
+    windows::play(world, &mut hud, sexton, struck);
+    play(world, &hud, sexton);
+    world.insert_resource(hud);
+}
+
+/// What brings a part of the HUD this frame, and whether the files are to
+/// read again.
+fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
+    let time = world.resource::<Time>();
+    let now = time.elapsed();
+    hud.since += time.game_delta();
+    let harmed = world.get_resource::<LastHarm>().map(|harm| harm.at);
+    if harmed > hud.harmed {
+        hud.harmed = harmed;
+        hud.foot.show(now, STAYS);
+    }
+    let refusal = world.get_resource::<Refusal>();
+    if let Some(refusal) = refusal.filter(|refusal| Some(refusal.at) > hud.refused) {
+        hud.refused = Some(refusal.at);
+        hud.foot.show(now, STAYS);
+        let skills = parish::data(world).map(|parish| parish.skills.iter());
+        for (skill, window) in skills.into_iter().flatten().zip(&mut hud.windows) {
+            if skill.fuel == refusal.fuel {
+                window.refused = refusal.at;
+            }
+        }
+    }
+    let known = entries(world);
+    if known > hud.known {
+        hud.news.show(now, NEWS);
+    }
+    hud.known = known;
+    let over = pointed(world, hud);
+    if let Some(over) = &over {
+        if hud.marks.iter().any(|mark| mark.stat == *over) {
+            hud.said.entry(over.clone()).or_default().show(now, HELD);
+        } else if !SIGNS.contains(&over.as_str()) {
+            hud.foot.show(now, STAYS);
+        }
+    }
+    let first = hud.since == f32::INFINITY;
+    if hud.over == over && hud.since < EVERY {
+        return false;
+    }
+    hud.over = over;
+    if foe_in_sight(world, sexton) {
+        hud.foot.show(now, STAYS);
+    }
+    hud.offer = prompt::offer(world, sexton);
+    if let Some(marks) = marks::read(world, sexton) {
+        for mark in &marks {
+            let was = hud.marks.iter().find(|was| was.stat == mark.stat);
+            if !first && was.is_none_or(|was| was.grade < mark.grade) {
+                hud.said
+                    .entry(mark.stat.clone())
+                    .or_default()
+                    .show(now, SAID);
+            }
+        }
+        (hud.marks, hud.since) = (marks, 0.0);
+    }
+    true
+}
+
+/// Whether his last look holds one of the town's foes.
+fn foe_in_sight(world: &World, sexton: Entity) -> bool {
+    let Some(sight) = world.get::<Perception>(sexton) else {
+        return false;
+    };
+    let mut tagged = world.query::<(Entity, &Tags)>();
+    tagged.any(|(it, tags)| tags.has(foes::TEAM) && sight.sees(it))
+}
+
+/// What of the HUD the pointer is over while he plays, by its name; the keys
+/// may drive him meanwhile, since the mouse aims the gun.
+fn pointed(world: &World, hud: &Hud) -> Option<String> {
+    let pad = world.resource::<UiRouter>().last_device() == InputDevice::Gamepad;
+    if pad || shell::top(world) != Some(GAMEPLAY) {
+        return None;
+    }
+    let (x, y) = world.resource::<InputState>().cursor_position()?;
+    let at = Vec2::new(x, y) / world.resource::<ScaleFactor>().get();
+    let tree = world.resource::<UiTree>();
+    let under = |key: &str| {
+        let node = tree.find_key(hud.root, UiKey::new(key));
+        let rect = node.and_then(|node| tree.rect(node));
+        rect.is_some_and(|rect| at.cmpge(rect.min).all() && at.cmplt(rect.max).all())
+    };
+    let sign = SIGNS.iter().find(|page| under(&format!("sign_{page}")));
+    let stats = hud.marks.iter().map(|mark| &mark.stat);
+    let mark = || {
+        stats
+            .clone()
+            .find(|stat| under(&format!("marks/{stat}/tile")))
+    };
+    let skills = parish::data(world).map(|parish| parish.skills.iter());
+    let mut slots = skills.into_iter().flatten().map(|skill| &skill.slot);
+    let sign = sign.map(|page| (*page).to_owned());
+    sign.or_else(|| mark().cloned()).or_else(|| {
+        slots
+            .find(|slot| under(&format!("skills/{slot}/window")))
+            .cloned()
+    })
+}
+
+/// Moves the parts of the HUD that come and go, the heart's light and the
+/// prompt with its thing.
+fn play(world: &mut World, hud: &Hud, sexton: Entity) {
+    let now = world.resource::<Time>().elapsed();
+    let health = world.get::<Health>(sexton);
+    let share = health.map_or(0.0, |health| health.current() / health.max().max(1.0));
+    let dead = health.is_some_and(Health::is_dead);
+    let tree = world.resource::<UiTree>();
+    let high = tree.rect(hud.prompt).map_or(0.0, |rect| rect.height());
+    let offer = hud.offer.as_ref();
+    let place = offer.and_then(|offer| prompt::place(world, offer.on, high));
+    let tree = world.resource_mut::<UiTree>();
+    dress(tree, hud, dead);
+    let find = |tree: &UiTree, key: &str| tree.find_key(hud.root, UiKey::new(key));
+    if let Some(heart) = find(tree, "heart") {
+        clip(tree, heart, 2.0 + (1.0 - share.clamp(0.0, 1.0)) * HEART);
+    }
+    let foot = find(tree, "foot");
+    come(tree, foot, hud.foot.share(now), Vec2::new(0.0, 10.0));
+    // The sign's own name stands in the news' place under the pointer.
+    let named = hud.over.as_deref() == Some("notebook");
+    let (news, share) = (find(tree, "news"), hud.news.share(now));
+    come(
+        tree,
+        news,
+        if named { 0.0 } else { share },
+        Vec2::new(-8.0, 0.0),
+    );
+    for mark in &hud.marks {
+        let said = hud.said.get(&mark.stat).copied().unwrap_or_default();
+        let words = find(tree, &format!("marks/{}/said", mark.stat));
+        come(tree, words, said.share(now), Vec2::new(6.0, 0.0));
+    }
+    if let Some((point, offset)) = place {
+        tree.anchor_to_world(hud.prompt, point, offset);
+    }
+}
+
+/// Sets on the nodes what the files cannot say: the signs alone take the
+/// pointer and none the focus, a sign's name and its key show beside it under
+/// the pointer, the prompt while there is a deed, and nothing once he is
+/// `dead`.
+fn dress(tree: &mut UiTree, hud: &Hud, dead: bool) {
+    let signs = SIGNS.map(|page| {
+        let sign = tree.find_key(hud.root, UiKey::new(&format!("sign_{page}")));
+        (page, sign)
+    });
+    for root in [hud.root, hud.prompt] {
+        let mut left = vec![root];
+        while let Some(id) = left.pop() {
+            left.extend(tree.children(id));
+            let sign = signs.iter().any(|(_, sign)| *sign == Some(id));
+            tree.set_hit_testable(id, sign);
+            if sign {
+                tree.set_focusable(id, false);
+            }
+        }
+    }
+    let shown = |on: bool| [Visibility::Hidden, Visibility::Visible][usize::from(on)];
+    for (page, sign) in signs {
+        // The caption only names the button.
+        if let Some(caption) = sign.and_then(|sign| tree.children(sign).first().copied()) {
+            tree.set_visibility(caption, Visibility::Hidden);
+        }
+        for part in ["name", "key"] {
+            if let Some(id) = tree.find_key(hud.root, UiKey::new(&format!("{part}_{page}"))) {
+                tree.set_visibility(id, shown(hud.over.as_deref() == Some(page)));
+            }
+        }
+    }
+    if let Some(offer) = tree.find_key(hud.prompt, UiKey::new("offer")) {
+        tree.set_visibility(offer, shown(hud.offer.is_some()));
+    }
+    tree.set_visibility(hud.root, shown(!dead));
+}
+
+/// Shows `node` as far as `share` says, 1 in its place, on its way `from` that
+/// far from it, and hidden at 0, where it keeps its box.
+fn come(tree: &mut UiTree, node: Option<WidgetId>, share: f32, from: Vec2) {
+    let Some(node) = node else {
+        return;
+    };
+    let eased = 1.0 - (1.0 - share) * (1.0 - share);
+    tree.set_opacity(node, eased);
+    tree.set_translation(node, from * (1.0 - eased));
+    let shown = [Visibility::Hidden, Visibility::Visible][usize::from(share > 0.0)];
+    tree.set_visibility(node, shown);
+}
+
+/// Cuts what is in `node` off `down` units from its top: the node moves down
+/// and what is in it back up, so its picture stands and its light falls.
+fn clip(tree: &mut UiTree, node: WidgetId, down: f32) {
+    tree.set_clip_children(node, true);
+    tree.set_translation(node, Vec2::new(0.0, down));
+    for child in tree.children(node).to_vec() {
+        tree.set_translation(child, Vec2::new(0.0, -down));
     }
 }

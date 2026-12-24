@@ -98,7 +98,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **The hour** | A tile 42 px high at the top right: the day, "day" or "night", and the time | **Day** and **night**, by the word alone |
 | **Sign** | One for each page, 42 × 42 px, down the left edge: a heart for Body, a hand for Skills, a book, a map, a pair of scales for Law | **At rest:** at 72 %, but for the heart, which is his health and never dims. **Something unread:** bright. **Under the pointer:** bright, with its name and its key beside it. **Not yet his:** at 42 %, and nothing opens |
 | **News** | A line beside the notebook's sign: its key, what was learned, how | **Shown**, for five seconds. **Gone:** the sign stays bright until the entry is read |
-| **Prompt** | A line on the thing it is about: the key, the deed underlined, the price | **Can.** **Cannot:** the key and the deed dim, no underline, the reason in red |
+| **Prompt** | A line on the thing it is about: the key, the deed underlined, the price | **Can.** **Cannot:** the key and the deed dim, no underline, the reason in red. **At it:** the deed alone, until he is done |
 | **Eye** | A sign over whoever sees him | **Sees him:** bright. **Saw an offence:** red. **Gone:** once they lose him, and once he is sought, when the mark alone says it |
 | **Bark** | Words over whoever speaks, set as a prompt's without its key | **Said:** shown. **Gone** |
 
@@ -172,7 +172,7 @@ One thing has one sign everywhere, cut in relief: three tones of its colour, lit
 | Jacquard 12 | the time | 42 px |
 | Grenze Gotisch 500 | names | 22u a menu slip's; 20u a slip's and a difficulty's; 17u a page's and a tab's on the rail, and a deed's; 16u a group's, a sign's and a save's; 15u a row's Delete or Reset; 14u a band's |
 | Grenze 500 | words | 15u on 17u; 16.5u a prompt; 16u news; 14.5u on 14.2u a cause; 14u a slip's small line and the day beside a page's time; 13.5u the caption and the day in the world; 16.5u on 18.5u a question; 15u a notice; 14.5u on 16.5u a tooltip, and a question's count; 14u how long ago a save was and how long he had played |
-| Grenze 600 | what happened, a prompt's deed, numbers, keys | 16u what an entry says; 15u its hour, every number and a choice; 14.5u a bound key; 13.5u a skill's count; 11.5u a skill's key; 11u a cause's day |
+| Grenze 600 | what happened, a prompt's deed, numbers, keys | 16u what an entry says; 15u its hour, every number, a choice and a skill's key; 14.5u a bound key; 13.5u a skill's count; 11u a cause's day |
 | Grenze 400 italic | how he knows it, whose it was, where he was, why | 14u an entry's and a menu slip's; 14.5u a slip's and a save's; 15u on the glass |
 
 - Both Jacquards are pixel faces, even only at whole steps: 43 px and its multiples for Jacquard 24, 21 px and its multiples for Jacquard 12.
@@ -192,7 +192,7 @@ Words:
 | Paper turned to glass | what it says `#dcf2d2`, its small words `#9ccb95`, what is wrong `#ffb84a` |
 | The glass | a title, a number, a deed `#dcf2d2`; words `#9ccb95`; why, whose and a price `#639b69`; what he cannot do `#4d7a55`, and why not `#ff9a78`; what is wrong `#ffb84a`; an empty slot he can save in `#639b69`; a key waited for and a question's count `#d9c070` |
 | The iron | a group's name and the sort `#8b7d64`, under the pointer `#efe6cf`; a key, and the chosen group, `#d9c070`; the foot's words, the caption's and a menu page's name `#a39782`; the version `#8b7d64`; the day `#938769` |
-| The world | what matters `#dcf2d2`, other words `#9ccb95`, a key `#d9c070`, why not `#ff9a78`, all outlined in `#050705`; a skill he has not enough for `#4d7a55`, a prompt he cannot use `#5d8a65`; the eye that saw an offence `#ff7a50` |
+| The world | what matters `#dcf2d2`, other words and a skill's key `#9ccb95`, any other key `#d9c070`, why not `#ff9a78`, all outlined in `#050705`; a skill he has not enough for `#4d7a55`, a prompt he cannot use `#5d8a65`; the eye that saw an offence `#ff7a50` |
 | A name in relief | brass: its face `#b89848`, its lit edge `#e6cf86`, its depth `#8f7230` `#665021` `#3d3116`, its shade `#040403`. Red: `#c44a30`, `#f29a72`, `#832b18` `#591b10` `#36110a`, the same shade, over a line of `#8a3420` with a diamond of `#d9603c` |
 
 A word keeps a contrast of 4.5 to 1 with what lies under it, read over the paper's own texels. Red ink and what he cannot do may fall to 3.7, since each is said a second way: in bold, or by its reason.

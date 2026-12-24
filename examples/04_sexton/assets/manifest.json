@@ -1424,6 +1424,16 @@
       },
       "filter": "nearest",
       "path": "sprites/ui_diamond_red.png"
+    },
+    "ui_sign_body_low": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_body_low.png"
     }
   },
   "fonts": {
@@ -1896,11 +1906,17 @@
     "game_over": {
       "path": "ui/screens/game_over.json"
     },
+    "hud": {
+      "path": "ui/game/hud.json"
+    },
     "keybindings": {
       "path": "ui/screens/keybindings.json"
     },
     "pause": {
       "path": "ui/screens/pause.json"
+    },
+    "prompt": {
+      "path": "ui/game/prompt.json"
     },
     "question": {
       "path": "ui/game/question.json"

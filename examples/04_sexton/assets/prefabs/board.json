@@ -4,15 +4,7 @@
     "depth_sort": {},
     "sim": {},
     "stats": { "meals": 40, "meal_rate": 0 },
-    "interactable": {
-      "verb": "Eat",
-      "when": {
-        "any": [
-          { "stat": { "name": "meals", "min": 1 } },
-          { "tags": { "none": ["team.player"], "target": "other" } }
-        ]
-      }
-    },
+    "interactable": { "verb": "Eat" },
     "smart_object": {
       "adverts": [
         {

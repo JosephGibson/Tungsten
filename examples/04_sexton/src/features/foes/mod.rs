@@ -9,6 +9,9 @@ use tungsten::Plugin;
 use tungsten::core::{Schedule, World, system};
 use tungsten::kit::{BEHAVE, Mind, NAVIGATE, Navigator, Phase, Tags, ensure_phases};
 
+/// The tag every foe of the town's bears.
+pub const TEAM: &str = "team.foe";
+
 /// The `behaviours` entry a foe that remembers him runs.
 pub const HUNT: &str = "hunt";
 
@@ -32,7 +35,7 @@ impl Plugin for FoesPlugin {
 fn hunt(world: &mut World) {
     for (tags, mind, navigator) in world.query_mut::<(&Tags, &Mind, &mut Navigator)>() {
         if let Some(behaviour) = mind.behaviour()
-            && tags.has("team.foe")
+            && tags.has(TEAM)
         {
             navigator.set_on(behaviour == HUNT);
         }

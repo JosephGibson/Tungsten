@@ -4,14 +4,18 @@
 //! lies inside the viewport; a scroll panel must fit, and its rows scroll
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
+use example_04_sexton::features::hud::{Hud, SIGNS};
 use example_04_sexton::shell::capturing;
+use tungsten::core::physics::teleport;
 use tungsten::core::ui::{UiKey, Visibility};
-use tungsten::core::{ScaleFactor, TextNodeStore, UserFolder};
-use tungsten::kit::damage;
+use tungsten::core::{ScaleFactor, TextNodeStore, UserFolder, Vec2};
+use tungsten::kit::sim::add_delta;
+use tungsten::kit::{centre_of, damage};
 use tungsten::testing::UiHarness;
 
 use super::{
-    harness, harness_with, player_entity, press, set_scales, settle, start, tap, user_folder,
+    harness, harness_with, hud_part, hud_reads, offers, player_entity, press, reads, set_scales,
+    settle, skip_to, start, stat, tap, user_folder, value,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -219,6 +223,63 @@ fn every_screen_fits_at_the_scale_extremes() {
         settle(&mut harness);
         named(&mut harness, "game over");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
+    for (window, scales, ..) in MATRIX {
+        let entry = format!("{window:?} at {scales:?}");
+        let mut harness = harness();
+        set_scales(&mut harness, window, scales);
+        start(&mut harness);
+        // Every need in its first band, with the time of its second, his
+        // corruption at its cap, and a board in his reach.
+        skip_to(&mut harness, 2, 6.0);
+        let sexton = player_entity(&harness);
+        let cap = f64::from(stat(&harness, "corruption_cap"));
+        for (stat, to) in [
+            ("food", 0.2),
+            ("rest", 0.2),
+            ("mood", 0.2),
+            ("corruption", cap),
+        ] {
+            let by = to - value(&harness, sexton, stat);
+            assert!(add_delta(harness.world_mut(), sexton, stat, by), "{stat}");
+        }
+        let board = offers(&harness, "eat");
+        let beside = centre_of(harness.world(), board).expect("it stands") + Vec2::new(0.0, 40.0);
+        teleport(harness.world_mut(), sexton, beside);
+        harness.step(2);
+        // The longest line of the foot, with the news over it.
+        harness.tap_action("skill_pit");
+        harness.step(20);
+        let hud = harness.world().resource::<Hud>().clone();
+        let says = |harness: &UiHarness, words: &str| {
+            let read = [hud.root, hud.prompt].map(|root| reads(harness, root));
+            let said = read.iter().flatten().any(|read| read == words);
+            assert!(said, "{entry}: no '{words}' in {read:?}");
+        };
+        for words in [
+            "Hungry, starving at 08:00",
+            "The wrack: nothing left to give",
+            "Eat at the board",
+        ] {
+            says(&harness, words);
+        }
+        assert_eq!(hud.marks.len(), 4, "{:?}", hud.marks);
+        assert_ne!(hud_reads(&harness, "news"), [""; 0]);
+        harness.assert_fits(&format!("the HUD, {entry}"));
+        assert_lines_fit(&harness, &format!("the HUD, {entry}"));
+        // And each sign's name, which stands where the news did.
+        for page in SIGNS {
+            let sign = hud_part(&harness, &format!("sign_{page}")).expect("a sign");
+            harness.hover(sign);
+            harness.step(12);
+            assert_ne!(hud_reads(&harness, &format!("name_{page}")), [""; 0]);
+            harness.assert_fits(&format!("the HUD, over `{page}`, {entry}"));
+            assert_lines_fit(&harness, &format!("the HUD, over `{page}`, {entry}"));
+        }
     }
 }
 

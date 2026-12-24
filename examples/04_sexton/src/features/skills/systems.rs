@@ -89,6 +89,7 @@ pub fn cast(world: &mut World, down: &mut Vec<bool>) {
                         format!("{SKILL}{}", skill.ability)
                     };
                     annals::note(world, sexton, &skill.fuel, &word);
+                    hud::used(world, &skill.slot);
                     None
                 }
                 refused => Some(Why::Refused(refused)),

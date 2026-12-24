@@ -24,8 +24,8 @@ use tungsten::kit::sim::{BandCrossed, SIM_CLOCK, SimClock, Space};
 use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, ensure_phases};
 
 pub use components::{
-    BlightRule, Forbidden, HourLight, HudRow, HudWords, Names, Parish, Reckon, Render, Skill,
-    Sleep, StageRule, Starve, Traits, TripCost,
+    BlightRule, Forbidden, Grade, HourLight, HudWords, MarkRule, Names, Parish, Reckon, Render,
+    Skill, Sleep, StageRule, Starve, Traits, TripCost,
 };
 
 use crate::features::spiral;
@@ -133,6 +133,26 @@ pub fn silent(world: &World) -> bool {
     engine(world)
         .and_then(|engine| world.get::<Tags>(engine))
         .is_some_and(|tags| tags.has(SILENT))
+}
+
+/// Whether it is night by the parish's reckoning, the hours its lamps burn.
+#[must_use]
+pub fn night(world: &World) -> bool {
+    let rule = data(world).map(|parish| parish.spiral);
+    let clock = world.get_resource::<SimClock>();
+    let (Some(rule), Some(clock)) = (rule, clock) else {
+        return false;
+    };
+    let hour = clock.calendar().hour;
+    hour >= rule.dusk || hour < rule.dawn
+}
+
+/// `text` with its first letter a capital, as words that stand alone begin.
+#[must_use]
+pub fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().map(char::to_uppercase);
+    first.into_iter().flatten().chain(letters).collect()
 }
 
 /// Starts a run's clock, first in gameplay's entry: a sim clock not yet

@@ -1,10 +1,9 @@
 //! The four fuels (SX12's share): supply, faith and corruption on the
-//! sim's clock and flesh by the game second, each from his prefab and on
-//! the HUD beside his health; faith rising where he hears the hymn; and
-//! the save's schema, which refuses a run from before them.
+//! sim's clock and flesh by the game second, each from his prefab; faith
+//! rising where he hears the hymn; and the save's schema, which refuses a
+//! run from before them. What the HUD shows of them is `hud.rs`'s.
 
-use example_04_sexton::features::hud::Hud;
-use example_04_sexton::features::parish::{self, HudRow, SILENT};
+use example_04_sexton::features::parish::{self, SILENT};
 use example_04_sexton::features::people::{self, Townsperson};
 use example_04_sexton::features::town::TOWN;
 use example_04_sexton::features::trip::live_place;
@@ -13,7 +12,7 @@ use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
 use tungsten::core::{Entity, SaveData};
 use tungsten::kit::sim::{add_delta, explain_rate};
-use tungsten::kit::{Health, LineOutcome, Modifier, Stats};
+use tungsten::kit::{LineOutcome, Modifier, Stats};
 use tungsten::testing::UiHarness;
 
 use super::{centre, harness, player_entity, skip_hours, start, stat, step_until, tagged, value};
@@ -31,7 +30,7 @@ fn stand_in(harness: &mut UiHarness, place: &str, heard: f32) {
 }
 
 #[test]
-fn the_four_fuels_start_at_his_prefabs_and_show_on_the_hud() {
+fn the_four_fuels_start_at_his_prefabs() {
     let mut harness = harness();
     start(&mut harness);
     harness.step(1);
@@ -46,40 +45,6 @@ fn the_four_fuels_start_at_his_prefabs_and_show_on_the_hud() {
     let stats = harness.world().get::<Stats>(sexton).expect("his stats");
     assert_eq!(stats.base("stamina"), Some(10.0));
     assert_eq!(stats.get("max_stamina"), Some(10.0));
-
-    // Eight rows from the parish, in its order, each meter at his level
-    // over its full.
-    let rows = parish::data(harness.world())
-        .expect("the parish")
-        .hud
-        .rows
-        .clone();
-    let order: Vec<&str> = rows.iter().map(HudRow::stat).collect();
-    let fuels = ["supply", "stamina", "faith", "corruption"];
-    assert_eq!(order[..4], ["health", "food", "rest", "mood"]);
-    assert_eq!(order[4..], fuels);
-    let hud = harness.world().resource::<Hud>().clone();
-    assert_eq!(hud.rows.len(), 8);
-    for (row, kind) in hud.rows.iter().zip(&rows) {
-        assert_eq!(harness.tree().plain_text(row.label), kind.label());
-        let level = match kind {
-            HudRow::Health { .. } => {
-                let health = harness.world().get::<Health>(sexton).expect("his health");
-                f64::from(health.current() / health.max())
-            }
-            HudRow::Sim { stat, max, .. } => value(&harness, sexton, stat) / max,
-            HudRow::Plain { stat, max, .. } => {
-                f64::from(super::stat(&harness, stat) / super::stat(&harness, max))
-            }
-        };
-        let track = harness
-            .rect(row.meter.track)
-            .expect("the meter is laid out");
-        let fill = harness.rect(row.meter.fill).expect("its fill too");
-        let shown = f64::from(fill.width() / track.width());
-        let name = kind.stat();
-        assert!((shown - level).abs() < 0.01, "{name}: {shown} of {level}");
-    }
 }
 
 #[test]
