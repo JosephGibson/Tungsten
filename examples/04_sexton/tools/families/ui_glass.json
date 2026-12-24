@@ -1,0 +1,43 @@
+{
+  "builder": ["python3", "-B", "tools/ui_glass.py", "--out", "{out}"],
+  "inputs": ["tools/ui_glass.py", "tools/screens.py", "tools/house.py", "tools/toolkit/*.py", "assets/ui/themes/sexton.json"],
+  "assets": {
+    "sprites": {
+      "ui_pane": { "path": "sprites/ui_pane.png", "filter": "nearest", "nine_slice": [40, 46, 40, 34], "expect": { "size": [455, 132] } },
+      "ui_tile": { "path": "sprites/ui_tile.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
+      "ui_mark_noted": { "path": "sprites/ui_mark_noted.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
+      "ui_mark_mind": { "path": "sprites/ui_mark_mind.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
+      "ui_mark_failing": { "path": "sprites/ui_mark_failing.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
+      "ui_mark_once": { "path": "sprites/ui_mark_once.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
+      "ui_skill": { "path": "sprites/ui_skill.png", "filter": "nearest", "expect": { "size": [62, 74] } },
+      "ui_skill_lit": { "path": "sprites/ui_skill_lit.png", "filter": "nearest", "expect": { "size": [62, 74] } },
+      "ui_skill_no": { "path": "sprites/ui_skill_no.png", "filter": "nearest", "expect": { "size": [62, 74] } },
+      "ui_light_fuel": { "path": "sprites/ui_light_fuel.png", "filter": "nearest", "expect": { "size": [62, 74] } },
+      "ui_light_corruption": { "path": "sprites/ui_light_corruption.png", "filter": "nearest", "expect": { "size": [62, 74] } },
+      "ui_bead": { "path": "sprites/ui_bead.png", "filter": "nearest", "expect": { "size": [26, 18] } },
+      "ui_bead_low": { "path": "sprites/ui_bead_low.png", "filter": "nearest", "expect": { "size": [26, 18] } },
+      "ui_bead_off": { "path": "sprites/ui_bead_off.png", "filter": "nearest", "expect": { "size": [26, 18] } },
+      "ui_focus": { "path": "sprites/ui_focus.png", "filter": "nearest", "nine_slice": [16, 16, 16, 16], "expect": { "size": [48, 48] } },
+      "ui_diamond": { "path": "sprites/ui_diamond.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_diamond_red": { "path": "sprites/ui_diamond_red.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_chevron": { "path": "sprites/ui_chevron.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_chevron_left": { "path": "sprites/ui_chevron_left.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_chevron_right": { "path": "sprites/ui_chevron_right.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_joint": { "path": "sprites/ui_joint.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_pin": { "path": "sprites/ui_pin.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_pin_lit": { "path": "sprites/ui_pin_lit.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_pointer": { "path": "sprites/ui_pointer.png", "filter": "nearest", "expect": { "size": [30, 36] } },
+      "ui_pointer_none": { "path": "sprites/ui_pointer_none.png", "filter": "nearest", "expect": { "size": [1, 1] } }
+    }
+  },
+  "palette": ["#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#050607", "#07090a", "#0a0c0e", "#0d1012", "#12161a", "#191e23", "#232a31", "#333d47", "#050705", "#070b08", "#0a110c", "#0e1811", "#142219", "#1d3123", "#28432f", "#040604", "#060906", "#08100b", "#0b1610", "#101f16", "#172c1f", "#203c2a", "#2c5139", "#386648", "#0c1710", "#12241a", "#193324", "#21442f", "#2b573c", "#376c4a", "#4a8560", "#0a110b", "#122015", "#1b2f20", "#2a4a34", "#3f6e4a", "#5c9463", "#86bb82", "#b4dda6", "#dcf6cf", "#1a0d04", "#2c1505", "#4a2208", "#7a3a0a", "#a8560e", "#d07a16", "#f0a030", "#ffc460", "#ffe2a0", "#1c0808", "#330e0c", "#501712", "#6c2218", "#b0452a", "#d8522c", "#f29a72", "#ffc9b0", "#1a130c", "#2f2518", "#4d3f2b", "#77664a", "#a8946e", "#d3c094", "#f0e2bd"],
+  "scenes": [
+    { "name": "pieces", "render": ["--sheet", "sprite:ui_tile,sprite:ui_mark_noted,sprite:ui_mark_mind,sprite:ui_mark_failing,sprite:ui_mark_once,sprite:ui_skill,sprite:ui_skill_lit,sprite:ui_skill_no,sprite:ui_light_fuel,sprite:ui_light_corruption,sprite:ui_bead,sprite:ui_bead_low,sprite:ui_bead_off,sprite:ui_focus,sprite:ui_diamond,sprite:ui_diamond_red,sprite:ui_chevron,sprite:ui_chevron_left,sprite:ui_chevron_right,sprite:ui_joint,sprite:ui_pin,sprite:ui_pin_lit,sprite:ui_pointer,sprite:ui_pointer_none", "--size", "2560x1440"] },
+    { "name": "pane", "render": ["--sheet", "sprite:ui_pane"] },
+    { "name": "question", "render": ["--screen", "question"] },
+    { "name": "notebook", "render": ["--screen", "notebook"] },
+    { "name": "saves", "render": ["--screen", "saves"] },
+    { "name": "night", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--at", "528,420", "--zoom", "3", "--frame", "60"] }
+  ],
+  "notes": "The small things of green glass and brass. A question's pane, 455 x 132, stretched down by its words: the pages' own glass, moulding and fringe, without its dark rows. The tile of the hour, of a notice and of a tooltip: flat dark glass in a hairline with brighter corners, no rows. The marks' tiles in four grades, dim green, green, amber and red, with rows. A skill's window, 62 x 74, a lancet in thin leading with a brass bead at its point and notches at its foot, whole in each state: at rest, its frame brass under the pointer, its frame red when refused. The light in it is a picture of the whole window filled but for the bead at its point, from y 3 to y 71, which the game cuts to the fuel's height, so it is even from foot to head but for its rows and is brightest down its middle; corruption's is paler. A bead of health, 26 x 18, a cabochon in a brass bezel: green, red near death, and an empty socket. The corners round what the keys stand on: four brass brackets and nothing between them. Brass marks of 13 x 13 in a dark edge: a diamond, a red one, three chevrons, the joint of the tracery, a pin and a pin with a green glint for the chosen part's cord. The pointer, 30 x 36, a lancet's blade over a diamond, one leaf bone and one brass, its tip at (2, 2); and nothing at all, 1 x 1, for when it is gone: while a pad drives, or the keys drive a screen. In the running world it stays while the keys do, since the gun shoots at it."
+}

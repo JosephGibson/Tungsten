@@ -3,21 +3,6 @@
   "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
-      "ui_focus": { "path": "sprites/ui_focus.png", "filter": "nearest", "nine_slice": [16, 16, 16, 16], "expect": { "size": [48, 48] } },
-      "ui_pane": { "path": "sprites/ui_pane.png", "filter": "nearest", "nine_slice": [40, 46, 40, 34], "expect": { "size": [455, 132] } },
-      "ui_tile": { "path": "sprites/ui_tile.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
-      "ui_mark_failing": { "path": "sprites/ui_mark_failing.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
-      "ui_mark_mind": { "path": "sprites/ui_mark_mind.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
-      "ui_mark_noted": { "path": "sprites/ui_mark_noted.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
-      "ui_mark_once": { "path": "sprites/ui_mark_once.png", "filter": "nearest", "nine_slice": [9, 9, 9, 9], "expect": { "size": [46, 46] } },
-      "ui_skill": { "path": "sprites/ui_skill.png", "filter": "nearest", "expect": { "size": [62, 74] } },
-      "ui_skill_lit": { "path": "sprites/ui_skill_lit.png", "filter": "nearest", "expect": { "size": [62, 74] } },
-      "ui_skill_no": { "path": "sprites/ui_skill_no.png", "filter": "nearest", "expect": { "size": [62, 74] } },
-      "ui_light_corruption": { "path": "sprites/ui_light_corruption.png", "filter": "nearest", "expect": { "size": [62, 74] } },
-      "ui_light_fuel": { "path": "sprites/ui_light_fuel.png", "filter": "nearest", "expect": { "size": [62, 74] } },
-      "ui_bead": { "path": "sprites/ui_bead.png", "filter": "nearest", "expect": { "size": [26, 18] } },
-      "ui_bead_low": { "path": "sprites/ui_bead_low.png", "filter": "nearest", "expect": { "size": [26, 18] } },
-      "ui_bead_off": { "path": "sprites/ui_bead_off.png", "filter": "nearest", "expect": { "size": [26, 18] } },
       "ui_sign_body": { "path": "sprites/ui_sign_body.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_body_empty": { "path": "sprites/ui_sign_body_empty.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_body_low": { "path": "sprites/ui_sign_body_low.png", "filter": "nearest", "expect": { "size": [42, 42] } },
@@ -73,15 +58,7 @@
       "ui_him_1": { "path": "sprites/ui_him_1.png", "filter": "nearest", "expect": { "size": [200, 416] } },
       "ui_him_2": { "path": "sprites/ui_him_2.png", "filter": "nearest", "expect": { "size": [200, 416] } },
       "ui_him_3": { "path": "sprites/ui_him_3.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "expect": { "size": [420, 160] } },
-      "ui_diamond": { "path": "sprites/ui_diamond.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_diamond_red": { "path": "sprites/ui_diamond_red.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_chevron": { "path": "sprites/ui_chevron.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_chevron_left": { "path": "sprites/ui_chevron_left.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_chevron_right": { "path": "sprites/ui_chevron_right.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_joint": { "path": "sprites/ui_joint.png", "filter": "nearest", "expect": { "size": [13, 13] } },
-      "ui_pointer": { "path": "sprites/ui_pointer.png", "filter": "nearest", "expect": { "size": [30, 36] } },
-      "ui_pointer_none": { "path": "sprites/ui_pointer_none.png", "filter": "nearest", "expect": { "size": [1, 1] } }
+      "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "expect": { "size": [420, 160] } }
     }
   },
   "notes": "The screens' stand-ins, flat shapes `tools/placeholders.py` draws until Step 8d draws them over: the parts of `tools/ui.md` in the names and the sizes the game's theme, files and Rust hold. A paper has its states, at rest, `_lit` under the pointer, `_low` pressed, `_on` picked and gone to glass, `_dark` read or refused; a sign is cut in three tones, once for each colour it is shown in, `_rest` at 72 % and `_shut` at 42 %, `_rail` in ink on the rail's paper. All are unlit, since a screen is not of the world."

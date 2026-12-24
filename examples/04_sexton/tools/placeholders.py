@@ -8,10 +8,10 @@ russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. The
-`ui` family is the screens' parts that are not drawn yet: glasses, signs,
-lights, him and the pointer, each flat in a step of its ramp in
-`tools/ui.md`, in the size and under the name its art will have. They are not
-art: no direction holds them and an art step replaces each one whole.
+`ui` family is the screens' parts that are not drawn yet, the signs, him and
+a print, each flat in steps of its ramp in `tools/ui.md`, in the size and
+under the name its art will have. They are not art: no direction holds them
+and an art step replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -241,99 +241,7 @@ class Flat:
         return self.shape(edge, colour, box)
 
 
-# The steps of the ramps in `tools/ui.md` the parts stand in, each part's
-# middle one.
-IRON, IRON_LINE = rgb('#0d1012'), rgb('#232a31')
-GLASS, GLASS_LINE = rgb('#0e1912'), rgb('#386043')
-BRASS, BRASS_LIT, BRASS_LOW = rgb('#b89848'), rgb('#e6cf86'), rgb('#665021')
 PICKED_LINE = rgb('#5c9463')
-EDGE = rgb('#050705')
-
-
-def arches(sheet, x0, x1, y, wide, high, line):
-    """A fringe of small arches along row `y`, each tipped in brass."""
-    for x in range(x0, x1, wide):
-        for at in range(wide):
-            u = (at + 0.5) / wide * 2 - 1
-            drop = round(high * (1 - math.sqrt(max(0.0, 1 - u * u))))
-            if at < x1 - x:
-                sheet.put(x + at, y + drop, line)
-        sheet.rect(max(x - 1, x0), y + high - 2, x + 1, y + high + 1, BRASS)
-
-
-def pane(sheet, x, y, width, height):
-    """A pane of the glass, a fringe at its head, in a frame of iron and
-    brass that stands 10 px round it."""
-    for out, colour in ((10, EDGE), (9, IRON_LINE), (8, IRON), (3, BRASS), (2, BRASS_LOW), (1, EDGE), (0, GLASS)):
-        sheet.rect(x - out, y - out, x + width + out, y + height + out, colour)
-    arches(sheet, x, x + width, y, 30, 20, BRASS_LOW)
-    for corner_x in (x - 8, x + width + 3):
-        for corner_y in (y - 8, y + height + 3):
-            sheet.rect(corner_x, corner_y, corner_x + 5, corner_y + 5, BRASS)
-    return sheet
-
-
-def tile(fill, line, corner, width=46, height=46):
-    """A tile in a line, its corners bright."""
-    def draw():
-        sheet = Flat(width, height, fill).frame(0, 0, width, height, line)
-        for x, step_x in ((0, 1), (width - 1, -1)):
-            for y, step_y in ((0, 1), (height - 1, -1)):
-                for at in range(7):
-                    sheet.put(x + at * step_x, y, corner)
-                    sheet.put(x, y + at * step_y, corner)
-        return sheet
-    return draw
-
-
-def corners():
-    """The brass corners where the keys stand, clear between them."""
-    sheet = Flat(48, 48)
-    for x0, x1, edge_x in ((0, 14, 0), (34, 48, 46)):
-        for y0, y1, edge_y in ((0, 14, 0), (34, 48, 46)):
-            sheet.rect(x0, edge_y, x1, edge_y + 2, BRASS_LIT).rect(edge_x, y0, edge_x + 2, y1, BRASS_LIT)
-    return sheet
-
-
-def lancet(x, y, width=62, height=74, inset=0):
-    """Whether a point lies in a skill's pointed window, `inset` px in."""
-    half, top = width / 2 - inset, height * 0.42
-    if not (inset <= y <= height - inset and abs(x - width / 2) <= half):
-        return False
-    if y >= top:
-        return True
-    rise = (top - y) / (top - inset)
-    return abs(x - width / 2) <= half * (1 - rise ** 1.8)
-
-
-def window(frame):
-    """A skill's window, dark in a frame 3 px wide."""
-    def draw():
-        sheet = Flat(62, 74).shape(lancet, EDGE, (0, 0, 62, 74))
-        sheet.shape(lambda x, y: lancet(x, y, inset=1), rgb(frame), (0, 0, 62, 74))
-        return sheet.shape(lambda x, y: lancet(x, y, inset=4), rgb('#0e1a12'), (0, 0, 62, 74))
-    return draw
-
-
-def light(low, high):
-    """The light in a skill's window, whole: the game shows as much of it as
-    the fuel is high. Its lower half is the brighter."""
-    def draw():
-        sheet = Flat(62, 74).shape(lambda x, y: lancet(x, y, inset=4), rgb(low), (0, 0, 62, 74))
-        return sheet.shape(lambda x, y: y > 37 and lancet(x, y, inset=8), rgb(high), (0, 0, 62, 74))
-    return draw
-
-
-def bead(fill):
-    """A brass ring for a point of health, its bead `fill` or none."""
-    def draw():
-        sheet = Flat(26, 18)
-        ring = box(1, 1, 25, 17, 8)
-        sheet.shape(ring, BRASS, (0, 0, 26, 18)).shape(box(3, 3, 23, 15, 6), EDGE, (0, 0, 26, 18))
-        if fill:
-            sheet.shape(box(5, 4, 21, 14, 5), rgb(fill), (0, 0, 26, 18))
-        return sheet.outline(ring, BRASS_LOW, (0, 0, 26, 18))
-    return draw
 
 
 def any_of(*shapes):
@@ -445,60 +353,17 @@ def fixture_print():
     return sheet.shape(hand, rgb('#3f6e4a'), (90, 40, 320, 120)).outline(hand, rgb('#b4dda6'), (90, 40, 320, 120))
 
 
-def mark(shape, colour=BRASS):
-    """A brass mark of 13 x 13 px in a dark edge."""
-    def draw():
-        sheet = Flat(13, 13)
-        return sheet.shape(shape, colour, (0, 0, 13, 13)).outline(shape, BRASS_LOW, (0, 0, 13, 13))
-    return draw
-
-
-def pointer():
-    """The pointer, a lancet's blade: its left leaf bone, its right brass,
-    its tip at (2, 2)."""
-    blade = polygon((1, 1), (25, 17), (15, 20), (18, 31), (13, 33), (9, 22), (3, 27))
-    sheet, whole = Flat(30, 36), (0, 0, 30, 36)
-    sheet.shape(blade, rgb('#f0e2bd'), whole)
-    sheet.shape(lambda x, y: blade(x, y) and x > y * 0.72 + 1.2, BRASS, whole)
-    return sheet.outline(blade, rgb('#040403'), whole)
-
-
-def nothing():
-    """The pointer's picture while the keys or a pad drive."""
-    return Flat(1, 1)
-
-
 PAGES = ('body', 'skills', 'notebook', 'map', 'law')
 SKILLS = ('saw', 'gun', 'litany', 'wrack')
 NEEDS = ('food', 'rest', 'spirit', 'corruption')
-# A mark's grades: its tile, its line, its corners and its sign.
-GRADES = {
-    'noted': ('#0f1b14', '#2c4a36', '#5c9463', '#639b69'),
-    'mind': ('#183024', '#4a7556', '#cdeebf', '#dcf2d2'),
-    'failing': ('#42230a', '#a8641a', '#ffd27a', '#ffb84a'),
-    'once': ('#501712', '#b0452a', '#ffc9b0', '#ffd0bc'),
-}
+# A mark's sign in each of its grades.
+GRADES = {'noted': '#639b69', 'mind': '#dcf2d2', 'failing': '#ffb84a', 'once': '#ffd0bc'}
 
 
 def ui():
     """The screens' parts, by name: `tools/ui.md` says what each is."""
     paper_sign = {'rim': '#0a0603', 'lit': '#5b4c33', 'shade': '#0a0603'}
-    drawn = {
-        'ui_focus': corners,
-        'ui_pane': lambda: pane(Flat(455, 132), 10, 10, 435, 112),
-        'ui_tile': tile(GLASS, GLASS_LINE, PICKED_LINE),
-        'ui_skill': window('#3c5a44'), 'ui_skill_lit': window('#b89848'), 'ui_skill_no': window('#e0623c'),
-        'ui_light_fuel': light('#2a563c', '#38704c'), 'ui_light_corruption': light('#7db47a', '#a4d49a'),
-        'ui_bead': bead('#6fae6c'), 'ui_bead_low': bead('#d8522c'), 'ui_bead_off': bead(None),
-        'ui_print': fixture_print,
-        'ui_diamond': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6),
-        'ui_diamond_red': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6, rgb('#d9603c')),
-        'ui_chevron': mark(lambda x, y: 3 <= y - abs(x - 6.5) <= 7),
-        'ui_chevron_left': mark(lambda x, y: 3 <= x - abs(y - 6.5) <= 7),
-        'ui_chevron_right': mark(lambda x, y: 6 <= x + abs(y - 6.5) <= 10),
-        'ui_joint': mark(circle(6.5, 6.5, 4.6)),
-        'ui_pointer': pointer, 'ui_pointer_none': nothing,
-    }
+    drawn = {'ui_print': fixture_print}
     for name in PAGES:
         drawn[f'ui_sign_{name}'] = sign(name)
         # At 72 and 42 % as `ui.md` means them, to the eye: the engine blends
@@ -512,8 +377,7 @@ def ui():
     for name in SKILLS:
         drawn[f'ui_sign_{name}'] = sign(name, '#dcf2d2')
         drawn[f'ui_sign_{name}_dim'] = sign(name, '#4d7a55')
-    for grade, (fill, line, corner, tone) in GRADES.items():
-        drawn[f'ui_mark_{grade}'] = tile(rgb(fill), rgb(line), rgb(corner))
+    for grade, tone in GRADES.items():
         drawn |= {f'ui_sign_{need}_{grade}': sign(need, tone, 28) for need in NEEDS}
     drawn |= {f'ui_him_{n}': him(n) for n in range(4)}
     return {name: (draw, False) for name, draw in drawn.items()}
