@@ -2,102 +2,640 @@
   "root": {
     "children": [
       {
-        "kind": "heading",
-        "text": "Keybindings"
-      },
-      {
-        "cells": true,
-        "children": [
-          {
-            "kind": "note",
-            "text": ""
-          },
-          {
-            "kind": "note",
-            "text": "Primary"
-          },
-          {
-            "kind": "note",
-            "text": "Alternate"
-          },
-          {
-            "kind": "note",
-            "text": "Gamepad"
-          },
-          {
-            "kind": "note",
-            "text": ""
-          }
-        ],
-        "key": "keys",
-        "kind": "repeat",
+        "kind": "panel",
         "layout": {
-          "align_items": "center",
-          "columns": [
-            "auto",
-            "1fr",
-            "1fr",
-            "1fr",
-            "auto"
-          ],
-          "width": "fill"
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
         },
-        "row": {
-          "children": [
-            {
-              "field": "label",
-              "kind": "label"
-            },
-            {
-              "field": "primary",
-              "key": "primary",
-              "kind": "button",
-              "look_field": "primary_look",
-              "name_field": "primary_name"
-            },
-            {
-              "field": "alternate",
-              "key": "alternate",
-              "kind": "button",
-              "look_field": "alternate_look",
-              "name_field": "alternate_name"
-            },
-            {
-              "field": "gamepad",
-              "key": "gamepad",
-              "kind": "button",
-              "look_field": "gamepad_look",
-              "name_field": "gamepad_name"
-            },
-            {
-              "key": "reset",
-              "kind": "button",
-              "name_field": "reset_name",
-              "text": "Reset"
-            }
-          ],
-          "kind": "group"
-        },
-        "rows": "key_bindings"
+        "look": "iron"
       },
       {
         "children": [
           {
-            "key": "reset_all",
-            "kind": "button",
-            "text": "Reset all"
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  -9,
+                  470
+                ]
+              }
+            },
+            "sprite": "ui_halo"
           },
           {
-            "key": "back",
-            "kind": "button",
-            "text": "Back"
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  15,
+                  522
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  -32,
+                  544
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  41,
+                  551
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1139,
+                  484
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1115,
+                  532
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1162,
+                  518
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1089,
+                  553
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  57,
+                  525
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  81,
+                  577
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  34,
+                  599
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  107,
+                  606
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1205,
+                  539
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1181,
+                  587
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1228,
+                  573
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1155,
+                  608
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "key": "name",
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  20,
+                  20
+                ]
+              },
+              "height": 38,
+              "width": 600
+            },
+            "style": "page",
+            "text": "Settings, key bindings"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          2,
+                          0
+                        ]
+                      }
+                    },
+                    "sprite": "ui_diamond"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          165,
+                          1
+                        ]
+                      },
+                      "height": 25,
+                      "width": 134
+                    },
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "band",
+                    "text": "Primary"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          309,
+                          1
+                        ]
+                      },
+                      "height": 25,
+                      "width": 134
+                    },
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "band",
+                    "text": "Alternate"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          453,
+                          1
+                        ]
+                      },
+                      "height": 25,
+                      "width": 184
+                    },
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "band",
+                    "text": "Gamepad"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_end",
+                        "offset": [
+                          2,
+                          0
+                        ]
+                      }
+                    },
+                    "sprite": "ui_diamond"
+                  }
+                ],
+                "kind": "panel",
+                "layout": {
+                  "height": 27,
+                  "width": "fill"
+                },
+                "look": "band"
+              },
+              {
+                "children": [
+                  {
+                    "key": "keys",
+                    "kind": "repeat",
+                    "layout": {
+                      "gap": 6.5,
+                      "width": "fill"
+                    },
+                    "row": {
+                      "children": [
+                        {
+                          "field": "label",
+                          "kind": "label",
+                          "layout": {
+                            "width": 127
+                          },
+                          "style": "words_line"
+                        },
+                        {
+                          "field": "primary",
+                          "key": "primary",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 34,
+                            "padding": {
+                              "bottom": 0,
+                              "left": 5,
+                              "right": 5,
+                              "top": 0
+                            },
+                            "width": 134
+                          },
+                          "look": "choice",
+                          "look_field": "primary_look",
+                          "name_field": "primary_name",
+                          "style": "bound"
+                        },
+                        {
+                          "field": "alternate",
+                          "key": "alternate",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 34,
+                            "padding": {
+                              "bottom": 0,
+                              "left": 5,
+                              "right": 5,
+                              "top": 0
+                            },
+                            "width": 134
+                          },
+                          "look": "choice",
+                          "look_field": "alternate_look",
+                          "name_field": "alternate_name",
+                          "style": "bound"
+                        },
+                        {
+                          "field": "gamepad",
+                          "key": "gamepad",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 34,
+                            "padding": {
+                              "bottom": 0,
+                              "left": 5,
+                              "right": 5,
+                              "top": 0
+                            },
+                            "width": 184
+                          },
+                          "look": "choice",
+                          "look_field": "gamepad_look",
+                          "name_field": "gamepad_name",
+                          "style": "bound"
+                        },
+                        {
+                          "key": "reset",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 34,
+                            "padding": 0,
+                            "width": 76
+                          },
+                          "look": "delete",
+                          "name_field": "reset_name",
+                          "style": "row_deed",
+                          "text": "Reset"
+                        }
+                      ],
+                      "kind": "row",
+                      "layout": {
+                        "align_items": "center",
+                        "gap": 10
+                      }
+                    },
+                    "rows": "key_bindings"
+                  }
+                ],
+                "kind": "scroll",
+                "layout": {
+                  "height": "fill",
+                  "padding": {
+                    "bottom": 7,
+                    "left": 28,
+                    "right": 37,
+                    "top": 7
+                  },
+                  "width": "fill"
+                },
+                "look": "list_glass"
+              },
+              {
+                "children": [
+                  {
+                    "key": "back",
+                    "kind": "button",
+                    "layout": {
+                      "justify_content": "center",
+                      "min_height": 37,
+                      "padding": {
+                        "bottom": 0,
+                        "left": 12,
+                        "right": 12,
+                        "top": 0
+                      },
+                      "width": "fill"
+                    },
+                    "look": "deed",
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "deed",
+                    "text": "Back"
+                  },
+                  {
+                    "key": "reset_all",
+                    "kind": "button",
+                    "layout": {
+                      "justify_content": "center",
+                      "min_height": 37,
+                      "padding": {
+                        "bottom": 0,
+                        "left": 12,
+                        "right": 12,
+                        "top": 0
+                      },
+                      "width": "fill"
+                    },
+                    "look": "deed",
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "deed",
+                    "text": "Reset all"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "align_self": "start",
+                  "gap": 10,
+                  "margin": {
+                    "left": 387,
+                    "top": 6
+                  },
+                  "width": 348
+                }
+              }
+            ],
+            "enter": {
+              "delay": 0.05,
+              "fade": true,
+              "secs": 0.22
+            },
+            "kind": "column",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  260,
+                  122
+                ]
+              },
+              "gap": 8,
+              "height": 525,
+              "width": 760
+            }
+          },
+          {
+            "children": [
+              {
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
+              },
+              {
+                "kind": "label",
+                "style": "foot",
+                "text": "change"
+              },
+              {
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:ui_cancel}"
+              },
+              {
+                "kind": "label",
+                "style": "foot",
+                "text": "back"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "gap": 9,
+              "height": 34
+            }
           }
         ],
-        "kind": "row"
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": 720,
+          "width": 1280
+        },
+        "look": "page_menus"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              -298.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
       }
     ],
-    "kind": "screen",
-    "width": 760
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
   },
   "version": 1
 }

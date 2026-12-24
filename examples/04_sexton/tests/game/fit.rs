@@ -4,8 +4,9 @@
 //! lies inside the viewport; a scroll panel must fit, and its rows scroll
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
+use example_04_sexton::shell::capturing;
 use tungsten::core::ui::{UiKey, Visibility};
-use tungsten::core::{ScaleFactor, UserFolder};
+use tungsten::core::{ScaleFactor, TextNodeStore, UserFolder};
 use tungsten::kit::damage;
 use tungsten::testing::UiHarness;
 
@@ -64,7 +65,7 @@ fn the_title_and_its_picker_fit() {
     let mut harness = harness();
     each_size(&mut harness, "title");
     press(&mut harness, "New Game");
-    each_size(&mut harness, "difficulty picker");
+    each_size(&mut harness, "New Game");
 }
 
 #[test]
@@ -112,6 +113,28 @@ fn every_settings_tab_fits() {
     }
 }
 
+/// Fails on a shown line that is wider than its box, as one that shrinks to
+/// its style's floor and is still too long is: [`UiHarness::assert_fits`]
+/// holds the boxes alone.
+fn assert_lines_fit(harness: &UiHarness, what: &str) {
+    let tree = harness.tree();
+    let mut stack = tree.roots().to_vec();
+    while let Some(id) = stack.pop() {
+        if tree.visibility(id) != Some(Visibility::Visible) {
+            continue;
+        }
+        stack.extend(tree.children(id));
+        let line = tree.text_node(id).and_then(|node| {
+            let metrics = harness.text().committed(node)?;
+            Some((metrics.size.x, harness.rect(id)?.width()))
+        });
+        if let Some((long, wide)) = line {
+            let words = tree.plain_text(id);
+            assert!(long <= wide + 0.5, "{what}: '{words}', {long} in {wide}");
+        }
+    }
+}
+
 /// A row of [`MATRIX`].
 type Case = ([u32; 2], [f32; 3], [f32; 2], f32);
 
@@ -147,18 +170,17 @@ fn every_screen_fits_at_the_scale_extremes() {
             "{entry}: {viewport:?}"
         );
         assert_eq!(harness.tree().text_scale(), words, "{entry}: the words");
-        let check = |harness: &mut UiHarness, what: &str| {
-            harness.assert_fits_one_line(&format!("{what}, {entry}"), &[]);
-        };
-        // A screen of the game's own keeps its name to one line.
+        // Each screen keeps its name to one line.
         let named = |harness: &mut UiHarness, what: &str| {
             let name = harness.find_key(UiKey::new("name"));
             let name = name.unwrap_or_else(|| panic!("{what}: no name"));
-            harness.assert_fits_one_line(&format!("{what}, {entry}"), &[name]);
+            let what = format!("{what}, {entry}");
+            harness.assert_fits_one_line(&what, &[name]);
+            assert_lines_fit(harness, &what);
         };
-        check(&mut harness, "title");
+        named(&mut harness, "title");
         press(&mut harness, "New Game");
-        check(&mut harness, "difficulty picker");
+        named(&mut harness, "New Game");
         press(&mut harness, "Back");
         press(&mut harness, "Load");
         named(&mut harness, "load");
@@ -166,11 +188,18 @@ fn every_screen_fits_at_the_scale_extremes() {
         press(&mut harness, "Settings");
         for tab in example_04_sexton::shell::settings::TABS {
             press(&mut harness, tab);
-            check(&mut harness, tab);
+            named(&mut harness, tab);
         }
         press(&mut harness, "Controls");
-        press(&mut harness, "Keybindings…");
-        check(&mut harness, "keybindings");
+        press(&mut harness, "Key bindings");
+        named(&mut harness, "key bindings");
+        // A cell says the most while it waits, by the keys and by the pad.
+        for cell in ["Move up Primary", "Move up Gamepad"] {
+            press(&mut harness, cell);
+            assert!(capturing(harness.world()), "{cell} waits");
+            named(&mut harness, cell);
+            harness.wait(5.1);
+        }
         tap(&mut harness, "ui_cancel");
         press(&mut harness, "Back");
         start(&mut harness);
@@ -180,7 +209,7 @@ fn every_screen_fits_at_the_scale_extremes() {
         named(&mut harness, "save");
         press(&mut harness, "Slot 1");
         press(&mut harness, "Slot 1");
-        check(&mut harness, "a confirm");
+        harness.assert_fits_one_line(&format!("a question, {entry}"), &[]);
         press(&mut harness, "Cancel");
         tap(&mut harness, "ui_cancel");
         press(&mut harness, "Resume");
@@ -194,24 +223,19 @@ fn every_screen_fits_at_the_scale_extremes() {
 }
 
 #[test]
-fn the_keybindings_card_scrolls_only_when_it_must() {
+fn the_key_bindings_scroll_no_further_than_their_words_ask() {
     let mut harness = harness();
     set_scales(&mut harness, [1280, 720], [1.0, 1.0, 1.0]);
     press(&mut harness, "Settings");
     press(&mut harness, "Controls");
-    press(&mut harness, "Keybindings…");
-    let card = |harness: &UiHarness| {
-        let tree = harness.tree();
-        let root = tree
-            .roots()
-            .iter()
-            .rev()
-            .copied()
-            .find(|root| tree.modal(*root));
-        *tree.children(root.unwrap()).first().unwrap()
-    };
+    press(&mut harness, "Key bindings");
     harness.layout();
-    let range = |harness: &UiHarness| harness.tree().scroll_max(card(harness)).unwrap();
+    let range = |harness: &UiHarness| {
+        let rows = harness.find_key(UiKey::new("keys")).expect("the rows");
+        let tree = harness.tree();
+        let list = tree.parent(rows).expect("their list");
+        tree.scroll_max(list).expect("a scroll")
+    };
     let as_shipped = range(&harness);
     set_scales(&mut harness, [1280, 720], [1.75, 1.0, 1.0]);
     assert_eq!(range(&harness), as_shipped, "a page takes no OS scale");

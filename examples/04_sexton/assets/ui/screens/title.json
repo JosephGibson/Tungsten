@@ -1,29 +1,463 @@
 {
   "root": {
-    "card": {
-      "layout": {
-        "align_items": "center",
-        "gap": "title_gap",
-        "max_width": "none"
-      },
-      "overrides": {
-        "background": "#00000000",
-        "border_width": 0
-      }
-    },
     "children": [
       {
-        "bind": {
-          "text": "game_title"
-        },
-        "kind": "display",
+        "kind": "panel",
         "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
           "width": "100%"
         },
-        "style": "title"
+        "look": "iron"
       },
       {
         "children": [
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  697,
+                  491
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  721,
+                  533
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  675,
+                  552
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  647,
+                  454
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  622,
+                  530
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1013,
+                  509
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  989,
+                  550
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1037,
+                  479
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1063,
+                  530
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1088,
+                  500
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  812,
+                  154
+                ]
+              }
+            },
+            "sprite": "ui_him_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  763,
+                  546
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  787,
+                  588
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  741,
+                  607
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  713,
+                  509
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  688,
+                  585
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1079,
+                  564
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1055,
+                  605
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1103,
+                  534
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1129,
+                  585
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1154,
+                  555
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  81,
+                  84
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#040403"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  79,
+                  81
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#3d3116"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  78,
+                  80
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#665021"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  77,
+                  79
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#8f7230"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  75,
+                  77
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#e6cf86"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "bind": {
+              "text": "game_title"
+            },
+            "key": "name",
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  76,
+                  78
+                ]
+              },
+              "height": 140,
+              "width": 424
+            },
+            "overrides": {
+              "text": {
+                "color": "#b89848"
+              }
+            },
+            "style": "game_name"
+          },
+          {
+            "kind": "panel",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  60,
+                  226
+                ]
+              },
+              "height": 1,
+              "width": 456
+            },
+            "look": "brass"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  282,
+                  220
+                ]
+              }
+            },
+            "sprite": "ui_diamond"
+          },
           {
             "bind": {
               "visible": "title_main"
@@ -35,104 +469,226 @@
                 },
                 "children": [
                   {
-                    "bind": {
-                      "visible": "has_newest"
-                    },
                     "children": [
                       {
                         "bind": {
-                          "text": "newest_slot"
+                          "text": "newest_summary",
+                          "visible": "has_newest"
                         },
-                        "kind": "small",
+                        "kind": "label",
                         "overrides": {
                           "text": {
-                            "wrap": "none"
+                            "align": "end"
                           }
-                        }
+                        },
+                        "style": "how"
                       },
                       {
                         "bind": {
-                          "text": "newest_age"
+                          "text": "no_newest",
+                          "visible": "no_newest"
                         },
-                        "kind": "small",
-                        "mono": true,
+                        "kind": "label",
                         "overrides": {
                           "text": {
-                            "wrap": "none"
+                            "align": "end"
                           }
-                        }
+                        },
+                        "style": "how"
                       }
                     ],
-                    "kind": "row",
-                    "layout": {
-                      "justify_content": "center"
-                    }
+                    "kind": "group"
                   }
                 ],
+                "enter": {
+                  "fade": true,
+                  "from": [
+                    -14,
+                    0
+                  ],
+                  "secs": 0.2
+                },
                 "key": "continue",
                 "kind": "button",
                 "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "1fr",
+                    196
+                  ],
+                  "gap": 12,
+                  "justify_content": "center",
+                  "min_height": 60,
                   "padding": {
-                    "x": "button_padding_x",
-                    "y": "title_button_padding_y"
-                  }
+                    "left": 34,
+                    "right": 26
+                  },
+                  "width": 424
                 },
+                "look": "menu",
+                "style": "menu_slip",
                 "text": "Continue"
               },
               {
+                "enter": {
+                  "delay": 0.022,
+                  "fade": true,
+                  "from": [
+                    -14,
+                    0
+                  ],
+                  "secs": 0.2
+                },
                 "key": "new_game",
                 "kind": "button",
                 "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "1fr"
+                  ],
+                  "gap": 12,
+                  "justify_content": "center",
+                  "min_height": 60,
                   "padding": {
-                    "x": "button_padding_x",
-                    "y": "title_button_padding_y"
-                  }
+                    "left": 34,
+                    "right": 26
+                  },
+                  "width": 424
                 },
+                "look": "menu",
+                "style": "menu_slip",
                 "text": "New Game"
               },
               {
                 "bind": {
                   "enabled": "saving_on"
                 },
+                "children": [
+                  {
+                    "bind": {
+                      "visible": "saving_off"
+                    },
+                    "kind": "label",
+                    "overrides": {
+                      "text": {
+                        "align": "end"
+                      }
+                    },
+                    "style": "how",
+                    "text": "saving is off"
+                  }
+                ],
+                "enter": {
+                  "delay": 0.044,
+                  "fade": true,
+                  "from": [
+                    -14,
+                    0
+                  ],
+                  "secs": 0.2
+                },
                 "key": "load",
                 "kind": "button",
                 "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "auto",
+                    "1fr"
+                  ],
+                  "gap": 12,
+                  "justify_content": "center",
+                  "min_height": 60,
                   "padding": {
-                    "x": "button_padding_x",
-                    "y": "title_button_padding_y"
-                  }
+                    "left": 34,
+                    "right": 26
+                  },
+                  "width": 424
                 },
+                "look": "menu",
+                "style": "menu_slip",
                 "text": "Load"
               },
               {
+                "enter": {
+                  "delay": 0.066,
+                  "fade": true,
+                  "from": [
+                    -14,
+                    0
+                  ],
+                  "secs": 0.2
+                },
                 "key": "settings",
                 "kind": "button",
                 "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "1fr"
+                  ],
+                  "gap": 12,
+                  "justify_content": "center",
+                  "min_height": 60,
                   "padding": {
-                    "x": "button_padding_x",
-                    "y": "title_button_padding_y"
-                  }
+                    "left": 34,
+                    "right": 26
+                  },
+                  "width": 424
                 },
+                "look": "menu",
+                "style": "menu_slip",
                 "text": "Settings"
               },
               {
+                "enter": {
+                  "delay": 0.088,
+                  "fade": true,
+                  "from": [
+                    -14,
+                    0
+                  ],
+                  "secs": 0.2
+                },
                 "key": "quit",
                 "kind": "button",
                 "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "1fr"
+                  ],
+                  "gap": 12,
+                  "justify_content": "center",
+                  "min_height": 60,
                   "padding": {
-                    "x": "button_padding_x",
-                    "y": "title_button_padding_y"
-                  }
+                    "left": 34,
+                    "right": 26
+                  },
+                  "width": 424
                 },
+                "look": "menu",
+                "style": "menu_slip",
                 "text": "Quit"
               }
             ],
-            "key": "main",
-            "kind": "column",
+            "kind": "scroll",
             "layout": {
-              "gap": "title_gap",
-              "width": "title_menu_width"
-            }
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  62,
+                  254
+                ]
+              },
+              "gap": 14,
+              "height": 424,
+              "padding": {
+                "bottom": 8,
+                "left": 14,
+                "right": 26,
+                "top": 8
+              },
+              "width": 464
+            },
+            "look": "list_iron"
           },
           {
             "bind": {
@@ -140,79 +696,395 @@
             },
             "children": [
               {
-                "centred": true,
-                "kind": "heading",
+                "kind": "label",
+                "layout": {
+                  "margin": {
+                    "bottom": 1
+                  },
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "center"
+                  }
+                },
+                "style": "heading",
                 "text": "Difficulty"
               },
               {
-                "kind": "mount",
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "bind": {
+                          "text": "easy_note"
+                        },
+                        "kind": "label",
+                        "overrides": {
+                          "text": {
+                            "align": "center"
+                          }
+                        },
+                        "style": "words_line"
+                      }
+                    ],
+                    "key": "easy",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 7,
+                      "padding": {
+                        "bottom": 15,
+                        "left": 5,
+                        "right": 5,
+                        "top": 13
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "slip",
+                    "text": "Easy"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "bind": {
+                          "text": "normal_note"
+                        },
+                        "kind": "label",
+                        "overrides": {
+                          "text": {
+                            "align": "center"
+                          }
+                        },
+                        "style": "words_line"
+                      }
+                    ],
+                    "key": "normal",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 7,
+                      "padding": {
+                        "bottom": 15,
+                        "left": 5,
+                        "right": 5,
+                        "top": 13
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "slip",
+                    "text": "Normal"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": "pip",
+                              "width": "pip"
+                            },
+                            "look": "pip_on"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "bind": {
+                          "text": "hard_note"
+                        },
+                        "kind": "label",
+                        "overrides": {
+                          "text": {
+                            "align": "center"
+                          }
+                        },
+                        "style": "words_line"
+                      }
+                    ],
+                    "key": "hard",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 7,
+                      "padding": {
+                        "bottom": 15,
+                        "left": 5,
+                        "right": 5,
+                        "top": 13
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "slip",
+                    "text": "Hard"
+                  }
+                ],
+                "kind": "row",
                 "layout": {
-                  "direction": "row"
-                },
-                "mount": "difficulty_cards"
+                  "align_items": "stretch",
+                  "gap": 10
+                }
               },
               {
                 "key": "back",
                 "kind": "button",
                 "layout": {
-                  "align_self": "center",
-                  "width": "title_menu_width"
+                  "justify_content": "center",
+                  "min_height": 37,
+                  "padding": {
+                    "bottom": 0,
+                    "left": 12,
+                    "right": 12,
+                    "top": 0
+                  },
+                  "width": "fill"
                 },
+                "look": "deed",
+                "overrides": {
+                  "text": {
+                    "align": "center"
+                  }
+                },
+                "style": "deed",
                 "text": "Back"
               }
             ],
-            "key": "picker",
-            "kind": "column",
+            "kind": "scroll",
             "layout": {
-              "gap": "title_gap",
-              "width": "wide_width"
-            }
-          }
-        ],
-        "kind": "column",
-        "layout": {
-          "align_items": "center",
-          "margin": {
-            "top": "title_space"
-          }
-        }
-      }
-    ],
-    "kind": "screen",
-    "over": [
-      {
-        "children": [
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  46,
+                  254
+                ]
+              },
+              "gap": 12,
+              "height": 424,
+              "padding": {
+                "bottom": 8,
+                "left": 13,
+                "right": 13,
+                "top": 8
+              },
+              "width": 484
+            },
+            "look": "list_iron"
+          },
           {
             "bind": {
               "text": "version"
             },
-            "kind": "small"
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "bottom_start",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "height": 34,
+              "width": 500
+            },
+            "overrides": {
+              "text": {
+                "color": "#8b7d64"
+              }
+            },
+            "style": "foot"
           },
           {
-            "bind": {
-              "visible": "saving_off"
-            },
-            "kind": "small",
-            "text": "Saving is off"
+            "children": [
+              {
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
+              },
+              {
+                "kind": "label",
+                "style": "foot",
+                "text": "choose"
+              },
+              {
+                "bind": {
+                  "visible": "title_picker"
+                },
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:ui_cancel}"
+              },
+              {
+                "bind": {
+                  "visible": "title_picker"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "back"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "gap": 9,
+              "height": 34
+            }
           }
         ],
         "kind": "panel",
         "layout": {
           "anchor": {
-            "corner": "bottom_start",
+            "corner": "center",
             "offset": [
-              "spacing.lg",
-              "spacing.lg"
+              0,
+              0
             ]
-          }
+          },
+          "height": 720,
+          "width": 1280
         },
-        "overrides": {
-          "background": "#00000000",
-          "border_width": 0
-        }
+        "look": "page_title"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
       }
     ],
-    "width": "menu_width"
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
   },
   "version": 1
 }

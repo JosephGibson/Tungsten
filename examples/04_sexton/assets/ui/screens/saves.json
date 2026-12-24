@@ -19,6 +19,214 @@
       {
         "children": [
           {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  -9,
+                  470
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  15,
+                  522
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  -32,
+                  544
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  41,
+                  551
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1139,
+                  484
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1115,
+                  532
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1162,
+                  518
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1089,
+                  553
+                ]
+              }
+            },
+            "sprite": "ui_halo"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  57,
+                  525
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  81,
+                  577
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  34,
+                  599
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  107,
+                  606
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1205,
+                  539
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1181,
+                  587
+                ]
+              }
+            },
+            "sprite": "ui_flame_4"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1228,
+                  573
+                ]
+              }
+            },
+            "sprite": "ui_flame_0"
+          },
+          {
+            "kind": "image",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  1155,
+                  608
+                ]
+              }
+            },
+            "sprite": "ui_flame_2"
+          },
+          {
             "bind": {
               "text": "saves_title"
             },

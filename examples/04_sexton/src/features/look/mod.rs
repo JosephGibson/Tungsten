@@ -1,20 +1,26 @@
 //! What the screens' look (`tools/ui.md`) asks and no file of theirs can
 //! say: one device drives a screen at a time, the pointer is drawn while the
-//! mouse does, and paper moves under it. The files are in `assets/ui/`.
+//! mouse does, paper moves under it, he breathes and the candles burn. The
+//! files are in `assets/ui/`.
 
 use tungsten::Plugin;
-use tungsten::core::ui::{InputDevice, PointerSprite, UiRouter, UiTrack, UiTree, WidgetId};
+use tungsten::core::assets::SpriteAssetId;
+use tungsten::core::ui::{
+    InputDevice, PointerSprite, UiBindings, UiRouter, UiTrack, UiTree, WidgetId,
+};
 use tungsten::core::{
-    AssetRegistry, InputState, ScaleFactor, Schedule, Stage, Vec2, World, system,
+    AssetRegistry, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system,
 };
 
-use crate::game::GAMEPLAY;
-use crate::shell;
+use crate::game::{GAMEPLAY, difficulty_note};
+use crate::shell::{self, Difficulty};
 
 /// [`point`]'s name in the schedule.
 pub const POINT: &str = "look_point";
 /// [`lean`]'s name in the schedule.
 pub const LEAN: &str = "look_lean";
+/// [`burn`]'s name in the schedule.
+pub const BURN: &str = "look_burn";
 
 /// The clear picture that stands in for the pointer while it is gone, so
 /// the system's own stays hidden with it.
@@ -28,6 +34,34 @@ const PICKED: &str = "_open";
 /// The real seconds it takes.
 const LEAN_SECS: f32 = 0.1;
 
+/// His frames as he breathes, a flame's as it burns, and a flame's light:
+/// the pictures that turn by a clock wherever a screen's file puts them.
+const HIM: [&str; 4] = ["ui_him_0", "ui_him_1", "ui_him_2", "ui_him_3"];
+const FLAME: [&str; 6] = [
+    "ui_flame_0",
+    "ui_flame_1",
+    "ui_flame_2",
+    "ui_flame_3",
+    "ui_flame_4",
+    "ui_flame_5",
+];
+const HALO: &str = "ui_halo";
+/// The real seconds of a turn of each, and how far into its own the next
+/// candle of a screen is, its flame ahead and its light behind.
+const HIM_SECS: f64 = 1.12;
+const FLAME_SECS: (f64, f64) = (0.78, 0.23);
+const HALO_SECS: (f64, f64) = (1.9, -0.31);
+/// How bright a flame's light is at a share of its turn; it goes from one to
+/// the next in [`FLICKERS`] steps.
+const FLICKER: [(f64, f64); 5] = [
+    (0.0, 1.0),
+    (0.35, 0.78),
+    (0.6, 0.95),
+    (0.8, 0.7),
+    (1.0, 1.0),
+];
+const FLICKERS: f64 = 5.0;
+
 /// The pointer as `tungsten.json` sets it, and gone.
 struct Pointers {
     shown: PointerSprite,
@@ -38,15 +72,36 @@ struct Pointers {
 #[derive(Default)]
 struct Leaning(Option<WidgetId>);
 
-/// Has one device drive the UI at a time, and adds [`point`] and [`lean`].
+/// The pictures that turn, by their sprites.
+struct Turning {
+    him: [SpriteAssetId; 4],
+    flame: [SpriteAssetId; 6],
+    halo: SpriteAssetId,
+}
+
+/// Has one device drive the UI at a time, gives the title the health of each
+/// difficulty (`easy_note`, `normal_note`, `hard_note`), and adds [`point`],
+/// [`lean`] and [`burn`].
 pub struct LookPlugin;
 
 impl Plugin for LookPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         let settings = world.resource_mut::<UiRouter>().settings_mut();
         settings.pointer_drives = true;
+        UiBindings::of(world)
+            .text("easy_note", |_| difficulty_note(Difficulty::Easy))
+            .text("normal_note", |_| difficulty_note(Difficulty::Normal))
+            .text("hard_note", |_| difficulty_note(Difficulty::Hard));
         world.insert_resource(Leaning::default());
         schedule.add(Stage::Update, system(LEAN, lean));
+        let sprites = world.resource_mut::<AssetRegistry>();
+        let turning = Turning {
+            him: HIM.map(|name| sprites.intern_sprite(name)),
+            flame: FLAME.map(|name| sprites.intern_sprite(name)),
+            halo: sprites.intern_sprite(HALO),
+        };
+        world.insert_resource(turning);
+        schedule.add(Stage::Update, system(BURN, burn));
         let Some(shown) = world.resource::<UiTree>().pointer_sprite() else {
             return;
         };
@@ -118,6 +173,58 @@ pub fn lean(world: &mut World) {
         tree.animate(id, UiTrack::translation(from, Vec2::X * by, LEAN_SECS));
     }
     world.resource_mut::<Leaning>().0 = next;
+}
+
+/// `look_burn`, each frame: has him breathe and the candles burn by the real
+/// clock, wherever a screen's file puts their pictures.
+pub fn burn(world: &mut World) {
+    let now = world.resource::<Time>().real_elapsed();
+    let turning = world.resource::<Turning>();
+    let (him, flame, halo) = (turning.him, turning.flame, turning.halo);
+    let sprites = world.resource::<AssetRegistry>();
+    let size = |id| {
+        sprites
+            .sprite_size(id)
+            .map(|(x, y)| Vec2::new(x as f32, y as f32))
+    };
+    let (Some(him_size), Some(flame_size)) = (size(him[0]), size(flame[0])) else {
+        return;
+    };
+    let him_now = him[frame(now / HIM_SECS, him.len())];
+    let tree = world.resource_mut::<UiTree>();
+    let mut left = tree.roots().to_vec();
+    let (mut flames, mut halos) = (0.0, 0.0);
+    while let Some(id) = left.pop() {
+        left.extend(tree.children(id).iter().rev());
+        let Some(sprite) = tree.image_sprite(id) else {
+            continue;
+        };
+        if him.contains(&sprite) {
+            tree.set_image(id, him_now, him_size);
+        } else if flame.contains(&sprite) {
+            let turns = (now + flames * FLAME_SECS.1) / FLAME_SECS.0;
+            tree.set_image(id, flame[frame(turns, flame.len())], flame_size);
+            flames += 1.0;
+        } else if sprite == halo {
+            let lit = flicker((now + halos * HALO_SECS.1) / HALO_SECS.0);
+            tree.set_image_tint(id, [255, 255, 255, (lit * 255.0) as u8]);
+            halos += 1.0;
+        }
+    }
+}
+
+/// Which of `count` frames shows after `turns` of their clock.
+fn frame(turns: f64, count: usize) -> usize {
+    (turns.rem_euclid(1.0) * count as f64) as usize % count
+}
+
+/// How bright a flame's light is after `turns` of its clock, from 0 to 1.
+fn flicker(turns: f64) -> f64 {
+    let share = turns.rem_euclid(1.0);
+    let next = FLICKER.iter().position(|&(at, _)| at > share).unwrap_or(1);
+    let ((from, was), (to, is)) = (FLICKER[next - 1], FLICKER[next]);
+    let part = ((share - from) / (to - from) * FLICKERS).floor() / FLICKERS;
+    was + (is - was) * part
 }
 
 /// How far paper in `look` moves; `None` for what is no paper, or picked.

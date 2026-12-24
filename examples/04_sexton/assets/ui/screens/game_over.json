@@ -63,6 +63,136 @@
               {
                 "children": [
                   {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          121,
+                          566
+                        ]
+                      }
+                    },
+                    "sprite": "ui_halo"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          146,
+                          579
+                        ]
+                      }
+                    },
+                    "sprite": "ui_halo"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          168,
+                          555
+                        ]
+                      }
+                    },
+                    "sprite": "ui_halo"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          193,
+                          574
+                        ]
+                      }
+                    },
+                    "sprite": "ui_halo"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          217,
+                          580
+                        ]
+                      }
+                    },
+                    "sprite": "ui_halo"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          187,
+                          621
+                        ]
+                      }
+                    },
+                    "sprite": "ui_flame_0"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          212,
+                          634
+                        ]
+                      }
+                    },
+                    "sprite": "ui_flame_2"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          234,
+                          610
+                        ]
+                      }
+                    },
+                    "sprite": "ui_flame_4"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          259,
+                          629
+                        ]
+                      }
+                    },
+                    "sprite": "ui_flame_0"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          283,
+                          635
+                        ]
+                      }
+                    },
+                    "sprite": "ui_flame_2"
+                  },
+                  {
                     "kind": "panel",
                     "layout": {
                       "anchor": {

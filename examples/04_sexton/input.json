@@ -14,7 +14,12 @@
     "sprint": [{ "kind": "key", "code": "ShiftLeft" }, { "kind": "gamepad_button", "button": "LeftStick" }],
     "notebook": [{ "kind": "key", "code": "KeyN" }, { "kind": "gamepad_button", "button": "North" }],
     "zoom_in": [{ "kind": "key", "code": "BracketLeft" }],
-    "zoom_out": [{ "kind": "key", "code": "BracketRight" }]
+    "zoom_out": [{ "kind": "key", "code": "BracketRight" }],
+    "page_prev": [{ "kind": "key", "code": "KeyQ" }, { "kind": "gamepad_button", "button": "LeftShoulder" }],
+    "page_next": [{ "kind": "key", "code": "KeyE" }, { "kind": "gamepad_button", "button": "RightShoulder" }],
+    "page_sort": [{ "kind": "key", "code": "KeyT" }, { "kind": "gamepad_button", "button": "North" }],
+    "ui_next": [{ "kind": "key", "code": "Tab" }],
+    "ui_prev": []
   },
   "labels": [
     ["move_up", "Move up"], ["move_down", "Move down"], ["move_left", "Move left"],

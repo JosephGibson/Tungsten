@@ -95,7 +95,7 @@ fn a_game_over_reload_during_its_entrance_still_reveals_its_buttons() {
 fn the_key_bindings_and_the_saves_are_built_from_their_files() {
     let dir = user_folder("from-files");
     let ways: [(&str, &[&str]); 2] = [
-        (KEYBINDINGS, &["Settings", "Controls", "Keybindings…"]),
+        (KEYBINDINGS, &["Settings", "Controls", "Key bindings"]),
         (SAVES, &["Load"]),
     ];
     for (id, way) in ways {
@@ -119,17 +119,15 @@ fn the_key_bindings_and_the_saves_are_built_from_their_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The settings screen's tab buttons, in the rail's order, and their bars'
-/// visibility.
-fn tabs(harness: &UiHarness) -> Vec<(String, Option<Visibility>)> {
+/// The settings screen's tabs, in the rail's order, and whether each wears
+/// the open one's look.
+fn tabs(harness: &UiHarness) -> Vec<(String, bool)> {
     let tree = harness.tree();
     let first = harness.find_key(UiKey::new("display")).expect("the tabs");
     let rail = tree.parent(first).unwrap();
-    let bar =
-        |tab: &tungsten::core::ui::WidgetId| tree.visibility(*tree.children(*tab).last().unwrap());
     tree.children(rail)
         .iter()
-        .map(|tab| (tree.plain_text(*tab), bar(tab)))
+        .map(|tab| (tree.plain_text(*tab), tree.look(*tab) == Some("tab_open")))
         .collect()
 }
 
@@ -165,8 +163,8 @@ fn a_settings_reload_keeps_its_tab_and_focus() {
         harness.find_key(UiKey::new("window_mode")).is_none(),
         "Display hides"
     );
-    let bars: Vec<_> = tabs(&harness).into_iter().map(|(_, bar)| bar).collect();
-    assert_eq!(bars[1], Some(Visibility::Visible), "the Audio bar shows");
+    let open: Vec<bool> = tabs(&harness).into_iter().map(|(_, open)| open).collect();
+    assert_eq!(open, [false, true, false, false, false], "Audio is open");
 }
 
 #[test]
@@ -188,7 +186,6 @@ fn a_settings_file_opens_alone_on_its_first_tab() {
     for hidden in ["master", "ui_scale", "keybindings", "difficulty"] {
         assert!(harness.find_key(UiKey::new(hidden)).is_none(), "{hidden}");
     }
-    let bars: Vec<_> = tabs(&harness).into_iter().map(|(_, bar)| bar).collect();
-    let (shown, hidden) = (Some(Visibility::Visible), Some(Visibility::Hidden));
-    assert_eq!(bars, [shown, hidden, hidden, hidden, hidden]);
+    let open: Vec<bool> = tabs(&harness).into_iter().map(|(_, open)| open).collect();
+    assert_eq!(open, [true, false, false, false, false]);
 }

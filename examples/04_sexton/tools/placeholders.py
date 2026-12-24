@@ -252,6 +252,7 @@ PAPER_LINE, PAPER_EDGE = rgb('#574c38'), rgb('#3c3324')
 DARK, DARK_LIT, DARK_LINE = rgb('#211b12'), rgb('#393023'), rgb('#393023')
 PICKED, PICKED_LINE, PICKED_LIT = rgb('#21442f'), rgb('#5c9463'), rgb('#dcf6cf')
 EDGE = rgb('#050705')
+TALLOW_LOW, TALLOW, TALLOW_LIT = rgb('#77664a'), rgb('#a8946e'), rgb('#d3c094')
 
 
 def arches(sheet, x0, x1, y, wide=36, high=13, line=IRON_LINE):
@@ -284,9 +285,28 @@ def pane(sheet, x, y, width, height):
     return sheet
 
 
+# The candles, by page: where each stands and how high. The screens' files
+# put a halo and a flame at each.
+CANDLES = {
+    'title': ((772, 676, 96), (796, 680, 58), (750, 681, 40), (722, 677, 134), (697, 681, 62),
+              (1088, 676, 78), (1064, 681, 42), (1112, 680, 112), (1138, 677, 58), (1163, 681, 92)),
+    'menus': ((66, 677, 118), (90, 681, 70), (43, 681, 48), (116, 680, 40),
+              (1214, 677, 104), (1190, 681, 60), (1237, 681, 74), (1164, 680, 38)),
+    'column': ((196, 679, 24), (221, 681, 13), (243, 677, 33), (268, 681, 18), (292, 679, 10)),
+}
+
+
+def candles(sheet, place):
+    """A page's candles without their light: a stick of tallow on its dish."""
+    for x, foot, height in sorted(CANDLES[place], key=lambda candle: candle[1]):
+        sheet.rect(x - 8, foot - height, x + 9, foot, TALLOW_LOW).rect(x - 7, foot - height, x + 5, foot, TALLOW)
+        sheet.rect(x - 7, foot - height, x + 8, foot - height + 3, TALLOW_LIT).rect(x - 12, foot, x + 13, foot + 3, BRASS_LOW)
+    return sheet
+
+
 def page(layout):
     """A page's 1280 x 720 px of black iron: the fringe, and by its layout
-    its shafts, its glass and its arches."""
+    its shafts, its glass, its arches and its candles."""
     def draw():
         sheet = Flat(1280, 720, IRON)
         arches(sheet, 0, 1280, 0)
@@ -312,7 +332,7 @@ def page(layout):
                 sheet.outline(petal, GLASS_LINE, (690, 90, 1170, 570))
             sheet.rect(800, 570, 1060, 598, IRON_LOW).frame(800, 570, 1060, 598, IRON_LINE)
             sheet.rect(824, 598, 1036, 684, IRON_LOW).frame(824, 598, 1036, 684, IRON_LINE)
-        return sheet
+        return candles(sheet, layout) if layout in CANDLES else sheet
     return draw
 
 
@@ -324,7 +344,7 @@ def column():
     for x, alpha in ((504, 150), (512, 90), (520, 36)):
         sheet.rect(x, 0, x + 8, 720, (*EDGE[:3], alpha))
     shaft(sheet, 489, 22, 678)
-    return sheet
+    return candles(sheet, 'column')
 
 
 def slip(width, height, fill, line, eyelet, bold=None):
