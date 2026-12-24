@@ -48,6 +48,21 @@
     "died": { "family": "serif", "size": 64, "line_height": 72, "shrink": 0.5 },
     "small": { "size": 13, "line_height": 18 }
   },
+  "looks": {
+    "save_ready": {},
+    "save_noted": {},
+    "save_older": { "disabled": { "inks": { "small": "disabled_text" } } },
+    "save_newer": { "disabled": { "inks": { "small": "disabled_text" } } },
+    "save_damaged": { "disabled": { "inks": { "small": "disabled_text" } } },
+    "save_off": { "disabled": { "inks": { "small": "disabled_text" } } },
+    "save_empty": {
+      "background": "#00000000", "text": { "color": "text_muted" },
+      "disabled": { "text": { "color": "disabled_text" }, "inks": { "small": "disabled_text" } }
+    },
+    "delete": { "text": { "color": "text_muted" } },
+    "delete_hot": { "text": { "color": "danger" } },
+    "key_waiting": {}
+  },
   "sizes": {
     "button_padding_x": 14,
     "button_padding_y": 5,

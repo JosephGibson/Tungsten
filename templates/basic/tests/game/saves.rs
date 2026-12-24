@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde::{Deserialize, Serialize};
 use tungsten::StateStack;
 use tungsten::core::save::{SaveStamp, Saved, Value};
-use tungsten::core::ui::WidgetKind;
+use tungsten::core::ui::{UiKey, WidgetKind};
 use tungsten::core::{Entity, Position, SaveData, SaveSlots, Settings, Time, UserFolder};
 use tungsten::kit::{Counters, Effects, Flags, Health, Hit, Spawner, damage};
 use tungsten::screens::{CONFIRM, Toasts};
@@ -22,7 +22,7 @@ use tungsten_template_basic::save::{self, SaveGame};
 use tungsten_template_basic::shell::game_over::GAME_OVER;
 use tungsten_template_basic::shell::options::{self, GameOptions};
 use tungsten_template_basic::shell::pause::PAUSE;
-use tungsten_template_basic::shell::saves::SAVES;
+use tungsten_template_basic::shell::saves::{Mode, SAVES, SavesView};
 use tungsten_template_basic::shell::{
     self, AUTOSAVES, OLD_AUTOSAVE, RunState, SlotState, request_autosave,
 };
@@ -1077,6 +1077,27 @@ fn the_load_screen_lists_three_autosaves_newest_first() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_deleted_autosave_leaves_the_focus_on_the_next_ones_delete() {
+    // Its row moves below the others: a second press must ask again, not
+    // load the save that took its place.
+    let dir = user_folder("delete-autosave");
+    let save = fresh_save();
+    for (slot, at) in AUTOSAVES.into_iter().zip([300, 200, 100]) {
+        write_slot(&dir, slot, save.clone(), [1.0, 2.0], 0);
+        set_saved_at(&dir, slot, at);
+    }
+    let mut harness = harness_with(UserFolder::At(dir.clone()));
+    press(&mut harness, "Load");
+    press(&mut harness, "Delete Autosave 1");
+    press(&mut harness, "Delete");
+    let names = row_names(&harness);
+    assert_eq!(names[..3], ["Autosave 2", "Autosave 3", "Autosave 1"]);
+    let next = harness.named("Delete Autosave 2");
+    assert!(next.is_some() && harness.tree().focused() == next);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A 0.93 autosave in `dir`: the old slot name, a save at (77, 88), saved
 /// at 12,345 ms.
 fn old_autosave(dir: &Path) {
@@ -1292,6 +1313,63 @@ fn an_empty_row_reads_quieter() {
     let ready = (theme.kinds.button.normal.background, colors.text);
     assert_eq!(style(&harness, "Slot 1"), ready, "a ready row");
     assert_eq!(style(&harness, "Slot 2"), ([0; 4], colors.text_muted));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn each_state_of_a_save_has_its_look() {
+    let dir = user_folder("looks");
+    let mut harness = harness_with(UserFolder::At(dir.clone()));
+    press(&mut harness, "Load");
+    let (ready, mut noted) = (fresh_save(), fresh_save());
+    noted.meta.game_version = "0.0.1".into();
+    let states = [
+        ("save_ready", SlotState::Ready(Box::new(ready), 1)),
+        ("save_noted", SlotState::Ready(Box::new(noted), 1)),
+        ("save_older", SlotState::Older(1)),
+        ("save_newer", SlotState::Newer),
+        ("save_damaged", SlotState::Damaged),
+        ("save_empty", SlotState::Empty),
+        ("save_off", SlotState::Off),
+    ];
+    for mode in [Mode::Load, Mode::Save] {
+        let slots = shell::SLOTS[AUTOSAVES.len()..].iter().copied();
+        let rows = slots.zip(states.iter().map(|(_, state)| state.clone()));
+        let rows = rows.collect::<Vec<_>>();
+        let slots: Vec<&str> = rows.iter().map(|(slot, _)| *slot).collect();
+        harness
+            .world_mut()
+            .insert_resource(SavesView { mode, rows });
+        harness.step(1);
+        for (slot, (look, _)) in slots.iter().zip(&states) {
+            let control = |name: &str| {
+                let key = UiKey::new(&format!("slots/{slot}/{name}"));
+                let root = harness.front_modal().unwrap();
+                harness.tree().find_key(root, key).unwrap()
+            };
+            let (tree, used) = (harness.tree(), control("use"));
+            assert_eq!(tree.look(used), Some(*look), "{slot}");
+            assert!(tree.theme().look(look).is_some(), "{look} is in the theme");
+            // Loaded when it reads, written over when it does or is empty.
+            let reads = ["save_ready", "save_noted"].contains(look);
+            let usable = reads || (mode == Mode::Save && *look == "save_empty");
+            assert_eq!(tree.enabled(used), usable, "{look} in {mode:?}");
+            let delete = control("delete");
+            let kept = !["save_empty", "save_off"].contains(look);
+            assert_eq!(tree.can_focus(delete), kept, "{look}'s Delete");
+        }
+    }
+    let delete = |harness: &UiHarness, name: &str| {
+        let id = harness.named(&format!("Delete {name}")).unwrap();
+        let look = harness.tree().look(id).unwrap_or_default().to_owned();
+        assert!(harness.tree().theme().look(&look).is_some(), "{look}");
+        look
+    };
+    let first = harness.find("Slot 1").unwrap();
+    assert!(harness.focus(first));
+    harness.step(1);
+    assert_eq!(delete(&harness, "Slot 1"), "delete_hot", "its row's focus");
+    assert_eq!(delete(&harness, "Slot 2"), "delete");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

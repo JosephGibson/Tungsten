@@ -1,0 +1,154 @@
+{
+  "root": {
+    "children": [
+      {
+        "bind": {
+          "text": "saves_title"
+        },
+        "kind": "heading"
+      },
+      {
+        "kind": "small",
+        "text": "Autosaves"
+      },
+      {
+        "bind": {
+          "text": "autosave_note",
+          "visible": "saves_to_write"
+        },
+        "kind": "note"
+      },
+      {
+        "bind": {
+          "visible": "saves_to_load"
+        },
+        "key": "autosaves",
+        "kind": "repeat",
+        "row": {
+          "children": [
+            {
+              "children": [
+                {
+                  "field": "details",
+                  "kind": "small",
+                  "layout": {
+                    "width": "fill"
+                  },
+                  "mono": true,
+                  "overrides": {
+                    "text": {
+                      "align": "end",
+                      "wrap": "word"
+                    }
+                  }
+                }
+              ],
+              "enabled_field": "usable",
+              "field": "name",
+              "key": "use",
+              "kind": "button",
+              "layout": {
+                "align_items": "center",
+                "direction": "row",
+                "gap": "spacing.lg",
+                "width": "fill"
+              },
+              "look_field": "look",
+              "overrides": {
+                "text": {
+                  "wrap": "none"
+                }
+              }
+            },
+            {
+              "key": "delete",
+              "kind": "button",
+              "layout": {
+                "justify_content": "center"
+              },
+              "look_field": "delete_look",
+              "name_field": "delete_name",
+              "text": "Delete",
+              "visible_field": "written"
+            }
+          ],
+          "kind": "row",
+          "layout": {
+            "align_items": "stretch"
+          }
+        },
+        "rows": "autosave_rows"
+      },
+      {
+        "kind": "small",
+        "text": "Slots"
+      },
+      {
+        "key": "slots",
+        "kind": "repeat",
+        "row": {
+          "children": [
+            {
+              "children": [
+                {
+                  "field": "details",
+                  "kind": "small",
+                  "layout": {
+                    "width": "fill"
+                  },
+                  "mono": true,
+                  "overrides": {
+                    "text": {
+                      "align": "end",
+                      "wrap": "word"
+                    }
+                  }
+                }
+              ],
+              "enabled_field": "usable",
+              "field": "name",
+              "key": "use",
+              "kind": "button",
+              "layout": {
+                "align_items": "center",
+                "direction": "row",
+                "gap": "spacing.lg",
+                "width": "fill"
+              },
+              "look_field": "look",
+              "overrides": {
+                "text": {
+                  "wrap": "none"
+                }
+              }
+            },
+            {
+              "key": "delete",
+              "kind": "button",
+              "layout": {
+                "justify_content": "center"
+              },
+              "look_field": "delete_look",
+              "name_field": "delete_name",
+              "text": "Delete",
+              "visible_field": "written"
+            }
+          ],
+          "kind": "row",
+          "layout": {
+            "align_items": "stretch"
+          }
+        },
+        "rows": "slot_rows"
+      },
+      {
+        "key": "back",
+        "kind": "button",
+        "text": "Back"
+      }
+    ],
+    "kind": "screen",
+    "width": "wide_width"
+  },
+  "version": 1
+}

@@ -1,15 +1,18 @@
 //! The shell's screen files (`assets/ui/screens/`): each fits opened alone
-//! as a data screen, and game over keeps its entrance through a reload.
+//! as a data screen, the keybindings and the saves are built from theirs,
+//! and game over keeps its entrance through a reload.
 
 use tungsten::WindowSize;
-use tungsten::core::ScaleFactor;
 use tungsten::core::ui::{ScreenFile, UiKey, UiScreenRegistry, Visibility, screen_build};
+use tungsten::core::{ScaleFactor, UserFolder};
 use tungsten::kit::{Hit, damage};
 use tungsten::testing::UiHarness;
 
+use example_04_sexton::shell::keybindings::KEYBINDINGS;
+use example_04_sexton::shell::saves::SAVES;
 use example_04_sexton::shell::settings::{SETTINGS, SettingsView, TABS};
 
-use super::{harness, player_entity, press, settle, start, tap};
+use super::{harness, harness_with, player_entity, press, settle, start, tap, top, user_folder};
 
 /// Each file, opened alone over the title as a data screen, fits at the
 /// smallest window a player gets and at a 1920 × 1080 one, at the UI
@@ -90,6 +93,34 @@ fn a_game_over_reload_during_its_entrance_still_reveals_its_buttons() {
     harness.step(1);
     assert_eq!(card(&harness), Some(Visibility::Visible));
     assert!(harness.find("Retry once more").is_some());
+}
+
+#[test]
+fn the_key_bindings_and_the_saves_are_built_from_their_files() {
+    let dir = user_folder("from-files");
+    let ways: [(&str, &[&str]); 2] = [
+        (KEYBINDINGS, &["Settings", "Controls", "Keybindings…"]),
+        (SAVES, &["Load"]),
+    ];
+    for (id, way) in ways {
+        let mut harness = harness_with(UserFolder::At(dir.clone()));
+        for name in way {
+            press(&mut harness, name);
+        }
+        assert_eq!(top(&harness), Some(id));
+        let root = harness.front_modal().expect("a screen");
+        assert_eq!(
+            screen_build::revision(harness.world(), root),
+            Some(0),
+            "{id}: a file's"
+        );
+        // A save of the file shows on the open screen, and its keys act.
+        reload_file(&mut harness, id, "\"Back\"", "\"Leave\"");
+        harness.step(1);
+        press(&mut harness, "Leave");
+        assert_ne!(top(&harness), Some(id), "{id}: closed");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The settings screen's tab buttons, in the rail's order, and their bars'

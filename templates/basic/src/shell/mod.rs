@@ -230,6 +230,8 @@ impl Plugin for ShellPlugin {
             .visible("saving_off", saving_off);
         settings::bind(bindings);
         title::bind(bindings);
+        keybindings::bind(bindings);
+        saves::bind(bindings);
         if let Some(hud) = world.get_resource_mut::<DebugHud>() {
             hud.enabled = false;
         }
@@ -675,13 +677,7 @@ impl Menu {
         if let Some(screen) = &self.screen {
             return screen.resume(world);
         }
-        let tree = world.resource_mut::<UiTree>();
-        let (mut stack, mut nodes) = (vec![self.root], Vec::new());
-        while let Some(id) = stack.pop() {
-            nodes.push(id);
-            stack.extend(tree.children(id).iter().rev());
-        }
-        widgets::focus_first(tree, self.opened.into_iter().chain(nodes));
+        focus_in(world.resource_mut(), self.root, self.opened);
     }
 
     /// The key of the button activated on the menu at this routing, which
@@ -696,6 +692,17 @@ impl Menu {
         self.opened = Some(button);
         Some(key)
     }
+}
+
+/// Focuses `opened`, else the first widget under `root`, depth first, that
+/// can take focus.
+fn focus_in(tree: &mut UiTree, root: WidgetId, opened: Option<WidgetId>) {
+    let (mut stack, mut nodes) = (vec![root], Vec::new());
+    while let Some(id) = stack.pop() {
+        nodes.push(id);
+        stack.extend(tree.children(id).iter().rev());
+    }
+    widgets::focus_first(tree, opened.into_iter().chain(nodes));
 }
 
 /// `shell_save`, before the dispatcher, so a capture reads the world as the

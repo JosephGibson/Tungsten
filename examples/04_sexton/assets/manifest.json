@@ -678,8 +678,14 @@
     "game_over": {
       "path": "ui/screens/game_over.json"
     },
+    "keybindings": {
+      "path": "ui/screens/keybindings.json"
+    },
     "pause": {
       "path": "ui/screens/pause.json"
+    },
+    "saves": {
+      "path": "ui/screens/saves.json"
     },
     "settings": {
       "path": "ui/screens/settings.json"

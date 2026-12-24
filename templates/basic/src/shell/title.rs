@@ -24,7 +24,8 @@ use super::saves::{Mode, SavesState, age, slot_name};
 use super::settings::SettingsState;
 use super::{
     AUTOSAVES, BACK, Difficulty, GameInfo, Menu, RunStart, RunState, Shell, SlotState, activated,
-    cancelled, enter, idle, load, newest, push, quit_game, read_slots, stack, start_run, theme,
+    cancelled, enter, idle, load, newest, push, quit_game, read_slots, saving_on, stack, start_run,
+    theme,
 };
 use crate::game::difficulty_note;
 use crate::save::SaveGame;
@@ -55,7 +56,9 @@ fn view(world: &World) -> TitleView {
 }
 
 /// The title's bindings and its picker's cards, which
-/// `assets/ui/screens/title.json` names.
+/// `assets/ui/screens/title.json` names; with two for a game's own file:
+/// `newest_summary`, the newest save's slot and age in one text, and
+/// `no_newest`, shown without one, why Continue has nothing to load.
 pub(super) fn bind(bindings: &mut UiBindings) {
     bindings
         .text("game_title", |w| w.resource::<GameInfo>().title.clone())
@@ -73,6 +76,14 @@ pub(super) fn bind(bindings: &mut UiBindings) {
         })
         .text("newest_age", |w| {
             view(w).newest.map_or_else(String::new, |(_, at)| age(at))
+        })
+        .text("newest_summary", |w| {
+            let summary = |(slot, at)| format!("{} · {}", slot_name(slot), age(at));
+            view(w).newest.map_or_else(String::new, summary)
+        })
+        .visible("no_newest", |w| view(w).newest.is_none())
+        .text("no_newest", |w| {
+            ["saving is off", "no save yet"][usize::from(saving_on(w))].to_owned()
         })
         .mount("difficulty_cards", |world, row| {
             let tree = world.resource_mut::<UiTree>();

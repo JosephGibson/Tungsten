@@ -1,0 +1,103 @@
+{
+  "root": {
+    "children": [
+      {
+        "kind": "heading",
+        "text": "Keybindings"
+      },
+      {
+        "cells": true,
+        "children": [
+          {
+            "kind": "note",
+            "text": ""
+          },
+          {
+            "kind": "note",
+            "text": "Primary"
+          },
+          {
+            "kind": "note",
+            "text": "Alternate"
+          },
+          {
+            "kind": "note",
+            "text": "Gamepad"
+          },
+          {
+            "kind": "note",
+            "text": ""
+          }
+        ],
+        "key": "keys",
+        "kind": "repeat",
+        "layout": {
+          "align_items": "center",
+          "columns": [
+            "auto",
+            "1fr",
+            "1fr",
+            "1fr",
+            "auto"
+          ],
+          "width": "fill"
+        },
+        "row": {
+          "children": [
+            {
+              "field": "label",
+              "kind": "label"
+            },
+            {
+              "field": "primary",
+              "key": "primary",
+              "kind": "button",
+              "look_field": "primary_look",
+              "name_field": "primary_name"
+            },
+            {
+              "field": "alternate",
+              "key": "alternate",
+              "kind": "button",
+              "look_field": "alternate_look",
+              "name_field": "alternate_name"
+            },
+            {
+              "field": "gamepad",
+              "key": "gamepad",
+              "kind": "button",
+              "look_field": "gamepad_look",
+              "name_field": "gamepad_name"
+            },
+            {
+              "key": "reset",
+              "kind": "button",
+              "name_field": "reset_name",
+              "text": "Reset"
+            }
+          ],
+          "kind": "group"
+        },
+        "rows": "key_bindings"
+      },
+      {
+        "children": [
+          {
+            "key": "reset_all",
+            "kind": "button",
+            "text": "Reset all"
+          },
+          {
+            "key": "back",
+            "kind": "button",
+            "text": "Back"
+          }
+        ],
+        "kind": "row"
+      }
+    ],
+    "kind": "screen",
+    "width": 760
+  },
+  "version": 1
+}

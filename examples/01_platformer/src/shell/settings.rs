@@ -7,7 +7,8 @@
 //! The window mode and size are picked first and sent by Apply, so a player
 //! cycles sizes freely; Apply then asks to keep them, reverting after 10 s.
 //! The tabs sit in a rail beside the rows; `ui_next` and `ui_prev` step
-//! through them. Every slider shows its value in a mono readout. The
+//! through them, and `page_next` and `page_prev` where a game's `input.json`
+//! has them. Every slider shows its value in a mono readout. The
 //! Display rows show the display `Settings` ask for
 //! (`tungsten::requested_display`), which the engine's F11 and F9 keys
 //! write; the volumes show the set value, else the one `tungsten.json`
@@ -536,7 +537,8 @@ impl GameState for SettingsState {
 impl SettingsState {
     /// This routing's events and tab keys.
     fn routed(&mut self, world: &mut World) {
-        let step = match ["ui_next", "ui_prev"].map(|key| pressed(world, key, false)) {
+        let turns = [["ui_next", "page_next"], ["ui_prev", "page_prev"]];
+        let step = match turns.map(|keys| keys.iter().any(|key| pressed(world, key, false))) {
             [true, false] => 1,
             [false, true] => TABS.len() - 1,
             _ => 0,

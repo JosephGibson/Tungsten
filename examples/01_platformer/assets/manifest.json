@@ -16203,6 +16203,12 @@
     },
     "dialogue": {
       "path": "ui/game/dialogue.json"
+    },
+    "keybindings": {
+      "path": "ui/screens/keybindings.json"
+    },
+    "saves": {
+      "path": "ui/screens/saves.json"
     }
   },
   "ui_themes": {

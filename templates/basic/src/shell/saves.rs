@@ -10,26 +10,25 @@
 //! overwrites; it shows no autosave, only a note on when they are written.
 //! Load mode (from the title, pause and game over) starts the run from a
 //! ready slot, asking first over an older version's save or a live run that
-//! is not checkpointed.
+//! is not checkpointed. The screen is `assets/ui/screens/saves.json`, its
+//! rows and words what [`bind`] registers over a [`SavesView`].
 
+use std::cmp::Reverse;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tungsten::core::save::SaveError;
-use tungsten::core::text::{TextAlign, TextWrap};
-use tungsten::core::ui::{Align, Direction, Justify, Sizing, UiKey, UiTree, WidgetId, widgets};
+use tungsten::core::ui::{UiBindings, UiKey, UiRow, UiTree, WidgetId, screen_build, widgets};
 use tungsten::core::{SaveSlots, World};
-use tungsten::screens::{self, Confirm, ModalScreen, toast};
+use tungsten::screens::{self, Confirm, toast};
 use tungsten::{GameState, StateContext, StateId};
 
 use super::options::GameOptions;
-use super::{
-    AUTOSAVES, SLOTS, Shell, SlotState, activated, load, read_slots, save_to, version_note,
-};
+use super::{Menu, SLOTS, Shell, SlotState, load, read_slots, save_to, stack, version_note};
 use crate::save;
 
 pub const SAVES: StateId = "saves";
-/// The rows under "Autosaves": the three and the old shell's one.
-const AUTOSAVE_ROWS: usize = AUTOSAVES.len() + 1;
+/// A row's two controls in the file, its slot's button and its Delete.
+const CONTROLS: [&str; 2] = ["use", "delete"];
 
 /// What the screen does with a slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,123 +37,179 @@ pub enum Mode {
     Load,
 }
 
+/// What the screen shows: what it does with a slot, and the slots as it
+/// last read them, the autosaves first, the newest first. A resource
+/// [`SavesState`] owns; absent, every slot as it is while saving is off.
+pub struct SavesView {
+    pub mode: Mode,
+    pub rows: Vec<(&'static str, SlotState)>,
+}
+
+impl Default for SavesView {
+    fn default() -> Self {
+        let rows = SLOTS.map(|slot| (slot, SlotState::Off)).to_vec();
+        let mode = Mode::Load;
+        Self { mode, rows }
+    }
+}
+
+/// Runs `read` on what the screen shows.
+fn viewed<T>(world: &World, read: impl FnOnce(&SavesView) -> T) -> T {
+    match world.get_resource::<SavesView>() {
+        Some(view) => read(view),
+        None => read(&SavesView::default()),
+    }
+}
+
+/// The words and the rows `saves.json` names: `saves_title` and
+/// `autosave_note`, `saves_to_load` and `saves_to_write` by the mode, and
+/// the two lists, `autosave_rows` and `slot_rows`.
+pub(super) fn bind(bindings: &mut UiBindings) {
+    bindings
+        .text("saves_title", |w| {
+            let saving = viewed(w, |view| view.mode == Mode::Save);
+            ["Load", "Save"][usize::from(saving)].to_owned()
+        })
+        .text("autosave_note", |w| {
+            let on = w.resource::<GameOptions>().autosave;
+            let written = "Written as you play, when you pause and when you quit.";
+            [written, "Autosave is off."][usize::from(!on)].to_owned()
+        })
+        .visible("saves_to_load", |w| {
+            viewed(w, |view| view.mode == Mode::Load)
+        })
+        .visible("saves_to_write", |w| {
+            viewed(w, |view| view.mode == Mode::Save)
+        })
+        .rows("autosave_rows", |w| viewed(w, |view| rows(w, view, true)))
+        .rows("slot_rows", |w| viewed(w, |view| rows(w, view, false)));
+}
+
+/// The key of a control of `slot`'s row, as `slots/slot_1/use`.
+fn row_key(slot: &str, control: &str) -> String {
+    let list = ["slots", "autosaves"][usize::from(autosave(slot))];
+    format!("{list}/{slot}/{control}")
+}
+
+/// The rows of `view`'s autosaves or of its slots. Each gives its slot's
+/// `name`; `details`, all it tells in two lines, and apart, for a file that
+/// lays them out itself, `place` (where the player was, else what is wrong
+/// with the save or missing), `age` and `played`; `look`, by its state;
+/// `usable` while the mode can use it, `written` while it has a file; and
+/// its Delete's `delete_name` and `delete_look`, `delete_hot` while the row
+/// has the focus.
+fn rows(world: &World, view: &SavesView, autosaves: bool) -> Vec<UiRow> {
+    let tree = world.resource::<UiTree>();
+    let focused = tree.focused().and_then(|id| tree.key(id));
+    let listed = view.rows.iter().filter(|row| autosave(row.0) == autosaves);
+    let row = |(slot, state): &(&'static str, SlotState)| {
+        let name = slot_name(slot);
+        let hot = CONTROLS.map(|control| Some(UiKey::new(&row_key(slot, control))));
+        let empty = matches!(state, SlotState::Empty);
+        let usable = matches!(state, SlotState::Ready(..)) || (empty && view.mode == Mode::Save);
+        let (look, place) = told(world, state);
+        let (details, ago, played) = match state {
+            SlotState::Ready(save, at) => {
+                let (ago, played) = (age(*at), clock(save.meta.playtime_secs) + " played");
+                let note = version_note(world, &save.meta.game_version);
+                let note = note.map_or(String::new(), |note| format!(" · {note}"));
+                let summary = save::summary(save);
+                let details = format!("{ago} · {played}{note}\n{summary}");
+                (details, ago, played)
+            }
+            _ => (place.clone(), String::new(), String::new()),
+        };
+        UiRow::new(*slot)
+            .with("details", details)
+            .with("place", place)
+            .with("age", ago)
+            .with("played", played)
+            .with("look", look)
+            .flag("usable", usable)
+            .flag("written", !empty && !matches!(state, SlotState::Off))
+            .with("delete_name", format!("Delete {name}"))
+            .with(
+                "delete_look",
+                ["delete", "delete_hot"][usize::from(hot.contains(&focused))],
+            )
+            .with("name", name)
+    };
+    listed.map(row).collect()
+}
+
+/// The look of a slot's state in the theme, and where the player was in its
+/// save, else what is wrong with it or missing.
+fn told(world: &World, state: &SlotState) -> (&'static str, String) {
+    let (look, words) = match state {
+        SlotState::Ready(save, _) => match version_note(world, &save.meta.game_version) {
+            Some(note) => return ("save_noted", note),
+            None => return ("save_ready", save::summary(save)),
+        },
+        SlotState::Off => ("save_off", "Saving is off"),
+        SlotState::Empty => ("save_empty", "Empty"),
+        SlotState::Older(_) => ("save_older", "Saved by an older version"),
+        SlotState::Newer => ("save_newer", "Saved by a newer version"),
+        SlotState::Damaged => ("save_damaged", "Damaged"),
+    };
+    (look, words.to_owned())
+}
+
 /// The save and load screen.
 pub struct SavesState {
     mode: Mode,
-    /// The root, each row's button and Delete, the autosaves' rows first,
-    /// the note that stands for them in Save mode, and Back.
-    ui: Option<(WidgetId, Vec<[WidgetId; 2]>, WidgetId, WidgetId)>,
-    /// Each row's slot and state, as the last refresh drew them; `None`
-    /// for a hidden row.
-    rows: Vec<Option<(&'static str, SlotState)>>,
-    opened: Option<WidgetId>,
-    /// The modal screen, which closes on a cancel or Back.
-    screen: Option<ModalScreen>,
+    menu: Option<Menu>,
+    /// The place of the control that opened the screen above, its row and
+    /// which of [`CONTROLS`]: what stands there takes focus back, since a
+    /// deleted autosave's row moves below the others.
+    opened: Option<(usize, usize)>,
 }
 
 impl SavesState {
     #[must_use]
     pub fn new(mode: Mode) -> Self {
-        let (ui, rows, opened, screen) = (None, Vec::new(), None, None);
-        Self {
-            mode,
-            ui,
-            rows,
-            opened,
-            screen,
-        }
+        let (menu, opened) = (None, None);
+        Self { mode, menu, opened }
     }
 
-    /// Reads the slots again, the autosaves newest first and none in Save
-    /// mode, rewrites the rows and focuses the button that opened the
-    /// screen above, else the first slot that can take focus.
-    fn refresh(&mut self, world: &mut World) {
-        let (slots, _) = read_slots(world);
-        let (mut autosaves, slots): (Vec<_>, Vec<_>) =
-            slots.into_iter().partition(|(slot, _)| autosave(slot));
-        autosaves.sort_by_key(|(_, state)| match state {
-            SlotState::Ready(_, at) => std::cmp::Reverse(Some(*at)),
-            _ => std::cmp::Reverse(None),
+    /// Reads the slots, the autosaves newest first and none in Save mode.
+    fn read(&self, world: &mut World) {
+        let (mut rows, _) = read_slots(world);
+        rows.retain(|(slot, _)| self.mode == Mode::Load || !autosave(slot));
+        rows.sort_by_key(|(slot, state)| match state {
+            SlotState::Ready(_, at) if autosave(slot) => (false, Reverse(Some(*at))),
+            _ => (!autosave(slot), Reverse(None)),
         });
-        let saving = self.mode == Mode::Save;
-        let mut shown: Vec<_> = autosaves
-            .into_iter()
-            .filter(|_| !saving)
-            .map(Some)
-            .collect();
-        shown.resize_with(AUTOSAVE_ROWS, || None);
-        shown.extend(slots.into_iter().map(Some));
-        let details: Vec<Option<String>> = shown
-            .iter()
-            .map(|row| row.as_ref().map(|(_, state)| details(world, state)))
-            .collect();
-        let on = world.resource::<GameOptions>().autosave;
-        let Some((_, rows, note, back)) = &self.ui else {
-            return;
-        };
-        let tree = world.resource_mut::<UiTree>();
-        let colors = tree.theme().tokens.colors;
-        let written = "Written as you play, when you pause and when you quit.";
-        tree.set_text(*note, [written, "Autosave is off."][usize::from(!on)]);
-        widgets::show(tree, *note, saving);
-        for (([button, delete], row), text) in rows.iter().zip(&shown).zip(&details) {
-            if let Some(parent) = tree.parent(*button) {
-                widgets::show(tree, parent, row.is_some());
-            }
-            let (Some((slot, state)), Some(text)) = (row, text) else {
-                continue;
-            };
-            let name = slot_name(slot);
-            widgets::name(tree, *button, &name);
-            widgets::name(tree, *delete, &format!("Delete {name}"));
-            tree.set_key(*button, slot);
-            tree.set_key(*delete, &delete_key(slot));
-            tree.set_text(*button, name.as_str());
-            let empty = matches!(state, SlotState::Empty);
-            let usable = matches!(state, SlotState::Ready(..)) || (empty && saving);
-            tree.set_enabled(*button, usable);
-            // The details as quiet as the row: muted, or disabled with it.
-            if let Some(&label) = tree.children(*button).get(1) {
-                tree.set_text(label, text.as_str());
-                let color = [colors.text_muted, colors.disabled_text][usize::from(!usable)];
-                widgets::restyle(tree, label, |text| text.color = Some(color));
-            }
-            // An empty row has no fill; enabled, its name is muted too.
-            let mut style = tree.overrides(*button).cloned().unwrap_or_default();
-            style.background = empty.then_some([0; 4]);
-            style.text.color = (empty && saving).then_some(colors.text_muted);
-            tree.set_overrides(*button, style);
-            widgets::show(tree, *delete, !matches!(state, SlotState::Off) && !empty);
-        }
-        let slots_first = rows.iter().map(|[button, _]| *button);
-        widgets::focus_first(
-            tree,
-            self.opened.into_iter().chain(slots_first).chain([*back]),
-        );
-        self.rows = shown;
+        let mode = self.mode;
+        world.insert_resource(SavesView { mode, rows });
     }
 
-    /// Each Delete in the muted colour, in danger while its row's button or
-    /// the Delete itself has focus.
-    fn quiet_deletes(&self, world: &mut World) {
-        let Some((_, rows, ..)) = &self.ui else {
-            return;
-        };
-        let tree = world.resource_mut::<UiTree>();
-        let (colors, focused) = (tree.theme().tokens.colors, tree.focused());
-        for [button, delete] in rows {
-            let hot = focused == Some(*button) || focused == Some(*delete);
-            let color = [colors.text_muted, colors.danger][usize::from(hot)];
-            widgets::restyle(tree, *delete, |text| text.color = Some(color));
+    /// Focuses the control where the screen above was opened, else the
+    /// first slot that can take focus, else Back.
+    fn focus(&self, world: &mut World, root: WidgetId) {
+        let rows = &world.resource::<SavesView>().rows;
+        let slots = (0..rows.len()).map(|row| (row, 0));
+        let places = self.opened.into_iter().chain(slots);
+        let keys = places
+            .filter_map(|(row, control)| Some(row_key(rows.get(row)?.0, CONTROLS[control])))
+            .chain(["back".to_owned()]);
+        let controls: Vec<_> = keys
+            .filter_map(|key| screen_build::node(world, root, &key))
+            .collect();
+        widgets::focus_first(world.resource_mut::<UiTree>(), controls);
+    }
+
+    /// Reads the slots again and shows them.
+    fn refresh(&self, world: &mut World) {
+        self.read(world);
+        if let Some(menu) = &self.menu {
+            screen_build::refresh(world, menu.root);
+            self.focus(world, menu.root);
         }
     }
 
-    /// The row at `at` activated.
-    fn use_row(&mut self, world: &mut World, at: usize) {
-        let Some(Some((slot, state))) = self.rows.get(at) else {
-            return;
-        };
-        let (slot, name) = (*slot, slot_name(slot));
+    /// The row of `slot`, in `state`, activated.
+    fn use_row(&self, world: &mut World, slot: &'static str, state: SlotState) {
+        let name = slot_name(slot);
         match (state, self.mode) {
             (SlotState::Empty, Mode::Save) => {
                 saved(world, slot);
@@ -164,61 +219,9 @@ impl SavesState {
                 let ask = Confirm::new(&format!("Overwrite {name}?"), "Overwrite", "Cancel");
                 screens::ask(world, ask.on_yes(move |world| saved(world, slot)));
             }
-            (SlotState::Ready(save, _), Mode::Load) => load(world, slot, save.as_ref().clone()),
+            (SlotState::Ready(save, _), Mode::Load) => load(world, slot, *save),
             _ => {}
         }
-    }
-}
-
-/// The key of `slot`'s Delete; its row's button takes the slot's name.
-fn delete_key(slot: &str) -> String {
-    format!("delete.{slot}")
-}
-
-/// A save row under `parent`: a button holding the slot's name and, beside
-/// it at the end, smaller, muted and in mono, its details; then Delete, as
-/// tall as the row.
-fn save_row(tree: &mut UiTree, parent: WidgetId) -> [WidgetId; 2] {
-    let row = widgets::row(tree, parent);
-    let mut style = tree.layout_style(row).cloned().unwrap_or_default();
-    style.align_items = Align::Stretch;
-    tree.set_layout_style(row, style);
-    let button = widgets::button(tree, row, "");
-    let gap = 2.0 * tree.theme().tokens.spacing.sm;
-    let mut style = tree.layout_style(button).cloned().unwrap_or_default();
-    (style.width, style.direction) = (Sizing::Fill, Direction::Row);
-    (style.align_items, style.gap) = (Align::Center, gap);
-    tree.set_layout_style(button, style);
-    // The name on one line at its own width, the details in the rest: a
-    // box sized to its text can commit an ulp short and wrap (known issues).
-    let name = tree.children(button)[0];
-    widgets::restyle(tree, name, |text| text.wrap = Some(TextWrap::None));
-    let details = widgets::small(tree, button, "");
-    widgets::set_width(tree, details, Sizing::Fill);
-    widgets::mono(tree, details);
-    widgets::restyle(tree, details, |text| text.align = Some(TextAlign::End));
-    let delete = widgets::button(tree, row, "Delete");
-    let mut style = tree.layout_style(delete).cloned().unwrap_or_default();
-    style.justify_content = Justify::Center;
-    tree.set_layout_style(delete, style);
-    [button, delete]
-}
-
-/// A row's details: when, the playtime, an older version's number and the
-/// game's summary; else the slot's state.
-fn details(world: &World, state: &SlotState) -> String {
-    match state {
-        SlotState::Off => "Saving is off".to_owned(),
-        SlotState::Empty => "Empty".to_owned(),
-        SlotState::Ready(save, at) => {
-            let note = version_note(world, &save.meta.game_version);
-            let note = note.map_or(String::new(), |note| format!(" · {note}"));
-            let (ago, played) = (age(*at), clock(save.meta.playtime_secs));
-            format!("{ago} · {played} played{note}\n{}", save::summary(save))
-        }
-        SlotState::Older(_) => "Saved by an older version".to_owned(),
-        SlotState::Newer => "Saved by a newer version".to_owned(),
-        SlotState::Damaged => "Damaged".to_owned(),
     }
 }
 
@@ -292,24 +295,11 @@ impl GameState for SavesState {
     }
 
     fn on_enter(&mut self, ctx: &mut StateContext) {
-        let tree = ctx.world.resource_mut::<UiTree>();
-        let width = widgets::size(tree, "wide_width");
-        let (root, card) = widgets::screen(tree, width);
-        let heading = ["Load", "Save"][usize::from(self.mode == Mode::Save)];
-        widgets::heading(tree, card, heading, false);
-        // Rows for the autosaves and the old shell's, then the slots; the
-        // refresh names them and hides what is left over.
-        widgets::small(tree, card, "Autosaves");
-        let note = widgets::note(tree, card, "");
-        let mut rows: Vec<_> = (0..AUTOSAVE_ROWS).map(|_| save_row(tree, card)).collect();
-        widgets::small(tree, card, "Slots");
-        rows.extend((AUTOSAVES.len()..SLOTS.len()).map(|_| save_row(tree, card)));
-        let back = widgets::button(tree, card, "Back");
-        tree.set_key(back, "back");
-        self.screen = Some(ModalScreen::adopt(ctx.world, root, card));
-        self.ui = Some((root, rows, note, back));
-        self.refresh(ctx.world);
-        self.quiet_deletes(ctx.world);
+        self.read(ctx.world);
+        stack(ctx.world).own_resource::<SavesView>();
+        let menu = Menu::new(ctx.world, "saves");
+        self.focus(ctx.world, menu.root);
+        self.menu = Some(menu);
     }
 
     fn on_exit(&mut self, _ctx: &mut StateContext) {}
@@ -319,30 +309,28 @@ impl GameState for SavesState {
     }
 
     fn update(&mut self, world: &mut World) {
-        self.quiet_deletes(world);
         // A cancel or Back closes the screen there.
-        let Some(screen) = self.screen.as_mut() else {
+        let Some(menu) = self.menu.as_mut() else {
             return;
         };
-        let root = screen.root;
-        if screen.update(world).is_none() {
-            return;
-        }
-        let Some((button, key)) = activated(world, root) else {
-            return;
-        };
-        self.opened = Some(button);
-        // A row's button takes its slot's key, its Delete the delete key.
-        let shown = self.rows.iter().enumerate();
-        let shown = shown.filter_map(|(at, row)| Some((at, row.as_ref()?.0)));
-        let Some((at, slot, used)) = shown
-            .map(|(at, slot)| (at, slot, UiKey::new(slot) == key))
-            .find(|&(_, slot, used)| used || UiKey::new(&delete_key(slot)) == key)
-        else {
+        let (root, chosen) = (menu.root, menu.chosen(world));
+        // Each Delete's look follows the focus.
+        screen_build::refresh(world, root);
+        let Some(key) = chosen else {
             return;
         };
-        if used {
-            return self.use_row(world, at);
+        let mut rows = world.resource::<SavesView>().rows.iter().enumerate();
+        let row = rows.find_map(|(row, (slot, state))| {
+            let keys = CONTROLS.map(|control| UiKey::new(&row_key(slot, control)));
+            let control = keys.iter().position(|each| *each == key)?;
+            Some((row, control, *slot, state.clone()))
+        });
+        let Some((row, control, slot, state)) = row else {
+            return;
+        };
+        self.opened = Some((row, control));
+        if control == 0 {
+            return self.use_row(world, slot, state);
         }
         let question = format!("Delete {}?", slot_name(slot));
         let ask = Confirm::new(&question, "Delete", "Cancel");

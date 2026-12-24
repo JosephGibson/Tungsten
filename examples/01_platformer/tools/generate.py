@@ -41,6 +41,7 @@ THEME_COLORS={
     '#ffd36b':'#cbb0ff',  # focus
     '#6c7280':'#666d92',  # disabled text
     '#ff6b6b':'#ff6b78',  # danger
+    '#000000':'#000000',  # an empty save's ground, clear
 }
 
 

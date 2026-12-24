@@ -10,22 +10,24 @@
 //! the run fresh when it has none.
 
 use tungsten::core::post::PostPass;
-use tungsten::core::ui::{UiKey, UiTree, Visibility, WidgetId, widgets};
+use tungsten::core::ui::{UiKey, UiTree, Visibility, WidgetId, screen_build};
 use tungsten::core::{Easing, World};
 use tungsten::{GameState, RootCover, StateContext, StateId, StateMusic, TransitionEffect};
 
 use super::saves::{Mode, SavesState};
 use super::title::TitleState;
 use super::{
-    Menu, RunStart, Shell, SlotState, goto, idle, play, push, read_slots, run, stack, start_run,
-    theme,
+    Menu, RunStart, Shell, SlotState, focus_in, goto, idle, play, push, read_slots, run, stack,
+    start_run, theme,
 };
 
 pub const GAME_OVER: StateId = "game_over";
 const RETRY: UiKey = UiKey::new("retry");
 const LOAD: UiKey = UiKey::new("load");
 const QUIT_TITLE: UiKey = UiKey::new("quit_title");
-/// The panel holding the buttons, in `assets/ui/screens/game_over.json`.
+/// The panel that fades in first and the one holding the buttons, in
+/// `assets/ui/screens/game_over.json`.
+const BAND: UiKey = UiKey::new("band");
 const CARD: UiKey = UiKey::new("card");
 
 /// The game-over screen; its music plays while it is on top.
@@ -53,28 +55,27 @@ pub fn passes(secs: f32) -> [PostPass; 2] {
     ]
 }
 
-/// Game over's edits its file cannot say: twice `spacing.lg` between the
-/// band and the buttons, and during the entrance the band fading in and the
-/// buttons hidden until [`reveal`]; again after a reload rebuilds them.
-fn edit(tree: &mut UiTree, root: WidgetId, entering: bool) {
-    let gap = 2.0 * tree.theme().tokens.spacing.lg;
-    tree.edit_layout(root, |style| style.gap = gap);
-    let band = tree.children(root).first().copied();
-    if let (true, Some(band), Some(card)) = (entering, band, tree.find_key(root, CARD)) {
+/// The entrance's start, again after a reload rebuilds the screen: the band
+/// fades in and the buttons stay hidden until [`reveal`].
+fn cover(tree: &mut UiTree, root: WidgetId) {
+    if let Some(card) = tree.find_key(root, CARD) {
         tree.set_visibility(card, Visibility::Hidden);
+    }
+    if let Some(band) = tree.find_key(root, BAND) {
         theme::fade_in(tree, band, theme::DIED_SECS);
     }
 }
 
 /// The entrance ended: game over's buttons, its `root`'s card, show and
-/// fade in, the first that can take focus focused.
+/// fade in with the openings its file gives them, the first that can take
+/// focus focused.
 pub(super) fn reveal(world: &mut World, root: WidgetId) {
     let tree = world.resource_mut::<UiTree>();
     if let Some(card) = tree.find_key(root, CARD) {
         tree.set_visibility(card, Visibility::Visible);
         theme::fade_in(tree, card, theme::DIED_BUTTONS_SECS);
-        let buttons = tree.children(card).to_vec();
-        widgets::focus_first(tree, buttons);
+        focus_in(tree, card, None);
+        screen_build::enter(world, card);
     }
 }
 
@@ -102,7 +103,7 @@ impl GameState for GameOverState {
         let world = &mut *ctx.world;
         // The band across a clear modal root, the buttons under it.
         let menu = Menu::build(world, "game_over");
-        edit(world.resource_mut::<UiTree>(), menu.root, true);
+        cover(world.resource_mut::<UiTree>(), menu.root);
         stack(world).own_root(menu.root, RootCover::Show);
         let shell = world.resource_mut::<Shell>();
         (shell.entrance, shell.died) = (Some((0.0, menu.root)), Some(0.0));
@@ -130,9 +131,9 @@ impl GameState for GameOverState {
     fn update(&mut self, world: &mut World) {
         if let Some(menu) = self.menu.as_mut()
             && menu.revised(world)
+            && world.resource::<Shell>().entrance.is_some()
         {
-            let entering = world.resource::<Shell>().entrance.is_some();
-            edit(world.resource_mut::<UiTree>(), menu.root, entering);
+            cover(world.resource_mut::<UiTree>(), menu.root);
         }
         let Some(menu) = self.menu.as_mut().filter(|_| idle(world)) else {
             return;
