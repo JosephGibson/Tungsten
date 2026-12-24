@@ -16,14 +16,15 @@ toolkit's `sdf`, a texel a px.
   (`VIEWS`, `screens.seen`): steps of Print by the light and the rim, flesh and
   cloth dimmer than what is made, a dark seam where parts overlap, a bright
   edge round iron, his lenses the last step, every third row a step darker.
-  `_worn` is the same print with the place that wears in Worn, a step up.
+  `_worn` is the same print with the place that wears in Worn, a step up. The
+  picture's left edge cuts the sleeve and the thigh square (`CUT`).
 - `ui_print` lies under each: four corners and a scale.
 
 Each run checks, beyond what `screens.save` holds of every picture, that his
 frames lie on the `sexton` family's palette before they are lit again and leave
-their outer texels clear, and that each print is centred on `MIDDLE`, whole
-inside the four corners, and has a worn place; it writes nothing when one
-fails.
+their outer texels clear, and that each print is centred on `MIDDLE` inside
+the four corners, is cut by no edge but those two by theirs, and has a worn
+place; it writes nothing when one fails.
 
     python3 -B tools/ui_him.py            # write the game's assets/
     python3 -B tools/ui_him.py --out DIR  # write DIR/assets/ instead
@@ -76,6 +77,7 @@ VIEWS = {
 }
 KEYS = {'torso': ('back', 'back_arm'), 'arm_left': ('iron_up', 'iron_fore'), 'arm_right': ('arm_up', 'arm_fore'),
         'leg_left': ('shin-1', 'foot-1'), 'leg_right': ('shin1', 'foot1', 'thigh1')}
+CUT = ('arm_right', 'leg_right')  # the prints whose near end, a sleeve's and a thigh's, runs out of the picture at its left
 
 
 # ---- himself ----
@@ -216,7 +218,8 @@ def features(fig, frame, names):
 
 
 def pictured(name):
-    """A part's print and the same with its worn place lit amber."""
+    """A part's print, the same with its worn place lit amber, and the edges
+    of the picture that cut it."""
     fig = sexton.Figure('s', *sexton.POSES['idle'][0])
     *view, bright, wears = VIEWS[name]
     model, labels = alone(fig, name)
@@ -245,7 +248,8 @@ def pictured(name):
     for mask, to in ((label == 'dark', 0), (label == 'white', 4), (names == 'lens', 8), (edge, np.where(made, 7, 5)), (seam, 0)):
         step = np.where(mask, to, step)
     whole, worn = (Sheet(*PRINT).put(hit, 'print', step, at) for _ in range(2))
-    return whole, worn.put(hit & np.isin(label, wears), 'worn', step + 1, at)
+    edges = {'top': hit[0], 'foot': hit[-1], 'left': hit[:, 0], 'right': hit[:, -1]}
+    return whole, worn.put(hit & np.isin(label, wears), 'worn', step + 1, at), [side for side, line in edges.items() if line.any()]
 
 
 def under():
@@ -269,7 +273,7 @@ def draw():
     """(pictures by name, what is wrong with them)."""
     jobs = [*range(FRAMES), *VIEWS]
     pictures, wrong = {'ui_print': under()}, []
-    for job, (first, second) in zip(jobs, sdf.draw_all(one, jobs)):
+    for job, (first, second, *cut) in zip(jobs, sdf.draw_all(one, jobs)):
         if isinstance(job, int):
             name = f'ui_him_{job}'
             first[HANGS:] = pictures.get('ui_him_0', first)[HANGS:]
@@ -286,6 +290,8 @@ def draw():
         off = [abs(box[n] + box[n + 2] - 2 * MIDDLE[n]) for n in (0, 1)]
         if max(off) > 1 or box[0] <= CORNERS[0] or box[1] <= CORNERS[1] or box[2] >= CORNERS[2] or box[3] >= CORNERS[3]:
             wrong.append(f'{name}: it fills {box}, not centred on {MIDDLE} or not inside its corners')
+        if cut != [['left'] if job in CUT else []]:
+            wrong.append(f'{name}: its picture cuts it at {cut[0]}, not where `CUT` has it')
         if (first.tone == second.tone).all():
             wrong.append(f'{name}: nothing of it is worn')
     return pictures, wrong

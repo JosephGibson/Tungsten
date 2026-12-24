@@ -7,10 +7,8 @@ faint rim, the site's wall a block of three flat faces, a townsperson a
 russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
-round, a salvage cache a teal crate and the remains a shrouded body. The
-`ui` family is the screens' signs, not drawn yet, each cut flat in steps of
-its ramp in `tools/ui.md`, in the size and under the name its art will have.
-They are not art: no direction holds them and an art step replaces each one
+round, a salvage cache a teal crate and the remains a shrouded body. They
+are not art: no direction holds them and an art step replaces each one
 whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
@@ -26,13 +24,12 @@ drawn, and writes nothing when one fails.
     python3 -B tools/placeholders.py                 # write assets/sprites/
     python3 -B tools/placeholders.py --out DIR town  # one family, to DIR
 
-It is the builder of the four families (`tools/families/skeleton.json`,
-`town.json`, `outside.json`, `ui.json`), which `tungsten asset build` runs
-with the family's name.
+It is the builder of the three families (`tools/families/skeleton.json`,
+`town.json`, `outside.json`), which `tungsten asset build` runs with the
+family's name.
 """
 
 import argparse
-import math
 import pathlib
 import sys
 
@@ -197,129 +194,6 @@ def remains():
     ]
 
 
-class Flat:
-    """A picture filled a pixel at a time, clear where nothing is put. A
-    colour's fourth number is its alpha."""
-
-    def __init__(self, width, height):
-        self.width, self.height = width, height
-        self.rows = [bytearray(4 * width) for _ in range(height)]
-
-    def put(self, x, y, colour):
-        """Fills one pixel, if it is in the picture."""
-        if 0 <= x < self.width and 0 <= y < self.height:
-            self.rows[y][x * 4:x * 4 + 4] = bytes(colour)
-
-
-def any_of(*shapes):
-    """Where any of the shapes is."""
-    return lambda x, y: any(shape(x, y) for shape in shapes)
-
-
-def less(shape, *holes):
-    """Where the shape is and none of the holes."""
-    return lambda x, y: shape(x, y) and not any(hole(x, y) for hole in holes)
-
-
-def coil(x, y):
-    """A coil of two turns about the middle."""
-    dx, dy = x - 21, y - 21
-    far = math.hypot(dx, dy)
-    return far <= 17 and (far / 7 - math.atan2(dy, dx) / (2 * math.pi)) % 1 < 0.55
-
-
-# Each sign's shape, on 42 x 42 px with 4 clear at every side.
-SIGNS = {
-    'body': any_of(circle(14.5, 15, 8), circle(27.5, 15, 8), polygon((7.6, 19.5), (34.4, 19.5), (21, 37))),
-    'skills': any_of(box(12, 20, 30, 37, 4), *(box(12 + 4.7 * n, 6 + abs(n - 1.4) * 2, 15.6 + 4.7 * n, 24, 1.6) for n in range(4)),
-                     polygon((12, 32), (5, 23), (8, 20), (15, 26))),
-    'notebook': less(any_of(polygon((4, 9), (20, 12), (20, 36), (4, 33)), polygon((38, 9), (22, 12), (22, 36), (38, 33))),
-                     box(8, 17, 17, 19), box(8, 23, 17, 25), box(25, 17, 34, 19), box(25, 23, 34, 25)),
-    'map': any_of(polygon((4, 8), (14, 12), (14, 36), (4, 32)), polygon((15.5, 12), (26.5, 8), (26.5, 32), (15.5, 36)),
-                  polygon((28, 8), (38, 12), (38, 36), (28, 32))),
-    'law': any_of(box(19.5, 5, 22.5, 34), box(13, 34, 29, 37), box(6, 9, 36, 12),
-                  both(circle(9, 23, 6), lambda x, y: y > 23), both(circle(33, 23, 6), lambda x, y: y > 23),
-                  polygon((8, 12), (10, 12), (14, 23), (12.5, 23)), polygon((8, 12), (10, 12), (5.5, 23), (4, 23)),
-                  polygon((32, 12), (34, 12), (38, 23), (36.5, 23)), polygon((32, 12), (34, 12), (29.5, 23), (28, 23))),
-    'saw': any_of(polygon((4, 12), (30, 16), (30, 24), (4, 22)), *(polygon((4 + 5 * n, 22), (9 + 5 * n, 22.6), (5 + 5 * n, 28)) for n in range(5)),
-                  less(box(28, 12, 38, 32, 4), box(31.5, 17, 34.5, 27, 1.5))),
-    'gun': any_of(box(4, 13, 36, 19), box(4, 11, 7, 14), polygon((24, 19), (35, 19), (38, 34), (30, 34)), box(18, 19, 24, 24, 2)),
-    'litany': any_of(box(19, 4, 23, 9), polygon((14, 11), (28, 11), (32, 28), (36, 32), (6, 32), (10, 28)), circle(21, 34.5, 3.4),
-                     circle(21, 12, 6.4)),
-    'wrack': any_of(polygon((24, 3), (9, 22), (19, 22), (14, 39), (34, 17), (23, 17), (31, 3))),
-    'food': any_of(both(circle(21, 20, 16), lambda x, y: y > 22), box(4, 19, 38, 22), box(14, 36, 28, 38),
-                   box(14, 7, 16.5, 16), box(20, 5, 22.5, 16), box(26, 7, 28.5, 16)),
-    'rest': less(circle(20, 21, 16), circle(27, 16, 13.5)),
-    'spirit': polygon((21, 3), (25, 17), (39, 21), (25, 25), (21, 39), (17, 25), (3, 21), (17, 17)),
-    'corruption': coil,
-}
-SIGN_TONE = '#9ccb95'
-
-
-def mixed(colour, other, share):
-    """`colour` moved `share` of the way to `other`."""
-    return tuple(round(a + (b - a) * share) for a, b in zip(colour[:3], other[:3])) + (255,)
-
-
-def sign(name, tone=SIGN_TONE, side=42, alpha=1.0, rim='#050705', lit='#fbfff4', shade='#04100a'):
-    """A sign cut in relief: its face in `tone`, the edge the light meets a
-    little over half way to `lit`, the edge away from it to `shade`, in a rim
-    a pixel wide. `alpha` is the whole sign's."""
-    def draw():
-        scale, shape, face = 42 / side, SIGNS[name], rgb(tone)
-        cut = [[shape((x + 0.5) * scale, (y + 0.5) * scale) for x in range(side)] for y in range(side)]
-
-        def held(x, y):
-            return 0 <= x < side and 0 <= y < side and cut[y][x]
-        sheet = Flat(side, side)
-        tones = {'face': face, 'lit': mixed(face, rgb(lit), 0.55), 'shade': mixed(face, rgb(shade), 0.55), 'rim': rgb(rim)}
-        for y in range(side):
-            for x in range(side):
-                if held(x, y):
-                    away = not (held(x + 1, y) and held(x, y + 1))
-                    met = not (held(x - 1, y) and held(x, y - 1))
-                    tone_of = 'lit' if met else 'shade' if away else 'face'
-                elif any(held(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
-                    tone_of = 'rim'
-                else:
-                    continue
-                sheet.put(x, y, tones[tone_of][:3] + (round(255 * alpha),))
-        return sheet
-    return draw
-
-
-PAGES = ('body', 'skills', 'notebook', 'map', 'law')
-SKILLS = ('saw', 'gun', 'litany', 'wrack')
-NEEDS = ('food', 'rest', 'spirit', 'corruption')
-# A mark's sign in each of its grades.
-GRADES = {'noted': '#639b69', 'mind': '#dcf2d2', 'failing': '#ffb84a', 'once': '#ffd0bc'}
-
-
-def ui():
-    """The screens' parts, by name: `tools/ui.md` says what each is."""
-    paper_sign = {'rim': '#0a0603', 'lit': '#5b4c33', 'shade': '#0a0603'}
-    drawn = {}
-    for name in PAGES:
-        drawn[f'ui_sign_{name}'] = sign(name)
-        # At 72 and 42 % as `ui.md` means them, to the eye: the engine blends
-        # in linear light, where a pale sign on a dark ground takes less.
-        drawn[f'ui_sign_{name}_rest'] = sign(name, alpha=0.58)
-        drawn[f'ui_sign_{name}_shut'] = sign(name, alpha=0.26)
-        drawn[f'ui_sign_{name}_rail'] = sign(name, '#1f160b', 28, **paper_sign)
-        drawn[f'ui_sign_{name}_rail_on'] = sign(name, '#dcf2d2', 28)
-    drawn['ui_sign_body_empty'] = sign('body', '#2a4634')
-    drawn['ui_sign_body_low'] = sign('body', '#ff8a66')
-    for name in SKILLS:
-        drawn[f'ui_sign_{name}'] = sign(name, '#dcf2d2')
-        drawn[f'ui_sign_{name}_dim'] = sign(name, '#4d7a55')
-    for grade, tone in GRADES.items():
-        drawn |= {f'ui_sign_{need}_{grade}': sign(need, tone, 28) for need in NEEDS}
-    return {name: (draw, False) for name, draw in drawn.items()}
-
-
-# The signs that stand back, whose pixels are part clear.
-TRANSLUCENT = ('_rest', '_shut')
-
 # Each family's sprites: its name, its drawing and whether it stands on its
 # lowest row.
 FAMILIES = {
@@ -340,7 +214,6 @@ FAMILIES = {
         'salvage': (salvage, False),
         'remains': (remains, False),
     },
-    'ui': ui(),
 }
 
 
@@ -355,8 +228,6 @@ def problem(name, stands, image):
     ground diamond whose rows would not meet their neighbours'."""
     width, _height, rows = image
     for y, row in enumerate(rows):
-        if name.endswith(TRANSLUCENT):
-            break
         if any(row[i] not in (0, 255) for i in range(3, len(row), 4)):
             return f'{name}: row {y} holds a pixel neither clear nor opaque'
     if stands and not any(opaque(rows[-1])):
@@ -385,12 +256,8 @@ def main():
     images = {}
     for family in args.families or FAMILIES:
         for name, (draw, stands) in FAMILIES[family].items():
-            drawn = draw()
-            if isinstance(drawn, Flat):
-                image = (drawn.width, drawn.height, [bytes(row) for row in drawn.rows])
-            else:
-                width, height, layers = drawn
-                image = (width, height, render(width, height, layers, grid=1))
+            width, height, layers = draw()
+            image = (width, height, render(width, height, layers, grid=1))
             wrong = problem(name, stands, image)
             if wrong:
                 print(f'placeholders: {wrong}', file=sys.stderr)

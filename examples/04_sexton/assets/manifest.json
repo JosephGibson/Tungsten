@@ -1934,6 +1934,456 @@
       },
       "filter": "nearest",
       "path": "sprites/ui_print_torso_worn.png"
+    },
+    "ui_sign_arm_left_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_left_failing.png"
+    },
+    "ui_sign_arm_left_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_left_mind.png"
+    },
+    "ui_sign_arm_left_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_left_noted.png"
+    },
+    "ui_sign_arm_left_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_left_once.png"
+    },
+    "ui_sign_arm_right_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_right_failing.png"
+    },
+    "ui_sign_arm_right_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_right_mind.png"
+    },
+    "ui_sign_arm_right_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_right_noted.png"
+    },
+    "ui_sign_arm_right_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_arm_right_once.png"
+    },
+    "ui_sign_bleeding_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_bleeding_failing.png"
+    },
+    "ui_sign_bleeding_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_bleeding_mind.png"
+    },
+    "ui_sign_bleeding_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_bleeding_noted.png"
+    },
+    "ui_sign_bleeding_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_bleeding_once.png"
+    },
+    "ui_sign_eye_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_eye_failing.png"
+    },
+    "ui_sign_eye_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_eye_mind.png"
+    },
+    "ui_sign_eye_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_eye_noted.png"
+    },
+    "ui_sign_eye_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_eye_once.png"
+    },
+    "ui_sign_eye_red": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_eye_red.png"
+    },
+    "ui_sign_head_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_head_failing.png"
+    },
+    "ui_sign_head_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_head_mind.png"
+    },
+    "ui_sign_head_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_head_noted.png"
+    },
+    "ui_sign_head_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_head_once.png"
+    },
+    "ui_sign_heat_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_heat_failing.png"
+    },
+    "ui_sign_heat_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_heat_mind.png"
+    },
+    "ui_sign_heat_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_heat_noted.png"
+    },
+    "ui_sign_heat_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_heat_once.png"
+    },
+    "ui_sign_leg_left_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_left_failing.png"
+    },
+    "ui_sign_leg_left_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_left_mind.png"
+    },
+    "ui_sign_leg_left_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_left_noted.png"
+    },
+    "ui_sign_leg_left_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_left_once.png"
+    },
+    "ui_sign_leg_right_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_right_failing.png"
+    },
+    "ui_sign_leg_right_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_right_mind.png"
+    },
+    "ui_sign_leg_right_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_right_noted.png"
+    },
+    "ui_sign_leg_right_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_leg_right_once.png"
+    },
+    "ui_sign_sought_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_sought_failing.png"
+    },
+    "ui_sign_sought_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_sought_mind.png"
+    },
+    "ui_sign_sought_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_sought_noted.png"
+    },
+    "ui_sign_sought_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_sought_once.png"
+    },
+    "ui_sign_supply_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_supply_failing.png"
+    },
+    "ui_sign_supply_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_supply_mind.png"
+    },
+    "ui_sign_supply_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_supply_noted.png"
+    },
+    "ui_sign_supply_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_supply_once.png"
+    },
+    "ui_sign_torso_failing": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_torso_failing.png"
+    },
+    "ui_sign_torso_mind": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_torso_mind.png"
+    },
+    "ui_sign_torso_noted": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_torso_noted.png"
+    },
+    "ui_sign_torso_once": {
+      "expect": {
+        "size": [
+          28,
+          28
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_torso_once.png"
     }
   },
   "fonts": {

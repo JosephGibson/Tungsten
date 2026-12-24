@@ -1,6 +1,6 @@
 # Screens
 
-The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Everything on the screen is in this look, the template's menus, questions and notices as much as the game's own pages; only the engine's boot splash (`D-265`) and the developer's views keep theirs. Step 8c of the game's roadmap built the parts on flat stand-ins, Step 8d draws their art, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
+The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Everything on the screen is in this look, the template's menus, questions and notices as much as the game's own pages; only the engine's boot splash (`D-265`) and the developer's views keep theirs. Step 8c of the game's roadmap built the parts and Step 8d drew them, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
 
 The owner accepted the look on 2026-12-23, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/`: the HUD, the body and the notebook on its third round, the title, the settings and the key bindings on its fourth, and with the fourth the rule that everything on the screen is in the look. `round5/index.html` holds all of it to click through; `round3/parts.png` and `round5/parts.png` show the parts in their states. They saw it in a 1280 × 720 window at a UI scale of 100 %, which the game opens at. The fifth round drew the rest by that rule: pause, game over, the saves, a question, a notice, a tooltip and the pointer. The game has them so, and the owner sees them there with Step 8d's art. What is still to come is [the last section](#not-seen-yet), each with a default.
 
@@ -164,7 +164,32 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 
 ### The signs
 
-One thing has one sign everywhere, cut in relief: three tones of its colour, lit from the top left. A sign is 42 px in a skill, 38 px for a page, 28 px on a mark, on the rail and over a person. The screens need one for each skill, each page and each mark: the eye, sought, bleeding, each of his six parts, supply, heat, food, rest, spirit, corruption. The mockup gives corruption the wrack's sign; in the game each has its own.
+One thing has one sign everywhere, cut in relief: three tones of its colour, lit from the top left, in a rim one pixel wide. A sign is 42 px in a skill and for a page, 28 px on a mark, on the rail and over a person, and is drawn anew at each size. Its colour says how things stand, so each is told from every other by its shape alone. Where the game has the thing itself, his face, his hands, his arms and his boots, the sign is that thing, built on his own model.
+
+| For | Its sign |
+| --- | --- |
+| **Saw** | His iron fist, as he strikes |
+| **Gun** | A stubby handgun, side on |
+| **Litany** | Two hands joined, the left one iron |
+| **Wrack** | A round maw ringed with teeth, on the folds of its neck |
+| **Body** | A heart with two cut pipes, as high as the span his health lights, y 2 to 40 |
+| **Skills** | His iron hand open, its palm out |
+| **Notebook** | An open book, a strap with its buckle across one leaf |
+| **Map** | A sheet in three folds, a road across it to a place |
+| **Law** | A pair of scales, one pan low |
+| **The eye**, for whoever sees him | An eye under a heavy lid |
+| **Sought** | A hand bell, swung |
+| **Bleeding** | Three drops, one large |
+| **Head** | His face, the plate over half of it |
+| **Torso** | His trunk, and the arm on his back over it |
+| **Arms** | The iron one bent, its fist up; the sleeved one bent the other way, its hand open |
+| **Legs** | His boots, each with its toe to its own side |
+| **Supply** | A squat can with a screw cap, a drop on it |
+| **Heat** | Three waves over a riveted plate |
+| **Food** | A bowl heaped, a spoon in it |
+| **Rest** | A cot, side on |
+| **Spirit** | A lit candle in its dish |
+| **Corruption** | One coil winding into a hole |
 
 ## Faces and sizes
 
@@ -183,7 +208,7 @@ One thing has one sign everywhere, cut in relief: three tones of its colour, lit
 
 ## Colours
 
-From the direction's ramps the screens take brass, amber's fourth step and bone's sixth. The glass's green, the paper and the black iron are their own, and none of them is a colour of the world.
+The art is drawn in thirteen ramps of its own, the [direction's](direction.md) under "The screens' palette", and in brass. Nothing in the world is drawn in one of the thirteen. What the theme writes and draws itself takes amber's fourth step and bone's sixth too.
 
 Words:
 
@@ -214,48 +239,26 @@ Grounds and lines:
 | Where the keys stand | under a deed, a cause and the other account, `#1d3b29` |
 | The tracery | a line of light `#5f9a67`, 3.4 px, with a glint of `#b9e0b0`, on an edge of `#030503`; to a cause he only heard `#35573f`, 2.2 px; its joints and its sill brass |
 | A band, a gauge | `#14271b` between two lines of `#22382a`; `#050805` in `#386043`, its ticks `#639b69`, failing `#ffb84a` in `#6e4210` |
-| A skill | its hairline and its notches `#9ccb95`; its frame `#3c5a44`, brass under the pointer, `#e0623c` refused; its tab `#070c08` |
+| A skill | its hairline and its notches `#9ccb95`; its frame `#386648`, brass under the pointer, `#d8522c` refused; its tab `#070c08` in `#3c5a44` |
 | His heart | `#dcf2d2` as far as he is whole, `#ff8a66` near death, over `#2a4634` |
 | A foe's bar | `#9ccb95`, lost `#16241a` |
 | A cord | `#5d4f39`, hurt or failing `#7a2c1c`, chosen `#d9c070`, on an edge of `#040404` |
-| A sign | its own colour, its lit edge a little over half way to `#fbfff4`, its shaded edge as far to `#04100a`, with a rim of `#050705` in the world; on the rail's paper `#1f160b`, `#5b4c33` and `#0a0603` |
+| A sign | a shaded edge, a face and a lit edge of the direction's Relief, by how things stand, in a rim of `#050705`; on the rail's paper in the ink's own, in a rim of `#0a0603` |
 
-The four grades of a mark, whose words' ground lets a twentieth of the world through. The hour's tile is the first:
+The four grades of a mark, whose words' ground lets a twentieth of the world through. The hour's tile is the first, a step down and without its dark rows:
 
 | Grade | Its tile | Its frame, its corners | Its sign | Its words, on, in |
 | --- | --- | --- | --- | --- |
-| Noted | `#070b08` `#0a120d` `#0f1b14` `#14261b` | `#2c4a36`, `#5c9463` | `#639b69` | `#dcf2d2` on `#080d09` in `#386043` |
-| Mind it | `#0a130d` `#102018` `#183024` `#214231` | `#4a7556`, `#cdeebf` | `#dcf2d2` | the same |
-| Failing | `#180d04` `#2a1606` `#42230a` `#5e3210` | `#a8641a`, `#ffd27a` | `#ffb84a` | `#ffb84a` on `#140b04` in `#6e4210` |
-| At once | `#1c0808` `#330e0c` `#501712` `#6c2218` | `#b0452a`, `#ffc9b0` | `#ffd0bc` | `#ffd0bc` on `#2a0c0a` in `#8a3420` |
-
-The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it keeps to the direction and to `house.py`, and may join two whose steps lie close:
-
-| Ramp | Steps |
-| --- | --- |
-| Black iron | `#050607` `#07090a` `#0a0c0e` `#0d1012` `#12161a` `#191e23` `#232a31` |
-| The same by tallow | `#070504` `#0c0805` `#130d07` `#1e1409` `#2e1e0d` `#432b12` `#5c3a16` |
-| The same by the glass | `#050705` `#070b08` `#0a110c` `#0e1811` `#142219` `#1d3123` `#28432f` |
-| The glass | `#060a07` `#080e0a` `#0b130d` `#0e1912` `#122118` `#182c1f` `#213b29`; the menus' etched rose `#16271c` |
-| The recess behind him | `#040604` `#060906` `#08100b` `#0b1610` `#101f16` `#172c1f` `#203c2a` `#2c5139` |
-| Its rose window | `#0a130d` `#0e1a12` `#12231a` `#182e21` `#203d2c` `#2b5039` `#386648` |
-| Paper | `#3c3324` `#574c38` `#6b5f48` `#7a6d54` `#887a5f` `#94866a` `#a09275` |
-| Dark paper | `#090704` `#130f0a` `#1a150e` `#211b12` `#282117` `#30281c` `#393023` |
-| Paper turned to glass | `#0c1710` `#12241a` `#193324` `#21442f` `#2b573c` `#376c4a` `#4a8560`, its edge `#5c9463`, its corners `#dcf6cf` |
-| A print | `#0a110b` `#122015` `#1b2f20` `#2a4a34` `#3f6e4a` `#5c9463` `#86bb82` `#b4dda6` `#dcf6cf` |
-| A print's worn place | `#1a0d04` `#2c1505` `#4a2208` `#7a3a0a` `#a8560e` `#d07a16` `#f0a030` `#ffc460` `#ffe2a0` |
-| A skill's window | `#070c08` `#0a120c` `#0e1a12` `#13241a` `#1a3022` |
-| A fuel's light | `#173022` `#1f4230` `#2a563c` `#38704c` `#4c8a5e` |
-| Corruption's light | `#5c9463` `#7db47a` `#a4d49a` `#cdeebf` |
-| A bead; near death | `#2b573c` `#6fae6c` `#d4f2c6`; `#6b1c10` `#d8522c` `#ffc4a4` |
-| Tallow | `#1a130c` `#2f2518` `#4d3f2b` `#77664a` `#a8946e` `#d3c094` `#f0e2bd` |
-| Its flame | `#7a2f08` `#b85a10` `#ee9222` `#ffc458` `#fff0c0`, and `#c86a1c` in the air round it |
+| Noted | `#070b08` `#0a110c` `#0e1811` | `#2a4a34`, `#5c9463` | `#639b69` | `#dcf2d2` on `#080d09` in `#386043` |
+| Mind it | `#0c1710` `#12241a` `#193324` | `#4a8560`, `#dcf6cf` | `#dcf2d2` | the same |
+| Failing | `#1a0d04` `#2c1505` `#4a2208` | `#a8560e`, `#ffc460` | `#ffb84a` | `#ffb84a` on `#140b04` in `#6e4210` |
+| At once | `#1c0808` `#330e0c` `#501712` | `#b0452a`, `#ffc9b0` | `#ffd0bc` | `#ffd0bc` on `#2a0c0a` in `#8a3420` |
 
 ## Spacing
 
 - **The world.** Everything stands 12 px off the window's edges. The signs are 7 px apart. The marks start 10 px under the hour, 7 px apart. The skills stand 8 px apart in the middle of the foot, 30 px off the edge with their keys under them, and the beads 5 px over them.
 - **A page.** The rail is 20 px from the top, in the middle, and the hour on its line 18 px from the right. The foot's line is 34 px high.
-- **The body's page.** The first slip at (18, 82) and each 99 px under the last; the recess he stands in from 392 to 762, his frame at (459, 134), the caption's lines centred at 577; the glass at (792, 86).
+- **The body's page.** The first slip at (18, 82) and each 99 px under the last; the recess he stands in from 392 to 762, his frame at (459, 134), the caption's lines centred at 577; the glass at (792, 86). Six candles stand in its art, as x, foot and height: (404, 681, 40), (425, 676, 96), (448, 680, 60), (710, 681, 42), (731, 676, 74) and (752, 680, 108). As on every page, a flame goes at (x − 9, foot − height − 34) and its light at (x − 75, foot − height − 89).
 - **The notebook's page.** The groups' line at (22, 72), 36 px high; the list at (10, 110), 586 × 572 px, its entries 8 px apart and 10 px down from its top; the track at 601; the glass at (640, 86).
 - **The glass.** 20 px at each side, 26 px over what the body's holds and 34 px over the notebook's; the deeds 18 px off its foot and 7 px apart; a title that stands under its causes 16 px off it.
 - **A card's rows** share one grid, so names, bars and numbers line up down the glass: 45u for the name, 84 px for the bar, what is left for why, 41u for the number, 8 px between them. A row is 16u high, a band 14.5u, a deed 20u.
@@ -331,8 +334,6 @@ What the mockup did not show, each with the default its step starts from. A step
 | What | Default | Step |
 | --- | --- | --- |
 | The keys that turn a page and sort it | On no list a player can change until Step 10 settles the fight's, since Q and E mean two things today; the key that opens the notebook is on the list | 10 |
-| The signs. Most of the mockup's are stand-ins by Lorc and Delapouite from game-icons.net, under CC BY 3.0, and none ships | The game's own, traced from its own models where it has one, as the mockup's fist and shin are | 8d |
-| The eyelet of a slip or an entry whose words are over 100 %, which stretches with the paper's middle today | A picture of its own over the paper, so it stays round | 8d |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |
 | A skill's slot that is empty, cooling or locked | Empty: a dark window with no sign. Cooling: its sign dim, lit again from the foot up. Locked: its frame amber, and a mark says which part and why | 10 |
 | The numbers over whoever is struck, which the settings can switch and the game does not draw | The number alone, outlined as every word in the world is: Grenze 600 at 15u, bright over a foe and red over him; it rises 10 px as it fades | 10 |
