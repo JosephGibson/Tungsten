@@ -8,9 +8,9 @@ russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. The
-`ui` family is the screens' parts: papers, glasses, pages, signs, lights and
-the pointer, each flat in a step of its ramp in `tools/ui.md`, in the size
-and under the name its art will have. They are not art: no direction holds
+`ui` family is the screens' parts that are not drawn yet: papers, glasses,
+signs, lights, him and the pointer, each flat in a step of its ramp in
+`tools/ui.md`, in the size and under the name its art will have. They are not art: no direction holds
 them and an art step replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
@@ -198,10 +198,9 @@ def remains():
 
 
 class Flat:
-    """A picture filled by rectangles and by shapes inside a box: a page of
-    1280 x 720 px in moments, where `render` tries every layer at every
-    pixel. A colour's fourth number is its alpha, which replaces what lay
-    there."""
+    """A picture filled by rectangles and by shapes inside a box, so a wide
+    one is drawn in moments, where `render` tries every layer at every pixel.
+    A colour's fourth number is its alpha, which replaces what lay there."""
 
     def __init__(self, width, height, fill=(0, 0, 0, 0)):
         self.width, self.height = width, height
@@ -244,7 +243,7 @@ class Flat:
 
 # The steps of the ramps in `tools/ui.md` the parts stand in: each part's
 # middle one, but for paper, whose fifth is the first its words read on.
-IRON, IRON_LINE, IRON_LOW = rgb('#0d1012'), rgb('#232a31'), rgb('#07090a')
+IRON, IRON_LINE = rgb('#0d1012'), rgb('#232a31')
 GLASS, GLASS_LINE = rgb('#0e1912'), rgb('#386043')
 BRASS, BRASS_LIT, BRASS_LOW = rgb('#b89848'), rgb('#e6cf86'), rgb('#665021')
 PAPER, PAPER_LIT, PAPER_LOW = rgb('#887a5f'), rgb('#a09275'), rgb('#7a6d54')
@@ -252,10 +251,9 @@ PAPER_LINE, PAPER_EDGE = rgb('#574c38'), rgb('#3c3324')
 DARK, DARK_LIT, DARK_LINE = rgb('#211b12'), rgb('#393023'), rgb('#393023')
 PICKED, PICKED_LINE, PICKED_LIT = rgb('#21442f'), rgb('#5c9463'), rgb('#dcf6cf')
 EDGE = rgb('#050705')
-TALLOW_LOW, TALLOW, TALLOW_LIT = rgb('#77664a'), rgb('#a8946e'), rgb('#d3c094')
 
 
-def arches(sheet, x0, x1, y, wide=36, high=13, line=IRON_LINE):
+def arches(sheet, x0, x1, y, wide, high, line):
     """A fringe of small arches along row `y`, each tipped in brass."""
     for x in range(x0, x1, wide):
         for at in range(wide):
@@ -264,13 +262,6 @@ def arches(sheet, x0, x1, y, wide=36, high=13, line=IRON_LINE):
             if at < x1 - x:
                 sheet.put(x + at, y + drop, line)
         sheet.rect(max(x - 1, x0), y + high - 2, x + 1, y + high + 1, BRASS)
-
-
-def shaft(sheet, x, y0, y1):
-    """An iron shaft 12 px wide, banded in brass at its ends and middle."""
-    sheet.rect(x, y0, x + 12, y1, IRON_LOW).frame(x, y0, x + 12, y1, IRON_LINE)
-    for at in (y0, (y0 + y1) // 2 - 4, y1 - 8):
-        sheet.rect(x - 2, at, x + 14, at + 8, BRASS_LOW).frame(x - 2, at, x + 14, at + 8, BRASS)
 
 
 def pane(sheet, x, y, width, height):
@@ -283,68 +274,6 @@ def pane(sheet, x, y, width, height):
         for corner_y in (y - 8, y + height + 3):
             sheet.rect(corner_x, corner_y, corner_x + 5, corner_y + 5, BRASS)
     return sheet
-
-
-# The candles, by page: where each stands and how high. The screens' files
-# put a halo and a flame at each.
-CANDLES = {
-    'title': ((772, 676, 96), (796, 680, 58), (750, 681, 40), (722, 677, 134), (697, 681, 62),
-              (1088, 676, 78), (1064, 681, 42), (1112, 680, 112), (1138, 677, 58), (1163, 681, 92)),
-    'menus': ((66, 677, 118), (90, 681, 70), (43, 681, 48), (116, 680, 40),
-              (1214, 677, 104), (1190, 681, 60), (1237, 681, 74), (1164, 680, 38)),
-    'column': ((196, 679, 24), (221, 681, 13), (243, 677, 33), (268, 681, 18), (292, 679, 10)),
-}
-
-
-def candles(sheet, place):
-    """A page's candles without their light: a stick of tallow on its dish."""
-    for x, foot, height in sorted(CANDLES[place], key=lambda candle: candle[1]):
-        sheet.rect(x - 8, foot - height, x + 9, foot, TALLOW_LOW).rect(x - 7, foot - height, x + 5, foot, TALLOW)
-        sheet.rect(x - 7, foot - height, x + 8, foot - height + 3, TALLOW_LIT).rect(x - 12, foot, x + 13, foot + 3, BRASS_LOW)
-    return sheet
-
-
-def page(layout):
-    """A page's 1280 x 720 px of black iron: the fringe, and by its layout
-    its shafts, its glass, its arches and its candles."""
-    def draw():
-        sheet = Flat(1280, 720, IRON)
-        arches(sheet, 0, 1280, 0)
-        if layout == 'menus':
-            for x in (230, 1038):
-                shaft(sheet, x, 69, 678)
-            for x in (30, 1070):
-                lancet = polygon((x, 684), (x, 190), (x + 28, 120), (x + 80, 72),
-                                 (x + 132, 120), (x + 160, 190), (x + 160, 684))
-                sheet.outline(lancet, IRON_LINE, (x, 70, x + 161, 684))
-            pane(sheet, 260, 86, 760, 578)
-        elif layout == 'notebook':
-            shaft(sheet, 612, 69, 678)
-            pane(sheet, 640, 86, 612, 578)
-        else:
-            for x in (610, 1238):
-                shaft(sheet, x, 22, 678)
-            rose = circle(930, 330, 236)
-            sheet.shape(rose, GLASS, (690, 90, 1170, 570)).outline(rose, BRASS_LOW, (690, 90, 1170, 570))
-            for turn in range(8):
-                angle = turn * math.pi / 4 + math.pi / 8
-                petal = circle(930 + 150 * math.cos(angle), 330 + 150 * math.sin(angle), 62)
-                sheet.outline(petal, GLASS_LINE, (690, 90, 1170, 570))
-            sheet.rect(800, 570, 1060, 598, IRON_LOW).frame(800, 570, 1060, 598, IRON_LINE)
-            sheet.rect(824, 598, 1036, 684, IRON_LOW).frame(824, 598, 1036, 684, IRON_LINE)
-        return candles(sheet, layout) if layout in CANDLES else sheet
-    return draw
-
-
-def column():
-    """The iron beside the world, its shaft down its right edge, and the dark
-    it throws on the world, in three steps."""
-    sheet = Flat(526, 720).rect(0, 0, 504, 720, IRON)
-    arches(sheet, 0, 504, 0)
-    for x, alpha in ((504, 150), (512, 90), (520, 36)):
-        sheet.rect(x, 0, x + 8, 720, (*EDGE[:3], alpha))
-    shaft(sheet, 489, 22, 678)
-    return candles(sheet, 'column')
 
 
 def slip(width, height, fill, line, eyelet, bold=None):
@@ -550,35 +479,6 @@ def him(frame):
     return draw
 
 
-def flame(frame):
-    """A candle's flame, leaning one way and the other through its frames."""
-    def draw():
-        lean, tall = (0, 1, 2, 1, 0, -1)[frame], (0, 2, 1, 3, 1, 2)[frame]
-
-        def drop(wide, foot, head):
-            def inside(x, y):
-                if not head <= y <= foot:
-                    return False
-                up = (foot - y) / (foot - head)
-                half = wide * math.sin(math.pi * min(1.0, 0.18 + up * 0.82))
-                return abs(x - 9 - lean * up) <= half
-            return inside
-        sheet, whole = Flat(18, 34), (0, 0, 18, 34)
-        for shape, colour in ((drop(6.4, 32, 2 + tall), '#b85a10'), (drop(4.4, 31, 9 + tall), '#ee9222'),
-                              (drop(2.6, 30, 16 + tall), '#fff0c0')):
-            sheet.shape(shape, rgb(colour), whole)
-        return sheet
-    return draw
-
-
-def halo():
-    """The light a candle throws: rings of amber, fainter outward."""
-    sheet, whole = Flat(150, 150), (0, 0, 150, 150)
-    for reach, alpha in ((74, 14), (58, 26), (42, 42), (26, 62)):
-        sheet.shape(circle(75, 75, reach), rgb('#c86a1c')[:3] + (alpha,), whole)
-    return sheet
-
-
 def fixture_print():
     """A print between its four corners, over a scale: a jointed hand."""
     sheet = Flat(420, 160, rgb('#0a110b'))
@@ -631,8 +531,7 @@ GRADES = {
 def ui():
     """The screens' parts, by name: `tools/ui.md` says what each is."""
     paper_sign = {'rim': '#0a0603', 'lit': '#5b4c33', 'shade': '#0a0603'}
-    drawn = {f'ui_page_{layout}': page(layout) for layout in ('title', 'menus', 'notebook')}
-    drawn |= {'ui_column': column, 'ui_tabs': tabs, 'ui_tab_on': tile(PICKED, PICKED_LINE, PICKED_LINE, 46, 32)}
+    drawn = {'ui_tabs': tabs, 'ui_tab_on': tile(PICKED, PICKED_LINE, PICKED_LINE, 46, 32)}
     drawn |= papers('ui_menu', 424, 60) | papers('ui_entry', 572, 58, 'dark_lit') | papers('ui_slip', 346, 74)
     drawn |= {
         'ui_focus': corners,
@@ -641,7 +540,7 @@ def ui():
         'ui_skill': window('#3c5a44'), 'ui_skill_lit': window('#b89848'), 'ui_skill_no': window('#e0623c'),
         'ui_light_fuel': light('#2a563c', '#38704c'), 'ui_light_corruption': light('#7db47a', '#a4d49a'),
         'ui_bead': bead('#6fae6c'), 'ui_bead_low': bead('#d8522c'), 'ui_bead_off': bead(None),
-        'ui_halo': halo, 'ui_print': fixture_print,
+        'ui_print': fixture_print,
         'ui_diamond': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6),
         'ui_diamond_red': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6, rgb('#d9603c')),
         'ui_chevron': mark(lambda x, y: 3 <= y - abs(x - 6.5) <= 7),
@@ -666,12 +565,12 @@ def ui():
     for grade, (fill, line, corner, tone) in GRADES.items():
         drawn[f'ui_mark_{grade}'] = tile(rgb(fill), rgb(line), rgb(corner))
         drawn |= {f'ui_sign_{need}_{grade}': sign(need, tone, 28) for need in NEEDS}
-    drawn |= {f'ui_him_{n}': him(n) for n in range(4)} | {f'ui_flame_{n}': flame(n) for n in range(6)}
+    drawn |= {f'ui_him_{n}': him(n) for n in range(4)}
     return {name: (draw, False) for name, draw in drawn.items()}
 
 
-# The parts that are light or stand back, whose pixels are part clear.
-TRANSLUCENT = ('ui_column', 'ui_halo', '_rest', '_shut')
+# The signs that stand back, whose pixels are part clear.
+TRANSLUCENT = ('_rest', '_shut')
 
 # Each family's sprites: its name, its drawing and whether it stands on its
 # lowest row.

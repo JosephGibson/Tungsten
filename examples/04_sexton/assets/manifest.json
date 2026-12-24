@@ -271,16 +271,6 @@
       "filter": "nearest",
       "path": "sprites/ui_chevron.png"
     },
-    "ui_column": {
-      "expect": {
-        "size": [
-          526,
-          720
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_column.png"
-    },
     "ui_diamond": {
       "expect": {
         "size": [
@@ -387,66 +377,6 @@
       ],
       "path": "sprites/ui_entry_on.png"
     },
-    "ui_flame_0": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_0.png"
-    },
-    "ui_flame_1": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_1.png"
-    },
-    "ui_flame_2": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_2.png"
-    },
-    "ui_flame_3": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_3.png"
-    },
-    "ui_flame_4": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_4.png"
-    },
-    "ui_flame_5": {
-      "expect": {
-        "size": [
-          18,
-          34
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_flame_5.png"
-    },
     "ui_focus": {
       "expect": {
         "size": [
@@ -462,16 +392,6 @@
         16
       ],
       "path": "sprites/ui_focus.png"
-    },
-    "ui_halo": {
-      "expect": {
-        "size": [
-          150,
-          150
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_halo.png"
     },
     "ui_him_0": {
       "expect": {
@@ -686,36 +606,6 @@
         14
       ],
       "path": "sprites/ui_menu_on.png"
-    },
-    "ui_page_menus": {
-      "expect": {
-        "size": [
-          1280,
-          720
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_page_menus.png"
-    },
-    "ui_page_notebook": {
-      "expect": {
-        "size": [
-          1280,
-          720
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_page_notebook.png"
-    },
-    "ui_page_title": {
-      "expect": {
-        "size": [
-          1280,
-          720
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_page_title.png"
     },
     "ui_pane": {
       "expect": {
@@ -1454,6 +1344,126 @@
       },
       "filter": "nearest",
       "path": "sprites/ui_chevron_right.png"
+    },
+    "ui_column": {
+      "expect": {
+        "size": [
+          526,
+          720
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_column.png"
+    },
+    "ui_flame_0": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_0.png"
+    },
+    "ui_flame_1": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_1.png"
+    },
+    "ui_flame_2": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_2.png"
+    },
+    "ui_flame_3": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_3.png"
+    },
+    "ui_flame_4": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_4.png"
+    },
+    "ui_flame_5": {
+      "expect": {
+        "size": [
+          18,
+          34
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_flame_5.png"
+    },
+    "ui_halo": {
+      "expect": {
+        "size": [
+          150,
+          150
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_halo.png"
+    },
+    "ui_page_body": {
+      "expect": {
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_page_body.png"
+    },
+    "ui_page_menus": {
+      "expect": {
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_page_menus.png"
+    },
+    "ui_page_notebook": {
+      "expect": {
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_page_notebook.png"
+    },
+    "ui_page_title": {
+      "expect": {
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_page_title.png"
     }
   },
   "fonts": {

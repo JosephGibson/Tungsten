@@ -14,8 +14,9 @@ texel when at least half of its 4 x 4 samples fall inside (`cover`).
   `candlelit` by tallow, `glasslit` by the glass. A light picks a ramp and a
   step and never multiplies a colour.
 - Shapes, each a list of pieces that add up with `+`: `disc`, `ellipse`,
-  `polygon`, `stroke`, a line of a width, and `arch`, the line of a pointed
-  arch down its jambs. `pointed` is such an arch's height.
+  `ring`, an ellipse's line, `polygon`, `stroke`, a line of a width, and
+  `arch`, the line of a pointed arch down its jambs. `pointed` is such an
+  arch's height.
 - Fields over a picture's texels (`texels`): `noise` and `grain`, value noise
   and a number a texel, from the toolkit's integer hash; `glow`, light from
   points; `fall`, a falloff; `dimples`, a hammered plate's; `slope`, how far a
@@ -195,6 +196,13 @@ def ellipse(x, y, rx, ry):
 def disc(x, y, r):
     """A disc about (x, y)."""
     return ellipse(x, y, r, r)
+
+
+def ring(x, y, rx, ry, width):
+    """The line of an ellipse about (x, y), `width` texels wide inside it."""
+    (box, whole), = ellipse(x, y, rx, ry)
+    (_, hole), = ellipse(x, y, rx - width, ry - width)
+    return [(box, lambda u, v: whole(u, v) & ~hole(u, v))]
 
 
 def polygon(*points):
