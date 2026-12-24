@@ -7,13 +7,15 @@ texels a side, so a page's is drawn anew for the rail.
   toward the top left and its shaded edge away from it (`tones`), chosen by
   6 x 6 samples a texel, and a rim a texel wide all round it (`coloured`).
 - Most are flat shapes laid one over another (`relief`): each has a bevel and
-  a dark line round it where it covers another, or is cut out of the rest.
+  a dark line round it where it covers another, or is cut out of the rest, to
+  what lies behind the sign or, `DEEP`, to its rim's dark.
 - What he has himself is his own (`Limbs`, `traced`): his face and his boots
   are the `sexton` family's model, and his hands and arms are built on its
   bones at sizes a sign can hold, each seen from a side of its own, with a
   dark line round each piece that stands before another.
 - A sign's colour is a tone of the direction's Relief by its state (`TONES`).
-  At rest and shut a page's is its bright one, part clear.
+  At rest and shut a page's is its bright one, part clear. In ink the lines
+  inside it are clear, so the rail's paper draws them.
 
 Each run checks, beyond what `screens.save` holds of every picture, that a
 sign leaves its outer texels to its rim, that the heart fills the rows his
@@ -51,6 +53,7 @@ FAINT = {'rest': 148, 'shut': 66}  # a page's alpha at rest and shut
 LIT, THIN, ALIKE = (2, 40), 8, 60
 LINE = 1.1  # texels, the dark line round a shape that covers another
 BOLT = -5  # the piece of a model that is cut out as a bolt's hole
+DEEP = -2  # a texel's tone in a hole that no light comes through
 
 
 # ---- distances ----
@@ -170,17 +173,23 @@ def turned(degrees, cx, cy, shape):
 # ---- relief ----
 
 
-def tones(held, lean, lit, shaded):
-    """Each texel's tone, 0 shaded, 1 its face, 2 lit or `CLEAR`, from its
-    samples: those the sign holds and how far each faces the light."""
-    count = np.zeros([n // SAMPLES for n in held.shape], np.int64)
-    light = np.zeros(count.shape)
+def summed(field):
+    """Each texel's samples of a field, added up."""
+    total = np.zeros([n // SAMPLES for n in field.shape])
     for j in range(SAMPLES):
         for i in range(SAMPLES):
-            count += held[j::SAMPLES, i::SAMPLES]
-            light = light + np.where(held, lean, 0.0)[j::SAMPLES, i::SAMPLES]
-    light = light / np.maximum(count, 1)
-    return np.where(count * 2 >= SAMPLES * SAMPLES, 1 + (light > lit).astype(np.int64) - (light < shaded), CLEAR)
+            total = total + field[j::SAMPLES, i::SAMPLES]
+    return total
+
+
+def tones(held, lean, lit, shaded, deep=None):
+    """Each texel's tone, 0 shaded, 1 its face, 2 lit, `DEEP` or `CLEAR`, from
+    its samples: those the sign holds, how far each faces the light, and those
+    in a deep hole."""
+    count = summed(held)
+    light = summed(np.where(held, lean, 0.0)) / np.maximum(count, 1.0)
+    empty = CLEAR if deep is None else np.where(summed(deep) * 2.0 >= SAMPLES * SAMPLES, DEEP, CLEAR)
+    return np.where(count * 2.0 >= SAMPLES * SAMPLES, 1 + (light > lit).astype(np.int64) - (light < shaded), empty)
 
 
 def laid(*shapes, line=LINE, cut=None, lean=0.0):
@@ -190,9 +199,9 @@ def laid(*shapes, line=LINE, cut=None, lean=0.0):
     return [(shape, line, cut, lean) for shape in shapes]
 
 
-def gone(*shapes):
-    """Shapes for `relief` cut out of what is before them."""
-    return [(shape, None, None, 0.0) for shape in shapes]
+def gone(*shapes, deep=False):
+    """Shapes for `relief` cut out of what is before them, `deep` or through."""
+    return [(shape, None, deep, 0.0) for shape in shapes]
 
 
 def relief(size, *pieces):
@@ -200,17 +209,17 @@ def relief(size, *pieces):
     another."""
     y, x = np.mgrid[0:size * SAMPLES, 0:size * SAMPLES]
     x, y = (x + 0.5) / SAMPLES, (y + 0.5) / SAMPLES
-    height, held, turn = np.zeros(x.shape), np.zeros(x.shape, bool), np.zeros(x.shape)
+    height, held, turn, hole = np.zeros(x.shape), np.zeros(x.shape, bool), np.zeros(x.shape), np.zeros(x.shape, bool)
     for shape, line, cut, lean in pieces:
         far = shape(x, y)
-        if line is None:
-            held, height = held & (far >= 0.0), np.where(far < 0.0, 0.0, height)
+        if line is None:  # a hole, `cut` whether it is a deep one
+            held, height, hole = held & (far >= 0.0), np.where(far < 0.0, 0.0, height), hole | ((far < 0.0) & cut)
             continue
         cut = cut or (2.2 if size == LARGE else 1.7)
         height = np.where(far < 0.0, np.minimum(-far, cut), np.where(far < line, 0.0, height))
         turn = np.where(far < 0.0, lean, turn)
         held = (far < 0.0) | (held & (far >= line))
-    return middled(tones(held, slope(height) * (SAMPLES / 2.0) + turn, 0.34, -0.34), size)
+    return middled(tones(held, slope(height) * (SAMPLES / 2.0) + turn, 0.34, -0.34, hole), size)
 
 
 def middled(tone, n):
@@ -272,7 +281,7 @@ def wrack(n):
         reach = (tall + 1.2) / math.sqrt(px * px + py * py)
         teeth.append(poly((x + wide * dy, y - wide * dx), (x - wide * dy, y + wide * dx), (x + reach * px, y + reach * py), soft=0.1))
     return relief(n, *laid(oval(10.0, 32.4, 8.4, 7.4), oval(14.6, 26.8, 12.4, 11.4), whole, line=1.6), *laid(mouth, line=0.0, lean=-1.0),
-                  *gone(throat), *laid(*teeth, line=0.9, cut=1.7), *laid(less(whole, mouth), line=0.0))
+                  *gone(throat, deep=True), *laid(*teeth, line=0.9, cut=1.7), *laid(less(whole, mouth), line=0.0))
 
 
 # ---- his pages, but his hand ----
@@ -717,11 +726,14 @@ def near(held):
 
 def coloured(tone, name):
     """A sign's picture in the colour of one state, inside its rim: near
-    black in the glass's green, or the ink's own on the rail's paper."""
-    held, first = tone != CLEAR, TONES[name]
-    rim = near(held) & ~held
-    sheet = Sheet(tone.shape[1], tone.shape[0]).put(rim, *(('relief', first) if name == 'ink' else ('glasslit', 0)))
-    return sheet.put(held, 'relief', first + tone)
+    black in the glass's green, or the ink's own on the rail's paper, where
+    only the line round the whole sign is drawn."""
+    held, first = tone >= 0, TONES[name]
+    whole = near(held) | (tone == DEEP)
+    rim, ramp, step = whole & ~held, 'glasslit', 0
+    if name == 'ink':
+        rim, ramp, step = rim & near(np.pad(~whole, 1, constant_values=True))[1:-1, 1:-1], 'relief', first
+    return Sheet(tone.shape[1], tone.shape[0]).put(rim, ramp, step).put(held, 'relief', first + tone)
 
 
 def faults(signs):

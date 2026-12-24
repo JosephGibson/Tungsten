@@ -133,16 +133,20 @@ class Sheet:
         light, `warm`, is the stronger, `glasslit` where the glass's, `green`,
         is, and `cabinet` where neither reaches, their borders broken up by a
         noise three texels wide. Each keeps its step but the last of the
-        eight, a lit arris, which takes the last of either light's seven."""
+        eight, a lit arris, which takes the last of either light's seven.
+        Where the tallow is weak, under 0.26, an edge from the sixth step up
+        stays the day's, and one of the fifth stands a step lower, since
+        tallow's ramp is the brighter there."""
         x, y = texels(self.width, self.height)
         rough = 1.0 + (noise(x, y, 3.0, seed) - 0.5) * 0.3
-        amber = warm * rough > np.maximum(green, 0.055)
-        glass = ~amber & (green * rough > 0.055)
         iron = self.on(IRON)
         step = np.where(iron, self.tone - START[IRON], 0)
-        for ramp, mask in (('cabinet', iron & ~amber & ~glass), ('candlelit', iron & amber), ('glasslit', iron & glass)):
-            self.put(mask, ramp, step)
-        return self
+        amber, weak = warm * rough > np.maximum(green, 0.055), warm * rough < 0.26
+        glass = ~amber & (green * rough > 0.055)
+        amber = amber & ~(weak & (step > 4))
+        self.put(iron & ~amber & ~glass, 'cabinet', step)
+        self.put(iron & amber, 'candlelit', np.where(weak & (step == 4), 3, step))
+        return self.put(iron & glass, 'glasslit', step)
 
     def image(self):
         """The picture as RGBA levels, every clear texel zero."""

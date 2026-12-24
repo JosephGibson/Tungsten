@@ -5,13 +5,14 @@ and the light it throws on the air.
 
 Black iron shows only where a light meets it. A page's plate is a hammered
 field whose step is the light's strength there and whose ramp is the ramp of
-the stronger light, tallow's or the glass's (`Sheet.light`); its lips right
-behind a flame, brighter than tallow's ramp goes, take the flame's own. What
-is wrought on the plate, its shafts, seams, arches and bands, keeps its steps
-and takes the same ramp. Over its last 32 px at each side and at its foot all
-of the iron falls to cabinet's second step, broken by noise, which is the
-tone the window has past a page, so no edge shows where a larger window goes
-on.
+the stronger light, tallow's or the glass's (`Sheet.light`); on the column,
+whose candles are stubs right before it, it takes the flame's own, as a
+hearth's back does. What is wrought on the plate, its shafts, seams, arches
+and bands, keeps its steps and takes the same ramp, but its lit edges stay the
+day's until the tallow is strong. Over its last 32 px at each side and at its
+foot all of the iron falls to cabinet's second step, broken by noise, which is
+the tone the window has past a page, so no edge shows where a larger window
+goes on.
 
 The files that lay a page out draw over it, and it leaves them their places:
 the brass lines, at y 61 and 685, and the notebook's seam and lip, at y 107 to
@@ -69,11 +70,12 @@ class Page:
     """A page as it is drawn: its sheet, the lights on it and its rim. `warm`
     is the tallow's light at each texel, `green` the light of what glass it
     has, a plinth's, as `glow` takes one, or a pane's, and `held` how much of
-    itself the iron keeps: 1, but toward the edges it falls at. A lip over
-    `lip` in brightness takes the flame's ramp."""
+    itself the iron keeps: 1, but toward the edges it falls at. `hearth` is
+    the brightness over which its plate takes the flame's ramp, and that over
+    it which the first three steps of it span."""
 
-    def __init__(self, name, seed, plinth=(), pane=None, width=WIDTH, right=True, reach=74.0, strength=0.34, lip=1.20):
-        self.name, self.seed, self.width, self.right, self.lip = name, seed, width, right, lip
+    def __init__(self, name, seed, plinth=(), pane=None, width=WIDTH, right=True, reach=74.0, strength=0.34, hearth=None):
+        self.name, self.seed, self.width, self.right, self.hearth = name, seed, width, right, hearth
         self.sheet = Sheet(width, HEIGHT)
         self.x, self.y = x, y = texels(width, HEIGHT)
         far = np.minimum(x, HEIGHT - y)
@@ -101,8 +103,9 @@ class Page:
                  + screens.dimples(x, y, 17.0, seed) * (0.045 + 0.30 * light)
                  + fine * (0.05 + 0.16 * light) + (noise(x, y, 170.0, seed + 9, 2) - 0.5) * 0.10)
         self.sheet.put(np.ones(x.shape, bool), IRON, steps(value, 7), (x0, y0))
-        hot = value * self.held[part] - self.lip
-        self.sheet.put(hot > 0.0, 'flame', steps(hot / 0.30, 3), (x0, y0))
+        if self.hearth:
+            hot = value * self.held[part] - self.hearth[0]
+            self.sheet.put(hot > 0.0, 'flame', steps(hot / self.hearth[1], 3), (x0, y0))
         return self
 
     def finish(self):
@@ -289,7 +292,7 @@ def recess(page, at):
     joint = 0.10 * (((y - y0) % 21.0 < 1.0) | (jog < 1.0))
     stone = 0.10 + haze + (noise(x, y, 46.0, 3, 3) - 0.5) * 0.09 + rough * 0.05 - joint
     paint(True, 'glass', steps(np.where(y > stand + 10.0, 0.05, stone), 8))
-    paint(warm + fine * 0.10 > 0.26 + haze * 0.55, 'candlelit', steps(1.5 * warm / (1.0 + 0.8 * warm) + fine * 0.24 - joint, 7))
+    paint(warm + fine * 0.10 > 0.26 + haze * 0.55, 'candlelit', steps(1.8 * warm / (1.0 + 0.8 * warm) + fine * 0.24 - joint, 7))
     # The windows, by one light: what the night gives them and the plinth's.
     rx, ry, r, petals = at['rose']
     dx, dy = x - rx, y - ry
@@ -366,20 +369,37 @@ def plinth(sheet, x, y):
 
 def candles(page):
     """A page's candles without their light: the flames and the halos are
-    pictures of their own, which the files lay over them."""
-    group = sorted(CANDLES[page.name], key=lambda candle: candle[1])
-    for x, y, _, wide in group:
-        half = wide / 2.0
-        for step, low, out in ((2, 3, 6), (3, 1, 4)):
-            page.sheet.shape(polygon((x - half - out, y + low), (x - half - out + 4, y - 4), (x + half + out - 4, y - 4),
-                                     (x + half + out, y + low)), 'tallow', step)
-    for candle in group:
-        stick(page.sheet, *candle)
+    pictures of their own, which the files lay over them. Those that stand
+    together stand in one pool."""
+    standing = sorted(CANDLES[page.name])
+    while standing:
+        group = [standing.pop(0)]
+        while standing and standing[0][0] - group[-1][0] < 40:
+            group.append(standing.pop(0))
+        pool(page.sheet, group)
+        for candle in sorted(group, key=lambda candle: candle[1]):
+            stick(page.sheet, *candle)
+
+
+def pool(sheet, group):
+    """The tallow a group of candles has run down to: one low sheet of an
+    uneven depth, heaped round each foot, darker down its front."""
+    left, right, low = group[0][0] - 22, group[-1][0] + 22, 684
+    x, y = texels(right - left, 24, left, low - 24)
+    rough = noise(x, np.zeros(y.shape), 6.0, left + 22, 2)
+    deep = np.minimum(1.6 + 3.4 * rough, 0.5 * np.minimum(x - left, right - x) - 1.0)
+    for at, foot, _, wide in group:
+        past = np.maximum(np.abs(x - at) - wide / 2.0, 0.0)
+        deep = np.maximum(deep, (low - foot + 3.2) * fall(past / 3.4))
+    down, up = y - low + deep, low - y
+    step = np.where(up < 1.0, 1, np.where(up < 1.4 + 2.6 * rough, 2, np.where(down < 1.0, 4, 3)))
+    sheet.put(down > 0.0, 'tallow', step, (left, low - 24))
 
 
 def stick(sheet, x, y, tall, wide):
     """One candle: lit through at its head, darker down its side as the light
-    sinks in the wax, run with drips that end in beads."""
+    sinks in the wax, run with drips that end in beads, its foot sunk in the
+    pool."""
     half, top = wide / 2.0, y - tall
     left = int(x - half)
     u, v = texels(int(x + half) - left, tall)
@@ -398,6 +418,9 @@ def stick(sheet, x, y, tall, wide):
     sheet.shape(polygon((x - half - 1, top + 2), (x - half + 1, top - 2), (x - 1, top + 2), (x + half - 2, top - 1),
                         (x + half + 1, top + 3)), 'tallow', 6)
     sheet.rect(x - 1, top - 5, x + 1, top + 2, 'candlelit', 1)
+    across = (u + left - x) / half
+    under = v - tall + 0.5 + 3.0 * across * across
+    sheet.put(under > 0.0, 'tallow', np.where(under < 1.0, 2, 3), (left, top))
 
 
 def flame(frame):
@@ -506,9 +529,9 @@ def body():
 
 def column():
     """The iron beside the world: a plate, and a shaft down its right edge."""
-    page = Page('column', 21, width=COLUMN, right=False, reach=96.0, strength=0.30, lip=1.0)
+    page = Page('column', 21, width=COLUMN, right=False, reach=86.0, strength=0.38, hearth=(0.84, 0.60))
     page.plate(0, 0, COLUMN, HEIGHT, 0.17, 21)
-    cresting(page, 11, 14, 35)
+    cresting(page, 10, 14, 35)
     seams(page, 0, COLUMN - 18, (176, 612))
     foot(page)
     shaft(page, COLUMN - 10, 20)

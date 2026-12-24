@@ -243,7 +243,7 @@ Grounds and lines:
 | His heart | `#dcf2d2` as far as he is whole, `#ff8a66` near death, over `#2a4634` |
 | A foe's bar | `#9ccb95`, lost `#16241a` |
 | A cord | `#5d4f39`, hurt or failing `#7a2c1c`, chosen `#d9c070`, on an edge of `#040404` |
-| A sign | a shaded edge, a face and a lit edge of the direction's Relief, by how things stand, in a rim of `#050705`; on the rail's paper in the ink's own, in a rim of `#0a0603` |
+| A sign | a shaded edge, a face and a lit edge of the direction's Relief, by how things stand, in a rim of `#050705`; on the rail's paper in the ink's own, in a rim of `#0a0603`, the lines inside it the paper's |
 
 The four grades of a mark, whose words' ground lets a twentieth of the world through. The hour's tile is the first, a step down and without its dark rows:
 
@@ -321,7 +321,7 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 9. It never cuts a word or lays one over another: a list scrolls, a title takes a second line.
 10. It never sets a second ink on paper but its red, and never its lightest face, Grenze 400, under 14u.
 11. It never uses cyan or the lamps' blue, which are his lenses' and the prayer-lamps', nor violet, magenta or saturated teal, which are discord's; nor oxblood or gunmetal, but on him.
-12. It never rounds a corner, blurs what is behind it or casts a soft shadow.
+12. It never rounds a corner, blurs what is behind it or casts a soft shadow, but for the column, whose shadow lies on the stopped world beside it and thins to nothing.
 13. Nothing on it moves without a cause but him and the flames.
 14. It never needs the mouse for what the pad cannot do, or the pad for what the keys cannot.
 15. The direction's own "Never" line holds here as it does in the world, its list of marks with it.
