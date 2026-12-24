@@ -9,6 +9,7 @@ pub mod foes;
 pub mod harm;
 pub mod hud;
 pub mod law;
+pub mod look;
 pub mod notebook;
 pub mod parish;
 pub mod people;

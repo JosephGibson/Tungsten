@@ -103,6 +103,7 @@
       "ui_halo": { "path": "sprites/ui_halo.png", "filter": "nearest", "expect": { "size": [150, 150] } },
       "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "expect": { "size": [420, 160] } },
       "ui_diamond": { "path": "sprites/ui_diamond.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_diamond_red": { "path": "sprites/ui_diamond_red.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_chevron": { "path": "sprites/ui_chevron.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_joint": { "path": "sprites/ui_joint.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_pointer": { "path": "sprites/ui_pointer.png", "filter": "nearest", "expect": { "size": [30, 36] } },

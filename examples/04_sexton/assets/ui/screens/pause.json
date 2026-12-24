@@ -2,56 +2,588 @@
   "root": {
     "children": [
       {
-        "centred": true,
-        "kind": "heading",
-        "text": "Paused"
-      },
-      {
-        "bind": {
-          "visible": "saving_off"
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
         },
-        "kind": "note",
-        "text": "Saving is off"
+        "look": "dim"
       },
       {
-        "key": "resume",
-        "kind": "button",
-        "text": "Resume"
-      },
-      {
-        "bind": {
-          "enabled": "saving_on"
-        },
-        "key": "save",
-        "kind": "button",
-        "text": "Save"
-      },
-      {
-        "bind": {
-          "enabled": "saving_on"
-        },
-        "key": "load",
-        "kind": "button",
-        "text": "Load"
-      },
-      {
-        "key": "settings",
-        "kind": "button",
-        "text": "Settings"
-      },
-      {
-        "key": "quit_title",
-        "kind": "button",
-        "text": "Quit to Title"
-      },
-      {
-        "key": "quit_game",
-        "kind": "button",
-        "text": "Quit Game"
+        "children": [
+          {
+            "children": [
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "center",
+                    "offset": [
+                      0,
+                      325.5
+                    ]
+                  },
+                  "height": 1,
+                  "width": "100%"
+                },
+                "look": "brass"
+              }
+            ],
+            "kind": "panel",
+            "layout": {
+              "height": "100%",
+              "width": "fill"
+            },
+            "look": "iron"
+          },
+          {
+            "children": [
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "top_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": "100%",
+                  "width": 504
+                },
+                "look": "iron"
+              },
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "center_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": 720,
+                  "width": 526
+                },
+                "look": "column"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "panel",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          0,
+                          685
+                        ]
+                      },
+                      "height": 1,
+                      "width": 504
+                    },
+                    "look": "brass"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          35,
+                          47
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#040403"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          34,
+                          45
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#3d3116"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          33,
+                          44
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#665021"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          32,
+                          43
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#8f7230"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          30,
+                          41
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#e6cf86"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "key": "name",
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          31,
+                          42
+                        ]
+                      },
+                      "height": 105,
+                      "width": 424
+                    },
+                    "overrides": {
+                      "text": {
+                        "color": "#b89848"
+                      }
+                    },
+                    "style": "menu_name",
+                    "text": "Paused"
+                  },
+                  {
+                    "kind": "panel",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          15,
+                          156
+                        ]
+                      },
+                      "height": 1,
+                      "width": 456
+                    },
+                    "look": "brass"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          237,
+                          150
+                        ]
+                      }
+                    },
+                    "sprite": "ui_diamond"
+                  },
+                  {
+                    "children": [
+                      {
+                        "enter": {
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "resume",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Resume"
+                      },
+                      {
+                        "bind": {
+                          "enabled": "saving_on"
+                        },
+                        "children": [
+                          {
+                            "bind": {
+                              "visible": "saving_off"
+                            },
+                            "kind": "label",
+                            "overrides": {
+                              "text": {
+                                "align": "end"
+                              }
+                            },
+                            "style": "how",
+                            "text": "saving is off"
+                          }
+                        ],
+                        "enter": {
+                          "delay": 0.022,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "save",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "auto",
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Save",
+                        "tooltip": "Ten slots of your own, beside the three the game keeps."
+                      },
+                      {
+                        "bind": {
+                          "enabled": "saving_on"
+                        },
+                        "children": [
+                          {
+                            "bind": {
+                              "visible": "saving_off"
+                            },
+                            "kind": "label",
+                            "overrides": {
+                              "text": {
+                                "align": "end"
+                              }
+                            },
+                            "style": "how",
+                            "text": "saving is off"
+                          }
+                        ],
+                        "enter": {
+                          "delay": 0.044,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "load",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "auto",
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Load"
+                      },
+                      {
+                        "enter": {
+                          "delay": 0.066,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "settings",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Settings"
+                      },
+                      {
+                        "enter": {
+                          "delay": 0.088,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "quit_title",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Quit to Title"
+                      },
+                      {
+                        "enter": {
+                          "delay": 0.11,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "quit_game",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Quit Game"
+                      }
+                    ],
+                    "kind": "scroll",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          17,
+                          180
+                        ]
+                      },
+                      "gap": 14,
+                      "height": 446,
+                      "padding": {
+                        "bottom": 8,
+                        "left": 14,
+                        "right": 26,
+                        "top": 8
+                      },
+                      "width": 464
+                    },
+                    "look": "list_iron"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "prompt",
+                        "style": "foot_key",
+                        "template": "{action:ui_accept}"
+                      },
+                      {
+                        "kind": "label",
+                        "style": "foot",
+                        "text": "choose"
+                      },
+                      {
+                        "kind": "prompt",
+                        "layout": {
+                          "margin": {
+                            "left": 20
+                          }
+                        },
+                        "style": "foot_key",
+                        "template": "{action:ui_cancel}"
+                      },
+                      {
+                        "kind": "label",
+                        "style": "foot",
+                        "text": "resume"
+                      }
+                    ],
+                    "kind": "row",
+                    "layout": {
+                      "align_items": "center",
+                      "anchor": {
+                        "corner": "bottom_end",
+                        "offset": [
+                          49,
+                          0
+                        ]
+                      },
+                      "gap": 9,
+                      "height": 34
+                    }
+                  }
+                ],
+                "kind": "group",
+                "layout": {
+                  "anchor": {
+                    "corner": "center_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": 720,
+                  "width": 504
+                }
+              }
+            ],
+            "kind": "group",
+            "layout": {
+              "height": "100%",
+              "width": 1280
+            }
+          },
+          {
+            "kind": "group",
+            "layout": {
+              "height": "100%",
+              "width": "fill"
+            }
+          }
+        ],
+        "kind": "row",
+        "layout": {
+          "align_items": "stretch",
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "gap": 0,
+          "height": "100%",
+          "width": "100%"
+        }
       }
     ],
-    "kind": "screen",
-    "width": "menu_width"
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
   },
   "version": 1
 }

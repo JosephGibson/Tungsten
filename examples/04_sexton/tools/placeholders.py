@@ -623,6 +623,7 @@ def ui():
         'ui_bead': bead('#6fae6c'), 'ui_bead_low': bead('#d8522c'), 'ui_bead_off': bead(None),
         'ui_halo': halo, 'ui_print': fixture_print,
         'ui_diamond': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6),
+        'ui_diamond_red': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6, rgb('#d9603c')),
         'ui_chevron': mark(lambda x, y: 3 <= y - abs(x - 6.5) <= 7),
         'ui_joint': mark(circle(6.5, 6.5, 4.6)),
         'ui_pointer': pointer, 'ui_pointer_none': nothing,

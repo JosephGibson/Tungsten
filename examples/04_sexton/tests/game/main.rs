@@ -40,6 +40,7 @@ mod fuels;
 mod harm;
 mod hud;
 mod law;
+mod menus;
 mod night;
 mod notebook;
 mod parts;
@@ -163,18 +164,39 @@ pub fn controls(harness: &UiHarness) -> Vec<WidgetId> {
     found
 }
 
-/// Presses the pad's four ways from the focused control, then from each
-/// control they reach, and fails on one of [`controls`] none of them does.
-/// The keys' bindings are taken off meanwhile, so the D-pad alone steers.
-pub fn reached_by_the_pad(harness: &mut UiHarness, what: &str) {
-    const WAYS: [&str; 4] = ["ui_up", "ui_down", "ui_left", "ui_right"];
+/// Runs `act` with the keys' bindings taken off what moves the focus,
+/// accepts and goes back, so an action tapped meanwhile is the pad's.
+pub fn by_pad(harness: &mut UiHarness, act: impl FnOnce(&mut UiHarness)) {
+    const PRESSES: [&str; 6] = [
+        "ui_up",
+        "ui_down",
+        "ui_left",
+        "ui_right",
+        "ui_accept",
+        "ui_cancel",
+    ];
     let map = harness.world_mut().resource_mut::<ActionMap>();
-    let kept = WAYS.map(|way| map.bindings(way).to_vec());
-    for (way, bindings) in WAYS.into_iter().zip(&kept) {
+    let kept = PRESSES.map(|press| map.bindings(press).to_vec());
+    for (press, bindings) in PRESSES.into_iter().zip(&kept) {
         let pad = |binding: &&Binding| matches!(binding, Binding::GamepadButton { .. });
         let pad = bindings.iter().filter(pad).copied().collect();
-        map.replace_bindings(way, pad);
+        map.replace_bindings(press, pad);
     }
+    act(harness);
+    let map = harness.world_mut().resource_mut::<ActionMap>();
+    for (press, bindings) in PRESSES.into_iter().zip(kept) {
+        map.replace_bindings(press, bindings);
+    }
+}
+
+/// Presses the D-pad's four ways from the focused control, then from each
+/// control they reach, and fails on one of [`controls`] none of them does.
+pub fn reached_by_the_pad(harness: &mut UiHarness, what: &str) {
+    by_pad(harness, |harness| reach_all(harness, what));
+}
+
+fn reach_all(harness: &mut UiHarness, what: &str) {
+    const WAYS: [&str; 4] = ["ui_up", "ui_down", "ui_left", "ui_right"];
     let opened = harness
         .tree()
         .focused()
@@ -203,10 +225,6 @@ pub fn reached_by_the_pad(harness: &mut UiHarness, what: &str) {
         .collect();
     assert!(missed.is_empty(), "{what}: the D-pad misses {missed:?}");
     assert!(harness.focus(opened));
-    let map = harness.world_mut().resource_mut::<ActionMap>();
-    for (way, bindings) in WAYS.into_iter().zip(kept) {
-        map.replace_bindings(way, bindings);
-    }
 }
 
 /// Whether `id`'s box, moved as the scroll panels above it are scrolled,

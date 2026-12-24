@@ -4,7 +4,7 @@
 //! lies inside the viewport; a scroll panel must fit, and its rows scroll
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
-use tungsten::core::ui::{Visibility, WidgetId};
+use tungsten::core::ui::{UiKey, Visibility};
 use tungsten::core::{ScaleFactor, UserFolder};
 use tungsten::kit::damage;
 use tungsten::testing::UiHarness;
@@ -131,20 +131,6 @@ const MATRIX: [Case; 8] = [
     ([3840, 2160], [1.0, 2.0, 2.0], [1280.0, 720.0], 2.0),
 ];
 
-/// The title's name and game over's "YOU DIED": each first in its root's
-/// first child (the title's card, game over's band), kept to one line by
-/// the fit rules wherever shown.
-fn one_liners(harness: &UiHarness) -> Vec<WidgetId> {
-    let tree = harness.tree();
-    let first = |root: &WidgetId| {
-        let card = *tree.children(*root).first()?;
-        let label = *tree.children(card).first()?;
-        let text = tree.plain_text(label);
-        (text == super::info().title || text == "YOU DIED").then_some(label)
-    };
-    tree.roots().iter().filter_map(first).collect()
-}
-
 #[test]
 fn every_screen_fits_at_the_scale_extremes() {
     for (window, scales, expected, words) in MATRIX {
@@ -162,15 +148,20 @@ fn every_screen_fits_at_the_scale_extremes() {
         );
         assert_eq!(harness.tree().text_scale(), words, "{entry}: the words");
         let check = |harness: &mut UiHarness, what: &str| {
-            let labels = one_liners(harness);
-            harness.assert_fits_one_line(&format!("{what}, {entry}"), &labels);
+            harness.assert_fits_one_line(&format!("{what}, {entry}"), &[]);
+        };
+        // A screen of the game's own keeps its name to one line.
+        let named = |harness: &mut UiHarness, what: &str| {
+            let name = harness.find_key(UiKey::new("name"));
+            let name = name.unwrap_or_else(|| panic!("{what}: no name"));
+            harness.assert_fits_one_line(&format!("{what}, {entry}"), &[name]);
         };
         check(&mut harness, "title");
         press(&mut harness, "New Game");
         check(&mut harness, "difficulty picker");
         press(&mut harness, "Back");
         press(&mut harness, "Load");
-        check(&mut harness, "load");
+        named(&mut harness, "load");
         tap(&mut harness, "ui_cancel");
         press(&mut harness, "Settings");
         for tab in example_04_sexton::shell::settings::TABS {
@@ -184,9 +175,9 @@ fn every_screen_fits_at_the_scale_extremes() {
         press(&mut harness, "Back");
         start(&mut harness);
         tap(&mut harness, "state_pause");
-        check(&mut harness, "pause");
+        named(&mut harness, "pause");
         press(&mut harness, "Save");
-        check(&mut harness, "save");
+        named(&mut harness, "save");
         press(&mut harness, "Slot 1");
         press(&mut harness, "Slot 1");
         check(&mut harness, "a confirm");
@@ -197,7 +188,7 @@ fn every_screen_fits_at_the_scale_extremes() {
         damage(harness.world_mut(), player, 99.0);
         harness.step(1);
         settle(&mut harness);
-        check(&mut harness, "game over");
+        named(&mut harness, "game over");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

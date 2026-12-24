@@ -4,5 +4,10 @@
   "render": { "clear_color": [0.0, 0.0, 0.0, 1.0], "pixel_snap": true },
   "audio": { "master_volume": 0.8, "bus_volumes": { "music": 0.8, "effects": 0.8 } },
   "assets": { "manifest": "assets/manifest.json" },
-  "ui": { "theme": "sexton", "page": [1280, 720], "hud_corner": "top_right" }
+  "ui": {
+    "theme": "sexton",
+    "page": [1280, 720],
+    "hud_corner": "top_right",
+    "cursor": { "sprite": "ui_pointer", "size": [30, 36], "hotspot": [2, 2] }
+  }
 }

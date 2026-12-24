@@ -1414,6 +1414,16 @@
         9
       ],
       "path": "sprites/ui_tile.png"
+    },
+    "ui_diamond_red": {
+      "expect": {
+        "size": [
+          13,
+          13
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_diamond_red.png"
     }
   },
   "fonts": {
@@ -1891,6 +1901,9 @@
     },
     "pause": {
       "path": "ui/screens/pause.json"
+    },
+    "question": {
+      "path": "ui/game/question.json"
     },
     "saves": {
       "path": "ui/screens/saves.json"

@@ -4,75 +4,464 @@
       {
         "children": [
           {
-            "kind": "display",
-            "overrides": {
-              "text": {
-                "color": "#be1420",
-                "letter_spacing": 0.2
+            "children": [
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "center",
+                    "offset": [
+                      0,
+                      325.5
+                    ]
+                  },
+                  "height": 1,
+                  "width": "100%"
+                },
+                "look": "brass"
               }
+            ],
+            "kind": "panel",
+            "layout": {
+              "height": "100%",
+              "width": "fill"
             },
-            "style": "died",
-            "text": "YOU DIED"
+            "look": "iron"
+          },
+          {
+            "children": [
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "top_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": "100%",
+                  "width": 504
+                },
+                "look": "iron"
+              },
+              {
+                "kind": "panel",
+                "layout": {
+                  "anchor": {
+                    "corner": "center_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": 720,
+                  "width": 526
+                },
+                "look": "column"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "panel",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          0,
+                          685
+                        ]
+                      },
+                      "height": 1,
+                      "width": 504
+                    },
+                    "look": "brass"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              35,
+                              47
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#040403"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              34,
+                              45
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#36110a"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              33,
+                              44
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#591b10"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              32,
+                              43
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#832b18"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              30,
+                              41
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#f29a72"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "key": "name",
+                        "kind": "label",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              31,
+                              42
+                            ]
+                          },
+                          "height": 105,
+                          "width": 424
+                        },
+                        "overrides": {
+                          "text": {
+                            "color": "#c44a30"
+                          }
+                        },
+                        "style": "menu_name",
+                        "text": "You died"
+                      },
+                      {
+                        "kind": "panel",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              15,
+                              156
+                            ]
+                          },
+                          "height": 1,
+                          "width": 456
+                        },
+                        "look": "blood"
+                      },
+                      {
+                        "kind": "image",
+                        "layout": {
+                          "anchor": {
+                            "corner": "top_start",
+                            "offset": [
+                              237,
+                              150
+                            ]
+                          }
+                        },
+                        "sprite": "ui_diamond_red"
+                      }
+                    ],
+                    "key": "band",
+                    "kind": "group",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          0,
+                          0
+                        ]
+                      },
+                      "height": 180,
+                      "width": 504
+                    }
+                  },
+                  {
+                    "children": [
+                      {
+                        "enter": {
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "retry",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Retry"
+                      },
+                      {
+                        "bind": {
+                          "enabled": "saving_on"
+                        },
+                        "children": [
+                          {
+                            "bind": {
+                              "visible": "saving_off"
+                            },
+                            "kind": "label",
+                            "overrides": {
+                              "text": {
+                                "align": "end"
+                              }
+                            },
+                            "style": "how",
+                            "text": "saving is off"
+                          }
+                        ],
+                        "enter": {
+                          "delay": 0.022,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "load",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "auto",
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Load"
+                      },
+                      {
+                        "enter": {
+                          "delay": 0.044,
+                          "fade": true,
+                          "from": [
+                            -14,
+                            0
+                          ],
+                          "secs": 0.2
+                        },
+                        "key": "quit_title",
+                        "kind": "button",
+                        "layout": {
+                          "align_items": "center",
+                          "columns": [
+                            "1fr"
+                          ],
+                          "gap": 12,
+                          "justify_content": "center",
+                          "min_height": 60,
+                          "padding": {
+                            "left": 34,
+                            "right": 26
+                          },
+                          "width": 424
+                        },
+                        "look": "menu",
+                        "style": "menu_slip",
+                        "text": "Quit to Title"
+                      }
+                    ],
+                    "key": "card",
+                    "kind": "scroll",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          17,
+                          180
+                        ]
+                      },
+                      "gap": 14,
+                      "height": 446,
+                      "padding": {
+                        "bottom": 8,
+                        "left": 14,
+                        "right": 26,
+                        "top": 8
+                      },
+                      "width": 464
+                    },
+                    "look": "list_iron"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "prompt",
+                        "style": "foot_key",
+                        "template": "{action:ui_accept}"
+                      },
+                      {
+                        "kind": "label",
+                        "style": "foot",
+                        "text": "choose"
+                      }
+                    ],
+                    "kind": "row",
+                    "layout": {
+                      "align_items": "center",
+                      "anchor": {
+                        "corner": "bottom_end",
+                        "offset": [
+                          49,
+                          0
+                        ]
+                      },
+                      "gap": 9,
+                      "height": 34
+                    }
+                  }
+                ],
+                "kind": "group",
+                "layout": {
+                  "anchor": {
+                    "corner": "center_start",
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  },
+                  "height": 720,
+                  "width": 504
+                }
+              }
+            ],
+            "kind": "group",
+            "layout": {
+              "height": "100%",
+              "width": 1280
+            }
+          },
+          {
+            "kind": "group",
+            "layout": {
+              "height": "100%",
+              "width": "fill"
+            }
           }
         ],
-        "key": "band",
-        "kind": "panel",
+        "kind": "row",
         "layout": {
-          "padding": "spacing.lg",
+          "align_items": "stretch",
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "gap": 0,
+          "height": "100%",
           "width": "100%"
-        },
-        "overrides": {
-          "background": "#000000c8",
-          "border_width": 0
-        }
-      },
-      {
-        "children": [
-          {
-            "key": "retry",
-            "kind": "button",
-            "text": "Retry"
-          },
-          {
-            "bind": {
-              "enabled": "saving_on"
-            },
-            "key": "load",
-            "kind": "button",
-            "text": "Load"
-          },
-          {
-            "key": "quit_title",
-            "kind": "button",
-            "text": "Quit to Title"
-          }
-        ],
-        "key": "card",
-        "kind": "panel",
-        "layout": {
-          "gap": "spacing.sm",
-          "width": "menu_width"
-        },
-        "overrides": {
-          "background": "#00000000",
-          "border_width": 0
         }
       }
     ],
     "kind": "root",
     "layer": "game_popup",
     "layout": {
-      "align_items": "center",
-      "gap": 32,
       "height": "100%",
-      "justify_content": "center",
       "width": "100%"
     },
-    "modal": true,
-    "overrides": {
-      "background": "#00000000",
-      "border_width": 0
-    }
+    "look": "clear",
+    "modal": true
   },
   "version": 1
 }

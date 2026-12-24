@@ -33,7 +33,10 @@ fn a_screen_made_of_the_parts_needs_no_rust() {
     world
         .resource_mut::<UiScreenRegistry>()
         .insert("parts", file);
+    // The pointer's picture, which no headless run registers, warns first.
+    harness.step(1);
     warnings::take();
+    let world = harness.world_mut();
     assert!(tungsten::screens::open(world, "parts"));
     settle(&mut harness);
     assert_eq!(warnings::take(), Vec::<String>::new());

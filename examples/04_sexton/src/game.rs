@@ -15,6 +15,7 @@ use crate::features::foes::FoesPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
 use crate::features::law::LawPlugin;
+use crate::features::look::LookPlugin;
 use crate::features::notebook::NotebookPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
@@ -80,5 +81,6 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(NotebookPlugin);
     app.add_plugin(SessionPlugin);
     app.add_plugin(HudPlugin);
+    app.add_plugin(LookPlugin);
     app.set_boot_view(boot::view);
 }

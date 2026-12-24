@@ -1,0 +1,124 @@
+{
+  "root": {
+    "children": [
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
+        },
+        "look": "scrim"
+      },
+      {
+        "children": [
+          {
+            "key": "question",
+            "kind": "label",
+            "layout": {
+              "margin": {
+                "bottom": 10
+              },
+              "width": "fill"
+            },
+            "style": "question",
+            "text": "Quit the game?"
+          },
+          {
+            "key": "count",
+            "kind": "label",
+            "layout": {
+              "margin": {
+                "bottom": 10,
+                "top": -5
+              },
+              "width": "fill"
+            },
+            "style": "count",
+            "text": "Stay in 10 s"
+          },
+          {
+            "key": "yes",
+            "kind": "button",
+            "layout": {
+              "justify_content": "center",
+              "min_height": 37,
+              "padding": {
+                "bottom": 0,
+                "left": 12,
+                "right": 12,
+                "top": 0
+              },
+              "width": "fill"
+            },
+            "look": "deed",
+            "overrides": {
+              "text": {
+                "align": "center"
+              }
+            },
+            "style": "deed",
+            "text": "Yes"
+          },
+          {
+            "key": "no",
+            "kind": "button",
+            "layout": {
+              "justify_content": "center",
+              "min_height": 37,
+              "padding": {
+                "bottom": 0,
+                "left": 12,
+                "right": 12,
+                "top": 0
+              },
+              "width": "fill"
+            },
+            "look": "deed",
+            "overrides": {
+              "text": {
+                "align": "center"
+              }
+            },
+            "style": "deed",
+            "text": "No"
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "gap": 5,
+          "padding": {
+            "bottom": 32,
+            "left": 34,
+            "right": 34,
+            "top": 46
+          },
+          "width": 455
+        },
+        "look": "pane"
+      }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
+  },
+  "version": 1
+}

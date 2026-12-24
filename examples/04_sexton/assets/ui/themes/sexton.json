@@ -74,12 +74,14 @@
     "day": { "family": "grenze", "weight": 500, "size": 23.625, "line_height": 27, "color": "#938769", "align": "start" },
     "question": { "family": "grenze", "weight": 500, "size": 28.875, "line_height": 32.375, "color": "text", "align": "center" },
     "count": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28, "color": "focus", "align": "center" },
-    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 28, "color": "text", "align": "start" },
+    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 22, "color": "text", "align": "start" },
     "tooltip": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28.875, "color": "text", "align": "start" },
 
     "said": { "family": "grenze", "weight": 600, "size": 28, "line_height": 31, "color": "#120c06", "align": "start" },
     "number": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "text", "align": "end", "shrink": 0.5 },
     "key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "focus", "align": "start" },
+    "foot": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 34, "color": "#a39782", "align": "start", "shrink": 0.5 },
+    "foot_key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 34, "color": "focus", "align": "start", "shrink": 0.5 },
     "bound": { "family": "grenze", "weight": 600, "size": 25.375, "line_height": 29, "color": "text", "align": "center", "shrink": 0.5 },
     "uses": { "family": "grenze", "weight": 600, "size": 23.625, "line_height": 20, "color": "text", "align": "center", "shrink": 0.5 },
     "skill_key": { "family": "grenze", "weight": 600, "size": 20.125, "line_height": 22, "color": "#d9c070", "align": "center", "shrink": 0.5, "outline": { "color": "#050705", "width": 1 } },
@@ -100,6 +102,7 @@
     "brass": { "background": "accent", "border_width": 0 },
     "blood": { "background": "#8a3420", "border_width": 0 },
     "dim": { "background": "#0405048c", "border_width": 0 },
+    "scrim": { "background": "scrim", "border_width": 0 },
     "page_title": { "picture": "ui_page_title" },
     "page_menus": { "picture": "ui_page_menus" },
     "page_notebook": { "picture": "ui_page_notebook" },
@@ -231,7 +234,7 @@
       "pressed": { "background": "#0a130d" }
     },
     "list_iron": { "background": "#00000000", "border_width": 0, "track": { "width": 3, "color": "#14181c", "thumb": "accent" } },
-    "list_glass": { "background": "#00000000", "border_width": 0, "track": { "width": 3, "color": "#1a2a20", "thumb": "accent" } },
+    "list_glass": { "background": "#00000000", "border": "#00000000", "border_width": 19, "track": { "width": 3, "color": "#1a2a20", "thumb": "accent" } },
 
     "save_ready": {
       "inks": { "slot": "#dcf2d2", "whose": "#9ccb95", "fine": "#9ccb95" },

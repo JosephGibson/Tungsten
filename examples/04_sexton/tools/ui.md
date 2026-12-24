@@ -150,7 +150,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **Question** | A pane of the glass 455 px wide with the frame and the fringe, in the middle of the screen, over a dark that hides most of it: the words, centred, and two deeds one under the other, the safe one last | **Asking:** the keys stand on the safe answer, and back gives it. **With a time to answer in:** a line in brass counts it down, and at its end the safe answer is given |
 | **Notice** | The hour's tile, 36 px high, in the middle of the foot's line: one line of words | **Shown**, for 2.5 seconds, a newer one under it. **Gone** |
 | **Tooltip** | The same tile beside the thing it explains, at most 320u wide | **Shown**, once the pointer or the keys have stood there for half a second. **Gone** |
-| **Pointer** | 30 × 36 px, the same over everything: a lancet's blade over a diamond, one leaf in bone and one in brass. The tip, at (2, 2), is the spot | **Shown** while the mouse drives. **Gone** while the keys or a pad do |
+| **Pointer** | 30 × 36 px, the same over everything: a lancet's blade over a diamond, one leaf in bone and one in brass. The tip, at (2, 2), is the spot | **Shown** while the mouse drives, and in the running world while the keys do, since the gun shoots at it. **Gone** while the keys drive a screen, and while a pad drives anything |
 
 ### Him
 
@@ -262,8 +262,8 @@ The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it kee
 - **Pause and game over.** The slips at 31, the first at 188 and each 74 px under the last; the name centred over them, its line at 156, from 15 to 471; the candles stand on the foot's line, whose words end at 455.
 - **The menus' page.** The glass at (260, 86), 28 px at each side and 32 px over what it holds. A setting's row is 20u high, 6 px over the next; the controls are centred on 771, the numbers end at 992. The deeds stand 18 px off the glass's foot, 7 px apart, centred on 771 too.
 - **The key bindings.** Rows of 18u, 9 px apart, in columns of 126, 132, 132, 182 and 74 px, 12 px apart, over 438 px of the glass. The heads stand over the list and the two deeds, side by side, under it, so both are always in reach.
-- **The saves.** Rows as the key bindings': a save 590 px wide, 12 px, and its Delete 84 px; in it 65u for the slot and 73u for how long he had played. The list takes 475 px of the glass, its bands scroll with it, and the deed under it is centred on 640, so that up from it is the last save.
-- **A question.** 34 px at each side, 46 px over its words, 32 px under its deeds, which are 7 px apart.
+- **The saves.** Rows as the key bindings': a save 590 px wide, 12 px, and its Delete 84 px; in it 65u for the slot and 73u for how long he had played. The list takes 475 px of the glass, its bands scroll with it, and the deed under it is centred on 640, so that up from it is the last save in view.
+- **A question.** 34 px at each side, 46 px over its words, 32 px under its deeds, whose lines are 5 px apart.
 - **A notice.** Its foot 1 px off the window's, so it lies on the foot's line and over nothing that can be pressed.
 
 ## How it moves

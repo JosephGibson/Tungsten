@@ -2,153 +2,501 @@
   "root": {
     "children": [
       {
-        "bind": {
-          "text": "saves_title"
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
         },
-        "kind": "heading"
+        "look": "iron"
       },
       {
-        "kind": "small",
-        "text": "Autosaves"
-      },
-      {
-        "bind": {
-          "text": "autosave_note",
-          "visible": "saves_to_write"
-        },
-        "kind": "note"
-      },
-      {
-        "bind": {
-          "visible": "saves_to_load"
-        },
-        "key": "autosaves",
-        "kind": "repeat",
-        "row": {
-          "children": [
-            {
-              "children": [
-                {
-                  "field": "details",
-                  "kind": "small",
-                  "layout": {
-                    "width": "fill"
-                  },
-                  "mono": true,
-                  "overrides": {
-                    "text": {
-                      "align": "end",
-                      "wrap": "word"
-                    }
-                  }
-                }
-              ],
-              "enabled_field": "usable",
-              "field": "name",
-              "key": "use",
-              "kind": "button",
-              "layout": {
-                "align_items": "center",
-                "direction": "row",
-                "gap": "spacing.lg",
-                "width": "fill"
+        "children": [
+          {
+            "bind": {
+              "text": "saves_title"
+            },
+            "key": "name",
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  20,
+                  20
+                ]
               },
-              "look_field": "look",
-              "overrides": {
-                "text": {
-                  "wrap": "none"
-                }
+              "height": 38,
+              "width": 240
+            },
+            "style": "page"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "sprite": "ui_diamond"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "band",
+                    "text": "Autosaves"
+                  },
+                  {
+                    "kind": "image",
+                    "sprite": "ui_diamond"
+                  }
+                ],
+                "kind": "panel",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "gap": 14,
+                  "padding": {
+                    "bottom": 0,
+                    "left": 2,
+                    "right": 2,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "look": "band"
+              },
+              {
+                "bind": {
+                  "text": "autosave_note",
+                  "visible": "saves_to_write"
+                },
+                "kind": "label",
+                "layout": {
+                  "padding": {
+                    "left": 28,
+                    "right": 46
+                  },
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "center"
+                  }
+                },
+                "style": "words"
+              },
+              {
+                "bind": {
+                  "visible": "saves_to_load"
+                },
+                "key": "autosaves",
+                "kind": "repeat",
+                "layout": {
+                  "gap": 9,
+                  "padding": {
+                    "left": 28,
+                    "right": 46
+                  },
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "field": "place",
+                          "kind": "label",
+                          "style": "whose"
+                        },
+                        {
+                          "field": "age",
+                          "kind": "label",
+                          "layout": {
+                            "max_width": 104
+                          },
+                          "overrides": {
+                            "text": {
+                              "align": "end"
+                            }
+                          },
+                          "style": "fine"
+                        },
+                        {
+                          "field": "played",
+                          "kind": "label",
+                          "overrides": {
+                            "text": {
+                              "align": "end"
+                            }
+                          },
+                          "style": "fine"
+                        }
+                      ],
+                      "enabled_field": "usable",
+                      "field": "name",
+                      "key": "use",
+                      "kind": "button",
+                      "layout": {
+                        "align_items": "center",
+                        "columns": [
+                          114,
+                          "1fr",
+                          "auto",
+                          128
+                        ],
+                        "gap": 12,
+                        "justify_content": "center",
+                        "min_height": 32,
+                        "padding": {
+                          "bottom": 0,
+                          "left": 12,
+                          "right": 12,
+                          "top": 0
+                        },
+                        "width": "fill"
+                      },
+                      "look_field": "look",
+                      "style": "slot"
+                    },
+                    {
+                      "children": [
+                        {
+                          "key": "delete",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 32,
+                            "padding": 0,
+                            "width": "fill"
+                          },
+                          "look_field": "delete_look",
+                          "name_field": "delete_name",
+                          "style": "row_deed",
+                          "text": "Delete",
+                          "visible_field": "written"
+                        }
+                      ],
+                      "kind": "group",
+                      "layout": {
+                        "width": 84
+                      }
+                    }
+                  ],
+                  "kind": "row",
+                  "layout": {
+                    "align_items": "stretch",
+                    "gap": 12,
+                    "width": "fill"
+                  }
+                },
+                "rows": "autosave_rows"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "sprite": "ui_diamond"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "band",
+                    "text": "Slots"
+                  },
+                  {
+                    "kind": "image",
+                    "sprite": "ui_diamond"
+                  }
+                ],
+                "kind": "panel",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "gap": 14,
+                  "margin": {
+                    "top": 5
+                  },
+                  "padding": {
+                    "bottom": 0,
+                    "left": 2,
+                    "right": 2,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "look": "band"
+              },
+              {
+                "key": "slots",
+                "kind": "repeat",
+                "layout": {
+                  "gap": 9,
+                  "padding": {
+                    "left": 28,
+                    "right": 46
+                  },
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "field": "place",
+                          "kind": "label",
+                          "style": "whose"
+                        },
+                        {
+                          "field": "age",
+                          "kind": "label",
+                          "layout": {
+                            "max_width": 104
+                          },
+                          "overrides": {
+                            "text": {
+                              "align": "end"
+                            }
+                          },
+                          "style": "fine"
+                        },
+                        {
+                          "field": "played",
+                          "kind": "label",
+                          "overrides": {
+                            "text": {
+                              "align": "end"
+                            }
+                          },
+                          "style": "fine"
+                        }
+                      ],
+                      "enabled_field": "usable",
+                      "field": "name",
+                      "key": "use",
+                      "kind": "button",
+                      "layout": {
+                        "align_items": "center",
+                        "columns": [
+                          114,
+                          "1fr",
+                          "auto",
+                          128
+                        ],
+                        "gap": 12,
+                        "justify_content": "center",
+                        "min_height": 32,
+                        "padding": {
+                          "bottom": 0,
+                          "left": 12,
+                          "right": 12,
+                          "top": 0
+                        },
+                        "width": "fill"
+                      },
+                      "look_field": "look",
+                      "style": "slot"
+                    },
+                    {
+                      "children": [
+                        {
+                          "key": "delete",
+                          "kind": "button",
+                          "layout": {
+                            "justify_content": "center",
+                            "min_height": 32,
+                            "padding": 0,
+                            "width": "fill"
+                          },
+                          "look_field": "delete_look",
+                          "name_field": "delete_name",
+                          "style": "row_deed",
+                          "text": "Delete",
+                          "visible_field": "written"
+                        }
+                      ],
+                      "kind": "group",
+                      "layout": {
+                        "width": 84
+                      }
+                    }
+                  ],
+                  "kind": "row",
+                  "layout": {
+                    "align_items": "stretch",
+                    "gap": 12,
+                    "width": "fill"
+                  }
+                },
+                "rows": "slot_rows"
+              }
+            ],
+            "kind": "scroll",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  260,
+                  122
+                ]
+              },
+              "gap": 10,
+              "height": 474,
+              "padding": {
+                "bottom": 6,
+                "top": 3
+              },
+              "width": 760
+            },
+            "look": "list_glass"
+          },
+          {
+            "key": "back",
+            "kind": "button",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  517,
+                  610
+                ]
+              },
+              "height": 37,
+              "justify_content": "center",
+              "min_height": 37,
+              "padding": {
+                "bottom": 0,
+                "left": 12,
+                "right": 12,
+                "top": 0
+              },
+              "width": 246
+            },
+            "look": "deed",
+            "overrides": {
+              "text": {
+                "align": "center"
               }
             },
-            {
-              "key": "delete",
-              "kind": "button",
-              "layout": {
-                "justify_content": "center"
+            "style": "deed",
+            "text": "Back"
+          },
+          {
+            "children": [
+              {
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
               },
-              "look_field": "delete_look",
-              "name_field": "delete_name",
-              "text": "Delete",
-              "visible_field": "written"
-            }
-          ],
-          "kind": "row",
-          "layout": {
-            "align_items": "stretch"
-          }
-        },
-        "rows": "autosave_rows"
-      },
-      {
-        "kind": "small",
-        "text": "Slots"
-      },
-      {
-        "key": "slots",
-        "kind": "repeat",
-        "row": {
-          "children": [
-            {
-              "children": [
-                {
-                  "field": "details",
-                  "kind": "small",
-                  "layout": {
-                    "width": "fill"
-                  },
-                  "mono": true,
-                  "overrides": {
-                    "text": {
-                      "align": "end",
-                      "wrap": "word"
-                    }
+              {
+                "bind": {
+                  "visible": "saves_to_load"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "load"
+              },
+              {
+                "bind": {
+                  "visible": "saves_to_write"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "save"
+              },
+              {
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
                   }
-                }
-              ],
-              "enabled_field": "usable",
-              "field": "name",
-              "key": "use",
-              "kind": "button",
-              "layout": {
-                "align_items": "center",
-                "direction": "row",
-                "gap": "spacing.lg",
-                "width": "fill"
+                },
+                "style": "foot_key",
+                "template": "{action:ui_cancel}"
               },
-              "look_field": "look",
-              "overrides": {
-                "text": {
-                  "wrap": "none"
-                }
+              {
+                "kind": "label",
+                "style": "foot",
+                "text": "back"
               }
-            },
-            {
-              "key": "delete",
-              "kind": "button",
-              "layout": {
-                "justify_content": "center"
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
               },
-              "look_field": "delete_look",
-              "name_field": "delete_name",
-              "text": "Delete",
-              "visible_field": "written"
+              "gap": 9,
+              "height": 34
             }
-          ],
-          "kind": "row",
-          "layout": {
-            "align_items": "stretch"
           }
+        ],
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": 720,
+          "width": 1280
         },
-        "rows": "slot_rows"
+        "look": "page_menus"
       },
       {
-        "key": "back",
-        "kind": "button",
-        "text": "Back"
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              -298.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
       }
     ],
-    "kind": "screen",
-    "width": "wide_width"
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
   },
   "version": 1
 }
