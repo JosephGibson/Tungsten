@@ -1,8 +1,8 @@
 # Screens
 
-The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Everything on the screen is in this look, the template's menus, questions and notices as much as the game's own pages; only the engine's boot splash (`D-265`) and the developer's views keep theirs. Step 8c of the game's roadmap builds the parts, Step 8d draws their art, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
+The look of this game's screens, as `direction.md` is the look of its world: what each screen is for and what it is made of, how each part looks in each state, how it moves, and what a screen never does. Everything on the screen is in this look, the template's menus, questions and notices as much as the game's own pages; only the engine's boot splash (`D-265`) and the developer's views keep theirs. Step 8c of the game's roadmap built the parts on flat stand-ins, Step 8d draws their art, every later step builds its own screens from them, and Step 18 reviews each screen against this file. Change a line here only together with the screens that follow from it.
 
-The owner accepted the look on 2026-12-23, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/`: the HUD, the body and the notebook on its third round, the title, the settings and the key bindings on its fourth, and with the fourth the rule that everything on the screen is in the look. `round5/index.html` holds all of it to click through; `round3/parts.png` and `round5/parts.png` show the parts in their states. They saw it in a 1280 × 720 window at a UI scale of 100 %. What they have not seen is [the last section](#not-seen-yet), each with a default.
+The owner accepted the look on 2026-12-23, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/`: the HUD, the body and the notebook on its third round, the title, the settings and the key bindings on its fourth, and with the fourth the rule that everything on the screen is in the look. `round5/index.html` holds all of it to click through; `round3/parts.png` and `round5/parts.png` show the parts in their states. They saw it in a 1280 × 720 window at a UI scale of 100 %, which the game opens at. The fifth round drew the rest by that rule: pause, game over, the saves, a question, a notice, a tooltip and the pointer. The game has them so, and the owner sees them there with Step 8d's art. What is still to come is [the last section](#not-seen-yet), each with a default.
 
 Sizes in **px** are that window's pixels, where a texel of the art is a screen pixel; a screen file's numbers and the theme's are these, since `ui.page` lays every page out as 1280 × 720 units and gives a unit whole pixels in a larger window. Sizes in **u** are 1.75 px each, the unit the mockup was drawn in: 22u is written 38.5.
 
@@ -24,9 +24,10 @@ In the world, over the running game:
 
 | Step | Element | What it tells | What he does with it | Made of |
 | --- | --- | --- | --- | --- |
-| 8c | Health | how hurt he is | | **health**, and its heart among the **signs** |
-| 8c | The four fuels | by the skill each one feeds: how much is left, what the next use leaves, how many uses, why one was refused | presses its key | four **skills** |
+| 8c | Health | how hurt he is, and what harmed him last | | **health** under its **reason**, and its heart among the **signs** |
+| 8c | The four fuels | by the skill each one feeds: how much is left, what the next use leaves, how many uses, why one was refused | presses its key | four **skills**, and a **reason** |
 | 8c | Needs | food, rest or spirit, once it is low or about to turn, and when | | a **mark** each |
+| 8c | Corruption, which Step 9's page tells too | its stage, from the first on | | a **mark**, its words the stage's name |
 | 8c | The hour | the day, day or night, the time | | **the hour** |
 | 8c | What a thing offers | the key, the deed and its price, or why not | uses it | a **prompt** |
 | 8c | A new entry | what the notebook has just learned, and how | opens it there | **news** beside the notebook's **sign** |
@@ -93,6 +94,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | --- | --- | --- |
 | **Skill** | A pointed window, 62 × 74 px, with a sign in it and its key under it. The light in it stands as high as the fuel, a hairline shows where the next use leaves it, and a tab counts the uses left. Corruption's light is paler and rises instead of falling, with a notch for each stage and no count | **Ready:** the light and the count say how low. **Under the pointer:** its frame brass. **Used:** the brass frame flashes while the light falls. **Not enough:** its sign dim, its count red, no hairline. **Refused:** its frame red, and it shakes. For corruption, *clean*, *whispers*, *marks*, *turned* and *lost*: its light under the first notch, over the first, the second, the third, and at the top |
 | **Health** | A brass ring of 26 × 18 px for each point of health, five today, with a bead of light in it, in a row over the skills. The heart among the signs says it too, lit from below as far as he is whole | **Whole:** every bead green. **Hurt:** a ring stands empty for each point lost. **Near death**, at two or fewer: the beads left are red and blink, and the heart's light is red |
+| **Reason** | One outlined line over the beads | **Refused**, in red, for two seconds: why a skill was. **Harmed**, for four: by what, and by whom if he saw them. **Gone** |
 | **Foe's health** | A bar of 9 × 4 px for each point, over the foe he struck last | **Struck:** shown. **Hurt:** a bar goes dark for each point lost. **Dead**, or another struck: gone |
 | **Mark** | A tile of 46 × 46 px with one sign, for one thing to mind. They stand in a column: the law first, then his body, his needs, his corruption. A mark's words stand beside it when it comes or worsens, and under the pointer | **Noted**, dim green: he stands in the light. **Mind it**, bright green: someone sees him, a need or his supply runs low, *whispers*. **Failing**, amber: a part is worn out or too hot, *marks*. **At once**, red: he bleeds, an offence was seen, he is sought, *turned*. **None:** nothing is wrong |
 | **The hour** | A tile 42 px high at the top right: the day, "day" or "night", and the time | **Day** and **night**, by the word alone |
@@ -107,7 +109,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | Part | What it is | Its states |
 | --- | --- | --- |
 | **Page** | The whole window: black iron, a fringe of small arches tipped in brass along its top edge, the **rail** under it with the hour at its right, the **foot** along the bottom, a brass line under the one and over the other, and an iron shaft banded in brass between its columns. It has one of three layouts. **The body's** has six slips at the left, him on a plinth before a rose window in the middle, the glass at the right. **The notebook's** has groups over a list at the left, the parish's sign in the iron where the list ends, and a wider glass at the right. **The menus'** has one glass in the middle, wider still, and at each side a blind arch with the sign and four candles; its name stands at the rail's left, and there is no hour | **Opening:** its paper slides in and its glass lights. **Open.** It closes at once |
-| **Rail** | A strip of paper, 660 × 38 px, with each page's sign and name, and at its ends the keys that turn it. In the settings it holds their five tabs, each as wide as its name asks, without signs | A name **at rest**, in ink. **Under the pointer**, in red ink. **The page he is on**, glass. **Not yet his**, faded, and nothing opens. **Where the keys stand**, on a tab: a brass frame inside the strip, and no corners |
+| **Rail** | A strip of paper, 660 × 38 px, with each page's sign and name, and at its ends the keys that turn it, once there is another page to turn to. In the settings it holds their five tabs, each as wide as its name asks, without signs | A name **at rest**, in ink. **Under the pointer**, in red ink. **The page he is on**, glass. **Not yet his**, faded, and nothing opens. **Where the keys stand**, on a tab: a brass frame inside the strip, and no corners |
 | **Group** | A name on the iron over the list. At the line's right stands how the list is sorted, with the key that changes it | **At rest.** **Under the pointer:** bone. **Chosen**, and where the keys stand: brass, underlined, no corners. **More that way:** a brass chevron at that end of the line |
 | **Track** | A line 3 px wide beside a list, with a brass thumb | **Shown**, the thumb as long as the share of the list in view. **Gone**, when the list fits |
 | **Foot** | A line at the lower right: what accept, the second deed and back do here, each after its key. The title has its version at the left | **Keys** and **pad:** it names the keys of the device he used last |
@@ -265,6 +267,9 @@ The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it kee
 - **The saves.** Rows as the key bindings': a save 590 px wide, 12 px, and its Delete 84 px; in it 65u for the slot and 73u for how long he had played. The list takes 475 px of the glass, its bands scroll with it, and the deed under it is centred on 640, so that up from it is the last save in view.
 - **A question.** 34 px at each side, 46 px over its words, 32 px under its deeds, whose lines are 5 px apart.
 - **A notice.** Its foot 1 px off the window's, so it lies on the foot's line and over nothing that can be pressed.
+- **Another window.** A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, with its fringe of arches over it alone, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges.
+- **The player's scales.** The UI scale and the text scale, 50 to 200 % between them, move the words and leave the art. Under 100 % the words are smaller in the same frames. Over it a slip, an entry and a deed grow by their lines, a list and the menus' glass scroll, the causes take what their title leaves them, and a name in a gothic face shrinks to its line.
+- **Tails.** A line's box cuts what leaves it, so a line set lower than 1.1 times its size loses the tails of its letters: the parts that need it lower lay its box over the next.
 
 ## How it moves
 
@@ -282,7 +287,7 @@ The ramps the mockup's art is drawn in, darkest first. Step 8d adds those it kee
 | A mark comes or worsens | Its words slide 6 px out of it, stay, and go | 0.2 s; 3.6 s |
 | The notebook learns something | The news slides 8 px out of its sign, stays, and goes | 0.2 s; 5.2 s |
 | A foe is struck; it dies | Its health fades in; it fades out | 0.3 s; 0.4 s |
-| The skills' row comes or goes | It rises 10 px as it fades in, and sinks as it fades out | 0.25 s |
+| The skills' row comes, with a foe in his sight, a blow, a skill's key or the pointer over its place; it goes, four seconds after the last of them | It rises 10 px as it fades in, and sinks as it fades out | 0.25 s |
 | Always | He breathes in four frames; a flame burns in six; its light flickers between 70 and 100 % | 1.12 s; 0.78 s; 1.9 s |
 
 Each move repeats what a colour, a shape or a word already says, so a screen reads the same with every one of them off.
@@ -292,12 +297,13 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 - **A page opens** with the keys on what is chosen, not on the rail.
 - **A menu opens** with the keys on its first slip that can be pressed, New Game on Normal, the settings on the open tab, the key bindings and the saves on their first row. A question opens on the safe answer.
 - **The mouse:** a click picks, and the wheel or a drag of its thumb moves a list. The corners are never drawn while it drives.
+- **Over the HUD** only a page's sign takes a click. The marks and the skills answer the pointer and let its click through to the ground.
 - **The keys and the pad:** each press moves to what is nearest that way. To stand on a slip, an entry or a group is to pick it; a deed, a cause, the other account and everything in the menus wait for accept. Left and right move the slider they stand on.
 - **Into the glass and out:** right goes from the list to the glass, to its first deed or its nearest cause. Up and down then stay in the glass, and left comes back to what is chosen. Accept on what is already chosen goes into the glass too.
 - **Binding a key:** accept, then the key or the button within five seconds, whatever it is; back is taken like any other. One that another action has is swapped, after a question.
 - **Back** goes one step at a time: from a followed cause to the entry it was followed from, from the glass to the list, and then it closes the page. On a question it is the safe answer, on pause it goes on with the game, and on game over it does nothing.
 - **Every deed is in reach of both**, and each prompt names the key of the device he used last.
-- **The keys** are the mockup's until Step 8c settles the pages' and Step 10 the fight's: Enter and Esc, or A and B, accept and go back; Q and E, or LB and RB, turn the page; B or View opens Body, N or Y the notebook; T or Y sorts; X is the second deed; in a fight Q, the right button, R and F, or RB, RT, LB and LT.
+- **The keys** of the pages are these, and the fight's are the mockup's until Step 10 settles them: Enter and Esc, or A and B, accept and go back; Q and E, or LB and RB, turn the page; B or View opens Body, N or Y the notebook, and on the keyboard the same key closes it; T or Y sorts; X is the second deed; in a fight Q, the right button, R and F, or RB, RT, LB and LT.
 
 ## What a screen never does
 
@@ -324,20 +330,13 @@ What the mockup did not show, each with the default its step starts from. A step
 
 | What | Default | Step |
 | --- | --- | --- |
-| Pause, game over, the saves, a question, a notice, a tooltip and the pointer, drawn once the owner wanted everything in the look | As the mockup's fifth round has them | 8c |
-| The UI scale the game opens at, 75 % today | 100 %, as accepted | 8c |
-| Other windows | A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges | 8c |
-| The player's UI and text scales, which the game's tests hold at up to 200 % | They move the words and leave the art. Under 100 % the words are smaller in the same frames, as the mockup's UI 75 % shows; over it a slip, an entry and a deed grow by their lines, lists and the glass scroll, and a name in a gothic face shrinks to its line | 8c |
-| When the skills' row comes and goes | It comes with a foe in his sight, a blow, a skill's key or the pointer over its place, and goes four seconds after the last of them | 8c |
-| Why a skill was refused, and what harmed him last | One outlined line over the beads that says it, for as long as it matters | 8c |
-| His corruption, before Step 9 gives the body a page | A **mark** like a need's, from its first stage on, its words the stage's name | 8c |
-| The keys the pages turn, sort and open by | On no list a player can change until Step 10 settles the fight's, since Q and E mean two things today | 10 |
-| The pointer over the HUD, which today lets every click through to the ground | Only a page's sign takes a click. The marks and the skills answer the pointer and let the click through | 8c |
+| The keys that turn a page and sort it | On no list a player can change until Step 10 settles the fight's, since Q and E mean two things today; the key that opens the notebook is on the list | 10 |
 | The signs. Most of the mockup's are stand-ins by Lorc and Delapouite from game-icons.net, under CC BY 3.0, and none ships | The game's own, traced from its own models where it has one, as the mockup's fist and shin are | 8d |
+| The eyelet of a slip or an entry whose words are over 100 %, which stretches with the paper's middle today | A picture of its own over the paper, so it stays round | 8d |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |
 | A skill's slot that is empty, cooling or locked | Empty: a dark window with no sign. Cooling: its sign dim, lit again from the foot up. Locked: its frame amber, and a mark says which part and why | 10 |
 | The numbers over whoever is struck, which the settings can switch and the game does not draw | The number alone, outlined as every word in the world is: Grenze 600 at 15u, bright over a foe and red over him; it rises 10 px as it fades | 10 |
 | Talk, the map and a bark | As the list lays them out | 15, 17, 19 |
 | Every other page of the list, but for the body, the notebook and the menus | As the list lays them out, from these parts | its own |
 
-What a screen file cannot hold today, and Rust draws on the UI tree: a list that scrolls, until Step 8c gives a screen file its `scroll` node; a picture in place of a panel's fill, which a question, a notice and a tooltip need, until that step gives a theme one; the rows of the key bindings and of the saves, which the template builds; the tracery and the cords, which are meshes; a window's light, cut off at its fuel's height; the corners where the keys stand, and where a press goes next when it is not to the nearest; every move, while the template's own slide, which carries a menu's iron with it, has to go; and what hangs over a thing or a person in the world.
+What a screen file cannot hold, and Rust draws on the UI tree: the tracery, and Step 9's cords with it, which are meshes; a window's light, cut at its fuel's height; where a press goes next when it is not to the nearest; the moves that answer play, a shake, a flash, a slide of words; frames that turn by a clock; and what hangs over a thing or a person in the world. Lists, pictures, the menus' rows, the corners and the opening moves are the files' and the theme's.
