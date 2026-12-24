@@ -24,6 +24,8 @@ texel when at least half of its 4 x 4 samples fall inside (`cover`).
   steps and `rows` darkens every third row, as the glass's are.
 - `pane` is the glass every screen's words stand on, in its moulding and
   under its fringe; `glass`, `moulding` and `fringe` are its parts.
+- `contrast` is how an ink reads on a picture, at the worst place a word of it
+  can lie.
 - `View` turns a signed-distance model to any side for `sdf.trace`, which
   has the iso view alone; `axes` makes its three directions.
 - `save` holds a family's pictures to its file, by name, size, colour and
@@ -60,6 +62,7 @@ for _name in (IRON, *house.RAMPS):
     COUNT[_name] = len(_levels) - START[_name]
 LEVELS = np.array(_levels, np.uint8)
 CLEAR = -1
+WHITE = 1_000_000_000  # white's light, a whole number, so sums of lights are exact
 
 
 # ---- the picture ----
@@ -406,6 +409,26 @@ def pane(sheet, x0, y0, x1, y1, seed):
     fringe(sheet, x0, y0, x1)
     sheet.rect(x0 + 3, y1 - 4, x0 + 19, y1 - 3, 'print', 5).rect(x0 + 3, y1 - 19, x0 + 4, y1 - 3, 'print', 5)
     return sheet.rect(x1 - 19, y1 - 4, x1 - 3, y1 - 3, 'print', 5).rect(x1 - 4, y1 - 19, x1 - 3, y1 - 3, 'print', 5)
+
+
+# ---- what is read on it ----
+
+
+def light_of(level):
+    """The light of a colour, `(r, g, b)` levels, white's `WHITE`."""
+    linear = [v / 255.0 / 12.92 if v <= 10 else math.pow((v / 255.0 + 0.055) / 1.055, 2.4) for v in level]
+    return int(WHITE * (0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]) + 0.5)
+
+
+def contrast(sheet, ink, x0, y0, x1, y1, wide=40, high=20):
+    """The least contrast `ink`, `#rrggbb`, has with what lies under a word:
+    over the mean light of any `wide` x `high` texels of columns `x0` to `x1`
+    and rows `y0` to `y1`, as a ratio to one."""
+    light = np.array([light_of(level) for level in _levels], np.int64)[sheet.tone[y0:y1, x0:x1]]
+    total = np.pad(np.add.accumulate(np.add.accumulate(light, 0), 1), ((1, 0), (1, 0)))
+    held = total[high:, wide:] - total[:-high, wide:] - total[high:, :-wide] + total[:-high, :-wide]
+    under, own = held / (wide * high * WHITE), light_of(colour.rgba(ink)[:3]) / WHITE
+    return float(((np.maximum(under, own) + 0.05) / (np.minimum(under, own) + 0.05)).min())
 
 
 # ---- any side of a model ----

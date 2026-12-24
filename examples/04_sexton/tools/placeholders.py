@@ -8,10 +8,10 @@ russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. The
-`ui` family is the screens' parts that are not drawn yet: papers, glasses,
-signs, lights, him and the pointer, each flat in a step of its ramp in
-`tools/ui.md`, in the size and under the name its art will have. They are not art: no direction holds
-them and an art step replaces each one whole.
+`ui` family is the screens' parts that are not drawn yet: glasses, signs,
+lights, him and the pointer, each flat in a step of its ramp in
+`tools/ui.md`, in the size and under the name its art will have. They are not
+art: no direction holds them and an art step replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -241,15 +241,12 @@ class Flat:
         return self.shape(edge, colour, box)
 
 
-# The steps of the ramps in `tools/ui.md` the parts stand in: each part's
-# middle one, but for paper, whose fifth is the first its words read on.
+# The steps of the ramps in `tools/ui.md` the parts stand in, each part's
+# middle one.
 IRON, IRON_LINE = rgb('#0d1012'), rgb('#232a31')
 GLASS, GLASS_LINE = rgb('#0e1912'), rgb('#386043')
 BRASS, BRASS_LIT, BRASS_LOW = rgb('#b89848'), rgb('#e6cf86'), rgb('#665021')
-PAPER, PAPER_LIT, PAPER_LOW = rgb('#887a5f'), rgb('#a09275'), rgb('#7a6d54')
-PAPER_LINE, PAPER_EDGE = rgb('#574c38'), rgb('#3c3324')
-DARK, DARK_LIT, DARK_LINE = rgb('#211b12'), rgb('#393023'), rgb('#393023')
-PICKED, PICKED_LINE, PICKED_LIT = rgb('#21442f'), rgb('#5c9463'), rgb('#dcf6cf')
+PICKED_LINE = rgb('#5c9463')
 EDGE = rgb('#050705')
 
 
@@ -273,51 +270,6 @@ def pane(sheet, x, y, width, height):
     for corner_x in (x - 8, x + width + 3):
         for corner_y in (y - 8, y + height + 3):
             sheet.rect(corner_x, corner_y, corner_x + 5, corner_y + 5, BRASS)
-    return sheet
-
-
-def slip(width, height, fill, line, eyelet, bold=None):
-    """A slip of paper: its left corners clipped, an eyelet there, its right
-    edge torn. `bold` lights its corners, once it is glass."""
-    def draw():
-        torn = [0, 2, 1, 4, 2, 0, 3, 1, 5, 2, 1, 3]
-
-        def inside(x, y):
-            right = width - (torn[int(y / height * 24) % 12] if bold is None else 0)
-            return 0 <= y <= height and max(0, 9 - min(y, height - y)) <= x <= right
-        sheet = Flat(width, height)
-        whole = (0, 0, width, height)
-        sheet.shape(inside, fill, whole).outline(inside, line, whole)
-        if bold:
-            for x in (range(12, 26), range(width - 14, width)):
-                for at in x:
-                    sheet.put(at, 0, bold)
-                    sheet.put(at, height - 1, bold)
-        middle = height / 2
-        ring = (6, int(middle) - 6, 20, int(middle) + 7)
-        sheet.shape(circle(13, middle, 5.2), eyelet, ring).shape(circle(13, middle, 2.4), EDGE, ring)
-        return sheet
-    return draw
-
-
-def papers(name, width, height, *more):
-    """A paper's states: at rest, under the pointer, pressed, picked, dark."""
-    made = {
-        name: slip(width, height, PAPER, PAPER_LINE, BRASS),
-        f'{name}_lit': slip(width, height, PAPER_LIT, PAPER_LINE, BRASS),
-        f'{name}_low': slip(width, height, PAPER_LOW, PAPER_EDGE, BRASS_LOW),
-        f'{name}_on': slip(width, height, PICKED, PICKED_LINE, BRASS_LIT, PICKED_LIT),
-        f'{name}_dark': slip(width, height, DARK, DARK_LINE, BRASS_LOW),
-        f'{name}_dark_lit': slip(width, height, DARK_LIT, PAPER_LINE, BRASS_LOW),
-    }
-    return {key: draw for key, draw in made.items() if key != f'{name}_dark_lit' or more}
-
-
-def tabs():
-    """The rail's strip of paper, an eyelet at each end."""
-    sheet = Flat(660, 38, PAPER).frame(0, 0, 660, 38, PAPER_LINE)
-    for x in (14, 646):
-        sheet.shape(circle(x, 19, 4.5), BRASS, (x - 6, 12, x + 6, 26)).shape(circle(x, 19, 2), EDGE, (x - 6, 12, x + 6, 26))
     return sheet
 
 
@@ -531,9 +483,7 @@ GRADES = {
 def ui():
     """The screens' parts, by name: `tools/ui.md` says what each is."""
     paper_sign = {'rim': '#0a0603', 'lit': '#5b4c33', 'shade': '#0a0603'}
-    drawn = {'ui_tabs': tabs, 'ui_tab_on': tile(PICKED, PICKED_LINE, PICKED_LINE, 46, 32)}
-    drawn |= papers('ui_menu', 424, 60) | papers('ui_entry', 572, 58, 'dark_lit') | papers('ui_slip', 346, 74)
-    drawn |= {
+    drawn = {
         'ui_focus': corners,
         'ui_pane': lambda: pane(Flat(455, 132), 10, 10, 435, 112),
         'ui_tile': tile(GLASS, GLASS_LINE, PICKED_LINE),

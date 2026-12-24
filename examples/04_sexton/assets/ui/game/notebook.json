@@ -518,6 +518,21 @@
                         }
                       },
                       "style": "number"
+                    },
+                    {
+                      "kind": "image",
+                      "layout": {
+                        "anchor": {
+                          "corner": "center_start",
+                          "offset": [
+                            8,
+                            0
+                          ]
+                        },
+                        "height": 13,
+                        "width": 13
+                      },
+                      "sprite": "ui_eyelet"
                     }
                   ],
                   "enter": {

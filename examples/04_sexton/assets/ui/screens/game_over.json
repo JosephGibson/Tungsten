@@ -382,6 +382,23 @@
                   {
                     "children": [
                       {
+                        "children": [
+                          {
+                            "kind": "image",
+                            "layout": {
+                              "anchor": {
+                                "corner": "center_start",
+                                "offset": [
+                                  8,
+                                  0
+                                ]
+                              },
+                              "height": 13,
+                              "width": 13
+                            },
+                            "sprite": "ui_eyelet"
+                          }
+                        ],
                         "enter": {
                           "fade": true,
                           "from": [
@@ -427,6 +444,21 @@
                             },
                             "style": "how",
                             "text": "saving is off"
+                          },
+                          {
+                            "kind": "image",
+                            "layout": {
+                              "anchor": {
+                                "corner": "center_start",
+                                "offset": [
+                                  8,
+                                  0
+                                ]
+                              },
+                              "height": 13,
+                              "width": 13
+                            },
+                            "sprite": "ui_eyelet"
                           }
                         ],
                         "enter": {
@@ -455,11 +487,28 @@
                           },
                           "width": 424
                         },
-                        "look": "menu",
+                        "look": "menu_b",
                         "style": "menu_slip",
                         "text": "Load"
                       },
                       {
+                        "children": [
+                          {
+                            "kind": "image",
+                            "layout": {
+                              "anchor": {
+                                "corner": "center_start",
+                                "offset": [
+                                  8,
+                                  0
+                                ]
+                              },
+                              "height": 13,
+                              "width": 13
+                            },
+                            "sprite": "ui_eyelet"
+                          }
+                        ],
                         "enter": {
                           "delay": 0.044,
                           "fade": true,
@@ -485,7 +534,7 @@
                           },
                           "width": 424
                         },
-                        "look": "menu",
+                        "look": "menu_c",
                         "style": "menu_slip",
                         "text": "Quit to Title"
                       }

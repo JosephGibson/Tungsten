@@ -129,6 +129,22 @@
       "pressed": { "picture": "ui_menu_low", "inks": { "menu_slip": "#120c06", "how": "#120c06" } },
       "disabled": { "picture": "ui_menu_dark", "inks": { "menu_slip": "#927f63", "how": "#ff9a78" } }
     },
+    "menu_b": {
+      "picture": "ui_menu_b",
+      "inks": { "menu_slip": "#120c06", "how": "#120c06" },
+      "focused": { "picture": "ui_menu_b_on", "frame": "ui_focus", "outset": 6, "inks": { "menu_slip": "#dcf2d2", "how": "#9ccb95" } },
+      "hovered": { "picture": "ui_menu_b_lit", "inks": { "menu_slip": "#120c06", "how": "#120c06" } },
+      "pressed": { "picture": "ui_menu_b_low", "inks": { "menu_slip": "#120c06", "how": "#120c06" } },
+      "disabled": { "picture": "ui_menu_b_dark", "inks": { "menu_slip": "#927f63", "how": "#ff9a78" } }
+    },
+    "menu_c": {
+      "picture": "ui_menu_c",
+      "inks": { "menu_slip": "#120c06", "how": "#120c06" },
+      "focused": { "picture": "ui_menu_c_on", "frame": "ui_focus", "outset": 6, "inks": { "menu_slip": "#dcf2d2", "how": "#9ccb95" } },
+      "hovered": { "picture": "ui_menu_c_lit", "inks": { "menu_slip": "#120c06", "how": "#120c06" } },
+      "pressed": { "picture": "ui_menu_c_low", "inks": { "menu_slip": "#120c06", "how": "#120c06" } },
+      "disabled": { "picture": "ui_menu_c_dark", "inks": { "menu_slip": "#927f63", "how": "#ff9a78" } }
+    },
     "slip": {
       "picture": "ui_slip",
       "inks": { "slip": "#120c06", "fine": "#120c06", "whose": "#120c06" },
