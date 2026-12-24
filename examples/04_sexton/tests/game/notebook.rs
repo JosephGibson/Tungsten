@@ -1,10 +1,12 @@
 //! Step 7 of the spiral: the notebook. An event of the annals reaches the
 //! Sexton by what he feels, sees or is told, once, and only then has an
-//! entry; the screen lists the entries dated, sourced and with their
-//! causes.
+//! entry; a row is dated, sourced and has its causes. And its page: the
+//! entries by day or by person, what stands on the glass over its causes, and
+//! the way along them and back.
 
-use example_04_sexton::features::annals::{Annals, Event, How, Kind, Reach};
+use example_04_sexton::features::annals::{self, Annals, Cause, Draft, Event, How, Kind, Reach};
 use example_04_sexton::features::law;
+use example_04_sexton::features::notebook::page::{Page, SORT, Sort, groups};
 use example_04_sexton::features::notebook::{self, Entry, NOTEBOOK, Notebook};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, people};
@@ -12,20 +14,25 @@ use example_04_sexton::features::sexton::INTERACT;
 use example_04_sexton::features::sexton::sleep::{LastSleep, SLEEP};
 use example_04_sexton::features::spiral;
 use example_04_sexton::game::GAMEPLAY;
-use example_04_sexton::save;
+use example_04_sexton::save::{self, SaveGame};
 use example_04_sexton::shell::RunStart;
 use tungsten::core::physics::teleport;
-use tungsten::core::save::Saved;
-use tungsten::core::{Entity, EventCursor, EventQueue, Settings, Transform, Vec2};
+use tungsten::core::save::{Saved, Value};
+use tungsten::core::ui::{UiKey, Visibility, WidgetId};
+use tungsten::core::{
+    ActionMap, Entity, EventCursor, EventQueue, GamepadButton, SaveSlots, Transform, Vec2,
+};
 use tungsten::kit::sim::explain_rate;
 use tungsten::kit::{
     Flags, Mind, Perception, SmartObject, Tags, Witnessed, meeting_of, release_place, use_advert,
 };
 use tungsten::testing::UiHarness;
 
+use super::menus::pad;
 use super::{
-    at, harness, holder_of, home, in_view, keep, player_entity, quiet_site, set_value, sim_clock,
-    skip_to, start, start_with, step_until, tagged, tap, time_at, to_site, top, value,
+    at, by_pad, controls, harness, holder_of, home, in_view, keep, player_entity, quiet_site,
+    reads, set_value, sim_clock, skip_to, start, start_with, step_until, tagged, tap, time_at,
+    to_site, top, user_folder, value,
 };
 
 /// A far corner of the town, out of his sight from the chapel, the
@@ -362,6 +369,7 @@ fn five(harness: &mut UiHarness) -> Five {
         at: whispers.at,
         how: How::Felt,
         by: None,
+        read: false,
     };
     assert_eq!(felt[4], own);
     Five {
@@ -483,7 +491,7 @@ fn what_he_sees_is_told_or_feels_makes_one_entry_each() {
 }
 
 #[test]
-fn the_notebook_screen_lists_dated_sourced_entries_with_their_causes() {
+fn a_row_is_dated_sourced_and_has_its_causes() {
     let mut harness = harness();
     let five = five(&mut harness);
     let rows = notebook::rows(harness.world());
@@ -494,20 +502,6 @@ fn the_notebook_screen_lists_dated_sourced_entries_with_their_causes() {
     let marked = marked.expect("rolled").name();
     for row in &rows {
         println!("{}\n    {}", row.line, row.because);
-    }
-
-    // The action opens it over gameplay, and the sim's clock stands.
-    tap(&mut harness, notebook::ACTION);
-    assert_eq!(top(&harness), Some(NOTEBOOK));
-    let now = sim_clock(&harness).now();
-    harness.step(30);
-    assert_eq!(sim_clock(&harness).now(), now, "the clock stands");
-
-    // Each row: its day and hour, its event, its source, and under it a
-    // `because:` line.
-    for row in &rows {
-        assert!(harness.shows(&row.line), "no row reads {}", row.line);
-        assert!(harness.shows(&row.because), "no line {}", row.because);
         let dated = row.line.starts_with("Day 1, ") || row.line.starts_with("Day 2, ");
         assert!(dated, "{}", row.line);
         let hour = &row.line[7..12];
@@ -529,26 +523,564 @@ fn the_notebook_screen_lists_dated_sourced_entries_with_their_causes() {
     let felt = "· The Sexton hears whispers · felt";
     assert!(rows[4].line.ends_with(felt), "{}", rows[4].line);
 
-    // The newest is in view, at the shipped text and at text 200 %, where
-    // the screen still fits.
-    let newest_shows = |harness: &UiHarness| {
-        let newest = harness.find(&rows[4].line).expect("the newest row");
-        in_view(harness, newest)
-    };
-    harness.assert_fits("the notebook");
-    assert!(newest_shows(&harness));
-    let settings = harness.world_mut().resource_mut::<Settings>();
-    settings.set_text_scale(Some(2.0));
-    tungsten::apply_settings(harness.world_mut());
-    harness.step(1);
-    harness.assert_fits("the notebook at text 200 %");
-    assert!(newest_shows(&harness), "the newest row at text 200 %");
+    // The confrontation's page: the marks he was told of as a pane, over it
+    // what marked them, and beside it what he only heard.
+    opened(&mut harness);
+    press_key(&mut harness, "groups/1");
+    press_key(&mut harness, &format!("entries/{}", five.events[2]));
+    let marks = format!("{} marked", marked.split(' ').next().expect("a name"));
+    let pane = harness.find(&marks).expect("a pane of the marks");
+    assert_eq!(harness.tree().key_name(pane), Some("cause/0"));
+    let causes = says(&harness, "causes");
+    assert!(
+        causes.contains(&"seen by the Warden".to_owned()),
+        "{causes:?}"
+    );
+}
 
-    // Cancel returns to gameplay; the action closes it as it opened it.
+/// Writes an event into the annals, its kind, whom it is about and its
+/// detail, on `day` at `hour`, and where `how` says it reached him its entry.
+fn write(
+    harness: &mut UiHarness,
+    (day, hour): (u32, f64),
+    (kind, whom, detail): (Kind, Entity, &str),
+    causes: &[(&str, Option<u32>)],
+    how: Option<How>,
+) -> u32 {
+    let at = time_at(harness, day, hour);
+    let world = harness.world_mut();
+    let cause = |&(word, event): &(&str, Option<u32>)| Cause {
+        event,
+        ..Cause::word(annals::word(world, word))
+    };
+    let causes = causes.iter().map(cause).collect();
+    let draft = Draft {
+        at,
+        kind,
+        subject: annals::subject(world, whom),
+        detail: detail.to_owned(),
+        causes,
+        public: true,
+        act: None,
+    };
+    let id = annals::record(world, draft).expect("recorded");
+    if let Some(how) = how {
+        assert!(annals::reach(world, id, at, how, None));
+    }
+    id
+}
+
+/// What [`written`] wrote: each event's number.
+pub(super) struct Written {
+    /// He has no entry for it.
+    unheard: u32,
+    silence: u32,
+    dark: u32,
+    marks: u32,
+    /// The last that reached him, of the longest title and the deepest
+    /// causes.
+    pub confronted: u32,
+    /// The one of the most causes.
+    pub starving: u32,
+    /// A dozen of one day.
+    pub many: Vec<u32>,
+}
+
+/// A run whose notebook holds, over eleven days, a chain of four events each
+/// the next one's cause, one with five causes and a dozen of a day.
+pub(super) fn written(harness: &mut UiHarness) -> Written {
+    start(harness);
+    harness.step(2);
+    let all = still(harness);
+    let engine = parish::engine(harness.world()).expect("the town's engine");
+    let sexton = player_entity(harness);
+    let (stage, seen, told) = (Kind::Stage, Some(How::Saw), Some(How::Told));
+    let unheard = (stage, all[2], "corruption.0");
+    let unheard = write(harness, (1, 12.0), unheard, &[("taint", None)], None);
+    let out = [("cause.burned_out", None), ("cause.stokers_short", None)];
+    let silence = (Kind::Engine, engine, "tallow.0");
+    let silence = write(harness, (1, 22.0), silence, &out, seen);
+    let lamps = [("event.tallow.0", Some(silence))];
+    let dark = (Kind::Lamps, all[3], "lamps.dark");
+    let dark = write(harness, (1, 22.5), dark, &lamps, seen);
+    let mut many = Vec::new();
+    for (hour, &whom) in (6u8..18).zip(all.iter().cycle()) {
+        let hungry = [("cause.motion", None)];
+        let hungry = write(
+            harness,
+            (5, f64::from(hour)),
+            (stage, whom, "corruption.0"),
+            &hungry,
+            told,
+        );
+        many.push(hungry);
+    }
+    let days = [2, 4, 6, 7, 8, 9, 10];
+    for (day, &whom) in days.into_iter().zip(&all) {
+        let died = (Kind::Death, whom, "death");
+        write(harness, (day, 9.0), died, &[("harm.claw", None)], told);
+    }
+    let causes = [
+        ("cause.spoil", None),
+        ("line:mood_target", Some(unheard)),
+        ("cause.discord", None),
+        ("event.lamps.dark", Some(dark)),
+        ("cause.dread", None),
+    ];
+    let starving = (stage, sexton, "food.1");
+    let starving = write(harness, (3, 14.0), starving, &causes, Some(How::Felt));
+    let causes = [
+        ("event.lamps.dark", Some(dark)),
+        ("line:corruption_rate", None),
+    ];
+    let marks = (stage, all[0], "corruption.1");
+    let marks = write(harness, (2, 3.0), marks, &causes, told);
+    let causes = [("event.corruption.1", Some(marks)), ("cause.penance", None)];
+    let confronted = (Kind::Confrontation, all[0], "confronted.pit");
+    let confronted = write(harness, (11, 8.0), confronted, &causes, told);
+    Written {
+        unheard,
+        silence,
+        dark,
+        marks,
+        confronted,
+        starving,
+        many,
+    }
+}
+
+/// Opens the notebook by its key and waits until its causes stand.
+pub(super) fn opened(harness: &mut UiHarness) {
+    tap(harness, notebook::ACTION);
+    assert_eq!(top(harness), Some(NOTEBOOK));
+    harness.step(4);
+}
+
+/// Has the entry of `event` be the one that reached him last.
+pub(super) fn newest(harness: &mut UiHarness, event: u32) {
+    let entries = &mut harness.world_mut().resource_mut::<Notebook>().entries;
+    let place = entries.iter().position(|entry| entry.event == event);
+    let entry = entries.remove(place.expect("its entry"));
+    entries.push(entry);
+}
+
+/// The page's node keyed `key`, where it is shown.
+fn shown(harness: &UiHarness, key: &str) -> Option<WidgetId> {
+    let tree = harness.tree();
+    let node = tree.find_key(harness.front_modal()?, UiKey::new(key))?;
+    (tree.visibility(node) == Some(Visibility::Visible)).then_some(node)
+}
+
+/// Clicks the control keyed `key`, and waits until the causes stand.
+fn press_key(harness: &mut UiHarness, key: &str) {
+    let node = shown(harness, key).unwrap_or_else(|| panic!("no '{key}'"));
+    harness.click(node);
+    harness.step(4);
+}
+
+/// The key of what holds the focus.
+fn on(harness: &UiHarness) -> String {
+    let tree = harness.tree();
+    let key = tree.focused().and_then(|on| tree.key_name(on));
+    key.expect("a keyed control").to_owned()
+}
+
+/// What the shown part keyed `key` reads, a text's lines joined by a space
+/// and a button's once.
+fn says(harness: &UiHarness, key: &str) -> Vec<String> {
+    let words = shown(harness, key).map_or_else(Vec::new, |node| reads(harness, node));
+    let words = words.iter().map(|words| words.replace('\n', " "));
+    let mut words: Vec<String> = words.collect();
+    words.dedup();
+    words
+}
+
+/// What the foot's line reads.
+fn foot(harness: &UiHarness) -> Vec<String> {
+    let page = harness.front_modal().expect("the page");
+    let read = reads(harness, page);
+    let how = says(harness, "how");
+    let foot = read.iter().rposition(|words| how.contains(words));
+    read[foot.expect("its line") + 1..].to_vec()
+}
+
+/// Whether a cause of the entry on the glass stands over it.
+pub(super) fn causes_stand(harness: &UiHarness) -> bool {
+    !says(harness, "causes").is_empty()
+}
+
+/// How the list is sorted.
+fn sorted(harness: &UiHarness) -> Sort {
+    harness.world().resource::<Page>().sort
+}
+
+/// The event on the glass.
+fn on_glass(harness: &UiHarness) -> Option<u32> {
+    harness.world().resource::<Page>().at
+}
+
+#[test]
+fn the_notebook_opens_by_its_key_and_its_name_on_the_newest_entry() {
+    let by_name = |harness: &mut UiHarness| {
+        assert!(tungsten::screens::open(harness.world_mut(), NOTEBOOK));
+        harness.step(4);
+    };
+    let ways: [&dyn Fn(&mut UiHarness); 2] = [&opened, &by_name];
+    for open in ways {
+        let mut harness = harness();
+        // The newest, one of an old day that reached him last.
+        let all = written(&mut harness);
+        let last = all.many[1];
+        newest(&mut harness, last);
+        assert!(entries(&harness).iter().all(|entry| !entry.read));
+        open(&mut harness);
+        assert_eq!(top(&harness), Some(NOTEBOOK));
+        let now = sim_clock(&harness).now();
+        harness.step(30);
+        assert_eq!(sim_clock(&harness).now(), now, "the clock stands");
+
+        let row = shown(&harness, &format!("entries/{last}")).expect("its entry");
+        assert_eq!(harness.tree().focused(), Some(row));
+        assert_eq!(harness.tree().look(row), Some("entry_open"));
+        assert!(in_view(&harness, row), "the newest in view");
+        let read = harness.world().resource::<Notebook>().entries.iter();
+        let read: Vec<u32> = read.filter(|it| it.read).map(|it| it.event).collect();
+        assert_eq!(read, [last], "it alone is read");
+        assert_eq!(on_glass(&harness), Some(last));
+        let title = says(&harness, "title");
+        assert!(title[0].ends_with("hears whispers"), "{title:?}");
+        assert_eq!(says(&harness, "how"), ["day 5 07:00, heard said"]);
+        assert_eq!(says(&harness, "causes"), ["the hours"]);
+        // Newest first under its day, and the day named on the line.
+        let rows = shown(&harness, "entries").expect("the list");
+        let rows = harness.tree().children(rows);
+        let keys = rows.iter().map(|row| harness.tree().key_name(*row));
+        let mut first: Vec<String> = keys.map(|key| key.expect("keyed").to_owned()).collect();
+        first.reverse();
+        let many: Vec<String> = all.many.iter().map(|id| format!("entries/{id}")).collect();
+        assert_eq!(first, many);
+        assert_eq!(says(&harness, "groups/5"), ["fifth day"]);
+
+        // The key that opened it closes it.
+        tap(&mut harness, notebook::ACTION);
+        assert_eq!(top(&harness), Some(GAMEPLAY));
+        assert!(!harness.world().has_resource::<Page>());
+    }
+}
+
+#[test]
+fn its_key_closes_the_notebook_where_a_pads_north_sorts_it() {
+    let mut harness = harness();
+    written(&mut harness);
+    // A pad's north opens it and sorts it.
+    pad(&mut harness, GamepadButton::North);
+    harness.step(4);
+    assert_eq!(top(&harness), Some(NOTEBOOK));
+    assert_eq!(sorted(&harness), Sort::Day);
+    pad(&mut harness, GamepadButton::North);
+    assert_eq!(top(&harness), Some(NOTEBOOK));
+    assert_eq!(sorted(&harness), Sort::Person);
     tap(&mut harness, "ui_cancel");
     assert_eq!(top(&harness), Some(GAMEPLAY));
-    tap(&mut harness, notebook::ACTION);
-    assert_eq!(top(&harness), Some(NOTEBOOK));
+
+    // A player gives the notebook the key that sorts.
+    let map = harness.world_mut().resource_mut::<ActionMap>();
+    let key = map.bindings(SORT)[0];
+    map.set_binding_at(notebook::ACTION, key.device(), 0, key);
+    opened(&mut harness);
     tap(&mut harness, notebook::ACTION);
     assert_eq!(top(&harness), Some(GAMEPLAY));
+}
+
+#[test]
+fn a_save_from_before_entries_were_read_loads() {
+    let mut harness = harness();
+    let all = written(&mut harness);
+    let entries = entries(&harness);
+    let saved = save::capture(harness.world()).expect("the run saves");
+    // The save's file with no `read` in it, as one of before was written.
+    let dir = user_folder("old-notebook");
+    let slots = SaveSlots::new(Some(dir.clone()));
+    slots.save("old", &saved).expect("written");
+    let file = dir.join("old.json");
+    let text = std::fs::read_to_string(&file).expect("its file");
+    let mut old: Value = text.parse().expect("its JSON");
+    let mut taken = 0;
+    strip(&mut old, &mut taken);
+    assert_eq!(taken, entries.len());
+    std::fs::write(&file, old.to_string()).expect("written again");
+    let old: SaveGame = slots.load("old").expect("an old save reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    start_with(&mut harness, RunStart::from(old));
+    harness.step(2);
+    let loaded = harness.world().resource::<Notebook>();
+    assert_eq!(loaded.entries, entries, "none of them read");
+    assert_eq!(
+        loaded.entries.last().map(|it| it.event),
+        Some(all.confronted)
+    );
+}
+
+/// Takes `read` out of every entry under `value`, counting them.
+fn strip(value: &mut Value, taken: &mut usize) {
+    match value {
+        Value::Object(fields) => {
+            if fields.contains_key("event") && fields.contains_key("how") {
+                *taken += usize::from(fields.remove("read").is_some());
+            }
+            fields.values_mut().for_each(|value| strip(value, taken));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|value| strip(value, taken)),
+        _ => {}
+    }
+}
+
+#[test]
+fn sorted_by_person_each_group_holds_those_the_event_names() {
+    let mut harness = harness();
+    let all = written(&mut harness);
+    opened(&mut harness);
+    assert_eq!(says(&harness, "groups/11"), ["eleventh day"]);
+    let title = says(&harness, "title");
+    tap(&mut harness, SORT);
+    harness.step(4);
+
+    // The same entry on the glass, in the group of whom it names.
+    assert_eq!(on_glass(&harness), Some(all.confronted));
+    assert_eq!(says(&harness, "title"), title);
+    let events = events(&harness);
+    let name = |id: u32| events[id as usize - 1].subject.name.as_str();
+    let groups = groups(harness.world(), Sort::Person);
+    for group in &groups {
+        assert!(
+            group.events.iter().all(|id| name(*id) == group.key),
+            "{group:?}"
+        );
+    }
+    let held: usize = groups.iter().map(|group| group.events.len()).sum();
+    assert_eq!(held, entries(&harness).len(), "each entry in one");
+    let names: Vec<&str> = groups.iter().map(|group| group.name.as_str()).collect();
+    assert!(names.is_sorted(), "{names:?}");
+    assert!(
+        names.contains(&"engine") && names.contains(&"Sexton"),
+        "{names:?}"
+    );
+
+    // On the page: her given name, her entries by their days, newest first.
+    let own = name(all.confronted).to_owned();
+    let open = groups.iter().find(|group| group.key == own).expect("hers");
+    assert!(own.starts_with(&open.name));
+    assert_eq!(
+        says(&harness, &format!("groups/{own}")),
+        [open.name.as_str()]
+    );
+    let rows = says(&harness, "entries");
+    let days = rows.iter().filter(|words| words.starts_with("day "));
+    let days: Vec<&str> = days.map(String::as_str).collect();
+    assert_eq!(days, ["day 11", "day 5", "day 2", "day 2"], "{rows:?}");
+    assert_eq!(on(&harness), format!("entries/{}", all.confronted));
+}
+
+#[test]
+fn a_cause_he_has_an_entry_for_opens_it_and_back_returns() {
+    let mut harness = harness();
+    let all = written(&mut harness);
+    opened(&mut harness);
+    // The whole chain stands, the nearest first.
+    let causes = says(&harness, "causes");
+    let person = says(&harness, "title")[0]
+        .split(' ')
+        .next()
+        .map(str::to_owned);
+    let marked = format!("{} marked", person.expect("a name"));
+    for words in [
+        &marked,
+        "the Warden's penance",
+        "lamps dark",
+        "engine silent",
+    ] {
+        assert!(
+            causes.iter().any(|it| it == words),
+            "no {words} in {causes:?}"
+        );
+    }
+    assert!(causes.contains(&"day 2".to_owned()), "{causes:?}");
+
+    // Accept on what is chosen goes into the glass, and there follows.
+    tap(&mut harness, "ui_accept");
+    assert_eq!(on(&harness), "cause/0");
+    tap(&mut harness, "ui_accept");
+    harness.step(4);
+    assert_eq!(on_glass(&harness), Some(all.marks));
+    assert_eq!(
+        says(&harness, "groups/2"),
+        ["second day"],
+        "its day is open"
+    );
+    assert_eq!(on(&harness), "cause/0", "on its nearest cause");
+    // So does the pointer's click.
+    press_key(&mut harness, "cause/0");
+    assert_eq!(on_glass(&harness), Some(all.dark));
+    press_key(&mut harness, "cause/0");
+    assert_eq!(on_glass(&harness), Some(all.silence));
+    assert_eq!(on(&harness), format!("entries/{}", all.silence));
+    let read = harness.world().resource::<Notebook>().entries.iter();
+    assert_eq!(read.filter(|entry| entry.read).count(), 4);
+
+    // Back along them, on the cause each was followed from, then the list.
+    for event in [all.dark, all.marks, all.confronted] {
+        assert!(foot(&harness).ends_with(&["Esc".to_owned(), "back".to_owned()]));
+        tap(&mut harness, "ui_cancel");
+        harness.step(4);
+        assert_eq!(on_glass(&harness), Some(event));
+        assert_eq!(on(&harness), "cause/0");
+    }
+    tap(&mut harness, "ui_cancel");
+    harness.step(1);
+    assert_eq!(on(&harness), format!("entries/{}", all.confronted));
+    assert_eq!(foot(&harness), ["Enter", "open the cause", "Esc", "close"]);
+    tap(&mut harness, "ui_cancel");
+    assert_eq!(top(&harness), Some(GAMEPLAY));
+}
+
+#[test]
+fn a_cause_he_has_no_entry_for_is_words() {
+    let mut harness = harness();
+    let all = written(&mut harness);
+    assert!(
+        harness
+            .world()
+            .resource::<Notebook>()
+            .entry(all.unheard)
+            .is_none()
+    );
+    newest(&mut harness, all.starving);
+    opened(&mut harness);
+    assert_eq!(on_glass(&harness), Some(all.starving));
+    let causes = says(&harness, "causes");
+    // One of an event that has not reached him, by the annals' word, and the
+    // four of none; the lamps he saw go dark are the one pane.
+    for words in [
+        "the hymn",
+        "the tallow turned",
+        "the district's discord",
+        "the night's dread",
+    ] {
+        assert!(
+            causes.iter().any(|it| it == words),
+            "no {words} in {causes:?}"
+        );
+        assert!(harness.find(words).is_none(), "'{words}' opens nothing");
+    }
+    let tree = harness.tree();
+    let panes = controls(&harness).into_iter();
+    let panes = panes.filter(|id| {
+        tree.key_name(*id)
+            .is_some_and(|key| key.starts_with("cause/"))
+    });
+    let panes: Vec<&str> = panes
+        .filter_map(|pane| tree.accessible_name(pane))
+        .collect();
+    assert_eq!(panes.first(), Some(&"lamps dark"));
+    assert!(
+        panes[1..].iter().all(|pane| *pane == "engine silent"),
+        "{panes:?}"
+    );
+}
+
+#[test]
+fn the_pad_reaches_every_control_of_the_notebook() {
+    let mut harness = harness();
+    written(&mut harness);
+    opened(&mut harness);
+    for by in [Sort::Day, Sort::Person] {
+        assert_eq!(harness.world().resource::<Page>().sort, by);
+        by_pad(&mut harness, |harness| walk(harness, by));
+        tap(&mut harness, SORT);
+        harness.step(4);
+    }
+}
+
+/// Presses `way` until the focus stays, and gives the keys it went over, with
+/// `each` done on every one.
+fn along(harness: &mut UiHarness, way: &str, mut each: impl FnMut(&mut UiHarness)) -> Vec<String> {
+    let mut over = vec![on(harness)];
+    loop {
+        each(harness);
+        harness.tap_action(way);
+        harness.step(4);
+        let to = on(harness);
+        if over.last() == Some(&to) {
+            return over;
+        }
+        assert!(!over.contains(&to), "{way} goes round: {over:?}, {to}");
+        over.push(to);
+    }
+}
+
+/// Goes by the D-pad over every group, down each one's list and into each
+/// entry's glass, and holds that nothing that takes the focus is left out.
+fn walk(harness: &mut UiHarness, by: Sort) {
+    let groups = groups(harness.world(), by);
+    along(harness, "ui_up", |_| {});
+    along(harness, "ui_left", |_| {});
+    let mut over = Vec::new();
+    let line = along(harness, "ui_right", |harness| {
+        let group = on(harness);
+        if group == "sort" {
+            return;
+        }
+        // Down from the group to its newest, and up from that back to it.
+        harness.tap_action("ui_down");
+        harness.step(4);
+        let list = along(harness, "ui_down", |harness| {
+            let entry = on(harness);
+            glass(harness);
+            assert_eq!(on(harness), entry, "left comes back to it");
+        });
+        along(harness, "ui_up", |_| {});
+        assert_eq!(on(harness), group);
+        over.extend(list);
+    });
+    let mut keys: Vec<String> = groups
+        .iter()
+        .map(|it| format!("groups/{}", it.key))
+        .collect();
+    keys.push("sort".to_owned());
+    assert_eq!(line, keys);
+    let events = groups.iter().flat_map(|group| &group.events);
+    let events: Vec<String> = events.map(|event| format!("entries/{event}")).collect();
+    assert_eq!(over, events);
+}
+
+/// Goes right from an entry over every pane of its causes, and left again.
+fn glass(harness: &mut UiHarness) {
+    let tree = harness.tree();
+    let opens = |id: &WidgetId| {
+        tree.key_name(*id)
+            .is_some_and(|key| key.starts_with("cause/"))
+    };
+    let mut left: Vec<WidgetId> = controls(harness).into_iter().filter(opens).collect();
+    if left.is_empty() {
+        return;
+    }
+    harness.tap_action("ui_right");
+    harness.step(1);
+    let mut reached = vec![harness.tree().focused().expect("a pane")];
+    let mut at = 0;
+    while let Some(&from) = reached.get(at) {
+        at += 1;
+        left.retain(|pane| *pane != from);
+        for way in ["ui_up", "ui_down", "ui_right"] {
+            assert!(harness.focus(from));
+            harness.tap_action(way);
+            let to = harness.tree().focused().expect("the focus stays");
+            if !reached.contains(&to) {
+                reached.push(to);
+            }
+        }
+    }
+    assert!(left.is_empty(), "the D-pad misses {} panes", left.len());
+    harness.tap_action("ui_left");
+    harness.step(1);
 }

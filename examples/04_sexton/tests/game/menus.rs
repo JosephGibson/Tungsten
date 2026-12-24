@@ -73,7 +73,7 @@ fn open_tab(harness: &UiHarness) -> usize {
 }
 
 /// Presses and lets go of `button` on a pad.
-fn pad(harness: &mut UiHarness, button: GamepadButton) {
+pub(super) fn pad(harness: &mut UiHarness, button: GamepadButton) {
     let (world, pad) = (harness.world_mut(), GamepadId::new(0));
     world
         .resource_mut::<InputState>()

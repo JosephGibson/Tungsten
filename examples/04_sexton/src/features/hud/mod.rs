@@ -88,10 +88,8 @@ pub struct Hud {
     foot: Showing,
     news: Showing,
     said: BTreeMap<String, Showing>,
-    /// How many entries the notebook held at the last look, and how many when
-    /// he last had it open.
+    /// How many entries the notebook held at the last look.
     known: usize,
-    read: usize,
     /// When the harm and the refusal it last showed were.
     harmed: Option<f64>,
     refused: Option<f64>,
@@ -133,8 +131,7 @@ fn bind(bindings: &mut UiBindings) {
         })
         .image("hud_skills", |world| sign(world, "skills", "_shut"))
         .image("hud_notebook", |world| {
-            let hud = world.get_resource::<Hud>();
-            let unread = hud.is_some_and(|hud| hud.known > hud.read);
+            let unread = notebook::unread(world);
             sign(world, "notebook", ["_rest", ""][usize::from(unread)])
         })
         .image("hud_map", |world| sign(world, "map", "_shut"))
@@ -229,11 +226,11 @@ pub fn asked(world: &World) -> bool {
     pressed.is_some_and(|(_, key)| key == NOTEBOOK)
 }
 
-/// He has the notebook open: nothing in it is unread.
+/// He has the notebook open: its news is no longer that, and its sign is read
+/// again.
 pub fn opened(world: &mut World) {
     if let Some(hud) = world.get_resource_mut::<Hud>() {
-        (hud.read, hud.news) = (hud.known, Showing::default());
-        hud.since = EVERY;
+        (hud.news, hud.since) = (Showing::default(), EVERY);
     }
 }
 
@@ -261,7 +258,6 @@ pub fn build(world: &mut World) {
         news: Showing::default(),
         said: BTreeMap::new(),
         known,
-        read: known,
         harmed: world.get_resource::<LastHarm>().map(|harm| harm.at),
         refused: None,
         since: f32::INFINITY,

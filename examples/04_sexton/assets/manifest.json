@@ -1434,6 +1434,26 @@
       },
       "filter": "nearest",
       "path": "sprites/ui_sign_body_low.png"
+    },
+    "ui_chevron_left": {
+      "expect": {
+        "size": [
+          13,
+          13
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_chevron_left.png"
+    },
+    "ui_chevron_right": {
+      "expect": {
+        "size": [
+          13,
+          13
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_chevron_right.png"
     }
   },
   "fonts": {
@@ -1911,6 +1931,9 @@
     },
     "keybindings": {
       "path": "ui/screens/keybindings.json"
+    },
+    "notebook": {
+      "path": "ui/game/notebook.json"
     },
     "pause": {
       "path": "ui/screens/pause.json"

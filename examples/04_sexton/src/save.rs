@@ -37,7 +37,8 @@ impl SaveData for SaveGame {
     /// townspeople their corruption and the town its district with no step
     /// from 7, whose people would carry none, and schema 9 the Sexton his
     /// sprint with no step from 8, whose Sexton would carry neither its
-    /// ability nor his `wind`: an older save is refused.
+    /// ability nor his `wind`: an older save is refused. A field that reads
+    /// right where a save lacks it, as an entry's `read`, needs neither.
     const SCHEMA: u32 = 9;
 }
 

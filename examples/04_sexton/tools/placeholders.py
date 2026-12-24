@@ -645,6 +645,8 @@ def ui():
         'ui_diamond': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6),
         'ui_diamond_red': mark(lambda x, y: abs(x - 6.5) + abs(y - 6.5) <= 6, rgb('#d9603c')),
         'ui_chevron': mark(lambda x, y: 3 <= y - abs(x - 6.5) <= 7),
+        'ui_chevron_left': mark(lambda x, y: 3 <= x - abs(y - 6.5) <= 7),
+        'ui_chevron_right': mark(lambda x, y: 6 <= x + abs(y - 6.5) <= 10),
         'ui_joint': mark(circle(6.5, 6.5, 4.6)),
         'ui_pointer': pointer, 'ui_pointer_none': nothing,
     }

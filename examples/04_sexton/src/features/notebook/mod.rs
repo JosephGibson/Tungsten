@@ -22,25 +22,28 @@
 //! His last look outlives a skip. So what failed as he slept is no failure
 //! he saw, and what still stands waits half a second, for a look since.
 //!
-//! The screen is the state [`NOTEBOOK`], pushed over gameplay by the
-//! action [`ACTION`]: one row an entry, oldest first, each dated, sourced
-//! and with its causes under it ([`rows`]). The clock stands while it
-//! shows, since gameplay holds it under any screen.
+//! The screen is the state [`NOTEBOOK`], a [`page`] pushed over gameplay by
+//! the action [`ACTION`]: the entries by day or by person, newest first, and
+//! on its glass the one he stands on over its [`causes`]. The clock stands
+//! while it shows, since gameplay holds it under any screen. The script probe
+//! writes an entry as one dated line ([`rows`]).
 
+pub mod causes;
 pub mod components;
+pub mod page;
+mod tracery;
 
 use tungsten::core::save::{Saved, Value};
-use tungsten::core::text::TextAlign;
-use tungsten::core::ui::{Align, Direction, Sizing, UiTree, WidgetId, widgets};
+use tungsten::core::ui::UiBindings;
 use tungsten::core::{
     Entity, EventCursor, EventQueue, Position, Schedule, Stage, Time, Vec2, World, system,
 };
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{Perception, Phase, Tags, Witnessed, ensure_phases, meeting_of};
-use tungsten::screens::ModalScreen;
-use tungsten::{GameState, Plugin, StateContext, StateId};
+use tungsten::{Plugin, StateId, screens};
 
 pub use components::{Entry, Lying, Notebook};
+pub use page::NotebookState;
 
 use crate::features::annals::{self, ActRef, Annals, Cause, Event, How, Kind};
 use crate::features::parish::{self, capital, night};
@@ -65,11 +68,10 @@ pub const ACTION: &str = "notebook";
 pub const REACH: &str = "notebook_reach";
 pub const OPEN: &str = "notebook_open";
 
-/// The parish's words the screen is written in: its heading, the line of
-/// an empty one, a day, the three ways with a telling no one is named
-/// for, what opens the causes, and the cause of what someone he could not
-/// see did to him.
-pub const TITLE: &str = "notebook.title";
+/// The parish's words the screen is written in: the line of an empty one, a
+/// day, the three ways with a telling no one is named for, what opens the
+/// causes of a row, and the cause of what someone he could not see did to
+/// him.
 pub const NONE: &str = "notebook.none";
 pub const DAY: &str = "notebook.day";
 pub const FELT: &str = "notebook.felt";
@@ -89,7 +91,8 @@ const NEAR: f32 = 24.0;
 /// Registers [`Notebook`] as a saved resource and adds [`reach`] to the
 /// tick phase, after the systems that record a step's events and the
 /// law's hearing of its witnessings, [`open`] to the frame's update and
-/// the [`PROBE`] probe.
+/// the [`PROBE`] probe, and registers the screen by its name with what its
+/// file reads, so a script opens it as the key does.
 pub struct NotebookPlugin;
 
 impl Plugin for NotebookPlugin {
@@ -111,6 +114,8 @@ impl Plugin for NotebookPlugin {
                 .after(law::HEAR),
         );
         schedule.add(Stage::Update, system(OPEN, open));
+        page::bind(UiBindings::of(world));
+        screens::register(world, NOTEBOOK, || Box::new(NotebookState::default()));
         world.add_script_probe(
             PROBE,
             "The notebook: `{entries, last}`, how many events have reached the Sexton and the newest entry, `{event, at, how, by, line}`: the event's number in the annals, the world time it reached him, `felt`, `saw` or `told`, who told him (`null` where no one is named) and its row as the screen writes it; `null` with none.",
@@ -433,34 +438,64 @@ pub struct Row {
     pub because: String,
 }
 
+/// An event he knows of and its entry.
+type Known<'a> = (&'a Event, &'a Entry);
+
+/// The event numbered `event` with its entry; `None` where it has not reached
+/// him.
+fn known(world: &World, event: u32) -> Option<Known<'_>> {
+    let entry = world.get_resource::<Notebook>()?.entry(event)?;
+    Some((world.get_resource::<Annals>()?.event(event)?, entry))
+}
+
 /// The notebook's rows, oldest entry first.
 #[must_use]
 pub fn rows(world: &World) -> Vec<Row> {
     let notebook = world.get_resource::<Notebook>();
-    let annals = world.get_resource::<Annals>();
-    let (Some(notebook), Some(annals)) = (notebook, annals) else {
-        return Vec::new();
-    };
-    let entries = notebook.entries.iter();
-    let rows = entries.filter_map(|entry| Some(row(world, annals.event(entry.event)?, entry)));
+    let entries = notebook.into_iter().flat_map(|notebook| &notebook.entries);
+    let rows = entries.filter_map(|entry| Some(row(world, known(world, entry.event)?)));
     rows.collect()
 }
 
-/// Whether `entry` is of what someone he could not see did to him. By his
+/// Whether he has an entry that has not stood on the glass yet.
+#[must_use]
+pub fn unread(world: &World) -> bool {
+    let notebook = world.get_resource::<Notebook>();
+    notebook.is_some_and(|notebook| notebook.entries.iter().any(|entry| !entry.read))
+}
+
+/// Whether an entry is of what someone he could not see did to him. By his
 /// save ID: the parish's word for him may have changed since.
-fn unseen(world: &World, event: &Event, entry: &Entry) -> bool {
+fn unseen(world: &World, (event, entry): Known) -> bool {
     let him = sexton::entity(world).map(|sexton| annals::subject(world, sexton));
     entry.how == How::Felt && him.is_some_and(|him| him.id != event.subject.id)
 }
 
-/// What happened, as `The engine fell silent`.
-fn what(world: &World, event: &Event, entry: &Entry) -> String {
-    let did = annals::word(world, &format!("event.{}", event.detail));
-    let name = match unseen(world, event, entry) {
+/// Whom or what an entry names.
+fn named(world: &World, entry: Known) -> String {
+    match unseen(world, entry) {
         true => annals::word(world, annals::SOMEONE),
-        false => event.subject.name.clone(),
-    };
-    capital(&format!("{name} {did}"))
+        false => entry.0.subject.name.clone(),
+    }
+}
+
+/// `name` as the town calls it: a person's given name, and a thing's with no
+/// article.
+fn given(name: &str) -> &str {
+    let person = name.split(' ').next().unwrap_or(name);
+    name.strip_prefix("the ").unwrap_or(person)
+}
+
+/// What happened, as `The engine fell silent`.
+fn what(world: &World, entry: Known) -> String {
+    let did = annals::word(world, &format!("event.{}", entry.0.detail));
+    capital(&format!("{} {did}", named(world, entry)))
+}
+
+/// The same in the few words a cause has room for, as `Berta marked`.
+fn short(world: &World, entry: Known) -> String {
+    let did = annals::word(world, &format!("short.{}", entry.0.detail));
+    did.replace("{}", given(&named(world, entry)))
 }
 
 /// How it reached him, as `seen` or `told by Berta Holt`.
@@ -477,17 +512,18 @@ fn way(world: &World, entry: &Entry) -> String {
 /// him.
 #[must_use]
 pub fn news(world: &World) -> Option<(String, String)> {
-    let entry = world.get_resource::<Notebook>()?.entries.last()?;
-    let event = world.get_resource::<Annals>()?.event(entry.event)?;
-    Some((what(world, event, entry), way(world, entry)))
+    let newest = world.get_resource::<Notebook>()?.entries.last()?;
+    let entry = known(world, newest.event)?;
+    Some((what(world, entry), way(world, entry.1)))
 }
 
-fn row(world: &World, event: &Event, entry: &Entry) -> Row {
-    let (what, mut how) = (what(world, event, entry), way(world, entry));
+fn row(world: &World, known: Known) -> Row {
+    let (event, entry) = known;
+    let (what, mut how) = (what(world, known), way(world, entry));
     if entry.how != How::Felt {
         how = format!("{how}, {}", when(world, entry.at, false));
     }
-    let causes: Vec<String> = match unseen(world, event, entry) {
+    let causes: Vec<String> = match unseen(world, known) {
         true => vec![annals::word(world, UNSEEN)],
         false => event.causes.iter().map(cause).collect(),
     };
@@ -507,76 +543,6 @@ pub fn open(world: &mut World) {
     let asked = shell::pressed(world, ACTION, true) || hud::asked(world);
     if open && !cutscene && asked {
         shell::push(world, NotebookState::default());
-    }
-}
-
-/// The notebook's screen: a card over gameplay, a heading, a row an entry
-/// and Back. Each row is a button, so keys and a pad scroll the card by
-/// focus; it opens on the newest. Back, Cancel and [`ACTION`] close it.
-#[derive(Default)]
-pub struct NotebookState {
-    screen: Option<ModalScreen>,
-}
-
-/// One entry's row on `card`: a button as wide as the card, its line over
-/// its causes, both from the start and wrapping.
-fn entry(tree: &mut UiTree, card: WidgetId, row: &Row) -> WidgetId {
-    let button = widgets::button(tree, card, &row.line);
-    let tokens = tree.theme().tokens.clone();
-    let mut style = tree.layout_style(button).cloned().unwrap_or_default();
-    (style.width, style.direction) = (Sizing::Fill, Direction::Column);
-    (style.align_items, style.gap) = (Align::Stretch, tokens.spacing.xs);
-    tree.set_layout_style(button, style);
-    let line = tree.children(button)[0];
-    widgets::restyle(tree, line, |text| text.align = Some(TextAlign::Start));
-    let because = widgets::small(tree, button, &row.because);
-    widgets::restyle(tree, because, |text| {
-        text.align = Some(TextAlign::Start);
-        text.color = Some(tokens.colors.text_muted);
-    });
-    button
-}
-
-impl GameState for NotebookState {
-    fn id(&self) -> StateId {
-        NOTEBOOK
-    }
-
-    fn on_enter(&mut self, ctx: &mut StateContext) {
-        hud::opened(ctx.world);
-        let rows = rows(ctx.world);
-        let title = annals::word(ctx.world, TITLE);
-        let none = annals::word(ctx.world, NONE);
-        let tree = ctx.world.resource_mut::<UiTree>();
-        let width = widgets::size(tree, "wide_width");
-        let (root, card) = widgets::screen(tree, width);
-        widgets::heading(tree, card, &title, false);
-        if rows.is_empty() {
-            widgets::note(tree, card, &none);
-        }
-        let entries: Vec<WidgetId> = rows.iter().map(|row| entry(tree, card, row)).collect();
-        let back = widgets::button(tree, card, "Back");
-        tree.set_key(back, "back");
-        // The newest, at the card's end: the offset follows the end from
-        // the first layout, which a focus alone would not move.
-        widgets::focus_first(tree, entries.last().copied().into_iter().chain([back]));
-        tree.set_scroll(card, f32::INFINITY);
-        self.screen = Some(ModalScreen::adopt(ctx.world, root, card));
-    }
-
-    fn on_exit(&mut self, _ctx: &mut StateContext) {}
-
-    fn update(&mut self, world: &mut World) {
-        let Some(screen) = self.screen.as_mut() else {
-            return;
-        };
-        // Its Cancel and its Back pop it there; the action here, which a
-        // pop takes only once the screens are idle, so the press that
-        // opened it does not close it.
-        screen.update(world);
-        if shell::pressed(world, ACTION, false) {
-            shell::pop(world);
-        }
     }
 }
 

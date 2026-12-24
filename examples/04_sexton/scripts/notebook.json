@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "frames": 760,
+  "resolution": [1280, 720],
+  "steps": [
+    { "frame": 2, "action": "start_run" },
+    { "frame": 40, "action": "place", "args": { "tag": "team.player", "at": [484, 420] } },
+    { "frame": 100, "action": "sim_skip", "args": { "until": 72000000 } },
+    { "frame": 160, "action": "spoil", "args": { "to": 0 } },
+    { "frame": 240, "assert": { "probe": "notebook", "path": "/entries", "op": ">=", "value": 1 } },
+    { "frame": 420, "assert": { "probe": "notebook", "path": "/entries", "op": ">=", "value": 2 } },
+    { "frame": 430, "press": "notebook" },
+    { "frame": 431, "release": "notebook" },
+    { "frame": 500, "capture": "target/tungsten/review/ui/notebook_linked.png" }
+  ]
+}

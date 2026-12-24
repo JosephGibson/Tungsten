@@ -55,10 +55,10 @@
 
     "menu_slip": { "family": "gotisch", "weight": 500, "size": 38.5, "line_height": 46, "color": "#120c06", "align": "start", "shrink": 0.5 },
     "slip": { "family": "gotisch", "weight": 500, "size": 35, "line_height": 42, "color": "text", "align": "start", "shrink": 0.5 },
-    "tab": { "family": "gotisch", "weight": 500, "size": 29.75, "line_height": 34, "color": "#120c06", "align": "center", "shrink": 0.4 },
+    "tab": { "family": "gotisch", "weight": 500, "size": 29.75, "line_height": 34, "color": "#120c06", "align": "center", "shrink": 0.38 },
     "deed": { "family": "gotisch", "weight": 500, "size": 29.75, "line_height": 34, "color": "text", "align": "start", "shrink": 0.5 },
     "page": { "family": "gotisch", "weight": 500, "size": 29.75, "line_height": 38, "color": "#a39782", "align": "start", "shrink": 0.5 },
-    "group": { "family": "gotisch", "weight": 500, "size": 28, "line_height": 32, "color": "#8b7d64", "align": "start", "shrink": 0.5 },
+    "group": { "family": "gotisch", "weight": 500, "size": 28, "line_height": 32, "color": "#8b7d64", "align": "start", "shrink": 0.35 },
     "slot": { "family": "gotisch", "weight": 500, "size": 28, "line_height": 30, "color": "text", "align": "start", "shrink": 0.4 },
     "row_deed": { "family": "gotisch", "weight": 500, "size": 26.25, "line_height": 30, "color": "text_muted", "align": "center", "shrink": 0.5 },
     "band": { "family": "gotisch", "weight": 500, "size": 24.5, "line_height": 25, "color": "text_muted", "align": "start", "shrink": 0.5 },
@@ -79,14 +79,14 @@
     "cause": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 25, "color": "text", "align": "center" },
     "fine": { "family": "grenze", "weight": 500, "size": 24.5, "line_height": 28, "color": "text_muted", "align": "start" },
     "caption": { "family": "grenze", "weight": 500, "size": 23.625, "line_height": 27, "color": "#a39782", "align": "center" },
-    "day": { "family": "grenze", "weight": 500, "size": 23.625, "line_height": 27, "color": "#938769", "align": "start" },
+    "day": { "family": "grenze", "weight": 500, "size": 23.625, "line_height": 27, "color": "#938769", "align": "start", "shrink": 0.4 },
     "question": { "family": "grenze", "weight": 500, "size": 28.875, "line_height": 32.375, "color": "text", "align": "center" },
     "count": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28, "color": "focus", "align": "center" },
-    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 22, "color": "text", "align": "start" },
+    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 28, "color": "text", "align": "start" },
     "tooltip": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28.875, "color": "text", "align": "start" },
 
     "said": { "family": "grenze", "weight": 600, "size": 28, "line_height": 31, "color": "#120c06", "align": "start" },
-    "number": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "text", "align": "end", "shrink": 0.5 },
+    "number": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "text", "align": "end", "shrink": 0.4 },
     "key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "focus", "align": "start" },
     "foot": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 34, "color": "#a39782", "align": "start", "shrink": 0.5 },
     "foot_key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 34, "color": "focus", "align": "start", "shrink": 0.5 },
@@ -94,6 +94,7 @@
     "bound": { "family": "grenze", "weight": 600, "size": 25.375, "line_height": 29, "color": "text", "align": "center", "shrink": 0.25 },
     "uses": { "family": "grenze", "weight": 600, "size": 23.625, "line_height": 24, "color": "text", "align": "center", "shrink": 0.5 },
     "skill_key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 30, "color": "#9ccb95", "align": "center", "shrink": 0.5, "outline": { "color": "#050705", "width": 1 } },
+    "cause_heard": { "family": "grenze", "italic": true, "weight": 400, "size": 25.375, "line_height": 25, "color": "#639b69", "align": "center" },
     "cause_day": { "family": "grenze", "weight": 600, "size": 19.25, "line_height": 20, "color": "#1a1206", "align": "center" },
 
     "how": { "family": "grenze", "italic": true, "weight": 400, "size": 24.5, "line_height": 27, "color": "#120c06", "align": "start" },
@@ -116,6 +117,8 @@
     "column": { "picture": "ui_column" },
     "pane": { "picture": "ui_pane" },
     "tile": { "picture": "ui_tile" },
+    "seam": { "background": "#2a323a", "border_width": 0 },
+    "lip": { "background": "#030404", "border_width": 0 },
     "clear": { "background": "#00000000", "border_width": 0 },
 
     "menu": {
@@ -165,15 +168,15 @@
     },
     "group": {
       "background": "#00000000", "border_width": 0,
-      "inks": { "group": "#8b7d64" },
-      "focused": { "background": "#00000000", "border_width": 0, "inks": { "group": "#d9c070" } },
-      "hovered": { "background": "#00000000", "inks": { "group": "#efe6cf" } },
-      "pressed": { "background": "#00000000", "inks": { "group": "#d9c070" } },
+      "inks": { "group": "#8b7d64", "foot": "#8b7d64" },
+      "focused": { "background": "#00000000", "border_width": 0, "inks": { "group": "#d9c070", "foot": "#d9c070" } },
+      "hovered": { "background": "#00000000", "inks": { "group": "#efe6cf", "foot": "#efe6cf" } },
+      "pressed": { "background": "#00000000", "inks": { "group": "#d9c070", "foot": "#d9c070" } },
       "disabled": { "background": "#00000000" }
     },
     "group_open": {
       "background": "#00000000", "border_width": 0,
-      "inks": { "group": "#d9c070" },
+      "inks": { "group": "#d9c070", "foot": "#d9c070" },
       "focused": { "background": "#00000000", "border_width": 0 },
       "hovered": { "background": "#00000000" },
       "pressed": { "background": "#00000000" }
@@ -247,6 +250,7 @@
       "hovered": { "background": "#28513a", "border": "text" },
       "pressed": { "background": "#0a130d" }
     },
+    "cause_tab": { "background": "accent", "border": "#0a0703", "border_width": 1 },
     "list_iron": { "background": "#00000000", "border_width": 0, "track": { "width": 3, "color": "#14181c", "thumb": "accent" } },
     "list_glass": { "background": "#00000000", "border": "#00000000", "border_width": 19, "track": { "width": 3, "color": "#1a2a20", "thumb": "accent" } },
 

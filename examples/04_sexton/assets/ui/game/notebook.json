@@ -1,0 +1,812 @@
+{
+  "root": {
+    "children": [
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
+        },
+        "look": "iron"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "bind": {
+                  "enabled": "page_opens"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          8,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_body_rail",
+                    "tint": "#ffffff6b"
+                  }
+                ],
+                "key": "page_body",
+                "kind": "button",
+                "layout": {
+                  "height": 34,
+                  "justify_content": "center",
+                  "padding": {
+                    "left": 39,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "overrides": {
+                  "text": {
+                    "align": "start"
+                  }
+                },
+                "style": "tab",
+                "text": "Body"
+              },
+              {
+                "bind": {
+                  "enabled": "page_opens"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          8,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_skills_rail",
+                    "tint": "#ffffff6b"
+                  }
+                ],
+                "key": "page_skills",
+                "kind": "button",
+                "layout": {
+                  "height": 34,
+                  "justify_content": "center",
+                  "padding": {
+                    "left": 39,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "overrides": {
+                  "text": {
+                    "align": "start"
+                  }
+                },
+                "style": "tab",
+                "text": "Skills"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "overrides": {
+                      "text": {
+                        "align": "start",
+                        "color": "#dcf2d2"
+                      }
+                    },
+                    "style": "tab",
+                    "text": "Notebook"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          8,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_notebook_rail_on"
+                  }
+                ],
+                "key": "page_notebook",
+                "kind": "panel",
+                "layout": {
+                  "height": 34,
+                  "justify_content": "center",
+                  "padding": {
+                    "left": 39,
+                    "right": 4
+                  }
+                },
+                "look": "tab_open"
+              },
+              {
+                "bind": {
+                  "enabled": "page_opens"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          8,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_map_rail",
+                    "tint": "#ffffff6b"
+                  }
+                ],
+                "key": "page_map",
+                "kind": "button",
+                "layout": {
+                  "height": 34,
+                  "justify_content": "center",
+                  "padding": {
+                    "left": 39,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "overrides": {
+                  "text": {
+                    "align": "start"
+                  }
+                },
+                "style": "tab",
+                "text": "Map"
+              },
+              {
+                "bind": {
+                  "enabled": "page_opens"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          8,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_law_rail",
+                    "tint": "#ffffff6b"
+                  }
+                ],
+                "key": "page_law",
+                "kind": "button",
+                "layout": {
+                  "height": 34,
+                  "justify_content": "center",
+                  "padding": {
+                    "left": 39,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "overrides": {
+                  "text": {
+                    "align": "start"
+                  }
+                },
+                "style": "tab",
+                "text": "Law"
+              }
+            ],
+            "key": "rail",
+            "kind": "panel",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "top_center",
+                "offset": [
+                  0,
+                  20
+                ]
+              },
+              "columns": [
+                113,
+                112,
+                160,
+                107,
+                96
+              ],
+              "gap": 2,
+              "height": 38,
+              "justify_content": "center",
+              "padding": {
+                "bottom": 0,
+                "left": 32,
+                "right": 32,
+                "top": 0
+              },
+              "width": 660
+            },
+            "look": "rail"
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "text": "hud_day"
+                },
+                "kind": "label",
+                "layout": {
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "end"
+                  }
+                },
+                "style": "day"
+              },
+              {
+                "bind": {
+                  "text": "hud_time"
+                },
+                "kind": "label",
+                "overrides": {
+                  "text": {
+                    "color": "text_muted"
+                  }
+                },
+                "style": "clock"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "top_end",
+                "offset": [
+                  18,
+                  18
+                ]
+              },
+              "gap": 10,
+              "height": 42,
+              "width": 280
+            }
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "visible": "notebook_more_left"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center",
+                        "offset": [
+                          0,
+                          0
+                        ]
+                      }
+                    },
+                    "sprite": "ui_chevron_left"
+                  }
+                ],
+                "key": "more_left",
+                "kind": "group",
+                "layout": {
+                  "height": 36,
+                  "width": 13
+                }
+              },
+              {
+                "key": "groups",
+                "kind": "repeat",
+                "layout": {
+                  "direction": "row",
+                  "gap": 16,
+                  "height": 36,
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "kind": "panel",
+                      "layout": {
+                        "anchor": {
+                          "corner": "bottom_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        },
+                        "height": 2,
+                        "width": "100%"
+                      },
+                      "look": "brass",
+                      "visible_field": "open"
+                    }
+                  ],
+                  "field": "name",
+                  "kind": "button",
+                  "layout": {
+                    "height": 36,
+                    "justify_content": "center",
+                    "padding": 0
+                  },
+                  "look_field": "look",
+                  "style": "group"
+                },
+                "rows": "notebook_groups"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_more_right"
+                },
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center",
+                        "offset": [
+                          0,
+                          0
+                        ]
+                      }
+                    },
+                    "sprite": "ui_chevron_right"
+                  }
+                ],
+                "key": "more_right",
+                "kind": "group",
+                "layout": {
+                  "height": 36,
+                  "width": 13
+                }
+              },
+              {
+                "bind": {
+                  "text": "notebook_by",
+                  "visible": "notebook_full"
+                },
+                "children": [
+                  {
+                    "kind": "prompt",
+                    "style": "foot_key",
+                    "template": "{action:page_sort}"
+                  },
+                  {
+                    "bind": {
+                      "visible": "notebook_on_sort"
+                    },
+                    "kind": "panel",
+                    "layout": {
+                      "anchor": {
+                        "corner": "bottom_start",
+                        "offset": [
+                          0,
+                          0
+                        ]
+                      },
+                      "height": 2,
+                      "width": "100%"
+                    },
+                    "look": "brass"
+                  },
+                  {
+                    "kind": "panel",
+                    "layout": {
+                      "anchor": {
+                        "corner": "top_start",
+                        "offset": [
+                          0,
+                          0
+                        ]
+                      },
+                      "height": "100%",
+                      "width": 1
+                    },
+                    "look": "seam"
+                  }
+                ],
+                "key": "sort",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "columns": [
+                    "1fr",
+                    "auto"
+                  ],
+                  "gap": 10,
+                  "height": 36,
+                  "justify_content": "center",
+                  "max_width": 160,
+                  "padding": {
+                    "left": 12
+                  }
+                },
+                "look": "group",
+                "style": "foot"
+              }
+            ],
+            "key": "line",
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  22,
+                  72
+                ]
+              },
+              "gap": 10,
+              "height": 36,
+              "width": 574
+            }
+          },
+          {
+            "children": [
+              {
+                "key": "entries",
+                "kind": "repeat",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "field": "how",
+                      "kind": "label",
+                      "layout": {
+                        "margin": {
+                          "top": -6.1
+                        }
+                      },
+                      "style": "how"
+                    },
+                    {
+                      "field": "when",
+                      "kind": "label",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            32,
+                            4
+                          ]
+                        },
+                        "height": 29.75,
+                        "width": 66
+                      },
+                      "overrides": {
+                        "text": {
+                          "align": "start"
+                        }
+                      },
+                      "style": "number"
+                    }
+                  ],
+                  "enter": {
+                    "fade": true,
+                    "from": [
+                      -14,
+                      0
+                    ],
+                    "secs": 0.2,
+                    "stagger": 0.022
+                  },
+                  "field": "what",
+                  "kind": "button",
+                  "layout": {
+                    "gap": 0,
+                    "justify_content": "start",
+                    "min_height": 58,
+                    "padding": {
+                      "bottom": 2.7,
+                      "left": 100.25,
+                      "right": 22,
+                      "top": 3.4
+                    },
+                    "width": "fill"
+                  },
+                  "look_field": "look",
+                  "style": "said"
+                },
+                "rows": "notebook_entries"
+              }
+            ],
+            "key": "list",
+            "kind": "scroll",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  10,
+                  110
+                ]
+              },
+              "height": 572,
+              "padding": {
+                "bottom": 10,
+                "left": 8,
+                "right": 14,
+                "top": 10
+              },
+              "width": 594
+            },
+            "look": "list_iron"
+          },
+          {
+            "kind": "panel",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  0,
+                  107
+                ]
+              },
+              "height": 1,
+              "width": 608
+            },
+            "look": "seam"
+          },
+          {
+            "kind": "panel",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  0,
+                  108
+                ]
+              },
+              "height": 4,
+              "width": 608
+            },
+            "look": "lip"
+          },
+          {
+            "bind": {
+              "text": "notebook_none",
+              "visible": "notebook_empty"
+            },
+            "key": "none",
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  28,
+                  124
+                ]
+              },
+              "width": 550
+            },
+            "style": "words"
+          },
+          {
+            "bind": {
+              "visible": "notebook_full"
+            },
+            "children": [
+              {
+                "key": "causes",
+                "kind": "mount",
+                "layout": {
+                  "height": "fill",
+                  "width": "fill"
+                },
+                "mount": "notebook_causes"
+              },
+              {
+                "bind": {
+                  "text": "notebook_title"
+                },
+                "key": "title",
+                "kind": "label",
+                "layout": {
+                  "margin": {
+                    "bottom": 0,
+                    "left": 14,
+                    "right": 14,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "center"
+                  }
+                },
+                "style": "thing"
+              },
+              {
+                "bind": {
+                  "text": "notebook_how"
+                },
+                "key": "how",
+                "kind": "label",
+                "layout": {
+                  "margin": {
+                    "bottom": 0,
+                    "left": 14,
+                    "right": 14,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "center",
+                    "color": "#639b69"
+                  }
+                },
+                "style": "words"
+              }
+            ],
+            "key": "glass",
+            "kind": "column",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  646,
+                  120
+                ]
+              },
+              "gap": 0,
+              "height": 528,
+              "width": 600
+            }
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "visible": "notebook_opens"
+                },
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_opens"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "open the cause"
+              },
+              {
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:ui_cancel}"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_goes_back"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "back"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_closes"
+                },
+                "kind": "label",
+                "style": "foot",
+                "text": "close"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "gap": 9,
+              "height": 34
+            }
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": 720,
+          "width": 1280
+        },
+        "look": "page_notebook"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              -298.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
+  },
+  "version": 1
+}

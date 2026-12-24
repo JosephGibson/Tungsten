@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::features::annals::How;
 
 /// One event that reached the Sexton: its number in the annals, the world
-/// time it reached him, how, and who told him, where a townsperson did.
+/// time it reached him, how, who told him, where a townsperson did, and
+/// whether it has stood on the notebook's glass, which none has in a save
+/// from before that was kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -13,6 +15,8 @@ pub struct Entry {
     pub at: u64,
     pub how: How,
     pub by: Option<String>,
+    #[serde(default)]
+    pub read: bool,
 }
 
 /// The body a death left: the death's event, the ground point its hit

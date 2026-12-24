@@ -106,6 +106,8 @@
       "ui_diamond": { "path": "sprites/ui_diamond.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_diamond_red": { "path": "sprites/ui_diamond_red.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_chevron": { "path": "sprites/ui_chevron.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_chevron_left": { "path": "sprites/ui_chevron_left.png", "filter": "nearest", "expect": { "size": [13, 13] } },
+      "ui_chevron_right": { "path": "sprites/ui_chevron_right.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_joint": { "path": "sprites/ui_joint.png", "filter": "nearest", "expect": { "size": [13, 13] } },
       "ui_pointer": { "path": "sprites/ui_pointer.png", "filter": "nearest", "expect": { "size": [30, 36] } },
       "ui_pointer_none": { "path": "sprites/ui_pointer_none.png", "filter": "nearest", "expect": { "size": [1, 1] } }

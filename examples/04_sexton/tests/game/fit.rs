@@ -14,8 +14,8 @@ use tungsten::kit::{centre_of, damage};
 use tungsten::testing::UiHarness;
 
 use super::{
-    harness, harness_with, hud_part, hud_reads, offers, player_entity, press, reads, set_scales,
-    settle, skip_to, start, stat, tap, user_folder, value,
+    harness, harness_with, hud_part, hud_reads, notebook, offers, player_entity, press, reads,
+    set_scales, settle, skip_to, start, stat, tap, user_folder, value,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -279,6 +279,30 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
             assert_ne!(hud_reads(&harness, &format!("name_{page}")), [""; 0]);
             harness.assert_fits(&format!("the HUD, over `{page}`, {entry}"));
             assert_lines_fit(&harness, &format!("the HUD, over `{page}`, {entry}"));
+        }
+    }
+}
+
+#[test]
+fn the_notebook_fits_with_its_causes_standing() {
+    for (window, scales, ..) in MATRIX {
+        let mut harness = harness();
+        set_scales(&mut harness, window, scales);
+        let all = notebook::written(&mut harness);
+        // The deepest causes, the most, and the longest list.
+        for event in [all.confronted, all.starving, all.many[0]] {
+            notebook::newest(&mut harness, event);
+            notebook::opened(&mut harness);
+            for by in ["day", "person"] {
+                // Until the last of them is lit.
+                harness.step(60);
+                let what = format!("event {event} by {by}, {window:?} at {scales:?}");
+                harness.assert_fits(&what);
+                assert_lines_fit(&harness, &what);
+                assert!(notebook::causes_stand(&harness), "{what}");
+                tap(&mut harness, "page_sort");
+            }
+            tap(&mut harness, "notebook");
         }
     }
 }

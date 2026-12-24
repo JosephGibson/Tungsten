@@ -283,8 +283,14 @@ pub fn reach(world: &mut World, id: u32, at: u64, how: How, by: Option<String>) 
     }
     let notebook = world.resource_mut::<Notebook>();
     notebook.lying.retain(|lying| lying.event != id);
-    let event = id;
-    notebook.entries.push(Entry { event, at, how, by });
+    let (event, read) = (id, false);
+    notebook.entries.push(Entry {
+        event,
+        at,
+        how,
+        by,
+        read,
+    });
     true
 }
 
