@@ -281,11 +281,6 @@
   },
   "ui": {
     "entries": [
-      "sprites.ui_him_0",
-      "sprites.ui_him_1",
-      "sprites.ui_him_2",
-      "sprites.ui_him_3",
-      "sprites.ui_print",
       "sprites.ui_sign_body",
       "sprites.ui_sign_body_empty",
       "sprites.ui_sign_body_low",
@@ -339,11 +334,6 @@
       "sprites.ui_sign_wrack_dim"
     ],
     "files": [
-      "assets/sprites/ui_him_0.png",
-      "assets/sprites/ui_him_1.png",
-      "assets/sprites/ui_him_2.png",
-      "assets/sprites/ui_him_3.png",
-      "assets/sprites/ui_print.png",
       "assets/sprites/ui_sign_body.png",
       "assets/sprites/ui_sign_body_empty.png",
       "assets/sprites/ui_sign_body_low.png",
@@ -452,6 +442,47 @@
       "assets/sprites/ui_skill_lit.png",
       "assets/sprites/ui_skill_no.png",
       "assets/sprites/ui_tile.png"
+    ],
+    "placeholders": []
+  },
+  "ui_him": {
+    "entries": [
+      "sprites.ui_him_0",
+      "sprites.ui_him_1",
+      "sprites.ui_him_2",
+      "sprites.ui_him_3",
+      "sprites.ui_print",
+      "sprites.ui_print_arm_left",
+      "sprites.ui_print_arm_left_worn",
+      "sprites.ui_print_arm_right",
+      "sprites.ui_print_arm_right_worn",
+      "sprites.ui_print_head",
+      "sprites.ui_print_head_worn",
+      "sprites.ui_print_leg_left",
+      "sprites.ui_print_leg_left_worn",
+      "sprites.ui_print_leg_right",
+      "sprites.ui_print_leg_right_worn",
+      "sprites.ui_print_torso",
+      "sprites.ui_print_torso_worn"
+    ],
+    "files": [
+      "assets/sprites/ui_him_0.png",
+      "assets/sprites/ui_him_1.png",
+      "assets/sprites/ui_him_2.png",
+      "assets/sprites/ui_him_3.png",
+      "assets/sprites/ui_print.png",
+      "assets/sprites/ui_print_arm_left.png",
+      "assets/sprites/ui_print_arm_left_worn.png",
+      "assets/sprites/ui_print_arm_right.png",
+      "assets/sprites/ui_print_arm_right_worn.png",
+      "assets/sprites/ui_print_head.png",
+      "assets/sprites/ui_print_head_worn.png",
+      "assets/sprites/ui_print_leg_left.png",
+      "assets/sprites/ui_print_leg_left_worn.png",
+      "assets/sprites/ui_print_leg_right.png",
+      "assets/sprites/ui_print_leg_right_worn.png",
+      "assets/sprites/ui_print_torso.png",
+      "assets/sprites/ui_print_torso_worn.png"
     ],
     "placeholders": []
   },

@@ -26,8 +26,9 @@ texel when at least half of its 4 x 4 samples fall inside (`cover`).
   under its fringe; `glass`, `moulding` and `fringe` are its parts.
 - `contrast` is how an ink reads on a picture, at the worst place a word of it
   can lie.
-- `View` turns a signed-distance model to any side for `sdf.trace`, which
-  has the iso view alone; `axes` makes its three directions.
+- `seen` traces a part of the Sexton from a side of its own: `View` turns a
+  signed-distance model for `sdf.trace`, which has the iso view alone, and
+  `axes` makes its three directions.
 - `save` holds a family's pictures to its file, by name, size, colour and
   alpha, and writes them all or, when one fails, none.
 
@@ -41,6 +42,7 @@ import json
 import math
 import pathlib
 import sys
+import types
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -447,10 +449,13 @@ class View:
         self.rows = [tuple(scale * (right[i] * r + down[i] * d + toward[i] * t)
                            for r, d, t in zip(sdf.RIGHT, sdf.DOWN, sdf.TOWARD)) for i in range(3)]
 
-    def distance(self, p, nearest=False):
+    def place(self, p):
+        """The model's points that the view's points `p` lie at."""
         x, y, z = p[..., 0], p[..., 1], p[..., 2]
-        q = np.stack([x * m[0] + y * m[1] + z * m[2] + c for m, c in zip(self.rows, self.centre)], -1)
-        got = self.model.distance(q, nearest)
+        return np.stack([x * m[0] + y * m[1] + z * m[2] + c for m, c in zip(self.rows, self.centre)], -1)
+
+    def distance(self, p, nearest=False):
+        got = self.model.distance(self.place(p), nearest)
         return (got[0] / self.scale, got[1]) if nearest else got / self.scale
 
 
@@ -464,6 +469,25 @@ def axes(right, toward):
     t = sdf.unit(tuple(a - k * b for a, b in zip(toward, r)))
     d = (r[1] * t[2] - r[2] * t[1], r[2] * t[0] - r[0] * t[2], r[0] * t[1] - r[1] * t[0])
     return r, d, t
+
+
+def seen(model, face, width, height, size, centre, right, toward):
+    """`model`, a part of the Sexton turned by `face`, traced from a side of
+    its own in `width` x `height` texels, `size` of them to one of its units:
+    `centre` in the middle, `right` to the right and the viewer about
+    `toward`, all three in his own frame. Returns each texel's `hit`, `part`,
+    `depth`, `occlusion`, `normal` in the picture's terms (x right, y down, z
+    toward the viewer) and `point` in the model's, with the parts'
+    `materials`."""
+    texels_ = max(round(size * PX), 1)
+    view = View(model, face(centre), *(face.turn(way) for way in axes(right, toward)), texels_ / (size * PX))
+    wide, high = math.ceil(width / texels_), math.ceil(height / texels_)
+    frame = sdf.trace(view, (wide, high), (wide / 2, high / 2), texels=texels_)
+    top, left = (frame.height - height) // 2, (frame.width - width) // 2
+    fields = {'hit': frame.hit, 'part': frame.part, 'depth': frame.depth, 'occlusion': frame.occlusion,
+              'normal': frame.view_normal(), 'point': view.place(frame.point)}
+    return types.SimpleNamespace(materials=frame.materials, **{
+        name: field[top:top + height, left:left + width] for name, field in fields.items()})
 
 
 # ---- writing ----

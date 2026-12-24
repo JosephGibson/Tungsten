@@ -8,10 +8,10 @@ russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body. The
-`ui` family is the screens' parts that are not drawn yet, the signs, him and
-a print, each flat in steps of its ramp in `tools/ui.md`, in the size and
-under the name its art will have. They are not art: no direction holds them
-and an art step replaces each one whole.
+`ui` family is the screens' signs, not drawn yet, each cut flat in steps of
+its ramp in `tools/ui.md`, in the size and under the name its art will have.
+They are not art: no direction holds them and an art step replaces each one
+whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -198,50 +198,17 @@ def remains():
 
 
 class Flat:
-    """A picture filled by rectangles and by shapes inside a box, so a wide
-    one is drawn in moments, where `render` tries every layer at every pixel.
-    A colour's fourth number is its alpha, which replaces what lay there."""
+    """A picture filled a pixel at a time, clear where nothing is put. A
+    colour's fourth number is its alpha."""
 
-    def __init__(self, width, height, fill=(0, 0, 0, 0)):
+    def __init__(self, width, height):
         self.width, self.height = width, height
-        self.rows = [bytearray(bytes(fill) * width) for _ in range(height)]
-
-    def rect(self, x0, y0, x1, y1, colour):
-        """Fills columns `x0` to `x1` and rows `y0` to `y1`, ends left out."""
-        x0, x1 = max(x0, 0), min(x1, self.width)
-        for y in range(max(y0, 0), min(y1, self.height)):
-            self.rows[y][x0 * 4:x1 * 4] = bytes(colour) * max(x1 - x0, 0)
-        return self
-
-    def frame(self, x0, y0, x1, y1, colour, width=1):
-        """The line round that rectangle, `width` px inside it."""
-        self.rect(x0, y0, x1, y0 + width, colour).rect(x0, y1 - width, x1, y1, colour)
-        return self.rect(x0, y0, x0 + width, y1, colour).rect(x1 - width, y0, x1, y1, colour)
+        self.rows = [bytearray(4 * width) for _ in range(height)]
 
     def put(self, x, y, colour):
         """Fills one pixel, if it is in the picture."""
         if 0 <= x < self.width and 0 <= y < self.height:
             self.rows[y][x * 4:x * 4 + 4] = bytes(colour)
-
-    def shape(self, inside, colour, box):
-        """Fills the pixels of `box`, (x0, y0, x1, y1), whose middles lie
-        `inside`."""
-        x0, y0, x1, y1 = box
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                if inside(x + 0.5, y + 0.5):
-                    self.put(x, y, colour)
-        return self
-
-    def outline(self, inside, colour, box):
-        """Fills the pixels of `box` inside with one beside them outside."""
-        def edge(x, y):
-            return inside(x, y) and not all(
-                inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-        return self.shape(edge, colour, box)
-
-
-PICKED_LINE = rgb('#5c9463')
 
 
 def any_of(*shapes):
@@ -321,38 +288,6 @@ def sign(name, tone=SIGN_TONE, side=42, alpha=1.0, rim='#050705', lit='#fbfff4',
     return draw
 
 
-def him(frame):
-    """The Sexton on his plinth: an oxblood cloak and hood over dark iron,
-    one lens lit, his shoulders a pixel higher as he breathes in."""
-    def draw():
-        up = (0, 1, 2, 1)[frame]
-        cloak, line, iron = rgb('#4a1614'), rgb('#120505'), rgb('#2a2f34')
-        sheet, whole = Flat(200, 416), (0, 0, 200, 416)
-        body = polygon((62, 96 - up), (138, 96 - up), (172, 372), (28, 372))
-        hood = any_of(circle(100, 62 - up, 40), polygon((62, 70 - up), (138, 70 - up), (150, 112), (50, 112)))
-        sheet.shape(any_of(box(64, 360, 92, 414, 4), box(108, 360, 136, 414, 4)), iron, whole)
-        sheet.shape(body, cloak, whole).outline(body, line, whole)
-        sheet.shape(polygon((92, 112), (108, 112), (118, 372), (82, 372)), iron, whole)
-        sheet.shape(hood, mixed(cloak, rgb('#000000'), 0.15), whole).outline(hood, line, whole)
-        sheet.shape(box(80, 48 - up, 120, 84 - up, 14), rgb('#0b0c0e'), whole)
-        return sheet.shape(circle(110, 64 - up, 5), rgb('#7fe0e6'), whole)
-    return draw
-
-
-def fixture_print():
-    """A print between its four corners, over a scale: a jointed hand."""
-    sheet = Flat(420, 160, rgb('#0a110b'))
-    for x, step in ((6, 1), (413, -1)):
-        for y, step_y in ((6, 1), (139, -1)):
-            for at in range(14):
-                sheet.put(x + at * step, y, PICKED_LINE)
-                sheet.put(x, y + at * step_y, PICKED_LINE)
-    for x in range(20, 400, 10):
-        sheet.rect(x, 150 if x % 50 else 146, x + 1, 155, PICKED_LINE)
-    hand = any_of(box(96, 54, 186, 108, 10), *(box(180, 52 + 15 * n, 300 - 16 * abs(n - 1), 63 + 15 * n, 5) for n in range(4)))
-    return sheet.shape(hand, rgb('#3f6e4a'), (90, 40, 320, 120)).outline(hand, rgb('#b4dda6'), (90, 40, 320, 120))
-
-
 PAGES = ('body', 'skills', 'notebook', 'map', 'law')
 SKILLS = ('saw', 'gun', 'litany', 'wrack')
 NEEDS = ('food', 'rest', 'spirit', 'corruption')
@@ -363,7 +298,7 @@ GRADES = {'noted': '#639b69', 'mind': '#dcf2d2', 'failing': '#ffb84a', 'once': '
 def ui():
     """The screens' parts, by name: `tools/ui.md` says what each is."""
     paper_sign = {'rim': '#0a0603', 'lit': '#5b4c33', 'shade': '#0a0603'}
-    drawn = {'ui_print': fixture_print}
+    drawn = {}
     for name in PAGES:
         drawn[f'ui_sign_{name}'] = sign(name)
         # At 72 and 42 % as `ui.md` means them, to the eye: the engine blends
@@ -379,7 +314,6 @@ def ui():
         drawn[f'ui_sign_{name}_dim'] = sign(name, '#4d7a55')
     for grade, tone in GRADES.items():
         drawn |= {f'ui_sign_{need}_{grade}': sign(need, tone, 28) for need in NEEDS}
-    drawn |= {f'ui_him_{n}': him(n) for n in range(4)}
     return {name: (draw, False) for name, draw in drawn.items()}
 
 

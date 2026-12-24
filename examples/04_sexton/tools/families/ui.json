@@ -53,12 +53,7 @@
       "ui_sign_spirit_noted": { "path": "sprites/ui_sign_spirit_noted.png", "filter": "nearest", "expect": { "size": [28, 28] } },
       "ui_sign_spirit_once": { "path": "sprites/ui_sign_spirit_once.png", "filter": "nearest", "expect": { "size": [28, 28] } },
       "ui_sign_wrack": { "path": "sprites/ui_sign_wrack.png", "filter": "nearest", "expect": { "size": [42, 42] } },
-      "ui_sign_wrack_dim": { "path": "sprites/ui_sign_wrack_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
-      "ui_him_0": { "path": "sprites/ui_him_0.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_him_1": { "path": "sprites/ui_him_1.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_him_2": { "path": "sprites/ui_him_2.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_him_3": { "path": "sprites/ui_him_3.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "expect": { "size": [420, 160] } }
+      "ui_sign_wrack_dim": { "path": "sprites/ui_sign_wrack_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } }
     }
   },
   "notes": "The screens' stand-ins, flat shapes `tools/placeholders.py` draws until Step 8d draws them over: the parts of `tools/ui.md` in the names and the sizes the game's theme, files and Rust hold. A paper has its states, at rest, `_lit` under the pointer, `_low` pressed, `_on` picked and gone to glass, `_dark` read or refused; a sign is cut in three tones, once for each colour it is shown in, `_rest` at 72 % and `_shut` at 42 %, `_rail` in ink on the rail's paper. All are unlit, since a screen is not of the world."

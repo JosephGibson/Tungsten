@@ -231,56 +231,6 @@
       "normal_map": "sprites/engine_silent_n.png",
       "path": "sprites/engine_silent.png"
     },
-    "ui_him_0": {
-      "expect": {
-        "size": [
-          200,
-          416
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_him_0.png"
-    },
-    "ui_him_1": {
-      "expect": {
-        "size": [
-          200,
-          416
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_him_1.png"
-    },
-    "ui_him_2": {
-      "expect": {
-        "size": [
-          200,
-          416
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_him_2.png"
-    },
-    "ui_him_3": {
-      "expect": {
-        "size": [
-          200,
-          416
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_him_3.png"
-    },
-    "ui_print": {
-      "expect": {
-        "size": [
-          420,
-          160
-        ]
-      },
-      "filter": "nearest",
-      "path": "sprites/ui_print.png"
-    },
     "ui_sign_body": {
       "expect": {
         "size": [
@@ -1814,6 +1764,176 @@
         9
       ],
       "path": "sprites/ui_tile.png"
+    },
+    "ui_him_0": {
+      "expect": {
+        "size": [
+          200,
+          416
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_him_0.png"
+    },
+    "ui_him_1": {
+      "expect": {
+        "size": [
+          200,
+          416
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_him_1.png"
+    },
+    "ui_him_2": {
+      "expect": {
+        "size": [
+          200,
+          416
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_him_2.png"
+    },
+    "ui_him_3": {
+      "expect": {
+        "size": [
+          200,
+          416
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_him_3.png"
+    },
+    "ui_print": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print.png"
+    },
+    "ui_print_arm_left": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_arm_left.png"
+    },
+    "ui_print_arm_left_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_arm_left_worn.png"
+    },
+    "ui_print_arm_right": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_arm_right.png"
+    },
+    "ui_print_arm_right_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_arm_right_worn.png"
+    },
+    "ui_print_head": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_head.png"
+    },
+    "ui_print_head_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_head_worn.png"
+    },
+    "ui_print_leg_left": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_leg_left.png"
+    },
+    "ui_print_leg_left_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_leg_left_worn.png"
+    },
+    "ui_print_leg_right": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_leg_right.png"
+    },
+    "ui_print_leg_right_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_leg_right_worn.png"
+    },
+    "ui_print_torso": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_torso.png"
+    },
+    "ui_print_torso_worn": {
+      "expect": {
+        "size": [
+          420,
+          160
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_print_torso_worn.png"
     }
   },
   "fonts": {
