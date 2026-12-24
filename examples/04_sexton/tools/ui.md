@@ -4,7 +4,7 @@ The look of this game's screens, as `direction.md` is the look of its world: wha
 
 The owner accepted the look on 2026-12-23, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/ui/`: the HUD, the body and the notebook on its third round, the title, the settings and the key bindings on its fourth, and with the fourth the rule that everything on the screen is in the look. `round5/index.html` holds all of it to click through; `round3/parts.png` and `round5/parts.png` show the parts in their states. They saw it in a 1280 × 720 window at a UI scale of 100 %. What they have not seen is [the last section](#not-seen-yet), each with a default.
 
-Sizes in **px** are that window's pixels, where a texel of the art is a screen pixel. Sizes in **u** are UI units, 1.75 px each there; a screen file's numbers are units.
+Sizes in **px** are that window's pixels, where a texel of the art is a screen pixel; a screen file's numbers and the theme's are these, since `ui.page` lays every page out as 1280 × 720 units and gives a unit whole pixels in a larger window. Sizes in **u** are 1.75 px each, the unit the mockup was drawn in: 22u is written 38.5.
 
 ## What a thing lies on
 
@@ -329,6 +329,9 @@ What the mockup did not show, each with the default its step starts from. A step
 | Other windows | A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges | 8c |
 | The player's UI and text scales, which the game's tests hold at up to 200 % | They move the words and leave the art. Under 100 % the words are smaller in the same frames, as the mockup's UI 75 % shows; over it a slip, an entry and a deed grow by their lines, lists and the glass scroll, and a name in a gothic face shrinks to its line | 8c |
 | When the skills' row comes and goes | It comes with a foe in his sight, a blow, a skill's key or the pointer over its place, and goes four seconds after the last of them | 8c |
+| Why a skill was refused, and what harmed him last | One outlined line over the beads that says it, for as long as it matters | 8c |
+| His corruption, before Step 9 gives the body a page | A **mark** like a need's, from its first stage on, its words the stage's name | 8c |
+| The keys the pages turn, sort and open by | On no list a player can change until Step 10 settles the fight's, since Q and E mean two things today | 10 |
 | The pointer over the HUD, which today lets every click through to the ground | Only a page's sign takes a click. The marks and the skills answer the pointer and let the click through | 8c |
 | The signs. Most of the mockup's are stand-ins by Lorc and Delapouite from game-icons.net, under CC BY 3.0, and none ships | The game's own, traced from its own models where it has one, as the mockup's fist and shin are | 8d |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |

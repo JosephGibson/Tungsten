@@ -20,8 +20,10 @@
 //! rule by which what stands unlit goes unseen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `session`
 //! the truth log and the tester's keys, `ten_days` ten days idle, again
-//! and fed, `view` the keys that step its zoom, `fit` every screen at six windows and the scale extremes,
-//! `screens` the shell's screen files and `boot` the boot splash.
+//! and fed, `view` the keys that step its zoom, `fit` every screen at the
+//! windows and the words' extremes of its page, `screens` the shell's
+//! screen files, `parts` the parts of `tools/ui.md` in one file and `boot`
+//! the boot splash.
 
 mod annals;
 mod blight;
@@ -40,6 +42,7 @@ mod hud;
 mod law;
 mod night;
 mod notebook;
+mod parts;
 mod people;
 mod probes;
 mod screens;
@@ -63,14 +66,18 @@ use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
 use tungsten::areas;
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
+use tungsten::core::input::{ActionMap, Binding};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveId, Saved, Value};
 use tungsten::core::script::ScriptHooks;
-use tungsten::core::{Config, Entity, Position, Transform, UserFolder, Vec2, World};
+use tungsten::core::ui::{Visibility, WidgetId};
+use tungsten::core::{
+    Config, Entity, Position, ScaleFactor, Settings, Transform, UserFolder, Vec2, World,
+};
 use tungsten::kit::sim::{Priority, SimClock, SimState, SkipReason, add_delta, set_priority};
 use tungsten::kit::{Health, Mind, SmartObject, Stats, Tags, reservation_of};
 use tungsten::testing::UiHarness;
-use tungsten::{App, SceneEntity, StateId};
+use tungsten::{App, SceneEntity, StateId, WindowSize};
 
 /// The game's config with its user folder set: `Off` unless a test checks
 /// what persists, so tests never touch the developer's own files.
@@ -78,14 +85,6 @@ pub fn config(user_folder: UserFolder) -> Config {
     let mut config = Config::load("tungsten.json").expect("tungsten.json loads");
     config.game.user_folder = user_folder;
     config
-}
-
-/// `tungsten.json`'s `ui.scale`: the UI scale an unset setting applies as.
-pub fn shipped_ui_scale() -> f32 {
-    config(UserFolder::Off)
-        .ui
-        .scale
-        .expect("tungsten.json sets ui.scale")
 }
 
 /// What `main.rs` hands the shell: the window's title from `tungsten.json`.
@@ -130,6 +129,104 @@ pub fn user_folder(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tungsten-sexton-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
+}
+
+/// Sets the window and the scales, the UI and text scales as a player
+/// does, through `Settings`, and runs the frame that takes them. Under the
+/// game's page the two scale the words alone.
+pub fn set_scales(harness: &mut UiHarness, window: [u32; 2], [os, ui, text]: [f32; 3]) {
+    let world = harness.world_mut();
+    world.insert_resource(WindowSize {
+        width: window[0],
+        height: window[1],
+    });
+    world.resource_mut::<ScaleFactor>().set_os(os);
+    let settings = world.resource_mut::<Settings>();
+    settings.set_ui_scale(Some(ui));
+    settings.set_text_scale(Some(text));
+    tungsten::apply_settings(world);
+    harness.step(1);
+    harness.layout();
+}
+
+/// The front modal's controls that can take the focus, in tree order.
+pub fn controls(harness: &UiHarness) -> Vec<WidgetId> {
+    let tree = harness.tree();
+    let mut found = Vec::new();
+    let mut stack = vec![harness.front_modal().expect("a screen")];
+    while let Some(id) = stack.pop() {
+        if tree.visibility(id) == Some(Visibility::Visible) {
+            stack.extend(tree.children(id).iter().rev().copied());
+            found.extend(tree.can_focus(id).then_some(id));
+        }
+    }
+    found
+}
+
+/// Presses the pad's four ways from the focused control, then from each
+/// control they reach, and fails on one of [`controls`] none of them does.
+/// The keys' bindings are taken off meanwhile, so the D-pad alone steers.
+pub fn reached_by_the_pad(harness: &mut UiHarness, what: &str) {
+    const WAYS: [&str; 4] = ["ui_up", "ui_down", "ui_left", "ui_right"];
+    let map = harness.world_mut().resource_mut::<ActionMap>();
+    let kept = WAYS.map(|way| map.bindings(way).to_vec());
+    for (way, bindings) in WAYS.into_iter().zip(&kept) {
+        let pad = |binding: &&Binding| matches!(binding, Binding::GamepadButton { .. });
+        let pad = bindings.iter().filter(pad).copied().collect();
+        map.replace_bindings(way, pad);
+    }
+    let opened = harness
+        .tree()
+        .focused()
+        .expect("a screen opens on a control");
+    let mut reached = vec![opened];
+    let mut at = 0;
+    while let Some(&from) = reached.get(at) {
+        at += 1;
+        for way in WAYS {
+            assert!(harness.focus(from));
+            harness.tap_action(way);
+            let to = harness.tree().focused().expect("the focus stays");
+            if !reached.contains(&to) {
+                reached.push(to);
+            }
+        }
+    }
+    let missed: Vec<String> = controls(harness)
+        .into_iter()
+        .filter(|id| !reached.contains(id))
+        .map(|id| {
+            let tree = harness.tree();
+            let name = tree.key_name(id).or(tree.accessible_name(id));
+            format!("{} at {:?}", name.unwrap_or("unnamed"), tree.rect(id))
+        })
+        .collect();
+    assert!(missed.is_empty(), "{what}: the D-pad misses {missed:?}");
+    assert!(harness.focus(opened));
+    let map = harness.world_mut().resource_mut::<ActionMap>();
+    for (way, bindings) in WAYS.into_iter().zip(kept) {
+        map.replace_bindings(way, bindings);
+    }
+}
+
+/// Whether `id`'s box, moved as the scroll panels above it are scrolled,
+/// lies inside each of them.
+pub fn in_view(harness: &UiHarness, id: WidgetId) -> bool {
+    let tree = harness.tree();
+    let mut rect = harness.rect(id).expect("a box");
+    let mut above = tree.parent(id);
+    while let Some(panel) = above {
+        if let Some(offset) = tree.scroll(panel) {
+            rect.min.y -= offset;
+            rect.max.y -= offset;
+            let view = harness.rect(panel).expect("the panel's box");
+            if rect.min.y < view.min.y - 0.01 || rect.max.y > view.max.y + 0.01 {
+                return false;
+            }
+        }
+        above = tree.parent(panel);
+    }
+    true
 }
 
 /// The state on top.

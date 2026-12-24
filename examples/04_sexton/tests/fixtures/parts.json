@@ -1,0 +1,1637 @@
+{
+  "root": {
+    "children": [
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
+        },
+        "look": "iron"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          4,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_body_rail"
+                  }
+                ],
+                "key": "page_body",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "height": 34,
+                  "padding": {
+                    "left": 36,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "style": "tab",
+                "text": "Body"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          4,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_skills_rail"
+                  }
+                ],
+                "key": "page_skills",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "height": 34,
+                  "padding": {
+                    "left": 36,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "style": "tab",
+                "text": "Skills"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          4,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_notebook_rail_on"
+                  }
+                ],
+                "key": "page_notebook",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "height": 34,
+                  "padding": {
+                    "left": 36,
+                    "right": 4
+                  }
+                },
+                "look": "tab_open",
+                "style": "tab",
+                "text": "Notebook"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          4,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_map_rail"
+                  }
+                ],
+                "key": "page_map",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "height": 34,
+                  "padding": {
+                    "left": 36,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "style": "tab",
+                "text": "Map"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          4,
+                          0
+                        ]
+                      },
+                      "height": 28,
+                      "width": 28
+                    },
+                    "sprite": "ui_sign_law_rail"
+                  }
+                ],
+                "key": "page_law",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "height": 34,
+                  "padding": {
+                    "left": 36,
+                    "right": 4
+                  }
+                },
+                "look": "tab",
+                "style": "tab",
+                "text": "Law"
+              }
+            ],
+            "key": "rail",
+            "kind": "panel",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "top_center",
+                "offset": [
+                  0,
+                  20
+                ]
+              },
+              "direction": "row",
+              "height": 38,
+              "justify_content": "space_between",
+              "padding": {
+                "bottom": 0,
+                "left": 26,
+                "right": 26,
+                "top": 0
+              },
+              "width": 660
+            },
+            "look": "rail"
+          },
+          {
+            "children": [
+              {
+                "key": "group_3",
+                "kind": "button",
+                "layout": {
+                  "padding": 0
+                },
+                "look": "group_open",
+                "style": "group",
+                "text": "Third day"
+              },
+              {
+                "key": "group_2",
+                "kind": "button",
+                "layout": {
+                  "padding": 0
+                },
+                "look": "group",
+                "style": "group",
+                "text": "Second day"
+              },
+              {
+                "kind": "label",
+                "layout": {
+                  "width": "fill"
+                },
+                "overrides": {
+                  "text": {
+                    "align": "end"
+                  }
+                },
+                "style": "group",
+                "text": "by day"
+              },
+              {
+                "kind": "image",
+                "layout": {
+                  "height": 13,
+                  "width": 13
+                },
+                "sprite": "ui_chevron"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  22,
+                  72
+                ]
+              },
+              "gap": 20,
+              "height": 36,
+              "width": 572
+            }
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "style": "how",
+                    "text": "You saw it from the gate"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          28,
+                          0
+                        ]
+                      },
+                      "width": 76
+                    },
+                    "style": "number",
+                    "text": "21:10"
+                  }
+                ],
+                "key": "entry_new",
+                "kind": "button",
+                "layout": {
+                  "gap": 0,
+                  "min_height": 58,
+                  "padding": {
+                    "bottom": 2,
+                    "left": 112,
+                    "right": 18,
+                    "top": 2
+                  },
+                  "width": "fill"
+                },
+                "look": "entry",
+                "style": "said",
+                "text": "A lamp went dark"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "style": "how",
+                    "text": "The cook told you"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          28,
+                          0
+                        ]
+                      },
+                      "width": 76
+                    },
+                    "style": "number",
+                    "text": "19:40"
+                  }
+                ],
+                "key": "entry_read",
+                "kind": "button",
+                "layout": {
+                  "gap": 0,
+                  "min_height": 58,
+                  "padding": {
+                    "bottom": 2,
+                    "left": 112,
+                    "right": 18,
+                    "top": 2
+                  },
+                  "width": "fill"
+                },
+                "look": "entry_read",
+                "style": "said",
+                "text": "Bread ran out at the board"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "style": "how",
+                    "text": "You were there"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          28,
+                          0
+                        ]
+                      },
+                      "width": 76
+                    },
+                    "style": "number",
+                    "text": "16:05"
+                  }
+                ],
+                "key": "entry_open",
+                "kind": "button",
+                "layout": {
+                  "gap": 0,
+                  "min_height": 58,
+                  "padding": {
+                    "bottom": 2,
+                    "left": 112,
+                    "right": 18,
+                    "top": 2
+                  },
+                  "width": "fill"
+                },
+                "look": "entry_open",
+                "style": "said",
+                "text": "A man was struck in the yard"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "style": "fine",
+                    "text": "Sound"
+                  },
+                  {
+                    "kind": "label",
+                    "style": "whose",
+                    "text": "A stoker's, once"
+                  }
+                ],
+                "key": "slip",
+                "kind": "button",
+                "layout": {
+                  "direction": "column",
+                  "gap": 0,
+                  "min_height": 74,
+                  "padding": {
+                    "bottom": 2,
+                    "left": 28,
+                    "right": 18,
+                    "top": 2
+                  },
+                  "width": 346
+                },
+                "look": "slip",
+                "style": "slip",
+                "text": "Left arm"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "style": "how",
+                    "text": "You heard the bell"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "anchor": {
+                        "corner": "center_start",
+                        "offset": [
+                          28,
+                          0
+                        ]
+                      },
+                      "width": 76
+                    },
+                    "style": "number",
+                    "text": "08:00"
+                  }
+                ],
+                "key": "entry_last",
+                "kind": "button",
+                "layout": {
+                  "gap": 0,
+                  "min_height": 58,
+                  "padding": {
+                    "bottom": 2,
+                    "left": 112,
+                    "right": 18,
+                    "top": 2
+                  },
+                  "width": "fill"
+                },
+                "look": "entry_read",
+                "style": "said",
+                "text": "The day was called"
+              }
+            ],
+            "key": "list",
+            "kind": "scroll",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  16,
+                  112
+                ]
+              },
+              "gap": 8,
+              "height": 330,
+              "padding": {
+                "bottom": 8,
+                "left": 8,
+                "right": 14,
+                "top": 8
+              },
+              "width": 590
+            },
+            "look": "list_iron"
+          },
+          {
+            "children": [
+              {
+                "kind": "panel",
+                "layout": {
+                  "height": 26,
+                  "width": "fill"
+                },
+                "look": "clear"
+              },
+              {
+                "kind": "label",
+                "layout": {
+                  "width": "fill"
+                },
+                "style": "thing",
+                "text": "A lamp went dark"
+              },
+              {
+                "kind": "label",
+                "layout": {
+                  "width": "fill"
+                },
+                "style": "whose",
+                "text": "Third day, 21:10, at the south gate"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "words",
+                    "text": "It was put out by hand."
+                  }
+                ],
+                "key": "other",
+                "kind": "button",
+                "layout": {
+                  "direction": "column",
+                  "gap": 0,
+                  "padding": {
+                    "bottom": 6,
+                    "left": 12,
+                    "right": 12,
+                    "top": 6
+                  },
+                  "width": "fill"
+                },
+                "look": "other",
+                "style": "fine",
+                "text": "The Warden says otherwise"
+              },
+              {
+                "kind": "image",
+                "layout": {
+                  "align_self": "center",
+                  "height": 160,
+                  "width": 420
+                },
+                "sprite": "ui_print"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "height": 13,
+                      "width": 13
+                    },
+                    "sprite": "ui_diamond"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "band",
+                    "text": "It gives"
+                  },
+                  {
+                    "kind": "image",
+                    "layout": {
+                      "height": 13,
+                      "width": 13
+                    },
+                    "sprite": "ui_diamond"
+                  }
+                ],
+                "kind": "panel",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "gap": 12,
+                  "padding": {
+                    "bottom": 0,
+                    "left": 8,
+                    "right": 8,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "look": "band"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "words",
+                    "text": "Tallow"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "panel",
+                        "layout": {
+                          "height": "fill",
+                          "width": "70%"
+                        },
+                        "overrides": {
+                          "background": "#639b69",
+                          "border_width": 0
+                        }
+                      }
+                    ],
+                    "kind": "panel",
+                    "layout": {
+                      "direction": "row",
+                      "height": 16,
+                      "padding": 2,
+                      "width": 84
+                    },
+                    "look": "gauge"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "whose",
+                    "text": "enough"
+                  },
+                  {
+                    "kind": "label",
+                    "style": "number",
+                    "text": "14"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                }
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "words",
+                    "text": "Heat"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "panel",
+                        "layout": {
+                          "height": "fill",
+                          "width": "25%"
+                        },
+                        "overrides": {
+                          "background": "#ffb84a",
+                          "border_width": 0
+                        }
+                      }
+                    ],
+                    "kind": "panel",
+                    "layout": {
+                      "direction": "row",
+                      "height": 16,
+                      "padding": 2,
+                      "width": 84
+                    },
+                    "look": "gauge_low"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "whose",
+                    "text": "failing"
+                  },
+                  {
+                    "kind": "label",
+                    "style": "number",
+                    "text": "3"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                }
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "words",
+                    "text": "Reach"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "why",
+                    "text": "long for its weight"
+                  },
+                  {
+                    "kind": "label",
+                    "style": "number",
+                    "text": "+2"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                }
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "words",
+                    "text": "Noise"
+                  },
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "style": "why",
+                    "text": "its joints are dry"
+                  },
+                  {
+                    "kind": "label",
+                    "style": "number",
+                    "text": "-1"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                }
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "kind": "label",
+                        "style": "fine",
+                        "text": "8 health"
+                      }
+                    ],
+                    "key": "easy",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 6,
+                      "padding": {
+                        "bottom": 10,
+                        "left": 4,
+                        "right": 4,
+                        "top": 10
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "style": "slip",
+                    "text": "Easy"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "kind": "label",
+                        "style": "fine",
+                        "text": "5 health"
+                      }
+                    ],
+                    "key": "normal",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 6,
+                      "padding": {
+                        "bottom": 10,
+                        "left": 4,
+                        "right": 4,
+                        "top": 10
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "style": "slip",
+                    "text": "Normal"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          },
+                          {
+                            "kind": "panel",
+                            "layout": {
+                              "height": 14,
+                              "width": 14
+                            },
+                            "look": "pip_on"
+                          }
+                        ],
+                        "kind": "row",
+                        "layout": {
+                          "gap": 7
+                        }
+                      },
+                      {
+                        "kind": "label",
+                        "style": "fine",
+                        "text": "3 health"
+                      }
+                    ],
+                    "key": "hard",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "column",
+                      "gap": 6,
+                      "padding": {
+                        "bottom": 10,
+                        "left": 4,
+                        "right": 4,
+                        "top": 10
+                      },
+                      "width": "fill"
+                    },
+                    "look": "difficulty",
+                    "style": "slip",
+                    "text": "Hard"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 12,
+                  "width": "fill"
+                }
+              },
+              {
+                "caption": "Window mode",
+                "key": "choice",
+                "kind": "choice_row",
+                "layout": {
+                  "margin": {
+                    "right": 98
+                  },
+                  "width": 246
+                },
+                "look": "choice",
+                "text": "Windowed"
+              },
+              {
+                "caption": "Brightness",
+                "key": "slider",
+                "kind": "slider_row",
+                "look": "slider",
+                "range": {
+                  "max": 150,
+                  "min": 50,
+                  "step": 5
+                }
+              },
+              {
+                "caption": "Bloom",
+                "key": "switch",
+                "kind": "toggle_row",
+                "layout": {
+                  "margin": {
+                    "right": 98
+                  }
+                },
+                "look": "switch"
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "width": "fill"
+                        },
+                        "style": "whose",
+                        "text": "In the town"
+                      },
+                      {
+                        "kind": "label",
+                        "layout": {
+                          "width": "fill"
+                        },
+                        "overrides": {
+                          "text": {
+                            "align": "end"
+                          }
+                        },
+                        "style": "fine",
+                        "text": "12 min ago"
+                      }
+                    ],
+                    "key": "save",
+                    "kind": "button",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "row",
+                      "gap": 12,
+                      "min_height": 32,
+                      "padding": {
+                        "bottom": 0,
+                        "left": 12,
+                        "right": 12,
+                        "top": 0
+                      },
+                      "width": "fill"
+                    },
+                    "look": "save_ready",
+                    "style": "slot",
+                    "text": "Slot 1"
+                  },
+                  {
+                    "key": "delete",
+                    "kind": "button",
+                    "layout": {
+                      "min_height": 32,
+                      "padding": 0,
+                      "width": 84
+                    },
+                    "look": "delete",
+                    "style": "row_deed",
+                    "text": "Delete"
+                  }
+                ],
+                "kind": "row",
+                "layout": {
+                  "gap": 12,
+                  "width": "fill"
+                }
+              },
+              {
+                "key": "waiting",
+                "kind": "button",
+                "layout": {
+                  "min_height": 32,
+                  "padding": 0,
+                  "width": 132
+                },
+                "look": "key_waiting",
+                "style": "bound",
+                "text": "Press… 5"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "label",
+                    "layout": {
+                      "width": "fill"
+                    },
+                    "overrides": {
+                      "text": {
+                        "align": "end"
+                      }
+                    },
+                    "style": "why",
+                    "text": "1 oil"
+                  }
+                ],
+                "key": "light",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "gap": 12,
+                  "min_height": 35,
+                  "padding": {
+                    "bottom": 0,
+                    "left": 12,
+                    "right": 12,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "look": "deed",
+                "style": "deed",
+                "text": "Light it again"
+              },
+              {
+                "key": "leave",
+                "kind": "button",
+                "layout": {
+                  "align_items": "center",
+                  "direction": "row",
+                  "gap": 12,
+                  "min_height": 35,
+                  "padding": {
+                    "bottom": 0,
+                    "left": 12,
+                    "right": 12,
+                    "top": 0
+                  },
+                  "width": "fill"
+                },
+                "look": "deed",
+                "style": "deed",
+                "text": "Leave it dark"
+              },
+              {
+                "kind": "panel",
+                "layout": {
+                  "height": 12,
+                  "width": "fill"
+                },
+                "look": "clear"
+              }
+            ],
+            "key": "glass",
+            "kind": "scroll",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  650,
+                  104
+                ]
+              },
+              "gap": 9,
+              "height": 550,
+              "padding": {
+                "bottom": 0,
+                "left": 14,
+                "right": 20,
+                "top": 0
+              },
+              "width": 592
+            },
+            "look": "list_glass"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "kind": "label",
+                        "style": "day",
+                        "text": "night 3"
+                      },
+                      {
+                        "kind": "label",
+                        "style": "clock",
+                        "text": "21:10"
+                      }
+                    ],
+                    "kind": "panel",
+                    "layout": {
+                      "align_items": "center",
+                      "direction": "row",
+                      "gap": 10,
+                      "justify_content": "space_between",
+                      "min_height": 42,
+                      "min_width": 220,
+                      "padding": {
+                        "bottom": 4,
+                        "left": 12,
+                        "right": 12,
+                        "top": 4
+                      }
+                    },
+                    "look": "tile"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "image",
+                            "layout": {
+                              "height": 28,
+                              "width": 28
+                            },
+                            "sprite": "ui_sign_food_failing"
+                          }
+                        ],
+                        "kind": "panel",
+                        "layout": {
+                          "align_items": "center",
+                          "height": 46,
+                          "justify_content": "center",
+                          "width": 46
+                        },
+                        "look": "mark_failing"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "label",
+                            "style": "world",
+                            "text": "Hungry, 2 h"
+                          }
+                        ],
+                        "kind": "panel",
+                        "layout": {
+                          "padding": {
+                            "bottom": 2,
+                            "left": 8,
+                            "right": 8,
+                            "top": 2
+                          }
+                        },
+                        "look": "said_failing"
+                      }
+                    ],
+                    "kind": "row",
+                    "layout": {
+                      "gap": 6
+                    }
+                  }
+                ],
+                "kind": "column",
+                "layout": {
+                  "align_items": "start",
+                  "gap": 7
+                }
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "kind": "image",
+                        "layout": {
+                          "height": 18,
+                          "width": 26
+                        },
+                        "sprite": "ui_bead"
+                      },
+                      {
+                        "kind": "image",
+                        "layout": {
+                          "height": 18,
+                          "width": 26
+                        },
+                        "sprite": "ui_bead"
+                      },
+                      {
+                        "kind": "image",
+                        "layout": {
+                          "height": 18,
+                          "width": 26
+                        },
+                        "sprite": "ui_bead_low"
+                      },
+                      {
+                        "kind": "image",
+                        "layout": {
+                          "height": 18,
+                          "width": 26
+                        },
+                        "sprite": "ui_bead_off"
+                      }
+                    ],
+                    "kind": "row",
+                    "layout": {
+                      "gap": 3
+                    }
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_start",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "height": 74,
+                                  "width": 62
+                                },
+                                "sprite": "ui_light_fuel"
+                              },
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_center",
+                                    "offset": [
+                                      0,
+                                      22
+                                    ]
+                                  },
+                                  "height": 42,
+                                  "width": 42
+                                },
+                                "sprite": "ui_sign_saw"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "kind": "label",
+                                    "style": "uses",
+                                    "text": "6"
+                                  }
+                                ],
+                                "kind": "panel",
+                                "layout": {
+                                  "align_items": "center",
+                                  "anchor": {
+                                    "corner": "bottom_center",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "justify_content": "center",
+                                  "min_height": 20,
+                                  "min_width": 26
+                                },
+                                "look": "uses"
+                              }
+                            ],
+                            "kind": "panel",
+                            "layout": {
+                              "height": 74,
+                              "width": 62
+                            },
+                            "look": "skill"
+                          },
+                          {
+                            "kind": "label",
+                            "style": "skill_key",
+                            "text": "RMB"
+                          }
+                        ],
+                        "kind": "column",
+                        "layout": {
+                          "gap": 4,
+                          "width": 62
+                        }
+                      },
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_start",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "height": 74,
+                                  "width": 62
+                                },
+                                "sprite": "ui_light_fuel"
+                              },
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_center",
+                                    "offset": [
+                                      0,
+                                      22
+                                    ]
+                                  },
+                                  "height": 42,
+                                  "width": 42
+                                },
+                                "sprite": "ui_sign_gun"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "kind": "label",
+                                    "style": "uses",
+                                    "text": "3"
+                                  }
+                                ],
+                                "kind": "panel",
+                                "layout": {
+                                  "align_items": "center",
+                                  "anchor": {
+                                    "corner": "bottom_center",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "justify_content": "center",
+                                  "min_height": 20,
+                                  "min_width": 26
+                                },
+                                "look": "uses"
+                              }
+                            ],
+                            "kind": "panel",
+                            "layout": {
+                              "height": 74,
+                              "width": 62
+                            },
+                            "look": "skill_lit"
+                          },
+                          {
+                            "kind": "label",
+                            "style": "skill_key",
+                            "text": "Q"
+                          }
+                        ],
+                        "kind": "column",
+                        "layout": {
+                          "gap": 4,
+                          "width": 62
+                        }
+                      },
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_start",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "height": 74,
+                                  "width": 62
+                                },
+                                "sprite": "ui_light_corruption"
+                              },
+                              {
+                                "kind": "image",
+                                "layout": {
+                                  "anchor": {
+                                    "corner": "top_center",
+                                    "offset": [
+                                      0,
+                                      22
+                                    ]
+                                  },
+                                  "height": 42,
+                                  "width": 42
+                                },
+                                "sprite": "ui_sign_wrack_dim"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "kind": "label",
+                                    "style": "uses",
+                                    "text": "0"
+                                  }
+                                ],
+                                "kind": "panel",
+                                "layout": {
+                                  "align_items": "center",
+                                  "anchor": {
+                                    "corner": "bottom_center",
+                                    "offset": [
+                                      0,
+                                      0
+                                    ]
+                                  },
+                                  "justify_content": "center",
+                                  "min_height": 20,
+                                  "min_width": 26
+                                },
+                                "look": "uses"
+                              }
+                            ],
+                            "kind": "panel",
+                            "layout": {
+                              "height": 74,
+                              "width": 62
+                            },
+                            "look": "skill_no"
+                          },
+                          {
+                            "kind": "label",
+                            "style": "skill_key",
+                            "text": "F"
+                          }
+                        ],
+                        "kind": "column",
+                        "layout": {
+                          "gap": 4,
+                          "width": 62
+                        }
+                      }
+                    ],
+                    "kind": "row",
+                    "layout": {
+                      "gap": 8
+                    }
+                  }
+                ],
+                "kind": "column",
+                "layout": {
+                  "gap": 6
+                }
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "align_items": "start",
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  22,
+                  470
+                ]
+              },
+              "gap": 12,
+              "width": 624
+            }
+          },
+          {
+            "kind": "label",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  20,
+                  20
+                ]
+              },
+              "width": 280
+            },
+            "style": "page",
+            "text": "Notebook"
+          },
+          {
+            "children": [
+              {
+                "kind": "label",
+                "style": "key",
+                "text": "Enter"
+              },
+              {
+                "kind": "label",
+                "style": "page",
+                "text": "follow"
+              },
+              {
+                "kind": "label",
+                "style": "key",
+                "text": "Esc"
+              },
+              {
+                "kind": "label",
+                "style": "page",
+                "text": "back"
+              }
+            ],
+            "kind": "row",
+            "layout": {
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "gap": 8
+            }
+          }
+        ],
+        "key": "page",
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": 720,
+          "width": 1280
+        },
+        "look": "page_notebook"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              -297
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "modal": true
+  },
+  "version": 1
+}

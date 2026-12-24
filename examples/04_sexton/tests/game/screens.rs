@@ -2,9 +2,8 @@
 //! as a data screen, the keybindings and the saves are built from theirs,
 //! and game over keeps its entrance through a reload.
 
-use tungsten::WindowSize;
+use tungsten::core::UserFolder;
 use tungsten::core::ui::{ScreenFile, UiKey, UiScreenRegistry, Visibility, screen_build};
-use tungsten::core::{ScaleFactor, UserFolder};
 use tungsten::kit::{Hit, damage};
 use tungsten::testing::UiHarness;
 
@@ -12,11 +11,12 @@ use example_04_sexton::shell::keybindings::KEYBINDINGS;
 use example_04_sexton::shell::saves::SAVES;
 use example_04_sexton::shell::settings::{SETTINGS, SettingsView, TABS};
 
-use super::{harness, harness_with, player_entity, press, settle, start, tap, top, user_folder};
+use super::{
+    harness, harness_with, player_entity, press, set_scales, settle, start, tap, top, user_folder,
+};
 
 /// Each file, opened alone over the title as a data screen, fits at the
-/// smallest window a player gets and at a 1920 × 1080 one, at the UI
-/// scale 1 and the shell's 75 %.
+/// page's own window and at a 1920 × 1080 one, at words of 100 and 200 %.
 #[test]
 fn every_screen_file_fits() {
     let ids: Vec<String> = harness()
@@ -31,14 +31,10 @@ fn every_screen_file_fits() {
         let mut harness = harness();
         assert!(tungsten::screens::open(harness.world_mut(), &id), "{id}");
         harness.step(12);
-        for [width, height] in [[731, 411], [1920, 1080]] {
-            harness
-                .world_mut()
-                .insert_resource(WindowSize { width, height });
-            for ui in [1.0, super::shipped_ui_scale()] {
-                let world = harness.world_mut();
-                world.resource_mut::<ScaleFactor>().set_ui_scale(ui);
-                harness.assert_fits(&format!("{id} at {width}x{height}, UI scale {ui}"));
+        for window in [[1280, 720], [1920, 1080]] {
+            for words in [1.0, 2.0] {
+                set_scales(&mut harness, window, [1.0, 1.0, words]);
+                harness.assert_fits(&format!("{id} at {window:?}, words at {words}"));
             }
         }
     }

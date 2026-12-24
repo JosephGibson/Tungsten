@@ -1,32 +1,25 @@
-//! Each screen at the smallest viewport a player gets, a 1280 × 720 window
-//! at the OS scale 1.75 (731 × 411 UI units at the UI scale 1), and at a
-//! 1920 × 1080 window (1280 × 720 units), each at the UI scale 1 and at the
-//! shell's 75 %: every shown control, enabled or not, lies inside the
-//! viewport; a scroll panel must fit, and its rows scroll inside it. Then
-//! a matrix of six windows and scale extremes, box by box.
+//! Each screen at the page's own window, 1280 × 720, which is the smallest
+//! viewport a player gets, and at 1920 × 1080, where a unit stays a pixel,
+//! each at words of 100 and of 200 %: every shown control, enabled or not,
+//! lies inside the viewport; a scroll panel must fit, and its rows scroll
+//! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
-use tungsten::WindowSize;
 use tungsten::core::ui::{Visibility, WidgetId};
-use tungsten::core::{ScaleFactor, Settings, UserFolder};
+use tungsten::core::{ScaleFactor, UserFolder};
 use tungsten::kit::damage;
 use tungsten::testing::UiHarness;
 
-use super::{harness, harness_with, player_entity, press, settle, start, tap, user_folder};
+use super::{
+    harness, harness_with, player_entity, press, set_scales, settle, start, tap, user_folder,
+};
 
-const SIZES: [[u32; 2]; 2] = [[731, 411], [1920, 1080]];
+const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
 
-/// Lays the tree out at `size` and checks every focusable widget's box: at
-/// the UI scale 1, where the 731 × 411 window reaches the floor, and at the
-/// shell's default, which it keeps.
+/// Lays the tree out at `size` and checks every focusable widget's box, at
+/// the words' own size and at twice it, their most.
 fn assert_fits(harness: &mut UiHarness, size: [u32; 2], what: &str) {
-    harness.world_mut().insert_resource(WindowSize {
-        width: size[0],
-        height: size[1],
-    });
-    for ui in [1.0, super::shipped_ui_scale()] {
-        let world = harness.world_mut();
-        world.resource_mut::<ScaleFactor>().set_ui_scale(ui);
-        harness.layout();
+    for words in [1.0, 2.0] {
+        set_scales(harness, size, [1.0, 1.0, words]);
         let tree = harness.tree();
         let factor = harness.world().resource::<ScaleFactor>().get();
         let [width, height] = size.map(|side| side as f32 / factor);
@@ -51,7 +44,7 @@ fn assert_fits(harness: &mut UiHarness, size: [u32; 2], what: &str) {
                     && rect.min.y >= 0.0
                     && rect.max.x <= width
                     && rect.max.y <= height,
-                "{what} at {size:?}, UI scale {ui}: {:?} at {rect:?}",
+                "{what} at {size:?}, words at {words}: {:?} at {rect:?}",
                 tree.accessible_name(id)
             );
             checked += 1;
@@ -119,34 +112,24 @@ fn every_settings_tab_fits() {
     }
 }
 
-/// The matrix: the window, the OS, UI and text scales, and the
-/// viewport in UI units they give under the shell's policy (a 720-pixel
-/// reference height under a 731 × 411 floor).
-const MATRIX: [([u32; 2], [f32; 3], [f32; 2]); 6] = [
-    ([1280, 720], [1.75, 1.0, 1.0], [731.4, 411.4]),
-    ([1280, 720], [1.75, 2.0, 2.0], [731.0, 411.2]),
-    ([1280, 720], [1.0, 0.5, 0.5], [2560.0, 1440.0]),
-    ([3840, 2160], [1.0, 1.0, 1.0], [1280.0, 720.0]),
-    ([3840, 2160], [1.0, 2.0, 2.0], [731.0, 411.2]),
-    ([1920, 1080], [1.0, 0.5, 2.0], [2560.0, 1440.0]),
-];
+/// A row of [`MATRIX`].
+type Case = ([u32; 2], [f32; 3], [f32; 2], f32);
 
-/// Sets the window and the scales, the UI and text scales as a player
-/// does, through `Settings`, and runs the frame that takes them.
-fn set_scales(harness: &mut UiHarness, window: [u32; 2], [os, ui, text]: [f32; 3]) {
-    let world = harness.world_mut();
-    world.insert_resource(WindowSize {
-        width: window[0],
-        height: window[1],
-    });
-    world.resource_mut::<ScaleFactor>().set_os(os);
-    let settings = world.resource_mut::<Settings>();
-    settings.set_ui_scale(Some(ui));
-    settings.set_text_scale(Some(text));
-    tungsten::apply_settings(world);
-    harness.step(1);
-    harness.layout();
-}
+/// The matrix: the window, the OS, UI and text scales, and what they give
+/// under the game's page (`ui.page`, 1280 × 720): the viewport in UI units,
+/// where a unit is a whole number of pixels or, in a window smaller than
+/// the page, a part of one, whatever the OS scale; and the words' scale,
+/// the UI scale times the text scale, held from 0.5 to 2.
+const MATRIX: [Case; 8] = [
+    ([1280, 720], [1.75, 1.0, 1.0], [1280.0, 720.0], 1.0),
+    ([1280, 720], [1.75, 2.0, 2.0], [1280.0, 720.0], 2.0),
+    ([1280, 720], [1.0, 0.5, 0.5], [1280.0, 720.0], 0.5),
+    ([1024, 576], [1.0, 1.0, 2.0], [1280.0, 720.0], 2.0),
+    ([1920, 1080], [1.0, 2.0, 0.5], [1920.0, 1080.0], 1.0),
+    ([2560, 1440], [1.75, 0.5, 1.0], [1280.0, 720.0], 0.5),
+    ([3840, 2160], [1.0, 1.0, 1.0], [1280.0, 720.0], 1.0),
+    ([3840, 2160], [1.0, 2.0, 2.0], [1280.0, 720.0], 2.0),
+];
 
 /// The title's name and game over's "YOU DIED": each first in its root's
 /// first child (the title's card, game over's band), kept to one line by
@@ -164,7 +147,7 @@ fn one_liners(harness: &UiHarness) -> Vec<WidgetId> {
 
 #[test]
 fn every_screen_fits_at_the_scale_extremes() {
-    for (window, scales, expected) in MATRIX {
+    for (window, scales, expected, words) in MATRIX {
         let dir = user_folder("fit-extremes");
         let mut harness = harness_with(UserFolder::At(dir.clone()));
         set_scales(&mut harness, window, scales);
@@ -177,6 +160,7 @@ fn every_screen_fits_at_the_scale_extremes() {
             (viewport[0] - expected[0]).abs() < 0.5 && (viewport[1] - expected[1]).abs() < 0.5,
             "{entry}: {viewport:?}"
         );
+        assert_eq!(harness.tree().text_scale(), words, "{entry}: the words");
         let check = |harness: &mut UiHarness, what: &str| {
             let labels = one_liners(harness);
             harness.assert_fits_one_line(&format!("{what}, {entry}"), &labels);
@@ -221,8 +205,7 @@ fn every_screen_fits_at_the_scale_extremes() {
 #[test]
 fn the_keybindings_card_scrolls_only_when_it_must() {
     let mut harness = harness();
-    let shipped = super::shipped_ui_scale();
-    set_scales(&mut harness, [1280, 720], [1.0, shipped, 1.0]);
+    set_scales(&mut harness, [1280, 720], [1.0, 1.0, 1.0]);
     press(&mut harness, "Settings");
     press(&mut harness, "Controls");
     press(&mut harness, "Keybindings…");
@@ -237,13 +220,10 @@ fn the_keybindings_card_scrolls_only_when_it_must() {
         *tree.children(root.unwrap()).first().unwrap()
     };
     harness.layout();
-    let fits = harness.tree().scroll_max(card(&harness));
-    assert_eq!(fits, Some(0.0), "every row shows at 1280 × 720 as shipped");
-    // The game's fifteen actions are more rows than 411 units hold.
+    let range = |harness: &UiHarness| harness.tree().scroll_max(card(harness)).unwrap();
+    let as_shipped = range(&harness);
     set_scales(&mut harness, [1280, 720], [1.75, 1.0, 1.0]);
-    let scrolls = harness.tree().scroll_max(card(&harness)).unwrap();
-    assert!(scrolls > 0.0, "the card scrolls at 731 × 411");
-    set_scales(&mut harness, [1280, 720], [1.75, 1.0, 2.0]);
-    let more = harness.tree().scroll_max(card(&harness)).unwrap();
-    assert!(more > scrolls, "and further at text 200 %");
+    assert_eq!(range(&harness), as_shipped, "a page takes no OS scale");
+    set_scales(&mut harness, [1280, 720], [1.0, 1.0, 2.0]);
+    assert!(range(&harness) > as_shipped, "further at words of 200 %");
 }

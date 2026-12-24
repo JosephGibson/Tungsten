@@ -24,8 +24,8 @@ use tungsten::kit::{
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, harness, holder_of, home, keep, player_entity, quiet_site, set_value, sim_clock, skip_to,
-    start, start_with, step_until, tagged, tap, time_at, to_site, top, value,
+    at, harness, holder_of, home, in_view, keep, player_entity, quiet_site, set_value, sim_clock,
+    skip_to, start, start_with, step_until, tagged, tap, time_at, to_site, top, value,
 };
 
 /// A far corner of the town, out of his sight from the chapel, the
@@ -531,22 +531,18 @@ fn the_notebook_screen_lists_dated_sourced_entries_with_their_causes() {
 
     // The newest is in view, at the shipped text and at text 200 %, where
     // the screen still fits.
-    let in_view = |harness: &UiHarness| {
-        let root = harness.front_modal().expect("the notebook's root");
-        let card = harness.tree().children(root)[0];
-        let card = harness.rect(card).expect("the card's box");
+    let newest_shows = |harness: &UiHarness| {
         let newest = harness.find(&rows[4].line).expect("the newest row");
-        let newest = harness.rect(newest).expect("its box");
-        newest.min.y >= card.min.y - 0.01 && newest.max.y <= card.max.y + 0.01
+        in_view(harness, newest)
     };
     harness.assert_fits("the notebook");
-    assert!(in_view(&harness));
+    assert!(newest_shows(&harness));
     let settings = harness.world_mut().resource_mut::<Settings>();
     settings.set_text_scale(Some(2.0));
     tungsten::apply_settings(harness.world_mut());
     harness.step(1);
     harness.assert_fits("the notebook at text 200 %");
-    assert!(in_view(&harness), "the newest row at text 200 %");
+    assert!(newest_shows(&harness), "the newest row at text 200 %");
 
     // Cancel returns to gameplay; the action closes it as it opened it.
     tap(&mut harness, "ui_cancel");
