@@ -191,6 +191,99 @@ class RepoChecks(unittest.TestCase):
         (self.root / f"examples/01_game/{theme}").unlink()
         self.assertEqual(copies(), [f"examples/01_game/{theme}: missing; templates/basic has it"])
 
+    def test_a_games_own_menu_files_hold_what_the_shell_reads(self):
+        def copies():
+            errors = []
+            qa.check_shell_copies(self.root, errors, [])
+            return errors
+        reads = """pub const READS: [(&str, &[&str]); 5] = [
+    ("title", &["play", "easy|cards", "hard|cards"]),
+    (
+        "saves",
+        &[
+            "slots/use",
+            "tab",
+        ],
+    ),
+    ("sizes", &["pip"]),
+    ("text_styles", &["heading"]),
+    ("looks", &["save_ready"]),
+];
+"""
+        shell = {"reads.rs": reads, "title.rs": 'const PLAY: UiKey = UiKey::new("play");\n'}
+        screens, themes = "assets/ui/screens", "assets/ui/themes"
+        base = '{"sizes": {"pip": 10}, "looks": {"save_ready": {}}}\n'
+        for folder in ("templates/basic", "examples/01_game"):
+            for name, text in shell.items():
+                self.write(f"{folder}/src/shell/{name}", text)
+            for name in ("title", "saves"):
+                self.write(f"{folder}/{screens}/{name}.json", '{"version": 1}\n')
+            self.write(f"{folder}/{themes}/shell.json", base)
+        self.assertEqual(copies(), [], "the template's own files, which READS does not read")
+
+        def own(name, *children, **fields):
+            root = {"kind": "screen", "children": list(children), **fields}
+            self.write(f"examples/01_game/{screens}/{name}.json", json.dumps({"version": 1, "root": root}))
+        play, cards = {"kind": "button", "key": "play"}, {"kind": "mount", "mount": "cards"}
+        easy, hard = ({"kind": "button", "key": key} for key in ("easy", "hard"))
+        own("title", {"kind": "column", "children": [play, cards]})
+        self.assertEqual(copies(), [], "its own title, the mount building the cards")
+        own("title", play, easy, hard)
+        self.assertEqual(copies(), [], "its own title with the buttons themselves")
+        own("title", play, over=[{"kind": "row", "children": [easy, hard]}])
+        self.assertEqual(copies(), [], "two of them over its card")
+        own("title", easy)
+        lacks = f"examples/01_game/{screens}/title.json: no node keyed `{{}}`, which the shell reads (READS)"
+        self.assertEqual(copies(), [lacks.format("play"), lacks.format("hard")])
+        own("title", play, cards)
+        rail = {"kind": "tab_rail", "tabs": [{"key": "tab", "caption": "Tab"}]}
+        rows = {"kind": "repeat", "key": "slots", "row": {"kind": "row", "children": [{"kind": "button", "key": "use"}]}}
+        own("saves", rail, rows)
+        self.assertEqual(copies(), [], "a tab's key, and a row's under its repeat's")
+        for wrong in ({**rows, "key": "saves"}, {**rows, "row": {"kind": "button", "key": "use"}}):
+            own("saves", rail, wrong)
+            self.assertEqual(copies(), [f"examples/01_game/{screens}/saves.json: no node keyed `slots/use`, which the shell reads (READS)"])
+        self.write(f"examples/01_game/{screens}/saves.json", '{"version": 1, "root": []}\n')
+        self.assertTrue(copies()[0].startswith(f"examples/01_game/{screens}/saves.json: does not read as a menu file"), copies())
+        own("saves", rail, rows)
+        self.write(f"examples/01_game/{screens}/more.json", '{"version": 1}\n')
+        self.assertEqual(copies(), [f"examples/01_game/{screens}/more.json: not in templates/basic/{screens}/"])
+        (self.root / f"examples/01_game/{screens}/more.json").unlink()
+
+        # Its own theme, which `ui.theme` names.
+        (self.root / f"examples/01_game/{themes}/shell.json").unlink()
+        self.write("examples/01_game/tungsten.json", '{"ui": {"theme": "game"}}')
+        self.write("examples/01_game/assets/manifest.json", '{"ui_themes": {"game": {"path": "ui/themes/game.json"}}}')
+        named = f"examples/01_game/{themes}/game.json"
+        self.write(named, '{"sizes": {"pip": 3}, "text_styles": {"heading": {}}, "looks": {"save_ready": {}, "more": {}}}')
+        self.assertEqual(copies(), [], "its own theme")
+        self.write(named, '{"text_styles": {"heading": {}}, "looks": {}}')
+        self.assertEqual(copies(), [
+            f"{named}: `sizes` has no `pip`, which the shell reads (READS)",
+            f"{named}: `looks` has no `save_ready`, which the shell reads (READS)"])
+        (self.root / named).unlink()
+        self.assertTrue(copies()[0].startswith(f"{named}: does not read as a menu file"), copies())
+        self.write("examples/01_game/tungsten.json", '{"ui": {"theme": "gmae"}}')
+        self.assertEqual(copies(), ["examples/01_game: `ui.theme` names no theme of its manifest: KeyError('gmae')"])
+        self.write("examples/01_game/tungsten.json", '{"ui": {"theme": "game"}}')
+        self.write(named, '{"sizes": {"pip": 3}, "text_styles": {"heading": {}}, "looks": {"save_ready": {}}}')
+
+        # What the game loads is what was read.
+        paths = {"title": "ui/game/title.json", "saves": "ui/screens/saves.json", "more": "ui/game/more.json"}
+        listed = {"ui_themes": {"game": {"path": "ui/themes/game.json"}},
+                  "ui_screens": {name: {"path": path} for name, path in paths.items()}}
+        self.write("examples/01_game/assets/manifest.json", json.dumps(listed))
+        self.assertEqual(copies(), ["examples/01_game/assets/manifest.json: the screen `title` is `ui/game/title.json`, not the shell's `ui/screens/title.json`"])
+        listed["ui_screens"]["title"]["path"] = "ui/screens/title.json"
+        self.write("examples/01_game/assets/manifest.json", json.dumps(listed))
+
+        # The shell's Rust is never the game's own, and the table keeps up.
+        self.write("examples/01_game/src/shell/title.rs", shell["title.rs"] + "\n")
+        self.assertEqual(copies(), ["examples/01_game/src/shell/title.rs: differs from templates/basic/src/shell/title.rs"])
+        for folder in ("templates/basic", "examples/01_game"):
+            self.write(f"{folder}/src/shell/title.rs", shell["title.rs"] + 'const SKIP: UiKey = UiKey::new("skip");\n')
+        self.assertEqual(copies(), ["templates/basic/src/shell/title.rs: reads the key `skip`, which READS lacks"])
+
     def test_directory_symlinks_are_not_walked(self):
         (self.root / "assets/loop").symlink_to(self.root / "assets", target_is_directory=True)
         self.assertEqual(self.assets()[0], [])

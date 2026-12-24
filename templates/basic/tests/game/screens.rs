@@ -1,6 +1,9 @@
 //! The shell's screen files (`assets/ui/screens/`): each fits opened alone
 //! as a data screen, the keybindings and the saves are built from theirs,
-//! and game over keeps its entrance through a reload.
+//! game over keeps its entrance through a reload, and `reads.rs`' table is
+//! what the shell's screens hold.
+
+use std::collections::BTreeSet;
 
 use tungsten::WindowSize;
 use tungsten::core::ui::{ScreenFile, UiKey, UiScreenRegistry, Visibility, screen_build};
@@ -9,6 +12,7 @@ use tungsten::kit::{Hit, damage};
 use tungsten::testing::UiHarness;
 
 use tungsten_template_basic::shell::keybindings::KEYBINDINGS;
+use tungsten_template_basic::shell::reads::READS;
 use tungsten_template_basic::shell::saves::SAVES;
 use tungsten_template_basic::shell::settings::{SETTINGS, SettingsView, TABS};
 
@@ -42,6 +46,91 @@ fn every_screen_file_fits() {
             }
         }
     }
+}
+
+/// The keys the front screen's tree holds, and those of its controls, a
+/// repeat's row key as `<repeat>/<key>`.
+fn keys(harness: &UiHarness) -> [BTreeSet<String>; 2] {
+    let tree = harness.tree();
+    let mut stack = vec![harness.front_modal().expect("a screen shows")];
+    let [mut all, mut controls] = [BTreeSet::new(), BTreeSet::new()];
+    while let Some(id) = stack.pop() {
+        stack.extend(tree.children(id));
+        let Some(key) = tree.key_name(id) else {
+            continue;
+        };
+        let key = match key.split('/').collect::<Vec<_>>()[..] {
+            [repeat, _, key] => format!("{repeat}/{key}"),
+            _ => key.to_owned(),
+        };
+        if tree.focusable(id) {
+            controls.insert(key.clone());
+        }
+        all.insert(key);
+    }
+    [all, controls]
+}
+
+/// The keyed controls of the game's own in the shell's screens, which its own
+/// Rust acts on: the shell passes them over.
+const OWN: [&str; 0] = [];
+
+/// `READS` is what the shell finds in each screen it opens, both ways: each
+/// key of a row is in the tree, and each control with a key is in the row or
+/// one of [`OWN`]. The game's theme has every name of the last three.
+#[test]
+fn the_table_of_what_the_shell_reads_is_what_its_screens_hold() {
+    let dir = user_folder("reads");
+    for (id, reads) in READS {
+        let mut harness = harness_with(UserFolder::At(dir.clone()));
+        match id {
+            "title" => {}
+            "settings" => press(&mut harness, "Settings"),
+            "keybindings" => {
+                press(&mut harness, "Settings");
+                press(&mut harness, "Controls");
+                press(&mut harness, "Keybindings…");
+            }
+            "saves" => press(&mut harness, "Load"),
+            "pause" => {
+                start(&mut harness);
+                tap(&mut harness, "state_pause");
+            }
+            "game_over" => {
+                start(&mut harness);
+                let player = player_entity(&harness);
+                assert_eq!(damage(harness.world_mut(), player, 99.0), Hit::Killed);
+                harness.step(30);
+                settle(&mut harness);
+            }
+            _ => {
+                let theme = harness.tree().theme();
+                for name in reads {
+                    let named = match id {
+                        "sizes" => !theme.size(name, f32::NAN).is_nan(),
+                        "text_styles" => theme.text_style(name).is_some(),
+                        _ => theme.look(name).is_some(),
+                    };
+                    assert!(named, "the theme's {id}: {name}");
+                }
+                continue;
+            }
+        }
+        let [all, controls] = keys(&harness);
+        let read: BTreeSet<String> = reads
+            .iter()
+            .map(|key| key.split('|').next().unwrap().to_owned())
+            .collect();
+        let missing: Vec<_> = read.difference(&all).collect();
+        assert!(missing.is_empty(), "{id} holds no {missing:?}");
+        let unread = controls.difference(&read);
+        let unread: Vec<_> = unread.filter(|key| !OWN.contains(&key.as_str())).collect();
+        assert!(
+            unread.is_empty(),
+            "neither {id}'s row nor OWN has {unread:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Screen file `id` with `from` written as `to`, reloaded into its open

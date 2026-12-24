@@ -41,6 +41,10 @@ CITING_SUFFIXES = (".rs", ".py", ".sh", ".md", ".toml", ".yml")
 # History keeps the plan names of its time; the scripts' tests cite fixture plans.
 CITATION_EXEMPT = ("CHANGELOG.md", "DECISIONS.md")
 PLAN_CITATION = re.compile(r"docs/plans/[\w./-]+?\.md")
+# The shell's theme in a game's folder, and the rows of its `READS` a theme
+# of a game's own is held to (D-356); the other rows are screen files.
+SHELL_THEME = "assets/ui/themes/shell.json"
+THEME_READS = ("sizes", "text_styles", "looks")
 # The status record (D-215) and its sections, in order.
 ROADMAP = "ROADMAP.md"
 ROADMAP_SECTIONS = ("Now", "Next", "Later")
@@ -177,20 +181,92 @@ def check_kit_catalogue(root, errors, notes):
             errors.append(f"{agents.relative_to(root).as_posix()}: names no `{name}`, which {KIT_SNAPSHOT} lists")
 
 
+def shell_reads(shell):
+    """The shell's `READS` (`reads.rs`): by screen file the keys its Rust
+    looks up, and its theme rows' names."""
+    source = shell / "reads.rs"
+    rows = re.findall(r'\(\s*"(\w+)",\s*&\[([^\]]*)\]', source.read_text()) if source.is_file() else []
+    return {name: re.findall(r'"([^"]+)"', names) for name, names in rows}
+
+
+def screen_names(node, under=""):
+    """The keys of a screen file's `node` and of all it holds, a tab's among
+    them and a repeat's row's as `<repeat>/<key>`, and its mounts. A row node
+    has no key of its own: the build keys it by its provider's."""
+    key = node.get("key")
+    keys = {under + name for name in [key, *(tab.get("key") for tab in node.get("tabs", []))] if name}
+    mounts = {node["mount"]} if "mount" in node else set()
+    held = [(child, under) for name in ("children", "over") for child in node.get(name, [])]
+    if "row" in node:
+        held.append(({**node["row"], "key": None}, f"{under}{key}/"))
+    for child, place in held:
+        more_keys, more_mounts = screen_names(child, place)
+        keys, mounts = keys | more_keys, mounts | more_mounts
+    return keys, mounts
+
+
+def worn_theme(game, rel, screens, errors):
+    """The file of the theme `tungsten.json`'s `ui.theme` names, from the
+    game's folder: the shell's when it names none. The game loads by ID what
+    this check reads by name, so a theme its manifest lacks (then None) and a
+    screen of the shell's under another path are errors."""
+    def read(name):
+        return json.loads((game / name).read_text()) if (game / name).is_file() else {}
+    try:
+        theme, manifest = read("tungsten.json").get("ui", {}).get("theme"), read("assets/manifest.json")
+        for name in screens:
+            want = f"ui/screens/{name}.json"
+            path = manifest.get("ui_screens", {}).get(name, {}).get("path", want)
+            if path != want:
+                errors.append(f"{rel}/assets/manifest.json: the screen `{name}` is `{path}`, not the shell's `{want}`")
+        return f"assets/{manifest['ui_themes'][theme]['path']}" if theme else SHELL_THEME
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        errors.append(f"{rel}: `ui.theme` names no theme of its manifest: {error!r}")
+        return None
+
+
+def check_own_menus(reads, path, name, errors):
+    """A menu file of a game's own holds every key of its row in `READS`, or
+    the mount that builds it; its own theme every size, text style and look."""
+    try:
+        held = json.loads(path.read_text())
+        if path.parent.name == "screens":
+            keys, mounts = screen_names(held["root"])
+            for key, _, mount in (each.partition("|") for each in reads[path.stem]):
+                if key not in keys and mount not in mounts:
+                    errors.append(f"{name}: no node keyed `{key}`, which the shell reads (READS)")
+            return
+        for group in THEME_READS:
+            for each in reads.get(group, []):
+                if each not in held.get(group, {}):
+                    errors.append(f"{name}: `{group}` has no `{each}`, which the shell reads (READS)")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        errors.append(f"{name}: does not read as a menu file: {error!r}")
+
+
 def check_shell_copies(root, errors, notes):
     """Each example's `src/shell/` is the template's byte for byte: the same
     files with the same bytes, so a game on the template keeps its shell
-    whole and a later shell can replace it (D-194), and so are its screen
-    files, `assets/ui/screens/` (redo 7.20). The shell's theme,
-    `assets/ui/themes/shell.json`, keeps the template's structure: its text
-    with every `#rrggbb` or `#rrggbbaa` masked is the template's, the same
-    keys, values, order and layout, so a game wears its own colours
-    (D-211)."""
+    whole and a later shell can replace it (D-194). Each of the template's
+    screen files, `assets/ui/screens/`, is in the game too, byte for byte or
+    the game's own, held to its row in the shell's `READS` (D-356). Its
+    theme is either `assets/ui/themes/shell.json` with the template's
+    structure (its text with every `#rrggbb` or `#rrggbbaa` masked is the
+    template's, so a game wears its own colours, D-211) or the one its
+    `ui.theme` names, held to `READS` as well. Every `UiKey::new("…")` in
+    the shell is in the table."""
     template, examples = root / "templates" / "basic" / "src" / "shell", root / "examples"
-    if not template.is_dir() or not examples.is_dir():
+    if not template.is_dir():
         return
-    theme = "assets/ui/themes/shell.json"
-    template_theme = root / "templates" / "basic" / theme
+    reads = shell_reads(template)
+    listed = {key.partition("|")[0].rpartition("/")[2]
+              for name, keys in reads.items() if name not in THEME_READS for key in keys}
+    for source in sorted(template.rglob("*.rs")):
+        for key in sorted(set(re.findall(r'UiKey::new\("([^"]+)"\)', source.read_text())) - listed):
+            errors.append(f"{source.relative_to(root).as_posix()}: reads the key `{key}`, which READS lacks")
+    if not examples.is_dir():
+        return
+    template_theme = root / "templates" / "basic" / SHELL_THEME
     colour = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b")
 
     def masked(path):
@@ -199,13 +275,17 @@ def check_shell_copies(root, errors, notes):
     def files(folder):
         return {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file()}
 
-    def compare(want, have, rel, origin):
+    def compare(want, have, rel, origin, own=()):
         for name in sorted(want.keys() - have.keys()):
             errors.append(f"{rel}/{name}: missing; {origin} has it")
         for name in sorted(have.keys() - want.keys()):
             errors.append(f"{rel}/{name}: not in {origin}")
         for name in sorted(want.keys() & have.keys()):
-            if want[name].read_bytes() != have[name].read_bytes():
+            if want[name].read_bytes() == have[name].read_bytes():
+                continue
+            if name in own:
+                check_own_menus(reads, have[name], f"{rel}/{name}", errors)
+            else:
                 errors.append(f"{rel}/{name}: differs from {origin}{name}")
 
     screens = "assets/ui/screens"
@@ -214,11 +294,15 @@ def check_shell_copies(root, errors, notes):
     for shell in sorted(p for p in examples.glob("*/src/shell") if p.is_dir()):
         compare(want, files(shell), shell.relative_to(root).as_posix(), "templates/basic/src/shell/")
         game = shell.parent.parent
-        copy = game / screens
+        copy, rel = game / screens, game.relative_to(root).as_posix()
+        own = sorted(reads.keys() - set(THEME_READS))
         compare(want_screens, files(copy) if copy.is_dir() else {},
-                f"{game.relative_to(root).as_posix()}/{screens}", f"templates/basic/{screens}/")
-        if template_theme.is_file():
-            copy, name = game / theme, f"{game.relative_to(root).as_posix()}/{theme}"
+                f"{rel}/{screens}", f"templates/basic/{screens}/", {f"{name}.json" for name in own})
+        theme = worn_theme(game, rel, own, errors)
+        if theme and theme != SHELL_THEME:
+            check_own_menus(reads, game / theme, f"{rel}/{theme}", errors)
+        elif theme and template_theme.is_file():
+            copy, name = game / theme, f"{rel}/{theme}"
             if not copy.is_file():
                 errors.append(f"{name}: missing; templates/basic has it")
             elif masked(copy) != masked(template_theme):
@@ -520,7 +604,7 @@ def select_checks(root, paths):
             require("just repo-check", "CPU", "asset coverage")
             require("just smoke", "Hardware", "layer 2 asset upload/runtime integration; local GPU/display")
         if re.match(r"examples/[^/]+/src/shell/", path):
-            require("just repo-check", "CPU", "an example's shell copies the template's byte for byte")
+            require("just repo-check", "CPU", "an example's shell copies the template's byte for byte, and its menu files hold what the shell reads")
         platformer = "examples/01_platformer/"
         if path.startswith(platformer + "tools/"):
             require("just level-check", "CPU", "generator source/inventory/output consistency and tests; Pillow required")

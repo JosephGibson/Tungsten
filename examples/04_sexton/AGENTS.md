@@ -14,7 +14,7 @@ Rules over the root `AGENTS.md` for this folder, which `CLAUDE.md` imports.
 - The game's systems stay here: edicts, kinship, the notebook, storylets, rendering the dead. One a second genre would use is a `ROADMAP.md` Later line, not a kit item.
 - A kit or engine gap is a step of its own, ahead of the game step that needs it: a kit change lands with recipes in two genres and the game as its user (`D-172` as `D-352` amends it), an engine change in core, render or the umbrella with its own test. While it waits, the game step runs on the gap's game-Rust fallback.
 - Every engine, kit, template or tool change the game forces is a row in the roadmap's forced-change log, added by the commit that lands it; a gap worked around in the game's Rust is a row too, `worked around`, with its line count.
-- `src/shell/`, `assets/ui/screens/` and the shell theme's structure are the template's (`just repo-check` holds them): change them only in the template, copied to every game at once.
+- `src/shell/` is the template's, byte for byte: change it only in the template, copied to every game at once. Its menu files (`assets/ui/screens/`) and its theme may be the game's own, each holding what `src/shell/reads.rs` lists for it (`D-356`); one that is not stays the template's. `just repo-check` holds both.
 
 ## Clocks
 

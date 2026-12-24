@@ -20,6 +20,7 @@ pub mod game_over;
 pub mod keybindings;
 pub mod options;
 pub mod pause;
+pub mod reads;
 pub mod saves;
 pub mod settings;
 pub mod theme;
