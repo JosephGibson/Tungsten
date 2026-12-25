@@ -28,7 +28,7 @@ use tungsten::core::ui::{
 };
 use tungsten::core::{Entity, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system};
 use tungsten::kit::sim::SimClock;
-use tungsten::kit::{Health, INTERACT_PROMPT, LABEL_TICK, Perception, Phase, SAY_TICK, Tags};
+use tungsten::kit::{Health, Perception, Tags};
 use tungsten::{Plugin, RootCover, StateStack};
 
 use crate::features::harm::LastHarm;
@@ -44,9 +44,8 @@ use prompt::Offer;
 use showing::Showing;
 use windows::Window;
 
-/// [`update`] and [`prompt::quiet`]'s names in the schedule.
+/// [`update`]'s name in the schedule.
 pub const UPDATE: &str = "hud_update";
-pub const QUIET: &str = "hud_quiet";
 
 /// Its files, by their manifest IDs.
 pub const SCREEN: &str = "hud";
@@ -99,19 +98,13 @@ pub struct Hud {
 }
 
 /// Registers what the two files read and adds [`update`] to the frame's
-/// update and [`prompt::quiet`] to the present phase.
+/// update.
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         bind(UiBindings::of(world));
         schedule.add(Stage::Update, system(UPDATE, update));
-        tungsten::kit::ensure_phases(schedule);
-        // The kit's prompt is the first to word a label: a bark's and a
-        // cue's come after it and stay.
-        let quiet = Phase::Present.join(system(QUIET, prompt::quiet));
-        let quiet = quiet.after(INTERACT_PROMPT).before(SAY_TICK);
-        schedule.add(Phase::Present.stage(), quiet.before(LABEL_TICK));
     }
 }
 

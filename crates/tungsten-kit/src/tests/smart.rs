@@ -900,6 +900,203 @@ fn a_press_passes_an_unstocked_advert_for_the_next_with_room() {
     assert_eq!(used(&world, hero, mill), feeding(0.0));
 }
 
+/// What [`press_use`] says of `presser`'s press on `object`: the outcome,
+/// the advert it names and a refusal's reason.
+fn says(
+    world: &World,
+    object: Entity,
+    presser: Entity,
+) -> Option<(&'static str, &str, Option<UseRefused>)> {
+    press_use(world, object, presser).map(|pressed| match pressed {
+        PressUse::Runs(advert) => ("runs", advert.id(), None),
+        PressUse::Holds(advert) => ("holds", advert.id(), None),
+        PressUse::Refused(advert, why) => ("refused", advert.id(), Some(why)),
+    })
+}
+
+/// A press-table's row: the object's adverts, the meals it holds, the
+/// adverts whose one place another holds, what [`press_use`] says and what
+/// [`used`] shows once the press ran.
+type Pressed = (
+    &'static [&'static str],
+    f32,
+    &'static [&'static str],
+    Option<(&'static str, &'static str, Option<UseRefused>)>,
+    (f32, Vec<String>, Vec<f32>, Option<String>),
+);
+
+#[test]
+fn press_use_says_what_the_press_then_does() {
+    use UseRefused::{Full, Minded, OutOfStock};
+
+    // `feed` draws a meal, `look` nothing, and `nap` waits on a flag.
+    let advert = |id: &str| match id {
+        "feed" => Advert::new("feed", "feed")
+            .with_hours(1.0)
+            .with_using(DataRef::by_id("dining"))
+            .with_stock(Stock::new("meals", 1.0))
+            .with_work(Work::new("progress", 0.5)),
+        "nap" => Advert::new("nap", "nap").with_when(Condition::flag("night").for_game()),
+        _ => Advert::new(id, id),
+    };
+    let object = |world: &mut World, adverts: &[&str], meals: f32| {
+        world.spawn_with((
+            at(40.0, 0.0),
+            Interactable::new("Feed"),
+            Stats::new()
+                .with("meals", meals)
+                .with("progress", 0.0)
+                .with("build_rate", 0.0),
+            SmartObject::new(adverts.iter().map(|&id| advert(id))),
+        ))
+    };
+    let refused = |id, why| Some(("refused", id, Some(why)));
+    let rows: [Pressed; 11] = [
+        (
+            &["feed", "look"],
+            3.0,
+            &[],
+            Some(("runs", "feed", None)),
+            feeding(2.0),
+        ),
+        // The first short, and the first taken: the next runs.
+        (
+            &["feed", "look"],
+            0.5,
+            &[],
+            Some(("runs", "look", None)),
+            unused(0.5, Some("look")),
+        ),
+        (
+            &["feed", "look"],
+            3.0,
+            &["feed"],
+            Some(("runs", "look", None)),
+            unused(3.0, Some("look")),
+        ),
+        (
+            &["feed"],
+            0.5,
+            &[],
+            refused("feed", OutOfStock),
+            unused(0.5, None),
+        ),
+        (
+            &["feed"],
+            3.0,
+            &["feed"],
+            refused("feed", Full),
+            unused(3.0, None),
+        ),
+        // Two refused: the first is named, by its own reason.
+        (
+            &["feed", "look"],
+            0.5,
+            &["look"],
+            refused("feed", OutOfStock),
+            unused(0.5, None),
+        ),
+        (
+            &["look", "feed"],
+            0.5,
+            &["look"],
+            refused("look", Full),
+            unused(0.5, None),
+        ),
+        // Short and full at once: short.
+        (
+            &["feed"],
+            0.5,
+            &["feed"],
+            refused("feed", OutOfStock),
+            unused(0.5, None),
+        ),
+        // One not offered is passed, and nothing is said of none.
+        (
+            &["nap", "look"],
+            3.0,
+            &[],
+            Some(("runs", "look", None)),
+            unused(3.0, Some("look")),
+        ),
+        (
+            &["nap", "look"],
+            3.0,
+            &["look"],
+            refused("look", Full),
+            unused(3.0, None),
+        ),
+        (&["nap"], 3.0, &[], None, unused(3.0, None)),
+    ];
+    for (row, (adverts, meals, taken, said, then)) in rows.into_iter().enumerate() {
+        let (mut world, mut schedule) = use_rig();
+        let object = object(&mut world, adverts, meals);
+        for id in taken {
+            let other = someone(&mut world);
+            assert_eq!(reserve(&mut world, object, id, other), Some(0), "row {row}");
+        }
+        let hero = user(&mut world, 0.0);
+        step(&mut world, &mut schedule);
+        let places = world.resource::<Reservations>().len();
+        assert_eq!(says(&world, object, hero), said, "row {row}");
+        assert_eq!(
+            used(&world, hero, object),
+            unused(meals, None),
+            "row {row}: told alone"
+        );
+        assert_eq!(world.resource::<Reservations>().len(), places, "row {row}");
+        press(&mut world, hero);
+        step(&mut world, &mut schedule);
+        assert_eq!(used(&world, hero, object), then, "row {row}");
+        // At it, a press does no more.
+        if let Some(("runs", id, _)) = said {
+            assert_eq!(
+                says(&world, object, hero),
+                Some(("holds", id, None)),
+                "row {row}"
+            );
+            press(&mut world, hero);
+            step(&mut world, &mut schedule);
+            assert_eq!(used(&world, hero, object), then, "row {row}: once");
+        }
+    }
+
+    // A mind's press is its behaviour's to run.
+    let (mut world, mut schedule) = use_rig();
+    let mill = mill(&mut world, 40.0, 3.0);
+    let minded = user(&mut world, 0.0);
+    world.insert(minded, Mind::new("near"));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        says(&world, mill, minded),
+        Some(("refused", "feed", Some(Minded)))
+    );
+    press(&mut world, minded);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, minded, mill), unused(3.0, None));
+    // Nothing offered: no smart object, and the object to itself.
+    assert_eq!(says(&world, minded, mill), None);
+    assert_eq!(says(&world, mill, mill), None);
+    world.despawn(minded);
+
+    // A place whose holder has just left reads as taken until the step that
+    // frees it, before the step's own press.
+    let other = someone(&mut world);
+    let hero = user(&mut world, 0.0);
+    assert_eq!(reserve(&mut world, mill, "feed", other), Some(0));
+    step(&mut world, &mut schedule);
+    assert_eq!(says(&world, mill, hero), Some(("runs", "look", None)));
+    world.despawn(other);
+    assert_eq!(
+        says(&world, mill, hero),
+        Some(("runs", "look", None)),
+        "taken yet"
+    );
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(used(&world, hero, mill), feeding(2.0), "freed first");
+}
+
 #[test]
 fn a_use_replaced_by_another_advert_or_dropped_with_its_object_ends() {
     let (mut world, mut schedule) = use_rig();

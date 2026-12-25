@@ -153,13 +153,14 @@
 //!   cue action `noise`'s too.
 //!   [`SmartObject`], [`Advert`], [`Reservations`], [`Reservation`],
 //!   [`reserve`], [`release_place`], [`reserved`], [`reservation_of`],
-//!   [`use_advert`], [`UseRefused`] and [`SmartObjectsPlugin`]: what an
-//!   object offers, as adverts that name the needs a use satisfies, its
-//!   behaviour and its places, each place held by one holder and each
-//!   holder holding one; a player's use, a press's on the first advert
-//!   with room and stock while its focus stays or [`use_advert`]'s on the
-//!   one it names, running the advert's stock, status and work as a mind's
-//!   use does and ending them with its place. [`Mind`],
+//!   [`use_advert`], [`UseRefused`], [`press_use`], [`PressUse`] and
+//!   [`SmartObjectsPlugin`]: what an object offers, as adverts that name the
+//!   needs a use satisfies, its behaviour and its places, each place held by
+//!   one holder and each holder holding one; a player's use, a press's on
+//!   the first advert with room and stock while its focus stays, as
+//!   [`press_use`] says before it is made, or [`use_advert`]'s on the one it
+//!   names, running the advert's stock, status and work as a mind's use does
+//!   and ending them with its place. [`Mind`],
 //!   [`MindBudget`], [`MindCounts`], [`rethink`], [`behaviour_done`] and
 //!   [`MindPlugin`]: a holder that scores the adverts near it by its
 //!   `minds` entry's considerations, through curves and compensated for
@@ -503,8 +504,9 @@ pub use ai::relations::{
 };
 pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
 pub use ai::smart::{
-    Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin, Stock,
-    UseRefused, Work, release_place, reservation_of, reserve, reserved, use_advert,
+    Advert, PressUse, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,
+    Stock, UseRefused, Work, press_use, release_place, reservation_of, reserve, reserved,
+    use_advert,
 };
 pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};
 pub use ai::threat::{THREAT, ThreatPlugin, ThreatTable};

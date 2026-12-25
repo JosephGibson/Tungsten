@@ -28,7 +28,9 @@
         "interact": "interact"
       }
     },
-    "interactor": {},
+    "interactor": {
+      "prompt": false
+    },
     "camera_rig": {
       "follow": {},
       "view_height": 270,

@@ -361,7 +361,7 @@ fn the_prompt_says_the_deed_and_its_price_or_why_not() {
         prompt(&harness),
         ["E", "Eat at the board", "1 meal, 1 hour"]
     );
-    // The kit's own words over the thing are taken back, a tool's stay.
+    // The kit words nothing over the thing, and a tool's words stay.
     let tools = WorldLabel::new("a sheet's", to, "engine_mono", 14.0);
     harness
         .world_mut()

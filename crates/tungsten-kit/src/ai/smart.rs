@@ -1619,27 +1619,12 @@ pub(crate) fn reserve_at(
     holder: Entity,
     by_use: bool,
 ) -> Option<u16> {
-    if holder == object || !may_hold(world, object, index, holder) {
+    if !may_hold(world, object, index, holder) {
         return None;
     }
-    let chosen = &world.get::<SmartObject>(object)?.adverts[index];
-    let capacity = chosen.capacity;
+    let (place, agreed) = place_for(world, object, index, holder)?;
     let advert = u16::try_from(index).ok()?;
-    let meet = chosen.meet.is_some();
-    // A meeting's agreement, unless `holder` stands in it already.
-    let agreed = meet && {
-        let reservations = world.get_resource::<Reservations>()?;
-        if !meetings::open(reservations, object, advert, holder) {
-            return None;
-        }
-        let between = meetings::between(reservations, object, advert, holder);
-        if !between && !meetings::agrees(world, object, chosen, holder) {
-            return None;
-        }
-        !between
-    };
     let reservations = world.get_resource_mut::<Reservations>()?;
-    let place = reservations.free_place(object, advert, capacity, holder)?;
     reservations.hold(Held {
         holder,
         object,
@@ -1652,6 +1637,32 @@ pub(crate) fn reserve_at(
         meetings::agree(reservations, object, advert, holder);
     }
     Some(place)
+}
+
+/// The place [`reserve_at`] takes for `holder` of `object`'s advert at
+/// `index`, which it [`may_hold`], and whether it agrees a meeting there;
+/// `None` for the object itself, with every place held, or when a meeting's
+/// host is in another or refuses.
+fn place_for(world: &World, object: Entity, index: usize, holder: Entity) -> Option<(u16, bool)> {
+    if holder == object {
+        return None;
+    }
+    let chosen = world.get::<SmartObject>(object)?.adverts.get(index)?;
+    let advert = u16::try_from(index).ok()?;
+    let reservations = world.get_resource::<Reservations>()?;
+    // A meeting's agreement, unless `holder` stands in it already.
+    let agreed = chosen.meet.is_some() && {
+        if !meetings::open(reservations, object, advert, holder) {
+            return None;
+        }
+        let between = meetings::between(reservations, object, advert, holder);
+        if !between && !meetings::agrees(world, object, chosen, holder) {
+            return None;
+        }
+        !between
+    };
+    let place = reservations.free_place(object, advert, chosen.capacity, holder)?;
+    Some((place, agreed))
 }
 
 /// Reserves for `holder` the cover point of `square` on `placement`, its
@@ -1697,8 +1708,9 @@ pub fn release_place(world: &mut World, holder: Entity) -> bool {
     released
 }
 
-/// Why [`use_advert`] began no use. A refusal draws, applies and releases
-/// nothing: the place and the use the holder had stay as they were.
+/// Why [`use_advert`] began no use, or a press would begin none
+/// ([`press_use`]). A refusal draws, applies and releases nothing: the
+/// place and the use the holder had stay as they were.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UseRefused {
@@ -1787,6 +1799,85 @@ pub fn use_advert(
         return Err(UseRefused::OutOfStock);
     }
     Ok(place)
+}
+
+/// What a press on a smart object would do now ([`press_use`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum PressUse<'a> {
+    /// It runs this advert, the first with room and stock.
+    Runs(&'a Advert),
+    /// It does no more: the presser holds a place of this advert.
+    Holds(&'a Advert),
+    /// It runs none: the first advert offered to the presser, and why that
+    /// one does not run.
+    Refused(&'a Advert, UseRefused),
+}
+
+/// What a press on `object` by `presser` would do now, for a prompt that
+/// says so before it is made: the advert it runs, the one whose place the
+/// presser holds there already or, when it would run none, the first
+/// offered to the presser with its reason, its stock asked before its room.
+/// `None` when nothing there is offered to the presser. It reserves, draws
+/// and settles nothing; whether the press reaches the object is its
+/// interactor's focus to say ([`Interactor::focus`]).
+///
+/// The press reads the same after its step has settled the object and freed
+/// the places left, so between two steps they differ by those alone: a
+/// stock's crossing the sim has yet to land, and a place whose holder has
+/// left, which reads as taken.
+///
+/// # Examples
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_core::{Plugin, Schedule, Transform, World};
+/// use tungsten_kit::{
+///     Advert, PressUse, SmartObject, SmartObjectsPlugin, UseRefused, press_use, reserve,
+/// };
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// SmartObjectsPlugin.build(&mut schedule, &mut world);
+/// let at = |x: f32| Transform::from_position(Vec2::new(x, 0.0));
+/// let cot = world.spawn_with((at(40.0), SmartObject::new([Advert::new("rest", "rest")])));
+/// let (tobin, mira) = (world.spawn_with((at(0.0),)), world.spawn_with((at(0.0),)));
+/// assert!(matches!(press_use(&world, cot, mira), Some(PressUse::Runs(rest)) if rest.id() == "rest"));
+/// reserve(&mut world, cot, "rest", tobin).unwrap();
+/// assert!(matches!(press_use(&world, cot, tobin), Some(PressUse::Holds(_))));
+/// assert!(matches!(
+///     press_use(&world, cot, mira),
+///     Some(PressUse::Refused(rest, UseRefused::Full)) if rest.id() == "rest"
+/// ));
+/// ```
+#[must_use]
+pub fn press_use(world: &World, object: Entity, presser: Entity) -> Option<PressUse<'_>> {
+    let adverts = &world.get::<SmartObject>(object)?.adverts;
+    let held = world
+        .get_resource::<Reservations>()
+        .and_then(|reservations| reservations.of(presser))
+        .filter(|held| held.object == object);
+    if let Some(held) = held {
+        return adverts.get(usize::from(held.advert)).map(PressUse::Holds);
+    }
+    let minded = world.has::<Mind>(presser);
+    let mut refused = None;
+    for (index, advert) in adverts.iter().enumerate() {
+        if presser == object || !may_hold(world, object, index, presser) {
+            continue;
+        }
+        let why = if minded {
+            UseRefused::Minded
+        } else if !advert_stocked(world, object, index) {
+            UseRefused::OutOfStock
+        } else if place_for(world, object, index, presser).is_none() {
+            UseRefused::Full
+        } else {
+            return Some(PressUse::Runs(advert));
+        };
+        refused.get_or_insert((advert, why));
+    }
+    refused.map(|(advert, why)| PressUse::Refused(advert, why))
 }
 
 /// Whether `object`'s advert at `index` has its stock now, the object
@@ -2459,32 +2550,29 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     world.resource_mut::<Reservations>().drop_unkept(keep);
 }
 
-/// A press on `object` by `interactor`: the first advert with room and
-/// stock reserved for it and run as its use ([`begin_player_use`]), unless
-/// it holds a place on the object already; a meeting's host agreeing and
-/// the meeting started at once (Q14). An advert whose stock is short is
-/// passed for the next; a full object reserves nothing.
+/// A press on `object` by `interactor`, the object settled first when an
+/// advert of its draws a stock: the advert [`press_use`] says it runs, the
+/// first with room and stock, reserved for it and run as its use
+/// ([`begin_player_use`]); a meeting's host agreeing and the meeting
+/// started at once (Q14). Holding a place on the object already, or refused
+/// by each of its adverts, it reserves nothing.
 fn player_use(world: &mut World, object: Entity, interactor: Entity) {
-    let Some(count) = world
+    let draws = world
         .get::<SmartObject>(object)
-        .map(|smart| smart.adverts.len())
-    else {
+        .is_some_and(|smart| smart.adverts.iter().any(|advert| advert.stock().is_some()));
+    if draws {
+        crate::sim::settle(world, object);
+    }
+    let Some(PressUse::Runs(advert)) = press_use(world, object, interactor) else {
         return;
     };
-    let holds_here = world
-        .get_resource::<Reservations>()
-        .and_then(|reservations| reservations.of(interactor))
-        .is_some_and(|held| held.object == object);
-    if holds_here {
-        return;
-    }
-    for index in 0..count {
-        if stocked_now(world, object, index)
-            && reserve_at(world, object, index, interactor, true).is_some()
-            && begin_player_use(world, interactor, object, index)
-        {
-            return;
-        }
+    let index = world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.index_of(advert.id()));
+    if let Some(index) = index
+        && reserve_at(world, object, index, interactor, true).is_some()
+    {
+        begin_player_use(world, interactor, object, index);
     }
 }
 

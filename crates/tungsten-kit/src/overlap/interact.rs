@@ -47,12 +47,14 @@ const OUTLINE: TextOutline = TextOutline::new([12, 12, 16, 255], 1.0);
 /// slot while it has one. Its prompt, the focus's verb after the binding
 /// of the action its [`ActionInput`] reads into that slot, floats over the
 /// focus once a frame while the game clock runs and no talk does, but for
-/// an interactor a [`Mind`](crate::Mind) drives, which shows none. Under a
+/// an interactor a [`Mind`](crate::Mind) drives, which shows none, and one
+/// whose `prompt` is off, whose game words its own
+/// ([`press_use`](crate::press_use) says what a press would do). Under a
 /// [`Floors`] table its focus is on its own floor and its prompt on the
 /// focus's (redo 8.13).
 ///
 /// Scene name `interactor`:
-/// `{ "slot": "interact", "reach": 48, "font": "engine_mono", "size": 14, "color": [1, 1, 1, 1] }`,
+/// `{ "slot": "interact", "reach": 48, "prompt": true, "font": "engine_mono", "size": 14, "color": [1, 1, 1, 1] }`,
 /// every field optional with those defaults; the colour is linear.
 ///
 /// # Examples
@@ -85,6 +87,8 @@ const OUTLINE: TextOutline = TextOutline::new([12, 12, 16, 255], 1.0);
 pub struct Interactor {
     slot: String,
     reach: f32,
+    /// Whether the kit draws its prompt.
+    prompted: bool,
     font: String,
     size: f32,
     color: [f32; 4],
@@ -105,6 +109,7 @@ impl PartialEq for Interactor {
     fn eq(&self, other: &Self) -> bool {
         self.slot == other.slot
             && self.reach == other.reach
+            && self.prompted == other.prompted
             && self.font == other.font
             && self.size == other.size
             && self.color == other.color
@@ -119,6 +124,7 @@ impl Interactor {
         Self {
             slot: "interact".to_owned(),
             reach: 48.0,
+            prompted: true,
             font: "engine_mono".to_owned(),
             size: 14.0,
             color: [1.0, 1.0, 1.0, 1.0],
@@ -147,6 +153,14 @@ impl Interactor {
             "Interactor::with_reach: {reach} is not finite and at least 0"
         );
         self.reach = reach;
+        self
+    }
+
+    /// The interactor, its prompt drawn over its focus, as by default, or
+    /// not at all, for a game that words its own.
+    #[must_use]
+    pub fn with_prompt(mut self, prompt: bool) -> Self {
+        self.prompted = prompt;
         self
     }
 
@@ -192,6 +206,8 @@ struct InteractorDef {
     slot: String,
     #[serde(default = "default_reach")]
     reach: f32,
+    #[serde(default = "default_prompt")]
+    prompt: bool,
     #[serde(default = "default_font")]
     font: String,
     #[serde(default = "default_size")]
@@ -206,6 +222,10 @@ fn default_slot() -> String {
 
 fn default_reach() -> f32 {
     48.0
+}
+
+fn default_prompt() -> bool {
+    true
 }
 
 fn default_font() -> String {
@@ -246,6 +266,7 @@ impl TryFrom<InteractorDef> for Interactor {
         Ok(Self {
             slot: def.slot,
             reach: def.reach,
+            prompted: def.prompt,
             font: def.font,
             size: def.size,
             color: def.color,
@@ -260,6 +281,7 @@ impl From<Interactor> for InteractorDef {
         Self {
             slot: interactor.slot,
             reach: interactor.reach,
+            prompt: interactor.prompted,
             font: interactor.font,
             size: interactor.size,
             color: interactor.color,
@@ -702,9 +724,9 @@ fn focus_of(
     best.map(|(_, target, at)| (target, at))
 }
 
-/// Pushes each interactor's prompt over its live focus to the frame's
-/// `WorldLabels`, rebuilding its text when the focus moved; `held` is the
-/// scratch list of interactors.
+/// Pushes each prompted interactor's prompt over its live focus to the
+/// frame's `WorldLabels`, rebuilding its text when the focus moved; `held`
+/// is the scratch list of interactors.
 fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
     if !world.has_any::<Interactor>() || !world.has_resource::<WorldLabels>() || hidden(world) {
         return;
@@ -716,6 +738,7 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
     held.extend(
         world
             .query::<(Entity, &Interactor)>()
+            .filter(|(_, interactor)| interactor.prompted)
             .map(|(entity, _)| entity),
     );
     for &me in held.iter() {
@@ -819,6 +842,14 @@ fn describe_interact(world: &mut World) {
                 "px from its centre to an interactable's, plus that one's radius",
             )
             .default("48.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "prompt",
+                FieldType::Bool,
+                "whether the verb and its binding float over what it would use",
+            )
+            .default("true"),
         )
         .field(
             FieldDescription::new("font", FieldType::Text, "the prompt's face or family ID")

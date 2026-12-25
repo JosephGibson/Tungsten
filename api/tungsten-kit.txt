@@ -7366,6 +7366,25 @@ impl core::marker::Unpin for tungsten_kit::Phase
 impl core::marker::UnsafeUnpin for tungsten_kit::Phase
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Phase
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Phase
+#[non_exhaustive] pub enum tungsten_kit::PressUse<'a>
+pub tungsten_kit::PressUse::Holds(&'a tungsten_kit::Advert)
+pub tungsten_kit::PressUse::Refused(&'a tungsten_kit::Advert, tungsten_kit::UseRefused)
+pub tungsten_kit::PressUse::Runs(&'a tungsten_kit::Advert)
+impl<'a> core::clone::Clone for tungsten_kit::PressUse<'a>
+pub fn tungsten_kit::PressUse<'a>::clone(&self) -> tungsten_kit::PressUse<'a>
+impl<'a> core::cmp::PartialEq for tungsten_kit::PressUse<'a>
+pub fn tungsten_kit::PressUse<'a>::eq(&self, &tungsten_kit::PressUse<'a>) -> bool
+impl<'a> core::fmt::Debug for tungsten_kit::PressUse<'a>
+pub fn tungsten_kit::PressUse<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::StructuralPartialEq for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::Freeze for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::Send for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::Sync for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::Unpin for tungsten_kit::PressUse<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_kit::PressUse<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PressUse<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_kit::PressUse<'a>
 pub enum tungsten_kit::QuestStatus
 pub tungsten_kit::QuestStatus::Active
 pub tungsten_kit::QuestStatus::Done
@@ -11192,6 +11211,7 @@ pub fn tungsten_kit::Interactor::focus(&self) -> core::option::Option<tungsten_c
 pub fn tungsten_kit::Interactor::new() -> Self
 pub fn tungsten_kit::Interactor::reach(&self) -> f32
 pub fn tungsten_kit::Interactor::slot(&self) -> &str
+pub fn tungsten_kit::Interactor::with_prompt(self, bool) -> Self
 pub fn tungsten_kit::Interactor::with_prompt_style(self, impl core::convert::Into<alloc::string::String>, f32, [f32; 4]) -> Self
 pub fn tungsten_kit::Interactor::with_reach(self, f32) -> Self
 pub fn tungsten_kit::Interactor::with_slot(self, impl core::convert::Into<alloc::string::String>) -> Self
@@ -15761,6 +15781,7 @@ pub fn tungsten_kit::neighbours_within(&tungsten_core::ecs::world::World, glam::
 pub fn tungsten_kit::open_shop(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::opinion(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> i8
 pub fn tungsten_kit::point(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::press_use(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::PressUse<'_>>
 pub fn tungsten_kit::price_of(&tungsten_core::ecs::world::World, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::release_place(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool

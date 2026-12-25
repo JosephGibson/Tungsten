@@ -36,8 +36,9 @@
 //! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
 //! be hardy, a monster's affix; thorns whose cut sits at the site their
 //! hit names; and a brass hand the same thorns leave whole. Its step 8f: a
-//! flask that keeps to its own stack while it is labelled; and a charm that
-//! wears down to nothing and is mended.
+//! flask that keeps to its own stack while it is labelled; a charm that
+//! wears down to nothing and is mended; and a tap that says what a press
+//! would pour, or why not, to a warden who draws no prompt.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -1258,6 +1259,65 @@ fn a_pressed_tap_pours_and_stops_when_the_drinker_walks_off() {
         );
         assert_eq!(ale(&harness), Some(0.5), "dt {dt}: nothing drawn");
         assert!(poured(&harness, warden, tap).is_empty(), "dt {dt}");
+    }
+}
+
+/// Sexton's step 8f: what a press on the tap would do, read before it is
+/// made. It pours for the night warden, whose own place it is then; a
+/// second warden reads it taken until the first has walked off, then dry,
+/// each press doing what was said. Neither draws the kit's prompt.
+#[test]
+fn a_tap_says_what_a_press_would_pour_or_why_not() {
+    use crate::kit::{PressUse, press_use};
+
+    let says = |harness: &Harness, tap: Entity, drinker: Entity| {
+        let words = match press_use(harness.world(), tap, drinker) {
+            Some(PressUse::Runs(advert)) => ("pours", advert.id()),
+            Some(PressUse::Holds(advert)) => ("holds", advert.id()),
+            Some(PressUse::Refused(advert, UseRefused::OutOfStock)) => ("dry", advert.id()),
+            Some(PressUse::Refused(advert, UseRefused::Full)) => ("taken", advert.id()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(words.1, "drink");
+        words.0
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let tap = spawn(&mut harness, "tap", [84.0, 64.0]);
+        let ale = |harness: &Harness| harness.world().get::<Stats>(tap).unwrap().base("ale");
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(tap), "dt {dt}");
+        assert_eq!(says(&harness, tap, warden), "pours", "dt {dt}");
+        assert_eq!(ale(&harness), Some(3.0), "dt {dt}: asked alone");
+        harness.tap_action("interact");
+        assert_eq!(says(&harness, tap, warden), "holds", "dt {dt}");
+        assert_eq!(ale(&harness), Some(2.0), "dt {dt}");
+
+        // A second at the tap: its one place is the first's.
+        let second = spawn(&mut harness, "night_warden", [104.0, 64.0]);
+        harness.step(1);
+        assert_eq!(says(&harness, tap, second), "taken", "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(reservation_of(harness.world(), second), None, "dt {dt}");
+        // The first walks off, and its place is freed by the step.
+        teleport(&mut harness, warden, Vec2::new(300.0, 64.0));
+        assert_eq!(says(&harness, tap, second), "taken", "dt {dt}: not yet");
+        harness.step(1);
+        assert_eq!(says(&harness, tap, second), "pours", "dt {dt}");
+
+        // Dry: short of a measure.
+        harness
+            .world_mut()
+            .get_mut::<Stats>(tap)
+            .unwrap()
+            .set_base("ale", 0.5);
+        assert_eq!(says(&harness, tap, second), "dry", "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(reservation_of(harness.world(), second), None, "dt {dt}");
+        assert_eq!(ale(&harness), Some(0.5), "dt {dt}: nothing drawn");
+        let drawn = &harness.draw().unwrap().world_labels;
+        assert!(drawn.is_empty(), "dt {dt}: no prompt of the kit's");
     }
 }
 

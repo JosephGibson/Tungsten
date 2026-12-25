@@ -605,14 +605,19 @@ fn greeter(world: &mut World, adverts: Vec<Advert>, stats: Stats) -> Entity {
     ))
 }
 
-/// A player at the origin, pressing its use.
-fn press_use(world: &mut World, schedule: &mut Schedule) -> Entity {
-    let hero = world.spawn_with((
+/// A player at the origin.
+fn player(world: &mut World) -> Entity {
+    world.spawn_with((
         Transform::from_position(Vec2::ZERO),
         Interactor::new(),
         Intent::default(),
         Facing::new(),
-    ));
+    ))
+}
+
+/// A player at the origin, pressing its use.
+fn press_use(world: &mut World, schedule: &mut Schedule) -> Entity {
+    let hero = player(world);
     step(world, schedule);
     world
         .get_mut::<Intent>(hero)
@@ -655,4 +660,35 @@ fn a_players_use_takes_the_first_advert_whose_host_agrees() {
     let held = reservation_of(&world, hero).expect("the second agreed");
     assert_eq!((held.object(), held.advert()), (host, "bow"));
     assert!(started(&world, hero));
+}
+
+#[test]
+fn press_use_refuses_an_unwilling_host() {
+    use crate::ai::smart::{PressUse, UseRefused};
+
+    for (wish, willing) in [(0.0, false), (0.6, true)] {
+        let (mut world, mut schedule) = rig();
+        social(&mut world);
+        let host = greeter(&mut world, vec![chat()], wants(wish, 0.0));
+        let asker = player(&mut world);
+        step(&mut world, &mut schedule);
+        let said = crate::ai::smart::press_use(&world, host, asker);
+        let chat = world.get::<SmartObject>(host).unwrap().advert("chat");
+        let chat = chat.expect("its one advert");
+        if willing {
+            assert_eq!(said, Some(PressUse::Runs(chat)));
+        } else {
+            assert_eq!(said, Some(PressUse::Refused(chat, UseRefused::Full)));
+        }
+        assert_eq!(meeting_of(&world, host), None, "asked alone");
+        world.despawn(asker);
+        let hero = press_use(&mut world, &mut schedule);
+        assert_eq!(started(&world, hero), willing, "as it said");
+        // Its host engaged, another's press is refused.
+        if willing {
+            let late = player(&mut world);
+            let said = crate::ai::smart::press_use(&world, host, late);
+            assert!(matches!(said, Some(PressUse::Refused(_, UseRefused::Full))));
+        }
+    }
 }

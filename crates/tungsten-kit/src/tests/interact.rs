@@ -477,3 +477,36 @@ fn a_mind_driven_interactor_draws_no_prompt() {
         "no input reaches a mind: no prompt for the player to read"
     );
 }
+
+#[test]
+fn an_interactor_with_no_prompt_draws_none_and_presses_as_before() {
+    let quiet: Interactor = serde_json::from_str(r#"{ "prompt": false }"#).unwrap();
+    assert_eq!(quiet, Interactor::new().with_prompt(false));
+    assert_ne!(quiet, Interactor::new());
+    let written = serde_json::to_value(&quiet).unwrap();
+    assert_eq!(written["prompt"], serde_json::json!(false));
+    let plain: Interactor = serde_json::from_str("{}").unwrap();
+    assert_eq!(plain, Interactor::new().with_prompt(true), "on by default");
+
+    let (mut world, mut schedule) = world();
+    let warden = world.spawn_with((at(0.0, 0.0), quiet, Intent::default()));
+    let keeper = world.spawn_with((at(20.0, 0.0), Interactable::new("Talk")));
+    step(&mut world, &mut schedule);
+    assert_eq!(focus(&world, warden), Some(keeper));
+    assert!(prompts(&mut world, &mut schedule).is_empty(), "none drawn");
+    press(&mut world, warden, true);
+    let sent = step(&mut world, &mut schedule);
+    assert_eq!(sent.len(), 1, "the press goes out");
+    assert_eq!((sent[0].interactable, sent[0].interactor), (keeper, warden));
+    assert!(prompts(&mut world, &mut schedule).is_empty());
+
+    // Another's prompt draws beside it, and its own once it is on.
+    let porter = world.spawn_with((at(10.0, 0.0), Interactor::new(), Intent::default()));
+    step(&mut world, &mut schedule);
+    assert_eq!(prompts(&mut world, &mut schedule).len(), 1);
+    world.despawn(porter);
+    let on = world.get::<Interactor>(warden).unwrap().clone();
+    world.insert(warden, on.with_prompt(true));
+    step(&mut world, &mut schedule);
+    assert_eq!(prompts(&mut world, &mut schedule).len(), 1);
+}

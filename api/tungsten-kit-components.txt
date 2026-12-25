@@ -282,6 +282,7 @@ component interactable: Something an interactor in reach uses with a press, its 
 component interactor: Whoever interacts: a press of its intent slot uses the nearest interactable in reach.
   field slot: text = "interact" — the intent slot it presses
   field reach: f32 (>= 0) = 48.0 — px from its centre to an interactable's, plus that one's radius
+  field prompt: bool = true — whether the verb and its binding float over what it would use
   field font: text = "engine_mono" — the prompt's face or family ID
   field size: f32 (> 0) = 14.0 — the prompt's size in UI units
   field color: [r, g, b, a] = [1.0, 1.0, 1.0, 1.0] — the prompt's linear colour

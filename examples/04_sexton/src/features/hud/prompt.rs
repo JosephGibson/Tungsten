@@ -2,24 +2,22 @@
 //! the deed and its price, from the advert the kit's press would run, or why
 //! it would run none.
 //!
-//! The kit words its own prompt over the thing, a verb from the thing's data
-//! with no price and no reason, and has no switch for it: [`quiet`] takes it
-//! back, a gap worked around here, in the roadmap's forced-change log.
+//! The kit's own prompt over the thing, a verb from the thing's data with no
+//! price and no reason, is off in his prefab.
 
 use tungsten::areas;
 use tungsten::core::{
-    AssetRegistry, CameraState, Entity, ScaleFactor, Sprite, Transform, Vec2, World, WorldLabel,
-    WorldLabels,
+    AssetRegistry, CameraState, Entity, ScaleFactor, Sprite, Transform, Vec2, World,
 };
-use tungsten::kit::sim::{SimClock, SimState};
+use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    Advert, Health, Interactor, SmartObject, Stats, carried_by, centre_of, reservation_of, reserved,
+    Advert, Health, Interactor, PressUse, UseRefused, carried_by, centre_of, press_use,
 };
 
+use crate::features::dead;
 use crate::features::notebook::dated;
 use crate::features::parish::{self, HudWords};
 use crate::features::sexton::sleep::{SLEEP, next_wake};
-use crate::features::{dead, sexton};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -70,60 +68,29 @@ pub fn offer(world: &World, sexton: Entity) -> Option<Offer> {
     if dead::is_remains(world, on) {
         return Some(plain(on, "lift"));
     }
-    if let Some(place) = reservation_of(world, sexton).filter(|place| place.object() == on) {
-        let press = Press::AtIt;
-        return Some(Offer {
-            press,
-            ..plain(on, place.advert())
-        });
-    }
-    // The press runs the first of these with room and stock.
-    let adverts = world.get::<SmartObject>(on)?.adverts().iter();
-    let offered = adverts.filter(|advert| {
-        let when = advert.when();
-        when.is_none_or(|when| when.holds(world, Some(on), Some(sexton)))
-    });
-    let mut refused = None;
-    for advert in offered {
-        let short = short_of(world, on, advert);
-        let room = reserved(world, on, advert.id()) < usize::from(advert.capacity());
-        if short.is_none() && room {
-            let price = price(world, words, advert);
-            return Some(Offer {
-                price,
-                ..plain(on, advert.id())
-            });
-        }
-        refused.get_or_insert((advert, short));
-    }
-    let (advert, short) = refused?;
-    let why = match short {
-        Some(stat) => {
-            let own = words.words.get(&format!("prompt.out.{stat}"));
-            own.cloned().unwrap_or_else(|| deed("out"))
-        }
-        None => deed("full"),
+    let (advert, price, press) = match press_use(world, on, sexton)? {
+        PressUse::Runs(advert) => (advert, price(world, words, advert), Press::Can),
+        PressUse::Holds(advert) => (advert, String::new(), Press::AtIt),
+        PressUse::Refused(advert, why) => (advert, reason(words, advert, why), Press::Cannot),
+        _ => return None,
     };
     Some(Offer {
-        price: why,
-        press: Press::Cannot,
+        price,
+        press,
         ..plain(on, advert.id())
     })
 }
 
-/// The stat `object` is short of for a use of `advert`.
-fn short_of<'a>(world: &World, object: Entity, advert: &'a Advert) -> Option<&'a str> {
-    let stock = advert.stock()?;
-    let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
-    let state = world.get::<SimState>(object);
-    let held = state
-        .and_then(|state| state.value(stock.stat(), now))
-        .or_else(|| {
-            let stats = world.get::<Stats>(object)?;
-            stats.base(stock.stat()).map(f64::from)
-        })
-        .unwrap_or_default();
-    (held < f64::from(stock.per())).then(|| stock.stat())
+/// Why a press runs no `advert`: what it is out of, by that stock's own
+/// words where it has some, or that others hold its places.
+fn reason(words: &HudWords, advert: &Advert, why: UseRefused) -> String {
+    let short = advert.stock().filter(|_| why == UseRefused::OutOfStock);
+    let Some(stock) = short else {
+        return words.word("prompt.full").to_owned();
+    };
+    let own = words.words.get(&format!("prompt.out.{}", stock.stat()));
+    own.cloned()
+        .unwrap_or_else(|| words.word("prompt.out").to_owned())
 }
 
 /// What `advert` takes: its stock, then its hours, or for a night's sleep
@@ -204,22 +171,4 @@ fn read<T: Default>(world: &World, of: impl Fn(&Offer) -> T) -> T {
     let hud = world.get_resource::<super::Hud>();
     let offer = hud.and_then(|hud| hud.offer.as_ref());
     offer.map(of).unwrap_or_default()
-}
-
-/// `hud_quiet`, each frame after the kit's prompt and before its other
-/// labels: takes the prompt's label back, the last one worded so far and at
-/// the middle of what is in his reach, and leaves a tool's before it.
-pub fn quiet(world: &mut World) {
-    let sexton = sexton::entity(world);
-    let focus = sexton.and_then(|sexton| world.get::<Interactor>(sexton)?.focus());
-    let Some(at) = focus.and_then(|focus| centre_of(world, focus)) else {
-        return;
-    };
-    if let Some(labels) = world.get_resource_mut::<WorldLabels>() {
-        let mut worded: Vec<WorldLabel> = labels.drain().collect();
-        worded.pop_if(|label| label.anchor == at);
-        for label in worded {
-            labels.push(label);
-        }
-    }
 }

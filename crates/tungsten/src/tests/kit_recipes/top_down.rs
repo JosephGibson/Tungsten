@@ -4881,6 +4881,39 @@ fn the_porter_at_the_well_holds_its_place_until_it_walks_away() {
     }
 }
 
+/// Sexton's step 8f: the porter, who draws no prompt, reads the well before
+/// it presses: free, taken while another draws there, and its own.
+#[test]
+fn the_porter_reads_the_well_free_or_taken_before_it_presses() {
+    use crate::kit::{PressUse, UseRefused, press_use, release_place, reserve};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let porter = spawn(&mut harness, "porter", [96.0, 96.0]);
+        let well = spawn(&mut harness, "well", [124.0, 96.0]);
+        let other = spawn(&mut harness, "reader", [260.0, 96.0]);
+        harness.step(1);
+        let says = |harness: &Harness| match press_use(harness.world(), well, porter) {
+            Some(PressUse::Runs(advert)) => format!("{}?", advert.id()),
+            Some(PressUse::Holds(advert)) => format!("{}ing", advert.id()),
+            Some(PressUse::Refused(advert, UseRefused::Full)) => format!("no {}", advert.id()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(says(&harness), "drink?", "dt {dt}");
+        // Another at the well, and the porter's press does nothing.
+        assert_eq!(reserve(harness.world_mut(), well, "drink", other), Some(0));
+        assert_eq!(says(&harness), "no drink", "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(reservation_of(harness.world(), porter), None, "dt {dt}");
+        // It goes, and the press draws.
+        assert!(release_place(harness.world_mut(), other));
+        assert_eq!(says(&harness), "drink?", "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(says(&harness), "drinking", "dt {dt}");
+        assert_eq!(labels(&harness), [""; 0], "dt {dt}: no prompt of the kit's");
+    }
+}
+
 /// 8.2's second plan: a warder hears the hero through the maze's wall and
 /// takes cover beside its east face, the wall between them.
 #[test]
