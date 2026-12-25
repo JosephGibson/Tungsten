@@ -160,6 +160,38 @@ fn texels_a_family_reads_its_texels_defaults_to_one_and_refuses_zero_and_a_fract
 }
 
 #[test]
+fn a_family_reads_its_look_file_as_a_path_inside_the_games_folder() {
+    assert_eq!(parse("crate", CRATE).unwrap().look, None);
+    for (look, path) in [
+        ("tools/ui.md", "tools/ui.md"),
+        ("./tools//art/../ui.md", "tools/ui.md"),
+        ("tools\\\\ui.md", "tools/ui.md"),
+        ("ui.md", "ui.md"),
+    ] {
+        let family = parse("crate", &format!(r#"{{"look": "{look}"}}"#)).unwrap();
+        assert_eq!(family.look.as_deref(), Some(path), "{look}");
+    }
+    for look in [
+        "",
+        ".",
+        "tools/..",
+        "/etc/ui.md",
+        "C:/ui.md",
+        "../ui.md",
+        "tools/../../ui.md",
+    ] {
+        assert_eq!(
+            parse("crate", &format!(r#"{{"look": "{look}"}}"#)).unwrap_err(),
+            format!("look: `{look}` must be a file's path from the game's folder, inside it")
+        );
+    }
+    assert_eq!(
+        parse("crate", r#"{"look": ["tools/ui.md"]}"#).unwrap_err(),
+        "look: must be a string, a file's path from the game's folder"
+    );
+}
+
+#[test]
 fn load_reads_the_folder_and_names_each_file() {
     let game = Game::new(
         "load",

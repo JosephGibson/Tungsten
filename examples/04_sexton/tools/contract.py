@@ -67,3 +67,4 @@ off = [c for c in ('expect', 'palette', 'loops', 'lit')
        if checks.get(c) is False or (isinstance(checks.get(c), dict) and checks[c].get('skip'))]
 lit = checks.get('lit')
 assert not unlit and not off and isinstance(lit, dict) and all(k in lit for k in ('ambient', 'light', 'clip', 'dark')), [unlit, off, lit]
+assert lit.get('orientation') == 'isometric', ['lit is not the view\'s', lit.get('orientation')]

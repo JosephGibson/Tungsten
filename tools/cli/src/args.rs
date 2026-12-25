@@ -11,7 +11,7 @@ use crate::check::Seeds;
 use crate::generate::BuildArgs;
 use crate::level::{ApplyEdit, DEFAULT_SIZE, LevelArgs, NewArgs};
 use crate::render::{self, RenderArgs};
-use crate::review::ReviewArgs;
+use crate::review::{ReviewArgs, SceneShots};
 use crate::scaffold::Part;
 
 /// The `level` verbs with their options, as `tungsten --help` and
@@ -237,6 +237,9 @@ Options of asset review:
                     on, and show them in its table
   --no-round        Rewrite the newest round instead of adding one
   --no-scenes       Leave out the families' scenes
+  --reshoot         Shoot every scene again, not only one whose family
+                    changed: for a change to a room, a prefab or the
+                    game's code
   --look <file>     Record <file>, a JSON answer to a round's look.md (a
                     brief for a look with no other context), on that round
                     while its files give look.md's stamp; draw nothing.
@@ -714,6 +717,7 @@ const OPTIONS: &[(&str, &[OptionSpec])] = &[
             ("--notes", Some("<file>")),
             ("--no-round", None),
             ("--no-scenes", None),
+            ("--reshoot", None),
             ("--look", Some("<file>")),
             ("--serve", None),
             ("--port", Some("<n>")),
@@ -1239,7 +1243,7 @@ fn asset_review(rest: Vec<OsString>) -> Result<Command, UsageError> {
     }
     let look = value("--look").map(PathBuf::from);
     if look.is_some()
-        && let Some(other) = ["--notes", "--no-round", "--no-scenes"]
+        && let Some(other) = ["--notes", "--no-round", "--no-scenes", "--reshoot"]
             .into_iter()
             .find(|option| flag(option))
     {
@@ -1247,12 +1251,22 @@ fn asset_review(rest: Vec<OsString>) -> Result<Command, UsageError> {
             "`--look` records a look and draws nothing: `{other}` cannot go with it, only -o, --serve and --port"
         )));
     }
+    let scenes = match (flag("--no-scenes"), flag("--reshoot")) {
+        (true, true) => {
+            return Err(UsageError(
+                "`--reshoot` shoots every scene again: `--no-scenes` cannot go with it".to_owned(),
+            ));
+        }
+        (true, false) => SceneShots::None,
+        (false, true) => SceneShots::Every,
+        (false, false) => SceneShots::Due,
+    };
     Ok(Command::AssetReview(ReviewArgs {
         families: names,
         out: value("-o").map(PathBuf::from),
         notes: value("--notes").map(PathBuf::from),
         no_round: flag("--no-round"),
-        no_scenes: flag("--no-scenes"),
+        scenes,
         look,
         serve: flag("--serve"),
         port,

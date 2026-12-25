@@ -1,10 +1,10 @@
 //! Family files (redo 8.16, `D-334`): a game's `tools/families/<name>.json`,
 //! a brief's contract as data. Each names its builder, the inputs that stamp
 //! it and the families it uses, and holds its manifest entries with their
-//! `expect` blocks (`D-337`), its palette and notes, the scenes its review
-//! shoots and the checks it runs ([`crate::checks`]). They sit outside
-//! `assets/`, where `tungsten check` would load an unlisted JSON file as a
-//! scene.
+//! `expect` blocks (`D-337`), its palette and notes, the look file its art
+//! is judged by ([`crate::look`]), the scenes its review shoots and the
+//! checks it runs ([`crate::checks`]). They sit outside `assets/`, where
+//! `tungsten check` would load an unlisted JSON file as a scene.
 //!
 //! ```json
 //! {
@@ -24,8 +24,9 @@
 //! outside `[a-z][a-z0-9_]*`, a use that is no family, the family itself
 //! or a cycle, an absolute input, an `expect` key outside the contract's
 //! sections, an entry core's manifest parse refuses, a `texels` that is no
-//! whole number from 1, a scene whose name repeats or whose arguments
-//! `tungsten render` refuses, and a check [`crate::checks::parse`] refuses.
+//! whole number from 1, a `look` that is no path in the game's folder, a
+//! scene whose name repeats or whose arguments `tungsten render` refuses,
+//! and a check [`crate::checks::parse`] refuses.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -81,8 +82,8 @@ pub(crate) const CONTRACT_SECTIONS: [&str; 6] = [
 ];
 
 /// A family file's fields.
-const FIELDS: [&str; 11] = [
-    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "texels", "notes",
+const FIELDS: [&str; 12] = [
+    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "texels", "notes", "look",
     "scenes", "checks",
 ];
 
@@ -114,6 +115,9 @@ pub(crate) struct Family {
     pub(crate) texels: u32,
     /// Its brief's words, which its review shows.
     pub(crate) notes: String,
+    /// The look file its art is judged by, from the game's folder,
+    /// `/`-separated: its review's rounds hold a copy.
+    pub(crate) look: Option<String>,
     /// The scenes its review shoots.
     pub(crate) scenes: Vec<Scene>,
     /// The checks its review runs.
@@ -421,6 +425,15 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
         Some(Value::String(notes)) => notes.clone(),
         Some(_) => return Err("notes: must be a string".to_owned()),
     };
+    let look = match fields.get("look") {
+        None => None,
+        Some(Value::String(path)) => Some(inside(path).ok_or_else(|| {
+            format!("look: `{path}` must be a file's path from the game's folder, inside it")
+        })?),
+        Some(_) => {
+            return Err("look: must be a string, a file's path from the game's folder".to_owned());
+        }
+    };
     let scenes = match fields.get("scenes") {
         None => Vec::new(),
         Some(Value::Array(items)) => items
@@ -448,9 +461,30 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
         palette,
         texels,
         notes,
+        look,
         scenes,
         checks,
     })
+}
+
+/// `path` from the game's folder, `/`-separated and without its `.` and
+/// `..`; `None` when it is absolute, climbs out or names nothing (`D-224`'s
+/// lexical rule).
+fn inside(path: &str) -> Option<String> {
+    if path.starts_with(['/', '\\']) || has_drive(path) {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// Whether `path` starts with a drive, `C:`.
@@ -722,6 +756,12 @@ pub(crate) fn json_schema() -> Value {
             "notes": {
                 "description": "The brief's notes, shown on its review page.",
                 "type": "string"
+            },
+            "look": {
+                "description": "A look file of the family's own, the rules its art is judged by beside the art rubric and the game's tools/direction.md: its path from the game's folder, inside it. A review copies it into its round's folder under its own name, once however many families name it, and look.md names it.",
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(?![/\\\\])(?![A-Za-z]:)"
             },
             "scenes": {
                 "description": "What its review shoots: each `tungsten render`'s arguments without -o, and the variables the game runs with. Files a scene names sit in tools/families/<name>/.",

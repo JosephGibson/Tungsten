@@ -22,5 +22,5 @@
     { "name": "silent", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "spoil={\"to\":0}", "--at", "416,360", "--zoom", "3", "--no-ui", "--frame", "120"] },
     { "name": "night", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--at", "416,360", "--zoom", "3", "--no-ui", "--frame", "60"] }
   ],
-  "checks": { "lit": { "ambient": [0.14, 0.16, 0.28], "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [40, 16] }, "clip": 0.05, "dark": 0.65 } }
+  "checks": { "lit": { "ambient": [0.14, 0.16, 0.28], "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [40, 16] }, "orientation": "isometric", "clip": 0.02, "dark": 0.6 } }
 }

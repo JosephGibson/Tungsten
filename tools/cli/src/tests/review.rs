@@ -634,7 +634,7 @@ fn a_scene_is_shot_again_only_when_what_it_is_shot_from_changes() {
     let (written, shot) = shoot(
         &f,
         &ReviewArgs {
-            no_scenes: true,
+            scenes: SceneShots::None,
             ..both.clone()
         },
     );
@@ -690,6 +690,69 @@ fn a_scene_is_shot_again_only_when_what_it_is_shot_from_changes() {
     assert!(shots(&both).is_empty());
     f.put("levels/hall.json", r#"{ "entities": [{}] }"#);
     assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+}
+
+#[test]
+fn reshoot_shoots_a_scene_whose_shot_stands_and_records_the_new_one() {
+    let f = scene_game();
+    let both = ReviewArgs {
+        families: vec!["art".to_owned(), "props".to_owned()],
+        ..ReviewArgs::default()
+    };
+    let again = ReviewArgs {
+        scenes: SceneShots::Every,
+        ..both.clone()
+    };
+    let folder = f.game.join(FOLDER).join("art+props");
+    let look = |round: usize| -> Value {
+        let record: Value =
+            serde_json::from_str(&std::fs::read_to_string(folder.join(RECORD)).unwrap()).unwrap();
+        record["rounds"][round - 1]["scenes"]["art.look"].clone()
+    };
+    shoot(&f, &both);
+    // Nothing it is shot from changed, and each scene is shot again.
+    let (written, shot) = shoot(&f, &again);
+    assert_eq!(shot, ["art.look TUNGSTEN_FIXTURE=crypt", "props.pile"]);
+    assert!(
+        written.lines[0].ends_with("; scenes: 1 shot, 0 kept"),
+        "{}",
+        written.lines[0]
+    );
+    assert_eq!(look(1)["hash"], look(2)["hash"]);
+    assert_eq!(
+        (&look(1)["round"], &look(2)["round"]),
+        (&json!(1), &json!(2))
+    );
+    // The next round keeps the new shots; redrawn, it takes its own.
+    assert!(shoot(&f, &both).1.is_empty());
+    assert_eq!(look(3)["round"], 2);
+    let redrawn = ReviewArgs {
+        no_round: true,
+        ..again.clone()
+    };
+    assert_eq!(shoot(&f, &redrawn).1.len(), 2);
+    assert_eq!(look(3)["round"], 3);
+
+    // Where one fails, the shot it was to replace is no later round's: the
+    // next shoots it, past a round that shows no scene too.
+    let failed = review_with(&f.game, &again, &mut |_, _, _, _| Ok(false)).unwrap();
+    assert!(!failed.passed);
+    assert!(
+        failed.lines[0].ends_with("; scenes: 0 shot, 0 kept, 1 failed"),
+        "{}",
+        failed.lines[0]
+    );
+    assert_eq!(look(4)["files"], json!([]));
+    let without = ReviewArgs {
+        scenes: SceneShots::None,
+        ..both.clone()
+    };
+    assert!(shoot(&f, &without).1.is_empty());
+    let (written, shot) = shoot(&f, &both);
+    assert_eq!(shot, ["art.look TUNGSTEN_FIXTURE=crypt", "props.pile"]);
+    assert!(written.passed);
+    assert_eq!(look(6)["round"], 6);
+    assert!(shoot(&f, &both).1.is_empty());
 }
 
 #[test]
@@ -905,6 +968,123 @@ fn a_round_writes_its_look_brief_the_rubric_and_the_direction() {
     );
     std::fs::write(round.join(look::DIRECTION_FILE), "# Another style\n").unwrap();
     assert_ne!(look::stamp(&round).unwrap(), stamp);
+}
+
+/// `family`'s file in `f`, its `look` set to `path`.
+fn name_look(f: &Fixture, family: &str, path: &str) {
+    let rel = format!("tools/families/{family}.json");
+    let mut fields: Value = serde_json::from_slice(&f.read(&rel)).unwrap();
+    fields["look"] = json!(path);
+    f.put(&rel, fields.to_string());
+}
+
+#[test]
+fn a_round_copies_each_look_file_its_families_name_once() {
+    let f = scene_game();
+    f.put("tools/direction.md", "# House style\n");
+    f.put("tools/ui.md", "# The screens\n");
+    f.put("docs/world.md", "# The world\n");
+    let args = ReviewArgs {
+        families: vec!["art".to_owned(), "props".to_owned()],
+        scenes: SceneShots::None,
+        ..ReviewArgs::default()
+    };
+    let round = |n: u32| f.game.join(FOLDER).join(format!("art+props/round-{n}"));
+    let brief = |n: u32| std::fs::read_to_string(round(n).join(look::BRIEF)).unwrap();
+    // One file, however each family writes its path.
+    name_look(&f, "art", "tools/ui.md");
+    name_look(&f, "props", "./tools/../tools/ui.md");
+    review(&f.game, &args).unwrap();
+    let copy = round(1).join("ui.md");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "# The screens\n");
+    let one = brief(1);
+    let line = "\n- Look file: `ui.md`, the rules of this family's art, a copy of the game's `tools/ui.md`\n";
+    let sections: Vec<&str> = one.split("\n## ").collect();
+    assert!(
+        sections[1].starts_with("Family `art`") && sections[1].contains(line),
+        "{one}"
+    );
+    assert!(
+        sections[2].starts_with("Family `props`") && sections[2].contains(line),
+        "{one}"
+    );
+    assert!(one.contains("\n- It breaks a rule in `rubric.md` or `direction.md`, or in the look file its family's section names, `ui.md`, as the rule is written."), "{one}");
+    // An answer to an older text of it is stale.
+    let stamp = look::stamp(&round(1)).unwrap();
+    assert!(one.contains(&stamp));
+    std::fs::write(&copy, "# Other screens\n").unwrap();
+    assert_ne!(look::stamp(&round(1)).unwrap(), stamp);
+
+    // A family's section names its own alone, and the rule each.
+    name_look(&f, "props", "docs/world.md");
+    review(&f.game, &args).unwrap();
+    assert!(round(2).join("ui.md").is_file() && round(2).join("world.md").is_file());
+    let two = brief(2);
+    let props = two.split("\n## ").nth(2).unwrap();
+    assert!(
+        props.contains("`docs/world.md`\n") && !props.contains("ui.md"),
+        "{props}"
+    );
+    assert!(
+        two.contains("names, `ui.md` or `world.md`, as the rule is written."),
+        "{two}"
+    );
+}
+
+#[test]
+fn a_look_file_its_copy_cannot_take_the_name_of_is_refused_before_a_write() {
+    let f = scene_game();
+    let args = ReviewArgs {
+        families: vec!["art".to_owned(), "props".to_owned()],
+        ..ReviewArgs::default()
+    };
+    let refused = || format!("{:#}", review(&f.game, &args).unwrap_err());
+    name_look(&f, "art", "tools/gone.md");
+    assert_eq!(
+        refused(),
+        "tools/families/art.json: look: `tools/gone.md` is no file in the game's folder"
+    );
+    // A folder is no file.
+    name_look(&f, "art", "tools/families");
+    assert!(refused().ends_with("look: `tools/families` is no file in the game's folder"));
+    for path in ["tools/.ui.md", "tools/Thumbs.db", "tools/desktop.ini"] {
+        f.put(path, "x");
+        name_look(&f, "art", path);
+        assert_eq!(
+            refused(),
+            format!(
+                "tools/families/art.json: look: `{path}` has a name a look's stamp leaves out, a dotfile's or a desktop's: rename it"
+            )
+        );
+    }
+    for (path, own) in [
+        ("docs/look.md", "look.md"),
+        ("docs/Rubric.md", "rubric.md"),
+        ("docs/direction.md", "direction.md"),
+        ("docs/ROUND.HTML", "round.html"),
+        ("docs/files", "files"),
+        ("docs/before", "before"),
+        ("docs/images", "images"),
+        ("docs/scenes", "scenes"),
+    ] {
+        f.put(path, "x");
+        name_look(&f, "art", path);
+        assert_eq!(
+            refused(),
+            format!(
+                "tools/families/art.json: look: `{path}` has the name of a round's own `{own}`: rename it"
+            )
+        );
+    }
+    f.put("tools/ui.md", "x");
+    f.put("docs/UI.md", "x");
+    name_look(&f, "art", "tools/ui.md");
+    name_look(&f, "props", "docs/UI.md");
+    assert_eq!(
+        refused(),
+        "tools/families/props.json: look: `docs/UI.md` has the name of another look file, `tools/ui.md`: rename one"
+    );
+    assert!(!f.has("target"), "a refusal wrote");
 }
 
 #[test]

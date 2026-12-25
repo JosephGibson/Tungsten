@@ -2,8 +2,11 @@
 //! `lit` lights each frame that has a normal map on the CPU as the lit
 //! sprite shader does (`assets/shaders/lit_sprite.wgsl`): unflipped,
 //! untinted and its ground ratio 1, under the ambient and one point light
-//! whose radius and place are world px, each the family's `texels` pixels;
-//! it reads a clipped channel on the lit surface, its glow aside, since a
+//! whose radius and place are world px, each the family's `texels` pixels.
+//! With `orientation` `isometric` the ground ratio is 2, as that view's
+//! rooms draw it: the light reaches √2 times its radius to the sides and
+//! half that up and down.
+//! It reads a clipped channel on the lit surface, its glow aside, since a
 //! glow is meant bright, and a dark pixel with its glow. Its shares, and
 //! `overlay`'s most lift, have no default, since the art's look sets them:
 //! under example 01's own lights its flames clip, its cave backs stay
@@ -15,7 +18,10 @@
 //! as a tile on a half pixel draws one. The page shows `lit`'s images and
 //! `overlay`'s two composites.
 
+use std::f64::consts::SQRT_2;
+
 use serde_json::{Map, Value};
+use tungsten_core::Orientation;
 
 use super::geometry::{OPAQUE, condensed, drawn};
 use super::{CheckImage, Frame, Stills, Subject, matches, patterns};
@@ -43,13 +49,14 @@ pub(super) struct Light {
     pub(super) at: [f64; 2],
 }
 
-/// `lit`'s settings: the ambient light, linear, the light, and the shares
-/// of a frame's opaque pixels that may clip and stay dark, each judged
-/// only when set.
+/// `lit`'s settings: the ambient light, linear, the light, how the ground
+/// it falls on is drawn, and the shares of a frame's opaque pixels that may
+/// clip and stay dark, each judged only when set.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Lit {
     pub(super) ambient: [f64; 3],
     pub(super) light: Light,
+    pub(super) orientation: Orientation,
     pub(super) clip: Option<f64>,
     pub(super) dark: Option<f64>,
 }
@@ -77,9 +84,16 @@ impl Lit {
                 .map(Some)
                 .ok_or_else(|| format!("checks.lit.{field}: must be a share from 0 to 1")),
         };
+        let orientation = match settings.get("orientation") {
+            None => Orientation::default(),
+            Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
+                format!("checks.lit.orientation: must be orthogonal or isometric, not {value}")
+            })?,
+        };
         Ok(Self {
             ambient: linear("checks.lit.ambient", ambient)?,
             light: Light::read(light)?,
+            orientation,
             clip: share("clip")?,
             dark: share("dark")?,
         })
@@ -197,8 +211,10 @@ impl Lighted {
 /// decoded from sRGB, times the ambient, plus the light's colour times its
 /// intensity, `n·l` and the square of its falloff, `l` toward the light
 /// raised half its radius off the sprite; its emissive mask, premultiplied
-/// as the loader holds it, its glow. Each pixel, rows top first; `normal`
-/// is the frame's map, at its size.
+/// as the loader holds it, its glow. Under the isometric view the distance
+/// is the ground's: the offset's with its y doubled, against √2 times the
+/// radius, and `l` keeps the offset's own direction at that length. Each
+/// pixel, rows top first; `normal` is the frame's map, at its size.
 pub(super) fn light(frame: &Frame, normal: &Rgba, lit: &Lit) -> Vec<Lighted> {
     let image = &frame.image;
     let [width, height] = image.size;
@@ -207,7 +223,12 @@ pub(super) fn light(frame: &Frame, normal: &Rgba, lit: &Lit) -> Vec<Lighted> {
         f64::from(width) / 2.0 + light.at[0],
         f64::from(height) / 2.0 + light.at[1],
     ];
-    let radius = light.radius.max(1e-4);
+    let isometric = lit.orientation == Orientation::Isometric;
+    let radius = if isometric {
+        (light.radius * SQRT_2).max(1e-4)
+    } else {
+        light.radius.max(1e-4)
+    };
     let strength = light.color.map(|channel| channel * light.intensity);
     let emissive = (frame.emissive.as_deref()).filter(|glow| glow.size == image.size);
     let mut pixels = Vec::with_capacity(width as usize * height as usize);
@@ -219,9 +240,17 @@ pub(super) fn light(frame: &Frame, normal: &Rgba, lit: &Lit) -> Vec<Lighted> {
             let n = unit([0, 1, 2].map(|c| f64::from(map[c]) / 255.0 * 2.0 - 1.0));
             let mut rgb = [0, 1, 2].map(|c| albedo[c] * lit.ambient[c]);
             let to = [at[0] - (f64::from(x) + 0.5), at[1] - (f64::from(y) + 0.5)];
-            let falloff = (1.0 - to[0].hypot(to[1]) / radius).clamp(0.0, 1.0);
+            let length = to[0].hypot(to[1]);
+            // How far off it lies, and `l`'s share of the offset.
+            let (reach, along) = if isometric {
+                let reach = to[0].hypot(2.0 * to[1]);
+                (reach, reach / length.max(1e-6))
+            } else {
+                (length, 1.0)
+            };
+            let falloff = (1.0 - reach / radius).clamp(0.0, 1.0);
             if falloff > 0.0 {
-                let l = unit([to[0], to[1], radius * 0.5]);
+                let l = unit([to[0] * along, to[1] * along, radius * 0.5]);
                 let n_dot_l = (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0);
                 let term = n_dot_l * falloff * falloff;
                 rgb = [0, 1, 2].map(|c| rgb[c] + albedo[c] * strength[c] * term);
@@ -606,7 +635,7 @@ pub(super) fn encode(linear: f64) -> u8 {
 }
 
 /// `v` at length 1, or as it is at length 0.
-fn unit(v: [f64; 3]) -> [f64; 3] {
+pub(super) fn unit(v: [f64; 3]) -> [f64; 3] {
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if length > 0.0 {
         v.map(|c| c / length)

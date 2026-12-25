@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use serde_json::json;
+use tungsten_core::Orientation;
 use tungsten_core::assets::{AnchorExpect, ClipExpect, Durations, Expect, ResolvedManifest};
 
 use super::*;
@@ -255,6 +256,14 @@ fn each_refusal_names_its_field() {
         (
             json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0] }, "clip": 2 } }),
             "checks.lit.clip: must be a share from 0 to 1",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0] }, "orientation": "diagonal" } }),
+            "checks.lit.orientation: must be orthogonal or isometric, not \"diagonal\"",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0] }, "orientation": 2 } }),
+            "checks.lit.orientation: must be orthogonal or isometric, not 2",
         ),
         (
             json!({ "overlay": { "ids": ["sprites.edge"], "over": "#0e0e0e" } }),
@@ -698,6 +707,10 @@ fn the_schema_takes_each_check_and_its_settings() {
         json!(["intensity", "radius", "at"])
     );
     assert_eq!(
+        schema["properties"]["lit"]["oneOf"][1]["properties"]["orientation"]["enum"],
+        json!(["orthogonal", "isometric"])
+    );
+    assert_eq!(
         schema["properties"]["overlay"]["oneOf"][1]["anyOf"],
         json!([{ "required": ["ids", "over", "most"] }])
     );
@@ -1107,6 +1120,7 @@ fn the_cpu_light_matches_the_shaders_formula_on_hand_worked_pixels() {
             radius: 6.0,
             at: [0.0, 0.0],
         },
+        orientation: Orientation::Orthogonal,
         clip: None,
         dark: None,
     };
@@ -1166,6 +1180,162 @@ fn the_cpu_light_matches_the_shaders_formula_on_hand_worked_pixels() {
                 .zip(want)
                 .all(|(got, want)| (got - want).abs() < 1e-6),
             "({x}, {y}): {got:?}, not {want:?}"
+        );
+    }
+}
+
+#[test]
+fn the_cpu_light_matches_the_isometric_views_formula_on_hand_worked_pixels() {
+    // A 15×11 frame, the light over its middle, pixel (7, 5)'s centre, as
+    // above: ambient 0.1, colour (1, 0.5, 0.25) at intensity 2, radius 6,
+    // which that view draws √2 times as long, 8.485, half of it, 4.243, the
+    // light's height.
+    let lit = light::Lit {
+        ambient: [0.1; 3],
+        light: light::Light {
+            color: [1.0, 0.5, 0.25],
+            intensity: 2.0,
+            radius: 6.0,
+            at: [0.0, 0.0],
+        },
+        orientation: Orientation::Isometric,
+        clip: None,
+        dark: None,
+    };
+    let image = painted([15, 11], [128, 128, 128, 255], &[([7, 5], [255; 4])]);
+    let normal = painted(
+        [15, 11],
+        [128, 128, 255, 255],
+        &[([4, 3], [200, 90, 220, 255])],
+    );
+    let rgb = light::light(&frame("lamp", image), &normal, &lit);
+    let at = |[x, y]: [u32; 2]| rgb[(y * 15 + x) as usize].rgb();
+    for (pixel, want) in [
+        // At its very centre, from straight above: n·l the map's 0.999985.
+        ([7, 5], [2.099_969_243, 1.099_984_622, 0.599_992_311]),
+        // 2 px above it, 4 on the ground: n·l 0.730286, falloff 0.528595.
+        ([7, 3], [0.109_679_360, 0.065_632_705, 0.043_609_378]),
+        // 3 px beside it and 2 above, its map tilted: 5 on the ground, `l`
+        // along (3, 2), its own direction, at that length: n·l 0.729407,
+        // where (3, 4) would give 0.568567; falloff 0.410744.
+        ([4, 3], [0.074_713_141, 0.048_149_595, 0.034_867_823]),
+        // 7 px beside it, past the radius the ground has: still lit.
+        ([0, 5], [0.028_486_561, 0.025_036_306, 0.023_311_178]),
+        // 5 px above it, inside that radius: 10 on the ground, unlit.
+        ([7, 0], [0.021_586_050; 3]),
+    ] {
+        let got = at(pixel);
+        assert!(
+            got.iter()
+                .zip(want)
+                .all(|(got, want)| (got - want).abs() < 1e-6),
+            "{pixel:?}: {got:?}, not {want:?}"
+        );
+    }
+    // What one 2 px above it takes, one twice as far beside it takes.
+    let (above, beside) = (at([7, 3]), at([3, 5]));
+    assert!(
+        above.iter().zip(beside).all(|(a, b)| (a - b).abs() < 1e-12),
+        "{above:?}, {beside:?}"
+    );
+}
+
+#[test]
+fn lit_without_an_orientation_lights_each_pixel_as_it_did_before_it_took_one() {
+    // A frame whose every pixel differs in colour, map and glow, lit off
+    // its middle, partly out of reach.
+    let level = |x: u32, y: u32, by: u32| ((x * 37 + y * 91 + by * 53) % 256) as u8;
+    let varied = |by: u32| {
+        let mut image = Rgba::filled([24, 18], CLEAR);
+        for y in 0..18 {
+            for x in 0..24 {
+                let pixel = [0, 1, 2, 3].map(|c| level(x, y, by + c));
+                image.set(x, y, pixel);
+            }
+        }
+        image
+    };
+    let normal = varied(5);
+    let mut frame = frame("lamp", varied(0));
+    frame.emissive = Some(Rc::new(varied(9)));
+    let settings = json!({
+        "ambient": [0.14, 0.16, 0.28],
+        "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 9.5, "at": [3, -2.25] }
+    });
+    let mut named = settings.clone();
+    named["orientation"] = json!("orthogonal");
+    let read = |settings: &Value| light::Lit::read(settings.as_object().unwrap()).unwrap();
+    let lit = read(&settings);
+    assert_eq!(lit, read(&named));
+    // The sum as `lit` had it, to the bit.
+    let mut before = Vec::new();
+    for y in 0..18 {
+        for x in 0..24 {
+            let texel = frame.image.get(x, y);
+            let albedo = [0, 1, 2].map(|c| light::decode(texel[c]));
+            let map = normal.get(x, y);
+            let n = light::unit([0, 1, 2].map(|c| f64::from(map[c]) / 255.0 * 2.0 - 1.0));
+            let mut rgb = [0, 1, 2].map(|c| albedo[c] * lit.ambient[c]);
+            let to = [15.0 - (f64::from(x) + 0.5), 6.75 - (f64::from(y) + 0.5)];
+            let falloff = (1.0 - to[0].hypot(to[1]) / 9.5).clamp(0.0, 1.0);
+            if falloff > 0.0 {
+                let l = light::unit([to[0], to[1], 9.5 * 0.5]);
+                let n_dot_l = (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0);
+                let term = n_dot_l * falloff * falloff;
+                let strength = lit.light.color.map(|channel| channel * 1.6);
+                rgb = [0, 1, 2].map(|c| rgb[c] + albedo[c] * strength[c] * term);
+            }
+            before.push(rgb);
+        }
+    }
+    let now: Vec<[f64; 3]> = (light::light(&frame, &normal, &lit).iter())
+        .map(|lighted| lighted.surface)
+        .collect();
+    assert_eq!(now, before);
+}
+
+#[test]
+fn under_the_isometric_view_a_light_reaches_farther_beside_it_than_above() {
+    // A grey, flat 8×2 frame, no ambient and a strong light of radius 2 at
+    // its middle. On ground drawn as it is, the two pixels each side of the
+    // middle lie in reach: 8 of 16. Under the isometric view, three do, the
+    // third 2.69 off of 2.83: 12.
+    let mut frame = frame("lamp", Rgba::filled([8, 2], [128, 128, 128, 255]));
+    frame.normal = Some(Rc::new(Rgba::filled([8, 2], [128, 128, 255, 255])));
+    let lamp = item("sprites.lamp", frame);
+    let (bright, unlit) = ("reach 255 in a channel", "stay under 0.02 luminance");
+    for (orientation, setting, share) in [
+        (
+            "orthogonal",
+            "clip",
+            format!("0.50 of its opaque pixels {bright}"),
+        ),
+        (
+            "orthogonal",
+            "dark",
+            format!("0.50 of its opaque pixels {unlit}"),
+        ),
+        (
+            "isometric",
+            "clip",
+            format!("0.75 of its opaque pixels {bright}"),
+        ),
+        (
+            "isometric",
+            "dark",
+            format!("0.25 of its opaque pixels {unlit}"),
+        ),
+    ] {
+        let mut settings = json!({
+            "ambient": [0, 0, 0],
+            "light": { "intensity": 10000, "radius": 2, "at": [0, 0] },
+            "orientation": orientation
+        });
+        settings[setting] = json!(0.1);
+        let lit = checks(&json!({ "lit": settings }), &[]);
+        assert_eq!(
+            run(&lit, &[], std::slice::from_ref(&lamp)).unwrap().misses,
+            [format!("lit sprites.lamp: {share}, over 0.1, at lamp")]
         );
     }
 }

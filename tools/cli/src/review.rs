@@ -26,14 +26,16 @@
 //! only when its arguments, its variables, its files under
 //! `tools/families/<family>/`, or the files and items of its family and the
 //! families it uses changed since its last shot, or that shot is gone; else
-//! the round links that shot in.
+//! the round links that shot in. `--reshoot` shoots every scene again, since
+//! none of those is the game's code, a room, a prefab or a family the scene
+//! shows and its own does not use.
 //!
-//! Each round's folder also holds `look.md`, `rubric.md` and the game's
-//! `direction.md` ([`crate::look`]), a brief for a look at the round with
-//! no other context. `--look` records its answer on the round it names,
-//! drawing nothing, while the round's files still give the stamp
-//! `look.md` names; the page shows it after the round's section, before
-//! the notes.
+//! Each round's folder also holds `look.md`, `rubric.md`, the game's
+//! `direction.md` and each look file the families name ([`crate::look`]), a
+//! brief for a look at the round with no other context. `--look` records its
+//! answer on the round it names, drawing nothing, while the round's files
+//! still give the stamp `look.md` names; the page shows it after the round's
+//! section, before the notes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -81,6 +83,18 @@ const ARM: i64 = 3;
 /// The files a sound's change shows as two players.
 const SOUNDS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 
+/// Which of the families' scenes a review shoots.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SceneShots {
+    /// Each whose last shot no longer stands; the others' are kept.
+    #[default]
+    Due,
+    /// `--reshoot`: each, one whose shot stands too.
+    Every,
+    /// `--no-scenes`: none, and the page shows none.
+    None,
+}
+
 /// `asset review`'s arguments.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ReviewArgs {
@@ -93,8 +107,8 @@ pub(crate) struct ReviewArgs {
     pub(crate) notes: Option<PathBuf>,
     /// `--no-round`: rewrite the newest round in place of adding one.
     pub(crate) no_round: bool,
-    /// `--no-scenes`: shoot no scene, and show none.
-    pub(crate) no_scenes: bool,
+    /// The scenes it shoots.
+    pub(crate) scenes: SceneShots,
     /// `--look`: record this answer to a round's `look.md` on that round,
     /// drawing nothing.
     pub(crate) look: Option<PathBuf>,
@@ -171,12 +185,13 @@ pub(crate) type Shooter<'a> =
 /// # Errors
 ///
 /// Before anything is written: an unknown family, one the inventory has
-/// not seen built, a check's skip that matches none of its items, notes
-/// that do not read or with no earlier round to take them on, a manifest
-/// core refuses, a `review.json` that is not one; with `--look`, an
-/// answer that does not read, names a round not recorded or one whose
-/// files no longer give its stamp, or answers an item not the round's or
-/// one twice. Then a file that does not decode or a write that fails.
+/// not seen built, a check's skip that matches none of its items, a look
+/// file [`look::files`] refuses, notes that do not read or with no earlier
+/// round to take them on, a manifest core refuses, a `review.json` that is
+/// not one; with `--look`, an answer that does not read, names a round not
+/// recorded or one whose files no longer give its stamp, or answers an item
+/// not the round's or one twice. Then a file that does not decode or a
+/// write that fails.
 pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
     review_with(dir, args, &mut |name, dir, render_args, env| {
         println!("shooting {name}");
@@ -251,6 +266,7 @@ pub(crate) fn review_with(
         checks::unmatched(&family.checks, &family.palette, &keys, &scenes)
             .map_err(|e| anyhow!("{}: {e}", family.file))?;
     }
+    let looks = look::files(dir, &families)?;
     let mut rounds = read_record(&folder)?;
     let newest = rounds.iter().map(|round| round.number).max().unwrap_or(0);
     let round = if args.no_round {
@@ -296,6 +312,7 @@ pub(crate) fn review_with(
         folder: &folder,
         work: &work,
         round,
+        reshoot: args.scenes == SceneShots::Every,
     };
     let mut views = Vec::new();
     let mut recorded = BTreeMap::new();
@@ -362,7 +379,7 @@ pub(crate) fn review_with(
             }
             None => (None, Vec::new()),
         };
-        let scenes = if args.no_scenes {
+        let scenes = if args.scenes == SceneShots::None {
             Scenes::default()
         } else {
             scene_run.family(family, shoot)?
@@ -427,7 +444,7 @@ pub(crate) fn review_with(
             None => line.push_str("; nothing to compare with"),
         }
         if !family.scenes.is_empty() {
-            if args.no_scenes {
+            if args.scenes == SceneShots::None {
                 line.push_str("; scenes skipped");
             } else {
                 let _ = write!(line, "; scenes: {} shot, {} kept", scenes.shot, scenes.kept);
@@ -466,9 +483,10 @@ pub(crate) fn review_with(
 
     let section = review_page::section(round, &views);
     write(&work.join(SECTION), section.as_bytes())?;
-    let briefs: Vec<look::Brief> = (views.iter())
-        .map(|view| look::Brief {
+    let briefs: Vec<look::Brief> = (views.iter().zip(&families))
+        .map(|(view, family)| look::Brief {
             view,
+            look: family.look.as_deref(),
             expects: (view.items.iter())
                 .filter_map(|item| {
                     let expect = value_at(&raw, &key_path(&item.key))?.get("expect")?;
@@ -485,9 +503,7 @@ pub(crate) fn review_with(
             look::shell_word(&out.display().to_string())
         );
     }
-    let direction = game.dir.join(look::DIRECTION);
-    let direction = direction.is_file().then_some(direction.as_path());
-    let stamp = look::write(&work, round, &command, direction, &briefs)?;
+    let stamp = look::write(&work, round, &command, &game.dir, &looks, &briefs)?;
     if done.exists() {
         std::fs::rename(&done, &old)
             .with_context(|| format!("cannot move '{}'", done.display()))?;
@@ -648,7 +664,7 @@ fn entry_file(game: &Game, entry: &Value) -> Option<String> {
 
 /// A scene's shot as `review.json` records it: the SHA-256 of what it was
 /// shot from, the round that shot it, its PNGs from the round's folder, and
-/// a loop's frames apart.
+/// a loop's frames apart. With no PNG it is a `--reshoot` that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ShotRecord {
     hash: String,
@@ -706,11 +722,14 @@ struct SceneRun<'a> {
     folder: &'a Path,
     work: &'a Path,
     round: u32,
+    /// `--reshoot`: no shot is kept.
+    reshoot: bool,
 }
 
 impl SceneRun<'_> {
     /// Each scene of `family`: its last shot linked in when what it is shot
-    /// from is unchanged and the shot is there, else shot by `shoot`.
+    /// from is unchanged and the shot is there, else, or when each is to be
+    /// shot again, shot by `shoot`.
     fn family(&self, family: &Family, shoot: &mut Shooter<'_>) -> anyhow::Result<Scenes> {
         let mut scenes = Scenes::default();
         for scene in &family.scenes {
@@ -728,7 +747,8 @@ impl SceneRun<'_> {
                 .max_by_key(|(number, _)| *number)
                 .and_then(|(number, shot)| ShotRecord::of(shot).map(|shot| (number, shot)));
             let kept = last.filter(|(number, last)| {
-                last.hash == hash
+                !self.reshoot
+                    && last.hash == hash
                     && last.every == every
                     && !last.files.is_empty()
                     && last.files.iter().all(|file| {
@@ -759,6 +779,18 @@ impl SceneRun<'_> {
                         // What a failed shot wrote is no shot.
                         let _ = std::fs::remove_file(self.work.join(format!("{base}.png")));
                         let _ = std::fs::remove_dir_all(self.work.join(&base));
+                        // The shot `--reshoot` was to replace has this hash
+                        // too: this record, newer and with no PNG, keeps the
+                        // next round from linking it in.
+                        if self.reshoot {
+                            let record = ShotRecord {
+                                hash,
+                                round: self.round,
+                                files: Vec::new(),
+                                every,
+                            };
+                            scenes.records.push((key, record));
+                        }
                         scenes.failed += 1;
                         scenes.views.push(SceneView {
                             name: scene.name.clone(),
@@ -836,7 +868,8 @@ impl SceneRun<'_> {
     /// and variables, the files under `tools/families/<family>/` and the
     /// file its `--scene` names, and the files and items of its family and
     /// each family it uses, through their uses. A code change alone is not
-    /// in it (Q12): deleting the shot takes it again.
+    /// in it (Q12), nor a room, a prefab or another family the scene shows:
+    /// `--reshoot`, or deleting the shot, takes it again.
     fn hash(&self, family: &Family, scene: &Scene) -> anyhow::Result<String> {
         let mut names = BTreeSet::new();
         let mut next = vec![family.name.as_str()];

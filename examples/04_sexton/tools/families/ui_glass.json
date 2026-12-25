@@ -31,6 +31,7 @@
     }
   },
   "palette": ["#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#050607", "#07090a", "#0a0c0e", "#0d1012", "#12161a", "#191e23", "#232a31", "#333d47", "#050705", "#070b08", "#0a110c", "#0e1811", "#142219", "#1d3123", "#28432f", "#040604", "#060906", "#08100b", "#0b1610", "#101f16", "#172c1f", "#203c2a", "#2c5139", "#386648", "#0c1710", "#12241a", "#193324", "#21442f", "#2b573c", "#376c4a", "#4a8560", "#0a110b", "#122015", "#1b2f20", "#2a4a34", "#3f6e4a", "#5c9463", "#86bb82", "#b4dda6", "#dcf6cf", "#1a0d04", "#2c1505", "#4a2208", "#7a3a0a", "#a8560e", "#d07a16", "#f0a030", "#ffc460", "#ffe2a0", "#1c0808", "#330e0c", "#501712", "#6c2218", "#b0452a", "#d8522c", "#f29a72", "#ffc9b0", "#1a130c", "#2f2518", "#4d3f2b", "#77664a", "#a8946e", "#d3c094", "#f0e2bd"],
+  "look": "tools/ui.md",
   "scenes": [
     { "name": "pieces", "render": ["--sheet", "sprite:ui_tile,sprite:ui_mark_noted,sprite:ui_mark_mind,sprite:ui_mark_failing,sprite:ui_mark_once,sprite:ui_skill,sprite:ui_skill_lit,sprite:ui_skill_no,sprite:ui_light_fuel,sprite:ui_light_corruption,sprite:ui_bead,sprite:ui_bead_low,sprite:ui_bead_off,sprite:ui_focus,sprite:ui_diamond,sprite:ui_diamond_red,sprite:ui_chevron,sprite:ui_chevron_left,sprite:ui_chevron_right,sprite:ui_joint,sprite:ui_pin,sprite:ui_pin_lit,sprite:ui_pointer,sprite:ui_pointer_none", "--size", "2560x1440"] },
     { "name": "pane", "render": ["--sheet", "sprite:ui_pane"] },

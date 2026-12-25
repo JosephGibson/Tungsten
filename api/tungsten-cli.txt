@@ -141,6 +141,9 @@ Options of asset review:
                     on, and show them in its table
   --no-round        Rewrite the newest round instead of adding one
   --no-scenes       Leave out the families' scenes
+  --reshoot         Shoot every scene again, not only one whose family
+                    changed: for a change to a room, a prefab or the
+                    game's code
   --look <file>     Record <file>, a JSON answer to a round's look.md (a
                     brief for a look with no other context), on that round
                     while its files give look.md's stamp; draw nothing.

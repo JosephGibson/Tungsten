@@ -45,6 +45,7 @@
     }
   },
   "palette": ["#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#050607", "#07090a", "#0a0c0e", "#0d1012", "#12161a", "#191e23", "#232a31", "#333d47", "#3c3324", "#574c38", "#6b5f48", "#7a6d54", "#887a5f", "#94866a", "#a09275", "#090704", "#130f0a", "#1a150e", "#211b12", "#282117", "#30281c", "#393023", "#0c1710", "#12241a", "#193324", "#21442f", "#2b573c", "#376c4a", "#4a8560", "#0a110b", "#122015", "#1b2f20", "#2a4a34", "#3f6e4a", "#5c9463", "#86bb82", "#b4dda6", "#dcf6cf"],
+  "look": "tools/ui.md",
   "scenes": [
     { "name": "menus", "render": ["--sheet", "sprite:ui_menu,sprite:ui_menu_lit,sprite:ui_menu_low,sprite:ui_menu_on,sprite:ui_menu_dark,sprite:ui_menu_b,sprite:ui_menu_b_lit,sprite:ui_menu_b_low,sprite:ui_menu_b_on,sprite:ui_menu_b_dark,sprite:ui_menu_c,sprite:ui_menu_c_lit,sprite:ui_menu_c_low,sprite:ui_menu_c_on,sprite:ui_menu_c_dark", "--size", "2560x1440"] },
     { "name": "slips", "render": ["--sheet", "sprite:ui_slip,sprite:ui_slip_lit,sprite:ui_slip_low,sprite:ui_slip_on,sprite:ui_slip_dark,sprite:ui_slip_b,sprite:ui_slip_b_lit,sprite:ui_slip_b_low,sprite:ui_slip_b_on,sprite:ui_slip_b_dark,sprite:ui_slip_c,sprite:ui_slip_c_lit,sprite:ui_slip_c_low,sprite:ui_slip_c_on,sprite:ui_slip_c_dark", "--size", "2560x1440"] },

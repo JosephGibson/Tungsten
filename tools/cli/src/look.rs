@@ -1,12 +1,14 @@
 //! The review's fresh-context look (redo 8.16). Each round's folder holds
 //! `look.md`, a brief an agent with no other context judges the round
-//! from, `rubric.md`, the CLI's copy of `docs/art-rubric.md`, and
-//! `direction.md`, the game's `tools/direction.md` when it has one.
+//! from, `rubric.md`, the CLI's copy of `docs/art-rubric.md`,
+//! `direction.md`, the game's `tools/direction.md` when it has one, and a
+//! copy of each look file its families name, under the file's own name.
 //! `look.md` names the round and its stamp, the SHA-256 of every other
 //! file in the round's folder by path and bytes, and asks what each item
-//! reads as and where it misses its brief, the rubric and the direction
-//! file by the owner's bar. `asset review --look` records the answer on
-//! the round it names while the round's files still give that stamp.
+//! reads as and where it misses its brief, the rubric, the direction file
+//! and its family's look file by the owner's bar. `asset review --look`
+//! records the answer on the round it names while the round's files still
+//! give that stamp.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,6 +17,7 @@ use std::path::Path;
 use anyhow::{Context, anyhow, bail};
 use serde_json::{Map, Value, json};
 
+use crate::family::Family;
 use crate::review_page::{FamilyView, Img, decibels};
 use crate::sha256::{Sha256, hex};
 
@@ -29,6 +32,65 @@ pub(crate) const RUBRIC: &str = include_str!("../../../docs/art-rubric.md");
 pub(crate) const DIRECTION: &str = "tools/direction.md";
 /// The direction file's copy, in a round's folder.
 pub(crate) const DIRECTION_FILE: &str = "direction.md";
+/// What else a round's folder holds at its top, beside the three above.
+const ROUNDS_OWN: [&str; 5] = ["round.html", "before", "files", "images", "scenes"];
+
+/// A look file: the rules the art of the families that name it is judged
+/// by, beside the rubric and the direction file, such as the screens' in a
+/// game whose direction is its world's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LookFile {
+    /// Its path from the game's folder, as a family's `look` gives it.
+    pub(crate) path: String,
+    /// Its own name, its copy's in a round's folder.
+    pub(crate) name: String,
+}
+
+/// The look files `families` name, each once, in the families' order.
+///
+/// # Errors
+///
+/// One that is no file of the game in `dir`, or whose name its copy cannot
+/// take: one a look's stamp leaves out, a round's own file's or another
+/// look file's, whatever its case, since some file systems tell none apart.
+pub(crate) fn files(dir: &Path, families: &[&Family]) -> anyhow::Result<Vec<LookFile>> {
+    let mut files: Vec<LookFile> = Vec::new();
+    for family in families {
+        let Some(path) = &family.look else { continue };
+        if files.iter().any(|file| file.path == *path) {
+            continue;
+        }
+        let refused = |why: String| Err(anyhow!("{}: look: `{path}` {why}", family.file));
+        if !dir.join(path).is_file() {
+            return refused("is no file in the game's folder".to_owned());
+        }
+        let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+        if clutter(&name) {
+            return refused(
+                "has a name a look's stamp leaves out, a dotfile's or a desktop's: rename it"
+                    .to_owned(),
+            );
+        }
+        let same = |other: &str| other.to_lowercase() == name.to_lowercase();
+        if let Some(own) = ([BRIEF, RUBRIC_FILE, DIRECTION_FILE].iter())
+            .chain(&ROUNDS_OWN)
+            .find(|own| same(own))
+        {
+            return refused(format!("has the name of a round's own `{own}`: rename it"));
+        }
+        if let Some(other) = files.iter().find(|file| same(&file.name)) {
+            return refused(format!(
+                "has the name of another look file, `{}`: rename one",
+                other.path
+            ));
+        }
+        files.push(LookFile {
+            path: path.clone(),
+            name,
+        });
+    }
+    Ok(files)
+}
 
 /// A look recorded on a round: the stamp of the files it judged and what
 /// it found of each item.
@@ -38,8 +100,8 @@ pub(crate) struct Look {
     pub(crate) items: Vec<Reading>,
 }
 
-/// What an item reads as, and its miss against its brief, the rubric and
-/// the direction file, if any.
+/// What an item reads as, and its miss against its brief, the rubric, the
+/// direction file and its family's look file, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Reading {
     pub(crate) id: String,
@@ -54,10 +116,12 @@ pub(crate) struct Answer {
     pub(crate) look: Look,
 }
 
-/// A family as the brief shows it: the round's view of it and each item's
-/// `expect`.
+/// A family as the brief shows it: the round's view of it, its look file
+/// and each item's `expect`.
 pub(crate) struct Brief<'a> {
     pub(crate) view: &'a FamilyView,
+    /// Its look file's path from the game's folder.
+    pub(crate) look: Option<&'a str>,
     /// Each item's `expect`, as its entry writes it, by key.
     pub(crate) expects: BTreeMap<String, String>,
 }
@@ -219,45 +283,49 @@ pub(crate) fn shell_word(text: &str) -> String {
     }
 }
 
-/// Writes `rubric.md`, then `direction.md`, a copy of the game's
-/// direction file `direction` when it has one, then `look.md`, in the
-/// round's folder `dir` once the round's other files are written; returns
-/// the stamp `look.md` names. `command` is the review's, which `--look`
-/// follows.
+/// Writes `rubric.md`, then `direction.md`, a copy of the direction file of
+/// the game in `game` when it has one, then a copy of each of `looks`, the
+/// families' look files, then `look.md`, in the round's folder `dir` once
+/// the round's other files are written; returns the stamp `look.md` names.
+/// `command` is the review's, which `--look` follows.
 pub(crate) fn write(
     dir: &Path,
     round: u32,
     command: &str,
-    direction: Option<&Path>,
+    game: &Path,
+    looks: &[LookFile],
     briefs: &[Brief],
 ) -> anyhow::Result<String> {
     let path = dir.join(RUBRIC_FILE);
     std::fs::write(&path, RUBRIC).with_context(|| format!("cannot write '{}'", path.display()))?;
-    if let Some(direction) = direction {
-        let path = dir.join(DIRECTION_FILE);
-        std::fs::copy(direction, &path).with_context(|| {
-            format!(
-                "cannot copy '{}' to '{}'",
-                direction.display(),
-                path.display()
-            )
-        })?;
+    let copy = |from: &str, name: &str| {
+        let (from, to) = (game.join(from), dir.join(name));
+        std::fs::copy(&from, &to)
+            .with_context(|| format!("cannot copy '{}' to '{}'", from.display(), to.display()))
+    };
+    let direction = game.join(DIRECTION).is_file();
+    if direction {
+        copy(DIRECTION, DIRECTION_FILE)?;
+    }
+    for look in looks {
+        copy(&look.path, &look.name)?;
     }
     let stamp = stamp(dir)?;
     let path = dir.join(BRIEF);
-    let text = brief(dir, round, &stamp, command, direction.is_some(), briefs);
+    let text = brief(dir, round, &stamp, command, direction, looks, briefs);
     std::fs::write(&path, text).with_context(|| format!("cannot write '{}'", path.display()))?;
     Ok(stamp)
 }
 
 /// `look.md`'s text, for the round's folder `dir`, which holds
-/// `direction.md` when `direction`.
+/// `direction.md` when `direction`, and a copy of each of `looks`.
 fn brief(
     dir: &Path,
     round: u32,
     stamp: &str,
     command: &str,
     direction: bool,
+    looks: &[LookFile],
     briefs: &[Brief],
 ) -> String {
     let prefix = format!("round-{round}/");
@@ -266,7 +334,7 @@ fn brief(
             .unwrap_or(&image.src)
             .to_owned()
     };
-    let (house, rules) = if direction {
+    let (house, mut rules) = if direction {
         (
             format!(", and `{DIRECTION_FILE}` the game's house style, a copy of its `{DIRECTION}`"),
             format!("`{RUBRIC_FILE}` or `{DIRECTION_FILE}`"),
@@ -277,6 +345,14 @@ fn brief(
             format!("`{RUBRIC_FILE}`"),
         )
     };
+    if !looks.is_empty() {
+        let names: Vec<String> = looks.iter().map(|look| code(&look.name)).collect();
+        let _ = write!(
+            rules,
+            ", or in the look file its family's section names, {},",
+            names.join(" or ")
+        );
+    }
     let mut out = format!(
         "# Look: round {round}\n\nStamp: `{stamp}`\n\nYou judge this round of a game's generated art with no other context. Every image and file named here is in this folder, by its path from it. `{RUBRIC_FILE}` holds the owner's recorded verdicts as rules{house}. Zoomed images carry the review's marks, not the art's: the anchor in magenta, points in cyan, boxes in yellow.\n"
     );
@@ -292,6 +368,14 @@ fn brief(
                 &family.notes
             }
         );
+        if let Some(look) = looks.iter().find(|look| Some(&*look.path) == brief.look) {
+            let _ = writeln!(
+                out,
+                "- Look file: {}, the rules of this family's art, a copy of the game's {}",
+                code(&look.name),
+                code(&look.path)
+            );
+        }
         if !family.palette.is_empty() {
             let _ = writeln!(out, "- Palette: `{}`", family.palette.join("`, `"));
         }

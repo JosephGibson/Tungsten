@@ -82,5 +82,5 @@
     { "name": "day", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "place={\"tag\":\"team.player\",\"at\":[500,470]}", "--at", "500,450", "--zoom", "3", "--after", "sim_speed={\"speed\":24}", "--no-ui", "--frame", "130"] },
     { "name": "lamplight", "render": ["--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--after", "place={\"tag\":\"team.player\",\"at\":[500,470]}", "--at", "500,450", "--zoom", "3", "--no-ui", "--frame", "60"] }
   ],
-  "checks": { "lit": { "ambient": [0.14, 0.16, 0.28], "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [40, 16] }, "clip": 0.05, "dark": 0.75 } }
+  "checks": { "lit": { "ambient": [0.14, 0.16, 0.28], "light": { "color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [40, 16] }, "orientation": "isometric", "clip": 0.02, "dark": 0.65 } }
 }

@@ -1313,10 +1313,19 @@ fn asset_review_reads_its_families_and_options() {
             out: Some(PathBuf::from("reviews/props")),
             notes: Some(PathBuf::from("notes.json")),
             no_round: true,
-            no_scenes: true,
+            scenes: SceneShots::None,
             look: None,
             serve: true,
             port: Some(9000),
+        }))
+    );
+    assert_eq!(
+        parse_str(&["asset", "review", "props", "--reshoot", "--no-round"]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned()],
+            no_round: true,
+            scenes: SceneShots::Every,
+            ..ReviewArgs::default()
         }))
     );
     for (args, error) in [
@@ -1335,6 +1344,10 @@ fn asset_review_reads_its_families_and_options() {
             "`--port 70000`: expected a port from 1 to 65535",
         ),
         (&["review", "props", "--notes"], "`--notes` needs a <file>"),
+        (
+            &["review", "props", "--reshoot", "--no-scenes"],
+            "`--reshoot` shoots every scene again: `--no-scenes` cannot go with it",
+        ),
         (
             &["review", "props", "--all"],
             "`--all` is an option of `asset build`, not of `asset review`",
@@ -1381,7 +1394,7 @@ fn asset_reviews_look_takes_no_option_but_o_and_serve() {
             ..ReviewArgs::default()
         }))
     );
-    for other in ["--notes", "--no-round", "--no-scenes"] {
+    for other in ["--notes", "--no-round", "--no-scenes", "--reshoot"] {
         let mut all = vec!["asset", "review", "props", "--look", "look.json", other];
         if other == "--notes" {
             all.push("notes.json");

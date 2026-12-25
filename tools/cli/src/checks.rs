@@ -114,9 +114,9 @@ const SPECS: [Spec; 10] = [
     },
     Spec {
         name: "lit",
-        settings: &["ambient", "light", "clip", "dark"],
+        settings: &["ambient", "light", "orientation", "clip", "dark"],
         needs: Some("ambient and light"),
-        about: "With ambient and light: each frame with a normal map lit on the CPU as the lit sprite shader lights it, under the ambient and one point light; with clip, at most that share of its opaque pixels reach 255 in a channel on the lit surface, its glow aside, and with dark, at most that share stay under 0.02 linear luminance, glow and all. Neither has a default: a flame is meant to clip and a cave's back to stay dark. The page shows each item's lit frame, its first that misses, else its first.",
+        about: "With ambient and light: each frame with a normal map lit on the CPU as the lit sprite shader lights it, under the ambient and one point light, on ground drawn as orientation says, orthogonal unless it is isometric; with clip, at most that share of its opaque pixels reach 255 in a channel on the lit surface, its glow aside, and with dark, at most that share stay under 0.02 linear luminance, glow and all. Neither has a default: a flame is meant to clip and a cave's back to stay dark. The page shows each item's lit frame, its first that misses, else its first.",
     },
     Spec {
         name: "overlay",
@@ -1008,6 +1008,10 @@ pub(crate) fn schema() -> Value {
                         "radius": { "type": "number", "exclusiveMinimum": 0 },
                         "at": range
                     }
+                }),
+                (_, "orientation") => json!({
+                    "description": "How the game's rooms draw the ground the light falls on, as a room's orientation says it: orthogonal, the default, or isometric, where the light reaches the square root of two times its radius to the sides and half that up and down.",
+                    "enum": ["orthogonal", "isometric"]
                 }),
                 (_, "clip") => share(
                     "The most share of a frame's opaque pixels whose lit surface reaches 255 in a channel, its glow aside; judged only when set.",
