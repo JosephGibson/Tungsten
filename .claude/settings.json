@@ -75,6 +75,7 @@
     ]
   },
   "autoCompactWindow": 400000,
+  "bashOutputMaxChars": 16000,
   "hooks": {
     "PreCompact": [
       {
