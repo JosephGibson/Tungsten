@@ -226,15 +226,15 @@ The owner asked for them on 2026-12-24. A review reads how the steps were built:
 - **Three changes at most**, each naming the number it should move. A small one lands in the session, a larger one in the next tools, engine or kit step, and anything past three is a Later line. The next review reads those numbers again, and a change that moved nothing is taken out.
 - **The transcripts** are on this machine alone. Claude Code deletes them after `cleanupPeriodDays`, 30 days unless set. The owner's settings hold 120 since 2026-12-24, so a review comes within four months of the sessions it reads.
 
-**The first review**, 2026-12-24, over 31 sessions and their 137 subagents, from the concept to Step 8c. Cost is tokens weighted as the redo's §4 weighs them (input 1, cache write 1.25, cache read 0.1, output 5). Its scripts are machine-local, in `perf-runs/20261224-session-review/`.
+**The first review**, 2026-12-24, from the concept to Step 8c, over 36 sessions and their 139 subagents. Cost is tokens weighted as the redo's §4 weighs them (input 1, cache write 1.25, cache read 0.1, output 5). Its numbers are those of `just session-review --since 2026-12-17 --until 2026-12-24`, which read them again on 2026-12-25, a range being its lowest and highest row. Where the first reading differed, its number follows in brackets with why; it took 31 sessions and 137 subagents, picked by hand, with scripts that are machine-local, in `perf-runs/20261224-session-review/`.
 
 | What | Read | Answer |
 | --- | --- | --- |
-| Where the cost went | Step 7 took 38 %, Step 8c 15 %, Steps 1–5 together 27 % | Art is the cost to watch: 11 of the 40 steps left are asset steps. Step 8e, items 5 and 6 |
+| Where the cost went | Step 7 took 38 %, Step 8c 14 %, Steps 1–5 together 26 % (15 and 27 %, of the sessions picked by hand) | Art is the cost to watch: 11 of the 40 steps left are asset steps. Step 8e, items 5 and 6 |
 | Made twice | Step 7's first pass, at one texel a px, which the owner turned down: 31 % of that step and 12 % of the whole | §2.4's rounds before builds, already the rule; the next review checks that it held |
-| Text read back | A call in a run brought back 960 tokens in Steps 1–5 and 4,430 in Steps 8, 8a and 8c, whose sessions ran on another model; compactions went from 0.9 to 2.2 an active hour. Outputs over 16,000 characters were 35 % of the later text | Step 8e, item 3 |
-| Typed again | A build in a scope with a memory cap: about 550 commands spelled it out, and four steps wrote a wrapper of their own | Step 8e, item 1 |
-| Refused | About 20 pushes of the right branch, for a `-q` or a `2>&1` | Step 8e, item 4 |
+| Text read back | A call brought back 609 to 1,255 tokens in Steps 1–5 and, on another model, 1,950 to 2,901 in Steps 8, 8a and 8c (960 and 4,430 in the runs, which counted a second record of each result; counted once, those runs give 794 and 2,432). Compactions went from 0.74–1.74 an active hour to 1.72–3.29 (0.9 and 2.2, by another count of the pauses, which now take five minutes at most). Outputs over 16,000 characters were 22 to 34 % of the later steps' text (35 % of the runs', by the same second record; 34 % counted once) | Step 8e, item 3 |
+| Typed again | A build in a scope with a memory cap: 317 commands spelled it out (about 550, which counted repeated records and every mention), and four steps wrote a wrapper of their own | Step 8e, item 1 |
+| Refused | 18 commands: 17 pushes of the right branch, for a `-q` or a `2>&1`, and a text that named one (about 20) | Step 8e, item 4 |
 | Owed | 29 gaps worked around, one more since replaced, and 2 open; 17 of the 29 had no step to land them | §2.5 |
 | Played | 49 s and 104 s at the go/no-go | §2.7's close; Step 12a |
 

@@ -76,7 +76,7 @@ perf-test:
 clean-target *args:
     python3 -B scripts/clean-target.py "$@"
 
-# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight, capped-command and Claude-hook tests (no GPU).
+# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight, capped-command, session-review and Claude-hook tests (no GPU).
 script-test: perf-test
     shellcheck scripts/*.sh .githooks/commit-msg
     actionlint
@@ -92,6 +92,7 @@ script-test: perf-test
     python3 -B scripts/test-capped.py
     python3 -B scripts/test-claude-hooks.py
     python3 -B scripts/test-asset-session.py
+    python3 -B scripts/test-session-review.py
     python3 -B -m unittest discover -s templates/basic/tools -p 'test_*.py'
     python3 -B examples/03_fixtures/tools/generate.py --check
     cd templates/basic && cargo run --quiet --locked -p tungsten-cli -- asset build --check
@@ -131,6 +132,10 @@ sexton-check:
 [no-cd]
 capped *args:
     python3 -B "{{ justfile_directory() }}/scripts/capped.py" "$@"
+
+# What a phase's sessions cost, a row a step, from the transcripts on this machine: weighted tokens, the text a call brought back, compactions, scopes typed and capped, refused pushes, cut outputs, then the forced-change log by status, e.g. `just session-review --since 2026-12-17`; `--until DATE` closes the range, `--sessions` adds a row a session. It writes nothing.
+session-review *args:
+    python3 -B scripts/session-review.py "$@"
 
 # Agent instruction budgets, links, skill symlinks and repo-byte totals.
 ctx:
