@@ -2692,9 +2692,6 @@
       "sprint": {
         "path": "data/effects/sprint.json"
       },
-      "strain": {
-        "path": "data/effects/strain.json"
-      },
       "wound": {
         "path": "data/effects/wound.json"
       },

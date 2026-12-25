@@ -1,0 +1,6 @@
+{
+  "wind": {
+    "from": { "stat": "stamina" },
+    "bands": [{ "below": 40, "gap": 20, "grant": ["state.winded"] }]
+  }
+}

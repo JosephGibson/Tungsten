@@ -1,0 +1,9 @@
+{
+  "tag": "storm_lantern",
+  "components": {
+    "light": { "kind": "point", "radius": 96, "color": [1.0, 0.8, 0.5] },
+    "stats": { "oil": 10, "max_oil": 10, "flame": 10 },
+    "sim": { "phase": 0 },
+    "effects": ["lantern_burning"]
+  }
+}

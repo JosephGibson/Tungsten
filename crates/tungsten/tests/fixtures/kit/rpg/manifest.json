@@ -266,6 +266,9 @@
     },
     "sellsword": {
       "path": "prefabs/sellsword.json"
+    },
+    "storm_lantern": {
+      "path": "prefabs/storm_lantern.json"
     }
   },
   "data": {
@@ -284,6 +287,9 @@
       },
       "dining": {
         "path": "data/dining_tags.json"
+      },
+      "lantern": {
+        "path": "data/lantern_tags.json"
       }
     },
     "loot_tables": {
@@ -371,6 +377,12 @@
       },
       "stale_ration": {
         "path": "data/effects/stale_ration.json"
+      },
+      "lantern_burning": {
+        "path": "data/effects/lantern_burning.json"
+      },
+      "lantern_refilled": {
+        "path": "data/effects/lantern_refilled.json"
       }
     },
     "cue_rules": {
@@ -456,6 +468,9 @@
       },
       "primaries": {
         "path": "data/stats/primaries.json"
+      },
+      "lantern": {
+        "path": "data/stats/lantern.json"
       }
     },
     "calendar": {

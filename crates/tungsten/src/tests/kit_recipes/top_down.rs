@@ -4108,6 +4108,45 @@ fn a_scavengers_rest_reads_its_declared_bounds() {
     }
 }
 
+/// Sexton's step 8f: a courier's wind is read from its stamina, a plain
+/// stat its dash burns and its rest restores, and the wind's band follows
+/// both: winded while the dash still burns, fresh again at rest, with
+/// nothing else done to it.
+#[test]
+fn a_couriers_wind_goes_as_its_dash_burns_and_returns_at_rest() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let courier = spawn(&mut harness, "courier", [0.0, 0.0]);
+        harness.step(1);
+        let reads = |harness: &Harness| {
+            let world = harness.world();
+            let stamina = world.get::<Stats>(courier).unwrap().base("stamina");
+            let tags = world.get::<Tags>(courier);
+            let winded = tags.is_some_and(|tags| tags.has("state.winded"));
+            let dashing = has_effect(harness, courier, "courier_dash");
+            (stamina.unwrap(), winded, dashing)
+        };
+        harness.press_action("dash");
+        harness.step(1);
+        harness.release_action("dash");
+        // 40 a second off its 100, for two seconds: under 40 at 1.5 s.
+        harness.step(frames_for(1.4, dt));
+        let (left, winded, dashing) = reads(&harness);
+        assert!(left > 40.0 && !winded && dashing, "dt {dt}: {left}");
+        harness.step(frames_for(0.3, dt));
+        let (left, winded, dashing) = reads(&harness);
+        assert!(left < 40.0 && left > 20.0, "dt {dt}: {left}");
+        assert!(winded && dashing, "dt {dt}: winded as it still burns");
+        harness.step(frames_for(0.5, dt));
+        let (left, winded, dashing) = reads(&harness);
+        assert!(left < 60.0 && winded && !dashing, "dt {dt}: {left}");
+        // At rest it regains 20 a second, and its wind at 60.
+        harness.step(frames_for(2.4, dt));
+        let (left, winded, _) = reads(&harness);
+        assert!(left > 60.0 && !winded, "dt {dt}: rested at {left}");
+    }
+}
+
 /// 8.1's third plan: a searchlight's cone follows its entity's rotation,
 /// set here with no oscillator: the lit point 100 px along it, nothing a
 /// quarter turn off.

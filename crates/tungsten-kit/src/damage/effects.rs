@@ -4861,21 +4861,31 @@ fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f6
         raise_settled(world, target, restore, factor, settled, cap);
         return;
     }
+    if raise_plain(world, target, restore, factor) {
+        crate::sim::pass::mark(world, target);
+    }
+}
+
+/// [`restore_stat`]'s raise of a stat the sim does not own, at once; whether
+/// it moved one `target`'s sim events read, which its caller marks once the
+/// entity's `Effects` are in place.
+fn raise_plain(world: &mut World, target: Entity, restore: &Restore, factor: f64) -> bool {
     let Some(stats) = world.get_mut::<Stats>(target) else {
         skip(world, target, "restore", NO_RESTORE);
-        return;
+        return false;
     };
     let (Some(base), Some(cap)) = (stats.base(&restore.stat), stats.get(&restore.max)) else {
         skip(world, target, "restore", NO_RESTORE);
-        return;
+        return false;
     };
     if base >= cap {
-        return;
+        return false;
     }
     let raised = (f64::from(base) + f64::from(restore.amount) * factor)
         .min(f64::from(cap))
         .min(f64::from(f32::MAX));
     stats.set_base(&restore.stat, raised as f32);
+    crate::sim::pass::reads(world, target, &restore.stat)
 }
 
 /// [`restore_stat`]'s raise of a stat the sim owns, from its `settled`
@@ -4902,16 +4912,21 @@ fn raise_settled(
 
 /// Lands `count` of `instance`'s restore payloads on `target` at once, when
 /// its effect has a restore.
-fn restore_instance(world: &mut World, target: Entity, instance: &EffectInstance, count: u32) {
+fn restore_instance(
+    world: &mut World,
+    target: Entity,
+    instance: &EffectInstance,
+    count: u32,
+) -> bool {
     let Some((restore, factor)) = definition(world, &instance.effect).and_then(|effect| {
         Some((
             effect.restore.restore().cloned()?,
             effect.payload_factor(instance.factor),
         ))
     }) else {
-        return;
+        return false;
     };
-    restore_stat(world, target, &restore, factor * f64::from(count));
+    raise_plain(world, target, &restore, factor * f64::from(count))
 }
 
 /// `count` of `instance`'s restore payloads as one landing on a stat the sim
@@ -6560,6 +6575,8 @@ impl Ticker {
             queue_request(world, EffectRequest::new(entity, effect), false);
         }
         let mut restores = Vec::new();
+        // Whether a plain stat the entity's sim events read has moved.
+        let mut moved = false;
         if dt > 0.0 {
             let mut i = 0;
             while i < effects.instances.len() {
@@ -6586,14 +6603,17 @@ impl Ticker {
                     let instance = &effects.instances[i];
                     match sim_restore(world, entity, instance, ticked.landed) {
                         Some(landing) => restores.push(landing),
-                        None => restore_instance(world, entity, instance, ticked.landed),
+                        None => {
+                            moved |= restore_instance(world, entity, instance, ticked.landed);
+                        }
                     }
                 }
                 let mut step = ticked.end;
-                if let Some(amount) = ticked.burn
-                    && burn_fuel(world, entity, &self.fuel, amount)
-                {
-                    step = Tick::Clear;
+                if let Some(amount) = ticked.burn {
+                    moved |= crate::sim::pass::reads(world, entity, &self.fuel);
+                    if burn_fuel(world, entity, &self.fuel, amount) {
+                        step = Tick::Clear;
+                    }
                 }
                 if ticked.ran_out {
                     step = Tick::Clear;
@@ -6623,6 +6643,9 @@ impl Ticker {
             }
         }
         put_back(world, entity, effects);
+        if moved {
+            crate::sim::pass::mark(world, entity);
+        }
         for (restore, factor, cap) in restores {
             if let Some(settled) = crate::sim::pass::settled_value(world, entity, &restore.stat) {
                 raise_settled(world, entity, &restore, factor, settled, cap);

@@ -380,6 +380,9 @@
     },
     "barricade_plan": {
       "path": "prefabs/barricade_plan.json"
+    },
+    "courier": {
+      "path": "prefabs/courier.json"
     }
   },
   "data": {
@@ -409,6 +412,9 @@
       },
       "build": {
         "path": "data/build_tags.json"
+      },
+      "wind": {
+        "path": "data/wind_tags.json"
       }
     },
     "stats": {
@@ -420,6 +426,9 @@
       },
       "build": {
         "path": "data/stats/build.json"
+      },
+      "wind": {
+        "path": "data/stats/wind.json"
       }
     },
     "cue_rules": {
@@ -536,6 +545,9 @@
       },
       "routed": {
         "path": "data/effects/routed.json"
+      },
+      "courier_dash": {
+        "path": "data/effects/courier_dash.json"
       }
     },
     "factions": {
@@ -590,6 +602,9 @@
       },
       "charge_bow": {
         "path": "data/abilities/charge_bow.json"
+      },
+      "courier_dash": {
+        "path": "data/abilities/courier_dash.json"
       }
     },
     "offers": {

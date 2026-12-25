@@ -1,4 +1,4 @@
 {
   "target": { "self": {} },
-  "payload": [{ "effect": "sprint" }, { "effect": "strain" }]
+  "payload": [{ "effect": "sprint" }]
 }

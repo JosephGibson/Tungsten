@@ -20,7 +20,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::spans::{GrantRow, HeldSpan, Motion, NEVER, SimState, Span, StatusSpan};
 use crate::foundation::stats::{
     Amount, Dynamic, Interrupt, LineAmount, LineKind, Modifier, Source, StatBand, StatDecl, StatId,
-    Stats, declarations, value_f64,
+    Stats, declarations, is_primary, value_f64,
 };
 use crate::foundation::tags::Tags;
 use crate::sim::SimSettings;
@@ -110,6 +110,18 @@ struct Compiled {
     from: Option<CompiledSource>,
     lines: Vec<CompiledLine>,
     bands: Vec<StatBand>,
+}
+
+impl Compiled {
+    /// The holder's stats its events read for this one: its motion's, a
+    /// derived one's source and its lines' amounts.
+    fn reads(&self) -> impl Iterator<Item = StatId> {
+        let motion = self.motion.into_iter().flat_map(CompiledMotion::inputs);
+        let from = self.from.iter().map(|from| from.input);
+        let lines = self.lines.iter().map(|line| line.amount);
+        let inputs = motion.flatten().chain(from).chain(lines);
+        inputs.filter_map(Input::stat)
+    }
 }
 
 /// The `stats` kind's sim parts compiled by ID, rebuilt when the
@@ -3001,6 +3013,30 @@ pub(crate) fn mark(world: &mut World, entity: Entity) {
     if let Some(state) = world.get_mut::<SimState>(entity) {
         state.pending = Some(pending);
     }
+}
+
+/// Whether an event of `entity`'s reads its plain stat `stat`: for a stat it
+/// has, or, `entity` a space, for one its occupants may have, which its
+/// event reaches. A primary counts as read by any stat of its holder that
+/// reads one, since a line on what is read may be counted per it.
+pub(crate) fn reads(world: &World, entity: Entity, stat: &str) -> bool {
+    let (true, Some(stats), Some(table)) = (
+        world.has::<SimState>(entity),
+        world.get::<Stats>(entity),
+        world.get_resource::<SimTable>(),
+    ) else {
+        return false;
+    };
+    let id = StatId::of(stat);
+    let held = |compiled: &&Compiled| stats.base_id(compiled.id).is_some();
+    let own = || table.stats.iter().filter(held).flat_map(Compiled::reads);
+    let lent = |compiled: &Compiled| {
+        let from = compiled.from.as_ref().and_then(|from| from.space.as_ref());
+        from.is_some_and(|(read, _)| *read == id)
+    };
+    own().any(|read| read == id)
+        || (world.has::<crate::sim::spaces::Space>(entity) && table.stats.iter().any(lent))
+        || (is_primary(world, stat) && own().next().is_some())
 }
 
 /// Settles `entity` and marks its pending change now: the call for a game

@@ -246,6 +246,84 @@ fn a_save_that_holds_a_faith_cap_loads() {
     assert!(save::capture(harness.world()).is_some(), "and saves again");
 }
 
+/// Holds his `keys` down, or lets go of them.
+fn hold(harness: &mut UiHarness, keys: &[&str], down: bool) {
+    for key in keys {
+        if down {
+            harness.harness_mut().press_action(key);
+        } else {
+            harness.harness_mut().release_action(key);
+        }
+    }
+}
+
+/// `state.winded` reads his stamina and nothing else: it comes as a run
+/// takes it under 0.5 and goes as his rest brings it to 3, in the step it
+/// crosses or the next, with no skill used and no hour passed.
+#[test]
+fn he_is_winded_as_his_stamina_runs_out_and_has_his_breath_again_at_rest() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    let sexton = player_entity(&harness);
+    let until = |harness: &mut UiHarness, what: &str, under: f32, comes: bool| {
+        let mut before = stat(harness, "stamina");
+        step_until(harness, 240, what, |harness| {
+            let winded = tagged(harness, sexton, "state.winded");
+            let now = stat(harness, "stamina");
+            let reads = [before, now].map(|stamina| stamina < under);
+            assert!(
+                reads.contains(&winded),
+                "{what}: {winded}, {before} to {now}"
+            );
+            before = now;
+            winded == comes
+        });
+    };
+    set_fuel(&mut harness, "stamina", 1.5);
+    let run = ["move_right", "sprint"];
+    hold(&mut harness, &run, true);
+    until(&mut harness, "the last of his stamina", 0.5, true);
+    hold(&mut harness, &run, false);
+    until(&mut harness, "his breath again", 3.0, false);
+}
+
+#[test]
+fn a_save_with_a_strain_running_loads() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    set_fuel(&mut harness, "stamina", 6.0);
+    let saved = save::capture(harness.world()).expect("the run saves");
+    // As a build before Step 8f saved him a moment into a sprint: a
+    // `strain` beside his own effects, for the rest of its 0.1 s.
+    let old = rewritten(&saved, "strain", |save| {
+        let effects = his(save, "effects");
+        let serial = effects["next_serial"].as_u64().expect("the next's number");
+        effects["next_serial"] = Value::from(serial + 1);
+        let running = effects["instances"].as_array_mut().expect("his effects");
+        let mut strain = running.first().expect("his rest").clone();
+        for (field, value) in [
+            ("effect", Value::from("strain")),
+            ("left", Value::from(0.05)),
+            ("period_left", Value::Null),
+            ("serial", Value::from(serial)),
+        ] {
+            assert!(strain.get(field).is_some(), "an effect's {field}");
+            strain[field] = value;
+        }
+        running.push(strain);
+    });
+    start_with(&mut harness, RunStart::from(old));
+    let back = stat(&harness, "stamina");
+    assert!((6.0..7.0).contains(&back), "{back}");
+    // His rest still lands, and he saves again.
+    step_until(&mut harness, 240, "his stamina whole", |harness| {
+        (stat(harness, "stamina") - 10.0).abs() < 1e-3
+    });
+    assert!(save::capture(harness.world()).is_some());
+}
+
 #[test]
 fn a_save_from_before_the_fuels_is_refused() {
     assert_eq!(SaveGame::SCHEMA, 9);

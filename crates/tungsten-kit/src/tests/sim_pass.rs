@@ -62,7 +62,7 @@ fn rig_with(sim: &SimPlugin) -> (World, Schedule) {
     world.insert_resource(CommandBuffer::new());
     let mut schedule = Schedule::new();
     TagsPlugin::new()
-        .with_tags(["status.asleep", "status.cold"])
+        .with_tags(["status.asleep", "status.cold", "state.winded"])
         .build(&mut schedule, &mut world);
     StatsPlugin::new().build(&mut schedule, &mut world);
     HealthPlugin.build(&mut schedule, &mut world);
@@ -1557,6 +1557,176 @@ fn a_toward_that_reached_a_moving_from_target_waits_for_the_grid() {
     );
 }
 
+/// `stamina`, a plain stat the sim does not own, and `wind` derived from
+/// it, whose band under 3 grants `state.winded` until 4.
+fn declare_wind(world: &mut World) {
+    declare_more(
+        world,
+        "wind",
+        json!({
+            "stamina": { "min": 0 },
+            "max_stamina": {},
+            "wind": { "from": { "stat": "stamina" }, "bands": [
+                { "below": 3, "gap": 1, "grant": ["state.winded"] }
+            ] }
+        }),
+    );
+}
+
+/// What a holder at `stamina` of 10, whose wind reads it, carries.
+fn winds(stamina: f32) -> [(&'static str, f32); 3] {
+    [
+        ("stamina", stamina),
+        ("max_stamina", 10.0),
+        ("wind", stamina),
+    ]
+}
+
+fn winded(world: &World, entity: Entity) -> bool {
+    let tags = world.get::<Tags>(entity);
+    tags.is_some_and(|tags| tags.has("state.winded"))
+}
+
+/// Sexton's step 8f: the fuel an effect burns is a plain stat, and a band
+/// that reads it flips while the effect still burns.
+#[test]
+fn a_burn_flips_the_band_that_reads_its_fuel() {
+    let (mut world, mut schedule) = rig();
+    declare_wind(&mut world);
+    let burn = json!({ "fuel": { "stat": "stamina", "rate": 6 } });
+    effect(&mut world, "sprint", burn);
+    let entity = holder(&mut world, &winds(5.0));
+    step(&mut world, &mut schedule);
+    let serial = apply(&mut world, entity, "sprint", 1.0);
+    // A step's pass reads what the step before it left.
+    let mut left = 5.0;
+    for n in 0..40 {
+        step(&mut world, &mut schedule);
+        assert_eq!(winded(&world, entity), left < 3.0, "step {n}, at {left}");
+        left = mirror(&world, entity, "stamina");
+    }
+    assert!(left < 2.0, "it burnt past the band: {left}");
+    assert_eq!(serial_of(&world, entity, "sprint"), Some(serial), "burning");
+}
+
+/// Sexton's step 8f: a restore of a plain stat flips the band that reads
+/// it, whether it lands at once or each period.
+#[test]
+fn a_restore_flips_the_band_that_reads_its_stat_as_it_lands() {
+    let (mut world, mut schedule) = rig();
+    declare_wind(&mut world);
+    let entity = holder(&mut world, &winds(1.0));
+    steps(&mut world, &mut schedule, 2);
+    assert!(winded(&world, entity), "under its band from the start");
+    let draught = Effect::new().with_restore("stamina", 6.0, "max_stamina");
+    EffectRequest::new(entity, DataRef::inline(draught)).apply(&mut world);
+    assert_eq!(mirror(&world, entity, "stamina"), 7.0);
+    step(&mut world, &mut schedule);
+    assert!(!winded(&world, entity), "at once");
+
+    let stats = world.get_mut::<Stats>(entity).unwrap();
+    stats.set_base("stamina", 1.0);
+    changed(&mut world, entity);
+    step(&mut world, &mut schedule);
+    assert!(winded(&world, entity));
+    let rest = Effect::new()
+        .with_period(0.1)
+        .with_restore("stamina", 1.0, "max_stamina");
+    EffectRequest::new(entity, DataRef::inline(rest)).apply(&mut world);
+    let mut left = 1.0;
+    for n in 0..30 {
+        step(&mut world, &mut schedule);
+        assert_eq!(winded(&world, entity), left <= 4.0, "step {n}, at {left}");
+        left = mirror(&world, entity, "stamina");
+    }
+    assert!(left >= 5.0, "past the gap: {left}");
+}
+
+/// Sexton's step 8f: a holder whose sim reads nothing of the fuel it burns
+/// takes no mark, so a burn costs it no event, though the table holds a
+/// stat, one it lacks, that reads the same fuel.
+#[test]
+fn a_burn_no_sim_event_reads_marks_nothing() {
+    let (mut world, mut schedule) = rig();
+    declare_wind(&mut world);
+    let burn = json!({ "fuel": { "stat": "stamina", "rate": 6 } });
+    effect(&mut world, "sprint", burn);
+    let reads = holder(&mut world, &winds(9.0));
+    let [stamina, max, _] = winds(9.0);
+    let food = [("food", 1.0), ("food_rate", -0.5)];
+    let lacks = holder(&mut world, &[stamina, max, food[0], food[1]]);
+    step(&mut world, &mut schedule);
+    for entity in [reads, lacks] {
+        apply(&mut world, entity, "sprint", 1.0);
+    }
+    step(&mut world, &mut schedule);
+    let last = |world: &World| [reads, lacks].map(|entity| last_event(state(world, entity)));
+    let before = last(&world);
+    for _ in 0..30 {
+        step(&mut world, &mut schedule);
+        assert_eq!(state(&world, lacks).pending, None);
+    }
+    let after = last(&world);
+    let burnt = [reads, lacks].map(|entity| mirror(&world, entity, "stamina"));
+    assert!(burnt[0] < 7.0 && burnt[0] == burnt[1], "{burnt:?}");
+    assert!(
+        after[0] > before[0],
+        "each burn is an event of its reader's"
+    );
+    assert_eq!(after[1], before[1], "and none of the other's");
+}
+
+/// Sexton's step 8f: a band reads the fuel at one remove, through a line
+/// counted per it, a primary, or from an occupant of the space that burns
+/// it, and flips as one that reads it outright.
+#[test]
+fn a_burn_flips_a_band_that_reads_its_fuel_per_a_primary_or_from_a_space() {
+    use crate::foundation::lines::Per;
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin};
+    let (mut world, mut schedule) = rig();
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let band = json!([{ "below": 3, "gap": 1, "grant": ["state.winded"] }]);
+    declare_more(
+        &mut world,
+        "removed",
+        json!({
+            "might": { "primary": true, "min": 0 },
+            "vigour": {},
+            "stride": { "from": { "stat": "vigour" }, "bands": band },
+            "oil": { "min": 0 },
+            "glow": { "from": { "space": "oil" }, "bands": band }
+        }),
+    );
+    for (id, stat) in [("weaken", "might"), ("burning", "oil")] {
+        let burn = json!({ "fuel": { "stat": stat, "rate": 6 } });
+        effect(&mut world, id, burn);
+    }
+    let mut strong = stats(&[("might", 5.0), ("vigour", 0.0), ("stride", 5.0)]);
+    let per = Per::new("might", 1.0);
+    strong.add_line_per("vigour", "trait", Line::new(Modifier::Add(1.0)), per);
+    let strong = world.spawn_with((strong, SimState::new()));
+    let room = Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 64.0]));
+    let room = world.spawn_with((room, stats(&[("oil", 5.0)]), SimState::new()));
+    let guest = Transform::from_position(Vec2::splat(32.0));
+    let guest = holder_with(&mut world, &[("glow", 5.0)], (guest,));
+    steps(&mut world, &mut schedule, 2);
+    apply(&mut world, strong, "weaken", 1.0);
+    apply(&mut world, room, "burning", 1.0);
+    let mut left = 5.0_f32;
+    for n in 0..40 {
+        step(&mut world, &mut schedule);
+        let flipped = [strong, guest].map(|entity| winded(&world, entity));
+        // His line counts whole steps of might, and a band holds at its level.
+        let read = [(left + 1e-3).floor(), left];
+        let wanted = read.map(|level| level <= 3.0);
+        assert_eq!(flipped, wanted, "step {n}, at {left}");
+        left = mirror(&world, strong, "might");
+        assert_eq!(mirror(&world, room, "oil"), left);
+    }
+    assert!(left < 2.0, "they burnt past the band: {left}");
+}
+
 #[test]
 fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
     let (mut world, mut schedule) = rig();
@@ -1566,10 +1736,10 @@ fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
         json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 2,
                 "bands": [{ "at": { "min": 0.5, "max": 1.0 } }] }),
     );
-    let entity = holder(
-        &mut world,
-        &[("mana", 0.25), ("mana_rate", 0.0), ("mana_max", 1.0)],
-    );
+    declare_wind(&mut world);
+    let [stamina, max, wind] = winds(1.0);
+    let mana = [("mana", 0.25), ("mana_rate", 0.0), ("mana_max", 1.0)];
+    let entity = holder(&mut world, &[mana[0], mana[1], mana[2], stamina, max, wind]);
     step(&mut world, &mut schedule);
     let serial = apply(&mut world, entity, "fever", 0.25);
     let applied = now(&world);
@@ -1591,9 +1761,20 @@ fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
     assert_eq!(value(&world, entity, "mana"), 0.375, "one restore landed");
     assert_eq!(
         span(&world),
-        Some(before),
+        Some(before.clone()),
         "the sim status keeps its span, its end and its drawn level"
     );
+    // Nor does one of the plain stamina, whose band's flip is an event of
+    // its holder's (Sexton's step 8f).
+    assert!(winded(&world, entity));
+    let rest = Effect::new()
+        .with_period(1.0)
+        .with_restore("stamina", 5.0, "max_stamina");
+    EffectRequest::new(entity, DataRef::inline(rest)).apply(&mut world);
+    steps(&mut world, &mut schedule, 65);
+    assert_eq!(mirror(&world, entity, "stamina"), 6.0, "one landed");
+    assert!(!winded(&world, entity));
+    assert_eq!(span(&world), Some(before), "and its spans stand");
 }
 
 #[test]

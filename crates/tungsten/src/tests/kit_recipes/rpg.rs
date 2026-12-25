@@ -55,7 +55,9 @@ use crate::kit::{
     give, move_item, reservation_of, reserve, reserved, set_item_condition, set_item_data,
     use_advert, use_item, use_item_at,
 };
-use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
+use crate::kit::{
+    EffectRequest, GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness,
+};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -2240,6 +2242,40 @@ fn a_pilgrims_food_reads_its_declared_bounds() {
         // The air it feels has ends of its own; a pilgrim has no rest.
         assert_eq!(bounds(&harness, "felt"), Some((-50.0, 80.0)), "dt {dt}");
         assert_eq!(bounds(&harness, "rest"), None, "dt {dt}");
+    }
+}
+
+/// Sexton's step 8f: a storm lantern burns its oil, a plain stat, and its
+/// flame's band reads it: it gutters while the oil still burns, and a
+/// refill steadies it at once.
+#[test]
+fn a_storm_lantern_gutters_on_low_oil_until_it_is_refilled() {
+    use tungsten_core::DataRef;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lantern = spawn(&mut harness, "storm_lantern", [0.0, 0.0]);
+        harness.step(1);
+        let reads = |harness: &Harness| {
+            let world = harness.world();
+            let oil = world.get::<Stats>(lantern).unwrap().base("oil").unwrap();
+            let tags = world.get::<Tags>(lantern);
+            let gutters = tags.is_some_and(|tags| tags.has("light.guttering"));
+            let effects = world.get::<Effects>(lantern).unwrap();
+            assert!(effects.has("lantern_burning"), "dt {dt}: it burns");
+            (oil, gutters)
+        };
+        // Two a second off its 10: under 4 after three seconds.
+        harness.step(frames_for(2.8, dt));
+        let (oil, gutters) = reads(&harness);
+        assert!(oil > 4.0 && !gutters, "dt {dt}: {oil}");
+        harness.step(frames_for(0.4, dt));
+        let (oil, gutters) = reads(&harness);
+        assert!(oil < 4.0 && gutters, "dt {dt}: guttering at {oil}");
+        let refill = DataRef::by_id("lantern_refilled");
+        EffectRequest::new(lantern, refill).apply(harness.world_mut());
+        harness.step(1);
+        let (oil, gutters) = reads(&harness);
+        assert!(oil > 9.0 && !gutters, "dt {dt}: steady at {oil}");
     }
 }
 

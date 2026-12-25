@@ -1,0 +1,8 @@
+{
+  "oil": { "min": 0 },
+  "max_oil": { "min": 0 },
+  "flame": {
+    "from": { "stat": "oil" },
+    "bands": [{ "below": 4, "gap": 3, "grant": ["light.guttering"] }]
+  }
+}

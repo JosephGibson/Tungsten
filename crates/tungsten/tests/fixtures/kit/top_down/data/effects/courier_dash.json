@@ -1,0 +1,6 @@
+{
+  "duration": 2,
+  "grant": ["sprinting"],
+  "modifiers": [{ "stat": "move_speed", "modifier": { "pct": 0.5 } }],
+  "fuel": { "stat": "stamina", "rate": 40 }
+}

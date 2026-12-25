@@ -155,7 +155,6 @@ fn the_manifest_loads_every_data_file() {
                 "idle",
                 "stamina_regen",
                 "sprint",
-                "strain",
                 "wound",
                 "mend",
                 "taint",

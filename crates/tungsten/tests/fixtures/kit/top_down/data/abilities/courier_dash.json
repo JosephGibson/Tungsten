@@ -1,0 +1,4 @@
+{
+  "trigger": { "action": "dash" },
+  "payload": [{ "effect": "courier_dash" }]
+}
