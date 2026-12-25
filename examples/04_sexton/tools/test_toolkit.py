@@ -1,7 +1,7 @@
-"""The toolkit's tests, on the standard library alone but for `sdf`'s and
-`ink`'s, which need numpy and skip without it; images compare by their
-pixels and sounds by their samples, never by compressed bytes, since
-deflate's differ between zlib builds.
+"""The toolkit's tests, on the standard library alone but for `vec`'s,
+`sdf`'s, `ink`'s and `flat`'s, which need numpy and skip without it; images
+compare by their pixels and sounds by their samples, never by compressed
+bytes, since deflate's differ between zlib builds.
 
     python3 -B -m unittest discover -s tools -p 'test_*.py'
 """
@@ -24,7 +24,8 @@ try:
 except ImportError:
     np = None
 if np is not None:
-    from toolkit import ink, sdf  # noqa: E402
+    from toolkit import flat, ink, sdf, vec  # noqa: E402
+NUMPY = 'vec, sdf, ink and flat need numpy'
 
 
 def picture(width=12, height=10):
@@ -380,6 +381,14 @@ class Sheet(unittest.TestCase):
         with self.assertRaises(ValueError):
             sheet.clip('door', 3, [80, 120])
 
+    def test_a_clip_of_sprites_by_name(self):
+        self.assertEqual(json.loads(sheet.clip_of(['lamp', 'lamp_hurt_1'], [80, 120], looping=False)), {
+            'looping': False,
+            'frames': [{'sprite': 'lamp', 'duration_ms': 80}, {'sprite': 'lamp_hurt_1', 'duration_ms': 120}]})
+        self.assertEqual(sheet.clip_of(['walk_0', 'walk_1'], 90), sheet.clip('walk', 2, 90))
+        with self.assertRaises(ValueError):
+            sheet.clip_of(['lamp'], [80, 120])
+
     def test_a_fragment_of_derived_entries(self):
         entry = sheet.derived({'path': 'sprites/crate.png', 'filter': 'nearest'}, normal='bevel',
                               emissive=[(255, 136, 0), '#ffcc0080'])
@@ -421,8 +430,9 @@ SOOT = ('#0d0d0f', '#19181c', '#28272c', '#3a383e', '#4f4c52', '#68646a', '#8580
 BRASS = ('#1f1a0e', '#3d3116', '#665021', '#8f7230', '#b89848', '#d9c070')
 GAZE = ('#16263a', '#2e4e70', '#5f8fb8', '#a4cde6', '#e4f4ff')
 INK = '#0d0d0f'
-# What the determinism rule keeps off arrays in `sdf` and `ink`: numpy's
-# transcendentals, reductions, matrix products and float32, `@` and `**`.
+# What the determinism rule keeps off arrays in `vec`, `sdf`, `ink` and
+# `flat`: numpy's transcendentals, matrix products and float32, `@` and `**`,
+# and its reductions but `min`, `max`, `any` and `all`, which round nothing.
 UNRULY = re.compile(
     r'\bnp\.(?:sin|cos|tan|arcsin|arccos|arctan2?|sinh|cosh|tanh|exp2?|expm1|log(?:2|10|1p)?|power'
     r'|float_power|hypot|sum|nansum|cumsum|prod|mean|average|std|var|dot|vdot|inner|outer|matmul'
@@ -465,15 +475,54 @@ def lone_texels(image, hit):
 
 
 class Determinism(unittest.TestCase):
-    def test_the_tracer_and_ink_keep_to_the_rule(self):
-        for name in ('sdf.py', 'ink.py'):
+    def test_the_numpy_modules_keep_to_the_rule(self):
+        for name in ('vec.py', 'sdf.py', 'ink.py', 'flat.py'):
             source = (pathlib.Path(__file__).resolve().parent / 'toolkit' / name).read_text(encoding='utf-8')
             self.assertEqual(UNRULY.findall(source), [], name)
         self.assertTrue(UNRULY.search('np.sum(a)') and UNRULY.search('a.mean()') and UNRULY.search('x ** 2'))
         self.assertFalse(UNRULY.search('def f(**fields): np.sqrt(np.minimum(a, b))'))
+        self.assertFalse(UNRULY.search('a.min(), a.max(), np.any(a), a.all()'))
 
 
-@unittest.skipIf(np is None, 'sdf and ink need numpy')
+@unittest.skipIf(np is None, NUMPY)
+class Vec(unittest.TestCase):
+    def test_sums_of_vectors(self):
+        a, b = (1.0, 2.0, 3.0), (4.0, -6.0, 8.0)
+        self.assertEqual((vec.plus(a, b), vec.minus(a, b)), ((5.0, -4.0, 11.0), (-3.0, 8.0, -5.0)))
+        self.assertEqual((vec.times(a, -2.0), vec.mix(a, b, 0.25)), ((-2.0, -4.0, -6.0), (1.75, 0.0, 4.25)))
+        self.assertEqual((vec.inner(a, b), vec.cross(a, b)), (16.0, (34.0, 4.0, -14.0)))
+        self.assertEqual((vec.size((2.0, 3.0, 6.0)), vec.unit((0.0, -3.0, 4.0))), (7.0, (0.0, -0.6, 0.8)))
+        # A part may be an array, a number a texel.
+        x = np.array([1.0, 2.0])
+        self.assertEqual(vec.inner((x, 0.0, 1.0), (2.0, 5.0, 3.0)).tolist(), [5.0, 7.0])
+        halfway = vec.mix((x, x, x), (3.0, 3.0, 3.0), 0.5)
+        self.assertEqual([part.tolist() for part in halfway], [[2.0, 2.5]] * 3)
+
+    def test_angles_and_powers_are_maths_within_their_bounds(self):
+        x = np.arange(-500, 501) / 25.0  # past three turns each way
+        self.assertLess(max(abs(got - math.sin(at)) for got, at in zip(vec.wave(x).tolist(), x.tolist())), 1e-9)
+        ahead, across = (side.astype(np.float64) for side in np.mgrid[-12:13, -12:13])
+        angle = vec.bearing(across, ahead)
+        c, s, reach = vec.heading(across, ahead)
+        for at in np.ndindex(angle.shape):
+            right, on = float(across[at]), float(ahead[at])
+            if right == on == 0.0:
+                continue
+            want = math.atan2(right, on)
+            self.assertLess(abs(float(angle[at]) - want), 1e-7, (right, on))
+            for got, exact in ((c, math.cos(want)), (s, math.sin(want))):
+                self.assertAlmostEqual(float(got[at]), exact, places=12)
+            self.assertAlmostEqual(float(reach[at]), math.sqrt(right * right + on * on), places=12)
+            for n in (0, 1, 2, 5):
+                for got, exact in zip(vec.turns(c[at], s[at], n), (math.cos(n * want), math.sin(n * want))):
+                    self.assertAlmostEqual(float(got), exact, places=12)
+        t = np.array([0.0, 0.25, 1.0, 2.5])
+        for sixteenths in (1, 7, 16, 24, 40):
+            for got, at in zip(vec.power(t, sixteenths).tolist(), t.tolist()):
+                self.assertAlmostEqual(got, at ** (sixteenths / 16), places=12)
+
+
+@unittest.skipIf(np is None, NUMPY)
 class Sdf(unittest.TestCase):
     def test_its_view_is_the_iso_views(self):
         view = trace.View.iso()
@@ -524,8 +573,167 @@ class Sdf(unittest.TestCase):
                     self.assertAlmostEqual(dot, 1.0 if i == j else 0.0, places=12)
         self.assertEqual(sdf.axes((0, 0, 1))[2], (1.0, 0.0, 0.0))
 
+    def test_the_upright_solids_distances_by_hand(self):
+        reach = math.sqrt(8.0)  # a face on the slant lies 4 from the axis
+        solids = {
+            # A foot 3 up at (1, 2): a face 4 from the axis, its top 13 up.
+            'octagon': (sdf.octagon((1, 2, 3), 13, 4.0),
+                        {(1, 2, 8): -4.0, (5, 2, 8): 0.0, (1 + reach, 2 + reach, 8): 0.0, (1, 2, 13): 0.0,
+                         (8, 2, 17): 5.0}),
+            # From 5 at the foot to 2 at the top, 4 higher: 3, 4, 5's slope.
+            'frustum': (sdf.frustum((1, 2, 3), 7, 5.0, 2.0),
+                        {(1, 2, 5): -2.0, (6, 2, 3): 0.0, (1, 4, 7): 0.0, (7, 2, 5): 2.0, (1, 2, 9): 2.0}),
+            # A foot 3 each way and an apex 4 over it: the same slope.
+            'spire': (sdf.spire((1, 2, 3), 7, 3.0),
+                      {(1, 2, 4): -1.0, (4, 2, 3): 0.0, (1, 2, 7): 0.0, (1, 3.5, 5): 0.0, (9, 2, 3): 4.0,
+                       (1, 2, 1): 2.0}),
+            # 2 each way from its sill 2 up, straight to 6 and pointed at 9:
+            # arcs of 3.25 about 1.25 past its middle.
+            'lancet': (sdf.lancet((0, 0, 2), (1, 0, 0), 6, 9, 2.0),
+                       {(0, 5, 4): -2.0, (0, -3, 2): 0.0, (2, 1, 5): 0.0, (0, 7, 9): 0.0, (1.75, 0, 7.25): 0.0,
+                        (-1.75, 0, 7.25): 0.0, (4, 0, 4): 2.0}),
+        }
+        for name, (distance, places) in solids.items():
+            got = distance(np.array(list(places), np.float64)).tolist()
+            for at, one, want in zip(places, got, places.values()):
+                self.assertAlmostEqual(one, want, places=12, msg=f'{name} at {at}')
 
-@unittest.skipIf(np is None, 'sdf and ink need numpy')
+    def test_a_hole_leaves_its_solid_round_it(self):
+        window = sdf.lancet((0, 0, 2), (1, 0, 0), 6, 9, 2.0)
+        wall = sdf.without(sdf.box((0, 0, 5), (5, 1, 5)), window)
+        # In the window, in the wall beside it, and off both.
+        self.assertEqual(wall(np.array([[0.0, 0.0, 4.0], [3.5, 0.0, 4.0], [0.0, 3.0, 9.5]])).tolist(), [2.0, -1.0, 2.0])
+
+    def test_a_window_of_any_size_keeps_to_its_arcs(self):
+        # `across` is a direction, whatever its length.
+        at = np.array([[1.9, 0.0, 4.0], [0.0, 0.0, 8.0], [3.0, 1.0, 7.0]])
+        straight, longer = (sdf.lancet((0, 0, 2), across, 6, 9, 2.0)(at).tolist() for across in ((1, 0, 0), (7, 0, 0)))
+        self.assertEqual(straight, longer)
+        # A small one, its arch half a circle of 0.4: no wider than its arcs
+        # over the springing, and closed at its point.
+        small = sdf.lancet((0, 0, 0), (1, 0, 0), 2, 2.4, 0.4)(np.array(
+            [[0.39, 0.0, 1.9], [0.39, 0.0, 2.2], [0.0, 0.0, 2.39], [0.0, 0.0, 2.41]])) < 0.0
+        self.assertEqual(small.tolist(), [True, False, True, False])
+        with self.assertRaisesRegex(ValueError, 'closes 2.0 or more above its springing'):
+            sdf.lancet((0, 0, 0), (1, 0, 0), 6, 7, 2.0)
+
+    def test_studs_are_one_solid_in_a_bound_that_holds_them(self):
+        places = [(0.0, 0.0, 6.0), (10.0, 0.0, 6.0), (5.0, 6.0, 6.0)]
+        distance, (middle, reach) = sdf.studs(places, 1.0)
+        points = np.array([[0.0, 0.0, 6.0], [10.0, 1.0, 6.0], [5.0, 0.0, 6.0]])
+        self.assertEqual(distance(points).tolist(), [-1.0, 0.0, 4.0])
+        self.assertEqual(middle, (5.0, 2.0, 6.0))
+        for place in places:
+            self.assertGreaterEqual(reach, vec.size(vec.minus(place, middle)) + 1.0)
+        held, free = (sdf.trace(sdf.Model().add('studs', distance, 'brass', bound=bound), (32, 24), (16, 12), 3)
+                      for bound in ((middle, reach), None))
+        self.assertTrue(free.hit.any() and (held.hit == free.hit).all())
+        # Added one by one: Python's own sum of these is 1.0 from 3.12.
+        self.assertEqual(sdf.studs([(0.1, 0.0, 0.0)] * 10, 1.0)[1][0], (0.9999999999999999 / 10, 0.0, 0.0))
+
+    def test_a_texel_and_the_ground_under_it_answer_each_other(self):
+        size, anchor = (20, 18), (9.0, 12.5)
+        x, y = sdf.ground_at(size, anchor, 3)
+        self.assertEqual(x.shape, (54, 60))
+        for at in ((0, 0), (7, 19), (53, 59)):
+            column, row = sdf.texel(sdf.ground(float(x[at]), float(y[at])), anchor, 3)
+            self.assertAlmostEqual(column, at[1] + 0.5, places=9)
+            self.assertAlmostEqual(row, at[0] + 0.5, places=9)
+        # A unit of rise is a px up; each traced point lies on its texel.
+        self.assertEqual(sdf.texel((0.0, 0.0, 2.0), anchor, 3), (27.0, 31.5))
+        frame = sdf.trace(sdf.Model().add('block', block(6.0, 3.0), 'stone'), size, anchor, 3)
+        self.assertTrue(frame.hit.any() and all((g == want).all() for g, want in zip(frame.ground(), (x, y))))
+        rows, columns = np.nonzero(frame.hit)
+        for row, column, point in zip(rows.tolist(), columns.tolist(), frame.point[frame.hit].tolist()):
+            got = sdf.texel(point, anchor, 3)
+            self.assertLess(max(abs(got[0] - column - 0.5), abs(got[1] - row - 0.5)), 1e-6)
+
+    def test_a_posed_parts_rest_is_where_it_was_made(self):
+        # The ball 2 ground px along x: 2 px right and 1 down, 6 texels and 3.
+        # The peg stands away from the light, so it shades neither ball.
+        ball, by = sdf.sphere(sdf.ground(0, 0, 4), 3.0), sdf.point(sdf.ground(2, 0))
+        peg = sdf.capsule(sdf.ground(6, -8, 1), sdf.ground(6, -8, 6), 1.0)
+        still, moved = (sdf.trace(model, (32, 24), (14, 14), 3) for model in (
+            sdf.Model().add('ball', ball, 'stone').add('peg', peg, 'brass'),
+            sdf.Model().add('ball', lambda p: ball(p - by), 'stone', rest=lambda p: p - by).add('peg', peg, 'brass')))
+        self.assertIs(still.rest, still.point)
+        on, there = still.part == 0, moved.part == 0
+        self.assertTrue(on.any() and (ink.beside(there, 3, 6, False) == on).all())
+        rested, point = (ink.beside(a, 3, 6, 0.0)[on] for a in (moved.rest, moved.point))
+        self.assertLess(float(np.abs(rested - still.point[on]).max()), 1e-9)
+        self.assertGreater(float(np.abs(point - still.point[on]).max()), 2.0)
+        # A part with no way back keeps its point, and the ball its grain.
+        self.assertTrue((moved.rest[moved.part == 1] == moved.point[moved.part == 1]).all())
+        materials = {'stone': ink.Material(SOOT, 1, 6, grain=0.5, scale=2.0), 'brass': ink.Material(BRASS, 1, 5)}
+        was, now = (ink.places(frame, np.where(frame.part == 1, 'brass', 'stone'), materials)
+                    for frame in (still, moved))
+        self.assertLess(float(np.abs(ink.beside(now, 3, 6, 0.0)[on] - was[on]).max()), 1e-6)
+
+    def test_an_outline_keeps_a_tile_to_its_texels(self):
+        g = sdf.GROUND
+        slab = sdf.Model().add('slab', sdf.box(sdf.ground(0, 0, -2), (16 * g, 16 * g, 2)), 'stone')
+        x, y = sdf.ground_at((64, 40), (32, 20), 3)
+        inside = (np.abs(x) < 8.0) & (np.abs(y) < 8.0)
+        plain, tile = (sdf.trace(slab, (64, 40), (32, 20), 3, inside=outline) for outline in (None, inside))
+        self.assertTrue((tile.hit == inside).all() and (plain.hit & ~inside).any())
+        # Its top is the ground's plane: up there, and leaning in the view.
+        up = tile.ground_normal()[inside] - np.array([0.0, 0.0, 1.0])
+        self.assertLess(float(np.abs(up).max()), 1e-6)
+        self.assertGreater(float(np.abs(tile.view_normal()[inside][:, 1]).min()), 0.8)
+        # The ground's +x and +y run right and left, both down the picture.
+        leaning = sdf.Frame(normal=np.array([[[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, 0]]], np.float64))
+        long, short = 2.0 / math.sqrt(5.0), 1.0 / math.sqrt(5.0)
+        for got, want in zip(leaning.ground_normal()[0].tolist(),
+                             ((0, 0, 1), (long, short, 0), (-long, short, 0), (0, 0, 0))):
+            for a, b in zip(got, want):
+                self.assertAlmostEqual(a, b, places=12)
+
+    def test_a_side_by_the_iso_axes_traces_as_the_plain_view(self):
+        side = sdf.Side(sdf.RIGHT, sdf.TOWARD)
+        plain, seen = (sdf.trace(lamp(), (24, 32), (12, 24), side=one) for one in (None, side))
+        self.assertTrue(plain.hit.any() and (seen.hit == plain.hit).all() and (seen.part == plain.part).all())
+        for name in ('depth', 'point', 'normal'):
+            apart = np.abs(getattr(seen, name)[plain.hit] - getattr(plain, name)[plain.hit])
+            self.assertLess(float(apart.max()), 1e-6, name)
+
+    def test_a_look_from_above_is_to_scale_about_its_centre(self):
+        # A box of 8 x 4 units and 2 tall, 3 texels a unit: 24 x 12 texels.
+        model = sdf.Model().add('box', sdf.box((5, 6, 7), (4, 2, 1)), 'stone')
+        frame = sdf.look(model, 40, 30, 3.0, (5, 6, 7), (1, 0, 0), (0, 0, 1))
+        want = np.zeros((30, 40), bool)
+        want[9:21, 8:32] = True
+        self.assertEqual((frame.width, frame.height), (40, 30))
+        self.assertTrue((frame.hit == want).all())
+        # Its first texel's middle: x to the right, y down and its top, 8 up.
+        for got, exact in zip(frame.point[9, 8].tolist(), (1.0 + 1 / 6, 4.0 + 1 / 6, 8.0)):
+            self.assertLess(abs(got - exact), 0.03)
+        for got, exact in zip(frame.view_normal()[15, 20].tolist(), (0.0, 0.0, 1.0)):
+            self.assertAlmostEqual(got, exact, places=6)
+
+    def test_a_tall_look_draws_its_model_whole(self):
+        # A post 160 tall in 200 texels, a texel a unit, and a low slab 90
+        # behind it: neither is cut off at the picture's foot.
+        model = sdf.Model().add('post', sdf.box((0, 0, 80), (6, 6, 80)), 'stone')
+        model.add('slab', sdf.box((12, -90, 20), (4, 2, 20)), 'stone')
+        frame = sdf.look(model, 40, 200, 1.0, (0, 0, 80), (1, 0, 0), (0, 1, 0))
+        drawn = np.zeros((200, 40), bool)
+        drawn[20:180, 14:26] = drawn[140:180, 28:36] = True
+        self.assertTrue((frame.hit == drawn).all())
+
+    def test_a_crop_keeps_each_texel_and_its_ground(self):
+        whole = sdf.trace(lamp(), (16, 27), (8, 22), 3)
+        part = whole.crop(5, 40, 30, 20)
+        again = part.crop(3, 2, 10, 9)
+        for cut, (top, left) in ((part, (40, 5)), (again, (42, 8))):
+            here = (slice(top, top + cut.height), slice(left, left + cut.width))
+            for name in ('hit', 'part', 'depth', 'normal', 'point', 'rest', 'occlusion', 'shadow'):
+                self.assertTrue((getattr(cut, name) == getattr(whole, name)[here]).all(), name)
+            for got, want in zip(cut.ground(), whole.ground()):
+                self.assertEqual(got.tolist(), want[here].tolist())
+        self.assertEqual((again.width, again.height, again.materials), (10, 9, whole.materials))
+
+
+@unittest.skipIf(np is None, NUMPY)
 class Ink(unittest.TestCase):
     def test_a_blocks_ink_is_a_texel_on_its_lit_side_and_two_on_its_shadow_side(self):
         frame = sdf.trace(sdf.Model().add('block', block(16.0), 'stone'), (32, 40), (16, 30), 3)
@@ -610,6 +818,103 @@ class Ink(unittest.TestCase):
         with self.assertRaises(ValueError):
             ink.Material(SOOT, 3, 8)
 
+    def test_a_span_of_fractions_lands_on_the_nearest_step_it_holds(self):
+        g = sdf.GROUND
+        slab = sdf.Model().add('slab', sdf.box(sdf.ground(0, 0, -2), (16 * g, 16 * g, 2)), 'stone')
+        frame = sdf.trace(slab, (64, 40), (32, 20), 3)
+        top = frame.hit & (frame.view_normal()[..., 1] < -0.8)
+        level = float(ink.lit(frame)[top][0])
+
+        def step(value, **held):
+            # The step the slab's evenly lit top takes at a level of `value`,
+            # its place 1.25 + 3.5 of it.
+            stone = {'stone': ink.Material(SOOT, 1.25, 4.75, bias=value - level, **held)}
+            image, _, _ = ink.ink(frame, stone, INK, tile=True, dither=0.0)
+            tone, = {tuple(pixel) for pixel in image[top].tolist()}
+            return [colour.rgba(c) for c in SOOT].index(tone)
+        self.assertEqual([step(value) for value in (0.0, 0.06, 0.08, 0.5, 0.9, 1.0)], [1, 1, 2, 3, 4, 5])
+        self.assertEqual([step(value, held=(2, 4)) for value in (0.0, 0.5, 1.0)], [2, 3, 4])
+        # A fold's step is one under the first it holds.
+        self.assertEqual([ink.Material(SOOT, 1.25, 4.75, held=held).crease for held in (None, (3, 5))], [0, 2])
+        for span, held in (((3, 7.6), None), ((4, 3), None), ((1, 4), (5, 2)), ((1, 4), (1, 8))):
+            with self.subTest(span=span, held=held), self.assertRaises(ValueError):
+                ink.Material(SOOT, *span, held=held)
+
+    def test_a_paint_may_set_a_texels_place_itself(self):
+        frame = sdf.trace(lamp(), (16, 27), (8, 22), 3)
+        materials = {'stone': ink.Material(SOOT, 1, 6, grain=0.3), 'brass': ink.Material(BRASS, 1, 5, gloss=0.6),
+                     'glass': ink.Material(GAZE, 1, 4, glow=True)}
+        image, _, _ = ink.ink(frame, materials, INK, tile=True, dither=0.0,
+                              paint=lambda fr, names: (3.0 - ink.places(fr, names, materials), None))
+        drawn = {tuple(pixel) for pixel in image[frame.hit].tolist()}
+        self.assertEqual(drawn, {colour.rgba(ramp[3]) for ramp in (SOOT, BRASS, GAZE)})
+
+    def test_what_a_nearer_part_overlaps_lies_behind_it(self):
+        two = (sdf.Model().add('block', block(16.0), 'stone')
+               .add('ball', sdf.sphere(sdf.ground(5, 5, 6), 4.0), 'brass'))
+        frame = sdf.trace(two, (32, 40), (16, 30), 3)
+        behind = ink.overlaps(frame, 1.2)
+        self.assertEqual(set(frame.part[behind].tolist()), {0})
+        for parts in ([1], {1}, range(1, 2)):
+            self.assertTrue((ink.overlaps(frame, 1.2, parts=parts) == behind).all(), parts)
+        self.assertFalse(ink.overlaps(frame, 1.2, parts=[0]).any() or ink.overlaps(frame, 100.0).any())
+        a = np.array([[1, 2, 3], [4, 5, 6]])
+        self.assertEqual(ink.beside(a, 0, 1, 0).tolist(), [[2, 3, 0], [5, 6, 0]])
+        self.assertEqual(ink.beside(a, 1, -1, 9).tolist(), [[9, 4, 5], [9, 9, 9]])
+
+    def test_a_map_takes_the_normals_it_is_given(self):
+        frame = sdf.trace(sdf.Model().add('block', block(16.0), 'stone'), (32, 40), (16, 30), 3)
+        materials, told = {'stone': ink.Material(SOOT, 2, 6), 'moss': ink.Material(BRASS, 1, 5)}, []
+
+        def ground(fr, names):
+            told.append(set(names[fr.hit].tolist()))
+            return fr.ground_normal()
+        painted = {'paint': lambda fr, names: (0.0, np.where(fr.hit, 'moss', ''))}
+        image, plain, _ = ink.ink(frame, materials, INK, **painted)
+        same, mapped, _ = ink.ink(frame, materials, INK, normals=ground, **painted)
+        self.assertTrue((same == image).all() and (mapped[~frame.hit] == ink.FLAT).all())
+        # Each texel's own material, not the paint's; its top flat on the ground.
+        self.assertEqual(told, [{'stone'}])
+        top = frame.hit & (frame.normal[..., 2] > 0.999)
+        self.assertEqual({tuple(pixel) for pixel in mapped[top].tolist()}, {ink.FLAT})
+        self.assertNotIn(ink.FLAT, {tuple(pixel) for pixel in plain[top].tolist()})
+
+    def test_shade_lies_under_a_shape_and_sparks_over_it(self):
+        image, normal = np.zeros((4, 5, 4), np.uint8), np.full((4, 5, 4), 7, np.uint8)
+        image[1, 2] = (9, 9, 9, 255)
+        inside = np.zeros((4, 5), bool)
+        inside[1:3, 1:4] = True
+        shaded = ink.shade(image, '#10203080', inside)
+        want = [[(9, 9, 9, 255) if (y, x) == (1, 2) else (16, 32, 48, 128) if inside[y, x] else (0, 0, 0, 0)
+                 for x in range(5)] for y in range(4)]
+        self.assertEqual([[tuple(pixel) for pixel in row] for row in shaded.tolist()], want)
+        self.assertEqual(int(np.count_nonzero(image[..., 3])), 1)
+        sparks = {(2, 1): '#ff8800', (4, 3): '#102030', (5, 0): '#ffffff', (-1, 0): '#ffffff', (0, 4): '#ffffff'}
+        reached = ink.lay(image, normal, sparks)
+        self.assertEqual(np.argwhere(reached).tolist(), [[1, 2], [3, 4]])
+        self.assertEqual([tuple(pixel) for pixel in image[reached].tolist()], [(255, 136, 0, 255), (16, 32, 48, 255)])
+        self.assertEqual({tuple(pixel) for pixel in normal[reached].tolist()}, {ink.FLAT})
+        self.assertTrue((normal[~reached] == 7).all())
+
+    def test_noise_on_arrays_is_noises_own_to_the_bit(self):
+        v, u = (side / 7.0 for side in np.mgrid[-40:60, -35:50])
+        pairs = [list(zip(a, b)) for a, b in zip(u.tolist(), v.tolist())]
+        self.assertEqual(ink.tiled(u, v, 5, 4.0, 32).tolist(),
+                         [[noise.tiled_fbm(a, b, 5, 4, 32) for a, b in row] for row in pairs])
+        self.assertEqual(ink.lattice(u, v, 5, 8, 3).tolist(),
+                         [[noise.noise(a, b, 5, 8, 3) for a, b in row] for row in pairs])
+        # Its own period down: 32 across and 16 down.
+        self.assertEqual(ink.tiled(u, v, 5, 4.0, 32, 16).tolist(), [
+            [0.65 * noise.noise(a / 4, b / 4, 5, 8, 4) + 0.35 * noise.noise(2 * a / 4, 2 * b / 4, 12, 16, 8)
+             for a, b in row] for row in pairs])
+        self.assertEqual(ink.wrapped(np.array([-0.5, 0.0, 3.5, 4.0, 9.0]), 4.0).tolist(), [3.5, 0.0, 3.5, 0.0, 1.0])
+        # Ten cells of a tenth, though 1.0 // 0.1 is 9; a tile that would show
+        # a seam is refused.
+        apart = ink.tiled(u, v, 5, 0.1, 1.0) - ink.tiled(u + 1.0, v - 2.0, 5, 0.1, 1.0)
+        self.assertLess(float(np.abs(apart).max()), 1e-9)
+        with self.assertRaisesRegex(ValueError, 'no whole number of cells 3.0 wide'):
+            ink.tiled(u, v, 5, 3.0, 32)
+
     def test_a_small_lamp_draws_the_same_bits_everywhere(self):
         # A numpy or a machine that draws another bit fails here first.
         frame = sdf.trace(lamp(), (16, 27), (8, 22), 3)
@@ -623,6 +928,148 @@ class Ink(unittest.TestCase):
 
 
 DIGEST = '99cc4c9c3c71bc5cccd5508b43b2dddf7f15ed2e5cf6fbbcafae480fa8935351'
+
+
+@unittest.skipIf(np is None, NUMPY)
+class Flat(unittest.TestCase):
+    @staticmethod
+    def ramps():
+        return flat.Ramps({'iron': SOOT[:4], 'gold': BRASS})
+
+    def pixels(self, drawn):
+        return [[tuple(pixel) for pixel in row] for row in drawn.image().tolist()]
+
+    def test_a_sheet_holds_steps_of_its_ramps_and_no_other_colour(self):
+        ramps = self.ramps()
+        self.assertEqual((ramps.start, ramps.count), ({'iron': 0, 'gold': 4}, {'iron': 4, 'gold': 6}))
+        self.assertEqual((ramps.step_of.tolist(), ramps.last_of.tolist()),
+                         ([0, 1, 2, 3, 0, 1, 2, 3, 4, 5], [3] * 4 + [5] * 6))
+        # A step past a ramp's end is its end, and what falls off the picture
+        # is left out.
+        drawn = flat.Sheet(6, 4, ramps).rect(-2, -1, 3, 2, 'iron', 9).rect(4, 1, 9, 9, 'gold', -3)
+        iron, gold = colour.rgba(SOOT[3]), colour.rgba(BRASS[0])
+        self.assertEqual(self.pixels(drawn), [
+            [iron if x < 3 and y < 2 else gold if x > 3 and y > 0 else (0, 0, 0, 0) for x in range(6)]
+            for y in range(4)])
+        self.assertEqual([int(np.count_nonzero(drawn.on(*names))) for names in (('iron',), ('iron', 'gold'))], [6, 12])
+        # Moved along the ramps they are on, held to their ends; none clear.
+        drawn.shift(np.ones((2, 6), bool), np.array([[-1], [2]]), (0, 0))
+        self.assertEqual([self.pixels(drawn)[y][x] for y, x in ((0, 0), (1, 0), (1, 4), (2, 4), (0, 4))],
+                         [colour.rgba(c) for c in (SOOT[2], SOOT[3], BRASS[2], BRASS[0])] + [(0, 0, 0, 0)])
+        # A builder thins a texel, or takes it away, its colour with it.
+        drawn.alpha[0, 0], drawn.alpha[0, 1] = 100, 0
+        self.assertEqual(self.pixels(drawn)[0][:2], [colour.rgba(SOOT[2])[:3] + (100,), (0, 0, 0, 0)])
+        # A step a texel, and a line round a rectangle, 2 wide inside it.
+        across = flat.Sheet(6, 1, ramps).put(np.ones((1, 6), bool), 'gold', np.arange(6))
+        self.assertEqual(self.pixels(across), [[colour.rgba(c) for c in BRASS]])
+        lined = flat.Sheet(9, 8, ramps).frame(1, 1, 8, 7, 'gold', 2, width=2).on('gold')
+        self.assertEqual(lined.tolist(), [[1 <= x < 8 and 1 <= y < 7 and not (3 <= x < 6 and 3 <= y < 5)
+                                           for x in range(9)] for y in range(8)])
+
+    def test_a_shape_keeps_a_texel_at_half_its_samples(self):
+        for width, kept in ((2.5, [True, True, True]), (2.3, [True, True, False])):
+            at, mask = flat.cover(flat.polygon((0, 0), (width, 0), (width, 1), (0, 1)), 8, 8)
+            self.assertEqual((at, mask.tolist()), ((0, 0), [kept]))
+        # In its own box, cut to the picture; two shapes are both; none, none.
+        square = flat.polygon((-3, 2), (2, 2), (2, 9), (-3, 9))
+        self.assertEqual([(at, mask.shape, bool(mask.all())) for at, mask in (flat.cover(square, 6, 5),)],
+                         [((0, 2), (3, 2), True)])
+        beam = flat.polygon((5, 0), (7, 0), (7, 1), (5, 1))
+        both = flat.Sheet(8, 5, self.ramps()).shape(square + beam, 'gold', 1)
+        self.assertEqual(np.argwhere(both.on('gold')).tolist(),
+                         [[0, 5], [0, 6]] + [[y, x] for y in (2, 3, 4) for x in (0, 1)])
+        self.assertFalse(flat.Sheet(4, 4, self.ramps()).shape([], 'gold', 1).on('gold').any())
+        # A step for each of the picture's texels, whatever box it lies in.
+        corner = flat.polygon((3, 1), (9, 1), (9, 3), (3, 3))
+        for step in (np.arange(6), np.tile(np.arange(6), (4, 1))):
+            stepped = flat.Sheet(6, 4, self.ramps()).shape(corner, 'gold', step)
+            self.assertEqual(self.pixels(stepped), [
+                [colour.rgba(BRASS[x]) if x > 2 and y in (1, 2) else (0, 0, 0, 0) for x in range(6)]
+                for y in range(4)])
+
+    def test_round_shapes_lines_and_arches(self):
+        def drawn(pieces, width=32, height=32):
+            return flat.Sheet(width, height, self.ramps()).shape(pieces, 'gold', 1).on('gold')
+        disc = drawn(flat.disc(8, 8, 5), 16, 16)
+        self.assertTrue((disc == disc[::-1]).all() and (disc == disc.T).all())
+        self.assertLess(abs(int(np.count_nonzero(disc)) - math.pi * 25), 4)
+        self.assertEqual(np.nonzero(disc[7])[0].tolist(), list(range(3, 13)))
+        # An ellipse 12 by 8, and its line, 2 wide inside it.
+        whole, line = drawn(flat.ellipse(16, 16, 12, 8)), drawn(flat.ring(16, 16, 12, 8, 2))
+        for held, across, down in ((whole, range(4, 28), range(8, 24)), (line, (4, 5, 26, 27), (8, 9, 22, 23))):
+            self.assertEqual((np.nonzero(held[16])[0].tolist(), np.nonzero(held[:, 16])[0].tolist()),
+                             (list(across), list(down)))
+        # A line wider than the ellipse is all of it, with no hole.
+        for rx, ry, width in ((4, 4, 6), (4, 4, 4), (12, 2, 3)):
+            self.assertTrue((drawn(flat.ring(16, 16, rx, ry, width)) == drawn(flat.ellipse(16, 16, rx, ry))).all())
+        # A line 2 wide along the edge of two rows, its ends round.
+        leg = drawn(flat.stroke([(3, 4), (12, 4)], 2), 16, 8)
+        self.assertEqual([np.nonzero(row)[0].tolist() for row in leg],
+                         [[], [], [], list(range(2, 13)), list(range(2, 13)), [], [], []])
+        # An arch, its point 2 down, 10 to each side, its jambs to row 30.
+        arch = drawn(flat.arch(16, 2, 10, 8, 30, 2))
+        self.assertTrue((arch == arch[:, ::-1]).all())
+        self.assertEqual([np.nonzero(arch[y])[0].tolist() for y in (0, 1, 20, 29, 30)],
+                         [[], [14, 15, 16, 17], [5, 6, 25, 26], [5, 6, 25, 26], []])
+        self.assertEqual([float(flat.pointed(t)) for t in (0.0, 1.0, 3.0)], [0.0, 1.0, 1.0])
+        self.assertGreater(float(flat.pointed(0.5, 2.0)), float(flat.pointed(0.5)))
+
+    def test_fields_by_hand(self):
+        x, y = flat.texels(3, 2, 10, 20)
+        self.assertEqual((x.tolist(), y.tolist()), ([[10.5, 11.5, 12.5]] * 2, [[20.5] * 3, [21.5] * 3]))
+        self.assertEqual(flat.fall(np.array([-2.0, 0.0, 1.0])).tolist(), [1.0, 1.0, 0.375])
+        # A light's strength at its own place, and two lights added.
+        lit = flat.glow(np.array([4.0, 9.0]), np.array([3.0, 3.0]), [(4.0, 3.0, 5.0, 0.8), (9.0, 3.0, 5.0, 0.4)])
+        off = 1.0 / (4.4 * math.sqrt(4.4))
+        for got, want in zip(lit.tolist(), (0.8 + 0.4 * off, 0.4 + 0.8 * off)):
+            self.assertAlmostEqual(got, want, places=12)
+        field = np.array([[1.0, 2.0, 4.0], [4.0, 5.0, 7.0]])
+        self.assertEqual([flat.shifted(field, *by).tolist() for by in ((0, 1), (-1, 0))],
+                         [[[2.0, 4.0, 4.0], [5.0, 7.0, 7.0]], [[1.0, 2.0, 4.0]] * 2])
+        # A relief rising to the right and down turns from the light at the
+        # top left.
+        for got, want in zip(flat.slope(field)[:, 1].tolist(), (0.62 * 3 + 0.78 * 3,) * 2):
+            self.assertAlmostEqual(got, want, places=12)
+        self.assertEqual(flat.steps(np.array([-1.0, 0.0, 0.24, 0.25, 0.999, 1.0, 2.0]), 4).tolist(),
+                         [0, 0, 0, 1, 3, 3, 3])
+        self.assertEqual([flat.rows(step, np.arange(6) + 0.5).tolist() for step in (3, 0)],
+                         [[3, 3, 2, 3, 3, 2], [0] * 6])
+
+    def test_noise_grain_and_dimples(self):
+        x, y = flat.texels(20, 16, -4, 7)
+        points = np.stack([x * 0.125, y * 0.125, np.zeros(x.shape)], -1)
+        self.assertTrue((flat.noise(x, y, 8, 3) == ink.noise(points, 1.0, 3)).all())
+        self.assertTrue((flat.noise(x, y, 8, 3, octaves=2) == ink.fbm(points, 1.0, 3, 2)).all())
+        # A number a texel, wherever in it, and none like its neighbours'.
+        grain = flat.grain(x, y, 5)
+        self.assertTrue((grain == flat.grain(x + 0.4, y - 0.4, 5)).all() and grain.min() >= 0.0 and grain.max() < 1.0)
+        self.assertEqual(len(set(grain.reshape(-1).tolist())), 320)
+        # The nearest dimple's, found by hand over the cells about a texel.
+        got = flat.dimples(x, y, 6.0, 9)
+        for at in ((0, 0), (5, 11), (15, 19)):
+            u, v = float(x[at]), float(y[at])
+            near = []
+            for row in range(int(v // 6) - 1, int(v // 6) + 2):
+                for column in range(int(u // 6) - 1, int(u // 6) + 2):
+                    cell = np.array([float(column)]), np.array([float(row)])
+                    dx = u - (column + float(flat.grain(*cell, 9)[0])) * 6
+                    dy = v - (row + float(flat.grain(*cell, 10)[0])) * 6
+                    near.append((dx * dx + dy * dy, (0.75 * dx + dy) / 4.8))
+            self.assertAlmostEqual(float(got[at]), min(max(min(near)[1], -1.0), 1.0), places=12)
+
+    def test_a_small_plate_draws_the_same_bits_everywhere(self):
+        plate = flat.Sheet(40, 32, self.ramps())
+        x, y = flat.texels(40, 32)
+        light = (0.3 + flat.glow(x, y, [(9, 7, 12, 0.6)]) + 0.2 * flat.dimples(x, y, 6, 3)
+                 + 0.2 * flat.noise(x, y, 9, 4, 2))
+        relief = flat.slope(flat.fall(np.abs(y - 16.0) / 4.0), 2)
+        plate.put(np.ones((32, 40), bool), 'iron', flat.rows(flat.steps(light - 0.4 * relief, 4), y))
+        plate.shape(flat.arch(20, 4, 11, 9, 29, 2, inset=1) + flat.ring(20, 20, 6, 5, 1.5), 'gold', 3)
+        plate.shift(flat.grain(x, y, 2) > 0.8, 1)
+        self.assertEqual(hashlib.sha256(plate.image().tobytes()).hexdigest(), PLATE)
+
+
+PLATE = 'db84585ae91a24fd0614a8649f73ffb084bc329fe3223ed9d6c1596c5b2f9958'
 
 
 if __name__ == '__main__':

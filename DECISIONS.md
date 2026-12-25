@@ -5491,6 +5491,7 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 - Blend modes past Normal, a group's own blend, tilemap layers, drawn maps inside an Aseprite file and a 9-patch slice's nine-slice wait as Later lines.
 
 ## D-337 — Hand-made content (redo 8.3): boxes on sprites; maps derived at load; `expect`; bodies, hit areas and body points from the art and `at_point`; eight clips by prefix; `tungsten asset add`; the editor through the view and on floors; Tiled's isometric import left out (Q16)
+**Amended by D-357:** `expect` alone: an `anchor` may be a point, and a clip's block may name its `sprites`; the rest stands.
 **Date:** 2026-12-07
 **Decision:** The `hand-made-content` plan lands the rest of 8.3, `D-336` holding the Aseprite format:
 - **Boxes.** A sprite's, a sheet's or an Aseprite frame's `boxes` are named rectangles in its pixels, beside `D-242`'s points, read by `sprite_box`. An Aseprite slice gives a point (its pivot, else its centre) and a box (its bounds); the slice `anchor` gives the anchor.
@@ -5517,6 +5518,7 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 
 ## D-339 — Generated content's loop (redo 8.16): family files, `tungsten asset build`, placeholders, `asset lock` and `unlock`, `asset review`; the template's and 01's generators as builders, 01's contracts in `expect`
 **Amended by D-340:** a family file's tenth field, `checks`, and the review's verdicts: `asset review` runs the checks, exits 1 on a miss once its page is written, writes each round's `look.md` and `rubric.md`, and records a look with `--look`; every `asset` verb holds `target/tungsten/serial.lock`; the rest stands.
+**Amended by D-357:** a family file's `look`; a placeholder flat, in a colour from its key, and its drawing part of a brief's stamp; the rest stands.
 **Date:** 2026-12-07
 **Decision:** 8.16's first plan, `generated-content-loop`, lands the loop (`D-334`):
 - **Family files.** A game's asset families are its `tools/families/<name>.json`: an optional `builder`, a command run from the game's folder with `{out}` and `{stage}` in its arguments; `inputs`, files and globs (`..` allowed) whose bytes stamp it; `uses`, built before it; `lock`; `assets`, the entries it declares; `expect` blocks by `<section>.<id>` for entries its builder writes; `palette`, `notes` and `scenes` for its review. An unknown field is refused by name, and `tungsten schema family` prints the format.
@@ -5535,6 +5537,7 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 ## D-340 — Generated content's quality (redo 8.16): the toolkit in the template's `tools/`, a family's ten `checks` and the review's exit on a miss, a look with no other context before the owner's round, the art rubric and a game's direction file, one asset command at a time
 **Amended by D-343:** the parallel trial only; 8.4's retake kept it; the rest stands.
 **Amended by D-354:** the toolkit's "standard library alone" only; it gains `sdf` and `ink` on numpy, as `D-354` records, every other module on the standard library; the rest stands.
+**Amended by D-357:** `vec` and `flat` on numpy beside `sdf` and `ink`; the `lit` check's `orientation` and `asset review --reshoot`; the rest stands.
 **Date:** 2026-12-08
 **Decision:** 8.16's second plan, `generated-content-quality`, lands the quality (`D-334`):
 - **The toolkit.** `templates/basic/tools/toolkit/`, a package on Python's standard library alone that every `tungsten new` game copies: `png`, `colour` (palettes, sRGB and linear light, compositing), `shapes`, `canvas` (symbol art shaded from its parts), `noise`, `rig` (a figure's skeleton from its proportions), `trace` (03's 3-D trace: every facing from one model, its normal map and light baked), `sheet` and `synth`, moved from `tools/synth.py`. The template's builders write through it, 03's generator moved onto it and 01's imports it, every pixel and sample as before. 01 and 03 put the template's `tools/` on their import path with bytecode off, so nothing lands in the folder the CLI embeds.
@@ -5787,6 +5790,7 @@ Out: a storyteller's check reading these forms at its own world time (a follow-u
 - `ROADMAP.md`'s EV-84 goes and EV-86 keeps a mind's context and the factor reads; the step's follow-ups are in `docs/known-issues.md`.
 
 ## D-354 — numpy for the generation tools (Sexton's look, Step 4): the toolkit's `sdf` and `ink` and the builders that import them, never the runtime; elementwise float64, so a frame repeats on any machine and numpy from 1.26; CI installs it
+**Amended by D-357:** four modules on numpy, `vec` and `flat` with `sdf` and `ink`, and a rule that lets through the reductions `min`, `max`, `any` and `all`; the rest stands.
 **Date:** 2026-12-21
 **Decision:** The generation tools may use numpy, a math primitive, which satisfies `D-015` rule 3, in two of the toolkit's modules and in a game's builders that import them:
 - **Where.** `tools/toolkit/sdf.py`, a signed-distance tracer that draws a model at a texel density, one sample at each texel's centre under `View.iso()`'s view, and `tools/toolkit/ink.py`, treatment D's flat ramp steps and ink over a traced frame, its normal map beside it; numpy from 1.26. Every other toolkit module stays on Python's standard library, the package imports none of its modules, and a builder that imports neither runs without numpy, as the template's do. Nothing at run time reads numpy: the tools write the game's own files, which load as before, so `D-334`'s Out, no runtime dependency and no build-time preprocessing, holds.
@@ -5833,3 +5837,19 @@ Out, not landed: a saved `data` map on an item and its `condition` (SX5, SX7's w
 - A game's own file takes no later change of the template's. A key that a later shell adds fails the game's check by name.
 - A game made by `tungsten new` is outside `just repo-check`; the guide and the template's `AGENTS.md` name the table.
 - The schema of a screen file and of a theme (`tungsten schema`) carries each new field; an older build refuses a file that uses one, as an unknown field.
+
+## D-357 — The art loop's tools (Sexton's step 8e): `vec` and `flat` on numpy beside `sdf` and `ink`, under one rule that names the reductions it lets through; `expect` holds an anchor's point and a clip's sprites; a family's `look`, `lit`'s `orientation` and `--reshoot`; placeholders flat, each tinted by its key
+**Date:** 2026-12-25
+**Decision:** The asset tools take on what Sexton's ten builders and its sessions did for themselves, with every committed picture as it was:
+- **numpy** (amends `D-340` and `D-354`): four of the toolkit's modules are on it, `vec` (sums of vectors, sines, bearings and powers), `sdf`, `ink` and `flat` (a picture of ramp steps, its shapes and fields). `D-354`'s rule holds all four, and now names the reductions it lets through: `min`, `max`, `any` and `all`. Every other module stays on the standard library, and a builder that imports none of the four runs without numpy.
+- **`expect`** (amends `D-337`): `anchor` also takes a point, `[x, y]`, where every frame's anchor is exactly, and a clip's block takes `sprites`, those it plays, in order. `tungsten check` and the review hold both.
+- **A family's `look`** (amends `D-339`): the path of a look file of the game's own, which each review round copies beside the rubric and the game's direction, so a change to it makes an older answer stale.
+- **The review** (amends `D-340`): `lit` takes `orientation`, a room's two values, and lights a frame on the ground as that view draws it, `orthogonal` by default; `--reshoot` shoots every scene again, whatever its hash.
+- **Placeholders** (amends `D-339`): one flat colour from the SHA-256 of the entry's `<section>.<id>`, inside a one-pixel frame of a lighter one. How they are drawn is part of a brief's stamp, so a CLI that draws them otherwise builds them again.
+
+**Why:** Each builder had written for itself the sums, solids, sides, grounds and flat shapes that the toolkit lacked, some 650 lines in ten files, and the game held by hand what the checks could not say. `min`, `max`, `any` and `all` pick or compare and round nothing, so they give every machine the same answer; `sdf` and `ink` have asked the last two since they were written, which `D-354`'s "no reduction" bars by its letter. A checkered placeholder changed two pixels in three on every frame of a moving camera, which read as flashing.
+
+**Consequences:**
+- A family that sets none of the new fields builds, checks and reviews as before, and the template, 01 and 03 draw what they drew.
+- `test_toolkit.py` scans the four modules for what the rule bars, and pins a picture of `flat`'s beside the traced frame's digest, each equal under numpy 2.5.5 and 1.26.4.
+- A game's copy of the toolkit is its own to change: nothing holds it to the template's.

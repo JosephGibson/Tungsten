@@ -1,7 +1,7 @@
 """The game's generation toolkit: the primitives its asset scripts draw and
 synthesize from, on Python's standard library alone (3.10 and later) but
-for `sdf` and `ink`, which need numpy (1.26 and later); a script that
-imports neither runs without it.
+for `vec`, `sdf`, `ink` and `flat`, which need numpy (1.26 and later); a
+script that imports none of them runs without it.
 
 Each module's docstring says what it holds and when to use it:
 
@@ -13,10 +13,15 @@ Each module's docstring says what it holds and when to use it:
 - `noise`: a hash of whole numbers, value noise, noise that tiles, cracks.
 - `trace`: the 3-D trace: shapes along a view, facings, shading and baked
   normal maps.
+- `vec`: sums of 3-vectors, and sines, bearings and powers that round the
+  same on every machine, for what `sdf` traces.
 - `sdf`: signed-distance models of named parts traced on numpy at several
-  texels a px, one ray a texel, and a pool for a builder's frames.
+  texels a px, one ray a texel, from the iso view or a side of their own,
+  and a pool for a builder's frames.
 - `ink`: a traced frame in flat ramp steps with ink round and between its
   parts, or a tile's dither and joints, and its normal map beside it.
+- `flat`: a picture of ramp steps by name on numpy, its shapes and the light
+  and relief that choose the steps, for a screen, a paper or a sign.
 - `rig`: limbs posed from their bones' lengths, a figure's proportions.
 - `canvas`: pixel art as `{(x, y): symbol}`, shaded, composed and outlined
   before the palette turns it into pixels.

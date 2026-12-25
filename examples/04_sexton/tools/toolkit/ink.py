@@ -20,18 +20,23 @@ no ink falls on it and no neighbour moves it, so an emissive mask that
 names its colours finds them.
 
 `noise` and `fbm` are value noise on model points from an integer hash,
-for a material's grain and a builder's own marks; `write` writes an image
-with its normal map beside it, and `clear_border` checks a frame's clear
-margin. Like `sdf`, it needs numpy and keeps to elementwise float64
-arithmetic, so a frame repeats bit for bit.
+for a material's grain and a builder's own marks, and `tiled` and `lattice`
+are `noise`'s tiling ones on arrays. `places` gives each texel's place on
+its ramp, for a `paint` that wants its own; `overlaps` and `beside` find
+where parts meet, for a line a builder draws itself. `shade` lays a shadow
+on the clear texels under a shape and `lay` sparks or smoke over it. `write`
+writes an image with its normal map beside it, and `clear_border` checks a
+frame's clear margin. It needs numpy and keeps `sdf`'s rule, so a frame
+repeats bit for bit.
 """
+import functools
 import math
 import pathlib
 import zlib
 
 import numpy as np
 
-from . import colour, png
+from . import colour, noise as hashed, png
 from .sdf import clamp
 
 FLAT = (128, 128, 255, 255)
@@ -39,23 +44,30 @@ FLAT = (128, 128, 255, 255)
 THRESHOLDS = (np.array(colour.BAYER, np.float64) + 0.5) / 16.0 - 0.5
 
 
+def _whole(x):
+    return int(math.floor(x + 0.5))
+
+
 class Material:
     """A part's look: `ramp`, its colours as `#rrggbb` from dark to light, and
-    the steps it spans by its lit level, `lo` to `hi`. `bias` lifts or
-    presses the level and `grain` varies it by noise `scale` times per model
-    unit; `gloss` adds a glint toward the light; a `glow` material's level
-    is its own, 0.6, or with `gloss` brightest where it faces the viewer;
-    `crease`, the step along a fold, is one under `lo` by default."""
+    the places on it its lit level spans, `lo` to `hi`, in steps and their
+    fractions. A texel takes a whole step of `held`, (first, last), the
+    steps nearest the two by default. `bias` lifts or presses the level and
+    `grain` varies it by noise `scale` times per model unit; `gloss` adds a
+    glint toward the light; a `glow` material's level is its own, 0.6, or
+    with `gloss` brightest where it faces the viewer; `crease`, the step
+    along a fold, is one under the first by default."""
 
     def __init__(self, ramp, lo, hi, grain=0.0, scale=1.0, bias=0.0, gloss=0.0, glow=False,
-                 crease=None):
+                 crease=None, held=None):
         self.ramp = tuple(colour.text(value) for value in ramp)
         if any(colour.rgba(value)[3] != 255 for value in self.ramp):
             raise ValueError('a ramp is opaque: #rrggbb')
-        self.lo, self.hi = int(lo), int(hi)
-        if not 0 <= self.lo <= self.hi < len(self.ramp):
+        self.lo, self.hi = lo, hi
+        self.held = (_whole(lo), _whole(hi)) if held is None else (int(held[0]), int(held[1]))
+        if not (lo <= hi and 0 <= self.held[0] <= self.held[1] < len(self.ramp)):
             raise ValueError(f'steps {lo} to {hi} are not within a ramp of {len(self.ramp)}')
-        self.crease = max(self.lo - 1, 0) if crease is None else int(crease)
+        self.crease = max(self.held[0] - 1, 0) if crease is None else int(crease)
         if not 0 <= self.crease < len(self.ramp):
             raise ValueError(f'crease {crease} is not within a ramp of {len(self.ramp)}')
         self.grain, self.scale, self.bias = float(grain), float(scale), float(bias)
@@ -105,6 +117,43 @@ def fbm(p, scale, seed=0, octaves=3):
     return out / total
 
 
+def wrapped(x, period):
+    """`x` brought into [0, `period`)."""
+    return x - period * np.floor(x / period)
+
+
+@functools.lru_cache(maxsize=None)
+def _corners(seed, across, down):
+    return np.array([[hashed.rand(i, j, seed) for i in range(across)] for j in range(down)])
+
+
+def lattice(x, y, seed, across, down):
+    """`noise.noise` on arrays, with its values: value noise from 0 to 1 at
+    lattice points (x, y), repeating every `across` cells across and `down`
+    down."""
+    table = _corners(seed, across, down)
+    left, top = np.floor(x), np.floor(y)
+    fx, fy = x - left, y - top
+    fx, fy = fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy)
+    x0, x1 = wrapped(left, across).astype(np.int64), wrapped(left + 1.0, across).astype(np.int64)
+    y0, y1 = wrapped(top, down).astype(np.int64), wrapped(top + 1.0, down).astype(np.int64)
+    a, b, c, d = table[y0, x0], table[y0, x1], table[y1, x0], table[y1, x1]
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+
+
+def tiled(u, v, seed, size, across, down=None):
+    """`noise.tiled_fbm` on arrays, with its values: two octaves from 0 to 1,
+    features about `size` across, repeating every `across` units along u and
+    `down`, `across` by default, along v, each a whole number of `size`s, so
+    a tile meets its neighbours unbroken."""
+    down = across if down is None else down
+    cu, cv = round(across / size), round(down / size)
+    if min(cu, cv) < 1 or max(abs(cu * size - across), abs(cv * size - down)) > 1e-6 * size:
+        raise ValueError(f'a tile {across} x {down} holds no whole number of cells {size} wide')
+    return (0.65 * lattice(u / size, v / size, seed, cu, cv)
+            + 0.35 * lattice(2.0 * u / size, 2.0 * v / size, seed + 7, 2 * cu, 2 * cv))
+
+
 def lit(frame, ambient=0.34, wrap=0.25):
     """Each texel's lit level from 0 to 1: the frame's light on its normal,
     wrapped by `wrap` and under its shadow, over an `ambient` share, times
@@ -116,12 +165,52 @@ def lit(frame, ambient=0.34, wrap=0.25):
     return clamp((ambient + (1.0 - ambient) * diffuse) * (0.55 + 0.45 * frame.occlusion))
 
 
-def _shift(a, dy, dx, fill):
+def places(frame, names, materials, ambient=0.34, wrap=0.25):
+    """Each texel's place on its ramp, `names` its material's, as its lit
+    level, grain and gloss give it: what `ink` takes the nearest step of. A
+    `paint` that wants a place of its own returns that less this."""
+    level, view, light = lit(frame, ambient, wrap), frame.view_normal(), frame.light
+    out = np.zeros(names.shape)
+    for name in sorted(set(names[frame.hit].tolist())):
+        m = materials[name]
+        on = frame.hit & (names == name)
+        grain = 0.0
+        if m.grain:
+            grain = (fbm(frame.rest[on], 0.9 * m.scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (m.grain * 2.0)
+        seen = view[on]
+        if m.glow:
+            base = 0.2 + 0.8 * seen[:, 2] if m.gloss else 0.6
+            value = clamp(base + grain * 2.0)
+        else:
+            value = clamp(level[on] + m.bias + grain)
+        if m.gloss:
+            # A tight glint where the light's reflection meets the viewer.
+            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
+            r = clamp(2.0 * facing * seen[:, 2] - light[2])
+            r2 = r * r
+            r8 = r2 * r2 * r2 * r2
+            value = clamp(value + m.gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
+        out[on] = m.lo + value * (m.hi - m.lo)
+    return out
+
+
+def beside(a, dy, dx, fill):
     """`a` read at each texel's neighbour (dy, dx) away, `fill` past the edge."""
     height, width = a.shape[:2]
     out = np.full_like(a, fill)
     out[max(0, -dy):min(height, height - dy), max(0, -dx):min(width, width - dx)] = \
         a[max(0, dy):min(height, height + dy), max(0, dx):min(width, width + dx)]
+    return out
+
+
+def overlaps(frame, by, parts=None):
+    """The texels a nearer part stands in front of by more than `by` units,
+    any part or one of `parts`, by index: where a line parts the two."""
+    out = np.zeros(frame.hit.shape, bool)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        other = beside(frame.part, dy, dx, -1)
+        front = other >= 0 if parts is None else np.isin(other, list(parts))
+        out |= frame.hit & front & (other != frame.part) & (beside(frame.depth, dy, dx, np.inf) < frame.depth - by)
     return out
 
 
@@ -136,8 +225,8 @@ def _flatten(step, hit, ramp_of, keep, top):
             for dx in (-1, 0, 1):
                 if dy == 0 and dx == 0:
                     continue
-                near = _shift(hit, dy, dx, False) & (_shift(ramp_of, dy, dx, -1) == ramp_of)
-                other = _shift(step, dy, dx, -1)
+                near = beside(hit, dy, dx, False) & (beside(ramp_of, dy, dx, -1) == ramp_of)
+                other = beside(step, dy, dx, -1)
                 same += near
                 match += near & (other == step)
                 for value in range(top):
@@ -166,12 +255,12 @@ def _ring(hit, view, light):
         for dx in range(-2, 3):
             reach = math.sqrt(dx * dx + dy * dy)
             if 0 < reach < 2.1:
-                ring |= _shift(hit if reach < 1.05 else away, dy, dx, False)
+                ring |= beside(hit if reach < 1.05 else away, dy, dx, False)
     return ring & ~hit
 
 
 def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=None,
-        ambient=0.34, wrap=0.25, jump=1.2, fold=1.6):
+        ambient=0.34, wrap=0.25, jump=1.2, fold=1.6, normals=None):
     """`frame` in treatment D: (image, normal map, glow), the first two RGBA
     uint8 arrays of the frame's texels, rows top first, and the last whether
     a `glow` material drew each texel. `materials` maps each part's material
@@ -179,6 +268,8 @@ def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=No
     names)`, given each texel's material name ('' off the shape), returns
     (a shift of each texel's place on its ramp, and None or each texel's
     material name in place of its own, '' to keep it): a builder's marks.
+    `normals(frame, names)`, given each texel's own material's name, returns
+    its normal for the map, in the map's terms, in place of `view_normal`.
     A tile takes `joints`, a bool array of the texels a step darker, and
     `dither`, how far in steps the dither reaches, under 0.5 a light one.
     A neighbour nearer by more than `jump` units on another part inks a
@@ -186,7 +277,7 @@ def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=No
     hit, height, width = frame.hit, frame.height, frame.width
     names = np.array(list(frame.materials) + [''], dtype=object)[
         np.where(frame.part >= 0, frame.part, len(frame.materials))]
-    shift = 0.0
+    own, shift = names, 0.0
     if paint is not None:
         shift, painted = paint(frame, names)
         if painted is not None:
@@ -195,41 +286,20 @@ def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=No
     missing = [name for name in used if name not in materials]
     if missing:
         raise KeyError(f'no material {missing[0]!r}')
-    level = lit(frame, ambient, wrap)
-    view = frame.view_normal()
-    place = np.zeros((height, width))
     lo = np.zeros((height, width), np.int64)
     hi = np.zeros((height, width), np.int64)
     crease = np.zeros((height, width), np.int64)
     glow = np.zeros((height, width), bool)
     ramp_of = np.full((height, width), -1, np.int64)
     ramps = []
-    light = frame.light
     for name in used:
         m = materials[name]
         on = hit & (names == name)
         if m.ramp not in ramps:
             ramps.append(m.ramp)
         ramp_of[on] = ramps.index(m.ramp)
-        grain = 0.0
-        if m.grain:
-            grain = (fbm(frame.point[on], 0.9 * m.scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (m.grain * 2.0)
-        seen = view[on]
-        if m.glow:
-            base = 0.2 + 0.8 * seen[:, 2] if m.gloss else 0.6
-            value = clamp(base + grain * 2.0)
-        else:
-            value = clamp(level[on] + m.bias + grain)
-        if m.gloss:
-            # A tight glint where the light's reflection meets the viewer.
-            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
-            r = clamp(2.0 * facing * seen[:, 2] - light[2])
-            r2 = r * r
-            r8 = r2 * r2 * r2 * r2
-            value = clamp(value + m.gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
-        place[on] = m.lo + value * (m.hi - m.lo)
-        lo[on], hi[on], crease[on], glow[on] = m.lo, m.hi, m.crease, m.glow
-    place = np.minimum(np.maximum(place + shift, lo), np.maximum(hi, lo))
+        (lo[on], hi[on]), crease[on], glow[on] = m.held, m.crease, m.glow
+    place = np.minimum(np.maximum(places(frame, names, materials, ambient, wrap) + shift, lo), hi)
     if tile:
         thresholds = np.tile(THRESHOLDS, (height // 4 + 1, width // 4 + 1))[:height, :width]
         step = np.floor(place + 0.5 + dither * thresholds).astype(np.int64)
@@ -244,27 +314,45 @@ def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=No
     for index, table in enumerate(tables):
         on = hit & (ramp_of == index)
         image[on] = table[step[on]]
+    view = frame.view_normal()
     if not tile:
-        jumps = np.zeros((height, width), bool)
+        jumps = overlaps(frame, jump) & ~glow
         folds = np.zeros((height, width), bool)
         for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-            other = _shift(frame.part, dy, dx, -1)
-            nearer = _shift(frame.depth, dy, dx, np.inf)
-            jumps |= hit & (other >= 0) & (other != frame.part) & (nearer < frame.depth - jump)
-            folds |= hit & (other == frame.part) & (nearer < frame.depth - fold)
-        jumps &= ~glow
+            folds |= (hit & (beside(frame.part, dy, dx, -1) == frame.part)
+                      & (beside(frame.depth, dy, dx, np.inf) < frame.depth - fold))
         folds &= ~glow & ~jumps
         for index, table in enumerate(tables):
             on = folds & (ramp_of == index)
             image[on] = table[crease[on]]
         mark = np.array(colour.rgba(outline), np.uint8)
         image[jumps] = mark
-        image[_ring(hit, view, light)] = mark
+        image[_ring(hit, view, frame.light)] = mark
     normal = np.zeros((height, width, 4), np.uint8)
     normal[...] = FLAT
-    levels = np.minimum(np.maximum(np.floor((view + 1.0) * 127.5 + 0.5), 0.0), 255.0)
+    mapped = view if normals is None else normals(frame, own)
+    levels = np.minimum(np.maximum(np.floor((mapped + 1.0) * 127.5 + 0.5), 0.0), 255.0)
     normal[hit, :3] = levels[hit].astype(np.uint8)
     return image, normal, glow & hit
+
+
+def shade(image, tone, inside):
+    """`image` with `tone`, `#rrggbbaa`, on its clear texels of `inside`: the
+    shade on the ground under a figure or a prop, by `Frame.ground`."""
+    out = image.copy()
+    out[inside & (image[..., 3] == 0)] = colour.rgba(tone)
+    return out
+
+
+def lay(image, normal, texels):
+    """Paints `texels`, {(column, row): `#rrggbb`}, over an inked `image` with
+    its `normal` map flat there, in place: smoke or sparks, which take no
+    ink. Returns the texels it reached, as a bool array."""
+    on = np.zeros(image.shape[:2], bool)
+    for (column, row), tone in texels.items():
+        if 0 <= row < image.shape[0] and 0 <= column < image.shape[1]:
+            image[row, column], normal[row, column], on[row, column] = colour.rgba(tone), FLAT, True
+    return on
 
 
 def _encode(pixels):

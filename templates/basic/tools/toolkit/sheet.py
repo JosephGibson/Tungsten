@@ -41,11 +41,17 @@ def sheet(frames, size, columns=None):
 def clip(name, count, ms, looping=True):
     """A clip file's bytes playing sheet `name`'s first `count` frames,
     `<name>_0` on, each `ms` long (a number, or one a frame)."""
-    times = list(ms) if isinstance(ms, (list, tuple)) else [ms] * count
-    if len(times) != count:
-        raise ValueError(f'{len(times)} durations for {count} frames')
+    return clip_of([f'{name}_{n}' for n in range(count)], ms, looping)
+
+
+def clip_of(sprites, ms, looping=True):
+    """The same playing `sprites` by their IDs, in order: a still held as a
+    clip, or frames of several sheets."""
+    times = list(ms) if isinstance(ms, (list, tuple)) else [ms] * len(sprites)
+    if len(times) != len(sprites):
+        raise ValueError(f'{len(times)} durations for {len(sprites)} frames')
     frames = ",\n".join(
-        f'    {{ "sprite": {json.dumps(f"{name}_{n}")}, "duration_ms": {times[n]} }}' for n in range(count)
+        f'    {{ "sprite": {json.dumps(sprite)}, "duration_ms": {time} }}' for sprite, time in zip(sprites, times)
     )
     return f'{{\n  "looping": {json.dumps(looping)},\n  "frames": [\n{frames}\n  ]\n}}\n'.encode()
 

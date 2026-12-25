@@ -29,9 +29,13 @@ def direction_ramps():
     return {m[1].lower(): re.findall(r'#[0-9a-f]+', m[2]) for m in RAMP_LINE.finditer(text)}
 
 
+# The toolkit's modules on numpy.
+NUMPY = [['toolkit', name] for name in ('vec', 'sdf', 'ink', 'flat')]
+
+
 def on_numpy(source):
-    """Whether a script imports numpy, or the toolkit's `sdf` or `ink`,
-    which do, in any form of import."""
+    """Whether a script imports numpy, or one of the toolkit's modules that
+    do, in any form of import."""
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
@@ -39,8 +43,7 @@ def on_numpy(source):
             names = [node.module] + [f'{node.module}.{alias.name}' for alias in node.names]
         else:
             continue
-        if any(name.split('.')[0] == 'numpy' or name.split('.')[:2] in (['toolkit', 'sdf'], ['toolkit', 'ink'])
-               for name in names):
+        if any(name.split('.')[0] == 'numpy' or name.split('.')[:2] in NUMPY for name in names):
             return True
     return False
 
@@ -75,7 +78,8 @@ class House(unittest.TestCase):
         for path in scanned:
             self.assertEqual(UNRULY.findall(path.read_text(encoding='utf-8')), [], path.name)
         for source in ('import numpy as np', 'from numpy import sqrt', 'from toolkit import (\n    png,\n    sdf)',
-                       'from toolkit.ink import Material', 'import toolkit.sdf'):
+                       'from toolkit.ink import Material', 'import toolkit.sdf', 'from toolkit import flat',
+                       'from toolkit.vec import unit'):
             self.assertTrue(on_numpy(source), source)
         for source in ('from toolkit import colour, trace', 'import house', 'from toolkit.trace import View'):
             self.assertFalse(on_numpy(source), source)
