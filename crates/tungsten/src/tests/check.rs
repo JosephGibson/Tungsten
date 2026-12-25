@@ -1339,6 +1339,79 @@ fn check_holds_each_file_to_its_contract() {
     assert_eq!(report, expected, "{report:#?}");
 }
 
+/// A contract may say where an anchor is and which sprites a clip plays,
+/// not only that there is an anchor and how many frames play.
+#[test]
+fn check_holds_an_anchors_point_and_a_clips_sprites() {
+    use crate::aseprite_writer::{Ase, Cel, Frame, Layer, Slice, SliceKey, Tag};
+
+    let game = contract_game();
+    // Two frames tagged `spin`, the anchor a pixel lower on the second.
+    let mut ase = Ase::new(2, 2, 32);
+    ase.layers.push(Layer::image("art"));
+    for x in [0, 1] {
+        let cel = Cel::image(0, x, 1, 1, 1, vec![255; 4]);
+        ase.frames.push(Frame::new(100, vec![cel]));
+    }
+    ase.tags = vec![Tag::new("spin", 0, 1)];
+    let key = |frame, y| SliceKey::new(frame, [0, 0, 2, 2]).pivot([1, y]);
+    ase.slices
+        .push(Slice::new("anchor", vec![key(0, 1), key(1, 2)]));
+    fs::write(game.0.join("assets/turn.aseprite"), ase.to_bytes()).unwrap();
+
+    // Each clip's block names its sprites alone.
+    let report = contract_report(
+        &game,
+        r#"{
+            "sprites": {"hero": {"path": "hero.png", "anchor": [2, 3.1],
+                "expect": {"anchor": [2, 3.1]}}},
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4], "anchor": [2, 3],
+                "expect": {"anchor": [2, 3]}}},
+            "aseprite": {"turn": {"path": "turn.aseprite",
+                "expect": {"clips": {"spin": {"sprites": ["turn_0", "turn_1"]}}}}},
+            "animations": {"stride": {"path": "stride.json",
+                "expect": {"sprites": ["walk_0", "walk_1"]}}},
+            "particles": {"dust": {"path": "dust.json"}}
+        }"#,
+    );
+    assert!(report.is_empty(), "{report:#?}");
+
+    let report = contract_report(
+        &game,
+        r#"{
+            "sprites": {
+                "ghost": {"path": "ghost.png", "anchor": [1, 1], "expect": {"anchor": false}},
+                "hero": {"path": "hero.png", "expect": {"anchor": [2, 3.1]}}
+            },
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4], "anchor": [2, 4],
+                "expect": {"anchor": [2, 3]}}},
+            "aseprite": {"turn": {"path": "turn.aseprite",
+                "expect": {"anchor": [1, 1], "clips": {"spin": {"sprites": ["turn_0"]}}}}},
+            "animations": {"stride": {"path": "stride.json",
+                "expect": {"sprites": ["walk_1", "walk_0"]}}},
+            "particles": {"dust": {"path": "dust.json"}}
+        }"#,
+    );
+    let m = "assets/manifest.json";
+    let expected = [
+        format!("{m}: sprites.ghost.expect.anchor: expected false, got true in assets/ghost.png"),
+        format!("{m}: sprites.hero.expect.anchor: expected [2, 3.1], got none in assets/hero.png"),
+        format!(
+            "{m}: sheets.walk.expect.anchor: expected [2, 3], got [2, 4] on walk_0 in assets/walk.png"
+        ),
+        format!(
+            "{m}: aseprite.turn.expect.anchor: expected [1, 1], got [1, 2] on turn_1 in assets/turn.aseprite"
+        ),
+        format!(
+            r#"{m}: aseprite.turn.expect.clips.spin.sprites: expected ["turn_0"], got ["turn_0", "turn_1"] in assets/turn.aseprite"#
+        ),
+        format!(
+            r#"{m}: animations.stride.expect.sprites: expected ["walk_1", "walk_0"], got ["walk_0", "walk_1"] in assets/stride.json"#
+        ),
+    ];
+    assert_eq!(report, expected, "{report:#?}");
+}
+
 #[test]
 fn an_aseprite_clip_contract_holds_its_own_files_clip_alone() {
     let game = contract_game();

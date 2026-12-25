@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use serde_json::json;
-use tungsten_core::assets::{ClipExpect, Durations, Expect, ResolvedManifest};
+use tungsten_core::assets::{AnchorExpect, ClipExpect, Durations, Expect, ResolvedManifest};
 
 use super::*;
 use crate::png::Rgba;
@@ -425,6 +425,111 @@ fn expect_holds_sizes_counts_clips_and_lengths() {
             "expect animations.idle: idle: frame 0 lasts 100 ms, not 120; idle: loops, not as expected: plays once",
             "expect aseprite.hero: no clip `hero_jump`; hero_run: frame 0 lasts 100 ms, not 120",
             "expect sounds.blip: 0.050 s long, not within [0.1, 0.4] s",
+        ]
+    );
+}
+
+/// A sheet of three frames anchored at `anchors`, its block `expect`'s
+/// anchor alone.
+fn anchored(id: &str, expect: AnchorExpect, anchors: [Option<[f32; 2]>; 3]) -> Subject {
+    let mut block = Expect::default();
+    block.anchor = Some(expect);
+    let frames = (anchors.into_iter().enumerate()).map(|(at, anchor)| {
+        Rc::new(Frame {
+            anchor,
+            ..frame(&format!("{id}_{at}"), Rgba::filled([4, 4], RED))
+        })
+    });
+    Subject {
+        key: format!("sheets.{id}"),
+        expect: Some(block),
+        frames: frames.collect(),
+        ..Subject::default()
+    }
+}
+
+#[test]
+fn expect_holds_an_anchor_by_its_flag_and_by_its_point() {
+    let at = Some([2.0, 3.0]);
+    let low = Some([2.0, 3.5]);
+    let items = [
+        anchored("held", AnchorExpect::Held(true), [at, low, at]),
+        anchored("bare", AnchorExpect::Held(false), [None; 3]),
+        anchored("still", AnchorExpect::At([2.0, 3.0]), [at; 3]),
+        anchored("lost", AnchorExpect::Held(true), [at, None, None]),
+        anchored("found", AnchorExpect::Held(false), [None, None, low]),
+        anchored("low", AnchorExpect::At([2.0, 3.0]), [at, low, None]),
+        anchored("gone", AnchorExpect::At([2.0, 3.0]), [at, at, None]),
+        // Its file not read: nothing to hold.
+        Subject {
+            frames: Vec::new(),
+            ..anchored("unread", AnchorExpect::Held(true), [None; 3])
+        },
+    ];
+    let report = run(&Checks::default(), &[], &items).unwrap();
+    assert_eq!(count(&report, "expect"), (3, 4));
+    assert_eq!(
+        report.misses,
+        [
+            "expect sheets.lost: no anchor at lost_1, and 1 more",
+            "expect sheets.found: anchor [2, 3.5], not none, at found_2",
+            "expect sheets.low: anchor [2, 3.5], not [2, 3], at low_1, and 1 more",
+            "expect sheets.gone: no anchor, not [2, 3], at gone_2",
+        ]
+    );
+}
+
+#[test]
+fn expect_holds_the_sprites_a_clip_plays() {
+    let image = Rgba::filled([2, 2], RED);
+    let playing = |sprites: &[&str]| {
+        let mut block = ClipExpect::default();
+        block.sprites = strings(sprites);
+        block
+    };
+    // Each block names its sprites alone.
+    let animation = |id: &str, sprites: &[&str]| {
+        let mut block = Expect::default();
+        block.clip = playing(sprites);
+        Subject {
+            key: format!("animations.{id}"),
+            expect: Some(block),
+            clips: vec![clip(id, false, &[&image, &image])],
+            ..Subject::default()
+        }
+    };
+    let mut tags = Expect::default();
+    for tag in ["run", "hop"] {
+        let block = playing(&["hero_run_0", "hero_run_1"]);
+        tags.clips.insert(tag.to_owned(), block);
+    }
+    let hero = Subject {
+        key: "aseprite.hero".to_owned(),
+        expect: Some(tags),
+        clips: vec![
+            clip("hero_hop", false, &[&image, &image]),
+            clip("hero_run", false, &[&image, &image]),
+        ],
+        ..Subject::default()
+    };
+    let items = [
+        animation("walk", &["walk_0", "walk_1"]),
+        animation("turn", &["turn_1", "turn_0"]),
+        animation("trot", &["trot_0", "trot_0"]),
+        animation("long", &["long_0"]),
+        animation("short", &["short_0", "short_1", "short_2"]),
+        hero,
+    ];
+    let report = run(&Checks::default(), &[], &items).unwrap();
+    assert_eq!(count(&report, "expect"), (1, 5));
+    assert_eq!(
+        report.misses,
+        [
+            "expect animations.turn: turn: frame 0 plays turn_0, not turn_1",
+            "expect animations.trot: trot: frame 1 plays trot_1, not trot_0",
+            "expect animations.long: long: frame 1 plays long_1, not nothing",
+            "expect animations.short: short: frame 2 plays nothing, not short_2",
+            "expect aseprite.hero: hero_hop: frame 0 plays hero_hop_0, not hero_run_0",
         ]
     );
 }

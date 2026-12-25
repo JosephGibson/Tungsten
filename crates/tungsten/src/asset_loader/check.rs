@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::manifest::{ResolvedSprite, is_aseprite_path};
 use tungsten_core::assets::{
-    AnimationData, AnimationRegistry, ClipExpect, Contract, ContractSection, Durations, FilterMode,
-    MaterialRegistry, ParticleConfig, ParticleConfigRegistry, ParticleMeshRegistry, PrefabRegistry,
-    ResolvedManifest, SceneData, SoundData, SoundRegistry, SpriteAsset, StagedLoad,
-    StagedLoadError, TilemapData, TilemapRegistry, UvRect, drawn_box,
+    AnchorExpect, AnimationData, AnimationRegistry, ClipExpect, Contract, ContractSection,
+    Durations, FilterMode, MaterialRegistry, ParticleConfig, ParticleConfigRegistry,
+    ParticleMeshRegistry, PrefabRegistry, ResolvedManifest, SceneData, SoundData, SoundRegistry,
+    SpriteAsset, StagedLoad, StagedLoadError, TilemapData, TilemapRegistry, UvRect, drawn_box,
 };
 use tungsten_core::ui::{
     ScreenFile, ScreenFileError, ScreenNames, Theme, ThemeFile, UiBindings, UiScreenRegistry,
@@ -572,11 +572,12 @@ fn check_contracts(manifest: &ResolvedManifest, world: &World, errors: &mut Erro
                 image_misses(manifest, contract, world, &mut misses);
             }
             ContractSection::Animations => {
-                if let Some(data) = world
-                    .get_resource::<AnimationRegistry>()
-                    .and_then(|animations| animations.get(&contract.id))
+                if let Some(sprites) = world.get_resource::<AssetRegistry>()
+                    && let Some(data) = world
+                        .get_resource::<AnimationRegistry>()
+                        .and_then(|animations| animations.get(&contract.id))
                 {
-                    clip_misses("", data, &expect.clip, &mut misses);
+                    clip_misses("", data, sprites, &expect.clip, &mut misses);
                 }
             }
             ContractSection::Sounds => {
@@ -674,11 +675,24 @@ fn image_misses(
             format!("{feet}{}", on(id)),
         ));
     }
-    if let Some(anchor) = expect.anchor
-        && let Some((id, sprite)) = first(&|s| s.anchor.is_some() != anchor)
-    {
-        let actual = format!("{}{}", sprite.anchor.is_some(), on(id));
-        misses.push(Miss::new("anchor", anchor.to_string(), actual));
+    match expect.anchor {
+        Some(AnchorExpect::Held(held)) => {
+            if let Some((id, sprite)) = first(&|s| s.anchor.is_some() != held) {
+                let actual = format!("{}{}", sprite.anchor.is_some(), on(id));
+                misses.push(Miss::new("anchor", held.to_string(), actual));
+            }
+        }
+        Some(AnchorExpect::At(at)) => {
+            if let Some((id, sprite)) = first(&|s| s.anchor != Some(at)) {
+                let actual = sprite.anchor.map_or_else(|| "none".to_owned(), point);
+                misses.push(Miss::new(
+                    "anchor",
+                    point(at),
+                    format!("{actual}{}", on(id)),
+                ));
+            }
+        }
+        _ => {}
     }
     if let Some((id, sprite)) = first(&|s| {
         expect
@@ -707,7 +721,7 @@ fn image_misses(
         let field = format!("clips.{tag}");
         let given = (manifest.clips.get(&id)).is_some_and(|clip| clip.path == contract.file);
         match animations.and_then(|animations| animations.get(&id).filter(|_| given)) {
-            Some(data) => clip_misses(&format!("{field}."), data, clip, misses),
+            Some(data) => clip_misses(&format!("{field}."), data, sprites, clip, misses),
             None => misses.push(Miss::new(field, format!("the clip `{id}`"), "none".into())),
         }
     }
@@ -735,8 +749,15 @@ fn feet_miss<'a>(
     })
 }
 
-/// A clip's misses against `clip`, each field's path after `prefix`.
-fn clip_misses(prefix: &str, data: &AnimationData, clip: &ClipExpect, misses: &mut Vec<Miss>) {
+/// A clip's misses against `clip`, each field's path after `prefix`;
+/// `sprites` names what it plays.
+fn clip_misses(
+    prefix: &str,
+    data: &AnimationData,
+    sprites: &AssetRegistry,
+    clip: &ClipExpect,
+    misses: &mut Vec<Miss>,
+) {
     if let Some(frames) = clip.frames
         && data.frames.len() != frames as usize
     {
@@ -746,6 +767,13 @@ fn clip_misses(prefix: &str, data: &AnimationData, clip: &ClipExpect, misses: &m
             frames.to_string(),
             actual,
         ));
+    }
+    let played: Vec<&str> = (data.frames.iter())
+        .map(|frame| sprites.sprite_name(frame.sprite).unwrap_or("?"))
+        .collect();
+    if !clip.sprites.is_empty() && clip.sprites != played {
+        let field = format!("{prefix}sprites");
+        misses.push(Miss::new(field, names(&clip.sprites), names(&played)));
     }
     let durations: Vec<u32> = data.frames.iter().map(|frame| frame.duration_ms).collect();
     match &clip.durations {
@@ -772,12 +800,17 @@ fn clip_misses(prefix: &str, data: &AnimationData, clip: &ClipExpect, misses: &m
 }
 
 /// `["a", "b"]`: names as a manifest lists them.
-fn names<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+fn names(names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
     let quoted: Vec<String> = names
         .into_iter()
-        .map(|name| format!("\"{name}\""))
+        .map(|name| format!("\"{}\"", name.as_ref()))
         .collect();
     format!("[{}]", quoted.join(", "))
+}
+
+/// `[2, 3]`: a point as a manifest gives it.
+fn point([x, y]: [f32; 2]) -> String {
+    format!("[{x}, {y}]")
 }
 
 /// `[100, 120]`.

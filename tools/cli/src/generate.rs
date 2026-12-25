@@ -951,8 +951,9 @@ fn collect(game: &Game, family: &Family, work: &Work) -> anyhow::Result<Made> {
 /// each entry of its family file's `assets` whose file its builder did not
 /// make, no other family makes and the game holds no hand-made one of (a
 /// file no family made, which stands). Sprites, sheets, sounds and
-/// animations take one, in that order, so a clip plays the family's first
-/// sheet's frames, else its first sprite.
+/// animations take one, in that order, so a clip whose `expect` names no
+/// `sprites` plays the family's first sheet's frames, else its first
+/// sprite.
 ///
 /// # Errors
 ///
@@ -1005,8 +1006,9 @@ fn add_placeholders(
     Ok(())
 }
 
-/// The sprites a placeholder clip plays: the first sheet's frames among
-/// `made`'s entries (`<id>_<n>`), else its first sprite.
+/// The sprites a placeholder clip plays when its `expect` names none: the
+/// first sheet's frames among `made`'s entries (`<id>_<n>`), else its first
+/// sprite.
 fn clip_sprites(made: &Made, game: &Game, stage: &Path) -> Vec<String> {
     let first = |section: &str| {
         (made.entries.iter())

@@ -21,10 +21,11 @@
 //! pattern that matches no item or a scene the family does not have.
 //!
 //! - `expect`: each item's `expect` block as the review measures it: a
-//!   frame's `size`, `count`, a clip's frames, durations and looping, a
-//!   sound's `length`; with `loudness`, each sound's peak and RMS in dBFS
-//!   within their bounds. `feet`, `points`, `boxes` and `max_alive` stay
-//!   `tungsten check`'s, which `asset build` runs.
+//!   frame's `size` and `anchor`, `count`, a clip's frames, sprites,
+//!   durations and looping, a sound's `length`; with `loudness`, each
+//!   sound's peak and RMS in dBFS within their bounds. `feet`, `points`,
+//!   `boxes` and `max_alive` stay `tungsten check`'s, which `asset build`
+//!   runs.
 //! - `palette`: each pixel with alpha above 0 in the items' images, their
 //!   maps and placeholders aside, is a palette colour: `#rrggbbaa` by its
 //!   four channels, `#rrggbb` by three at alpha 255.
@@ -45,7 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
-use tungsten_core::assets::{ClipExpect, Durations, Expect};
+use tungsten_core::assets::{AnchorExpect, ClipExpect, Durations, Expect};
 
 use crate::png::Rgba;
 use crate::review_page::decibels;
@@ -73,7 +74,7 @@ const SPECS: [Spec; 10] = [
         name: "expect",
         settings: &["loudness"],
         needs: None,
-        about: "On: each item's expect block as the review measures it (a frame's size, count, a clip's frames, durations and looping, a sound's length); with loudness, each sound's peak and RMS in dBFS within [lo, hi].",
+        about: "On: each item's expect block as the review measures it (a frame's size and anchor, count, a clip's frames, sprites, durations and looping, a sound's length); with loudness, each sound's peak and RMS in dBFS within [lo, hi].",
     },
     Spec {
         name: "palette",
@@ -645,6 +646,12 @@ fn expect(subject: &Subject, loudness: Option<Loudness>) -> Option<Vec<String>> 
                 ));
             }
         }
+        if let Some(anchor) = expect.anchor
+            && !subject.frames.is_empty()
+        {
+            held = true;
+            misses.extend(anchor_miss(&subject.frames, anchor));
+        }
         if let Some(count) = expect.count {
             held = true;
             let frames = subject.frames.len();
@@ -697,9 +704,40 @@ fn expect(subject: &Subject, loudness: Option<Loudness>) -> Option<Vec<String>> 
     held.then_some(misses)
 }
 
+/// The frames whose anchor is not as `expect` states it: the first one's
+/// and how many more.
+fn anchor_miss(frames: &[Rc<Frame>], expect: AnchorExpect) -> Option<String> {
+    let off: Vec<&Rc<Frame>> = (frames.iter())
+        .filter(|frame| match expect {
+            AnchorExpect::Held(held) => frame.anchor.is_some() != held,
+            AnchorExpect::At(at) => frame.anchor != Some(at),
+            _ => false,
+        })
+        .collect();
+    let first = off.first()?;
+    let point = |[x, y]: [f32; 2]| format!("[{x}, {y}]");
+    let found = (first.anchor).map_or_else(
+        || "no anchor".to_owned(),
+        |at| format!("anchor {}", point(at)),
+    );
+    let wanted = match expect {
+        AnchorExpect::At(at) => format!(", not {},", point(at)),
+        AnchorExpect::Held(false) => ", not none,".to_owned(),
+        _ => String::new(),
+    };
+    Some(format!(
+        "{found}{wanted} at {}{}",
+        first.id,
+        more(off.len())
+    ))
+}
+
 /// Whether a clip's block holds anything.
 fn clip_held(expect: &ClipExpect) -> bool {
-    expect.frames.is_some() || expect.durations.is_some() || expect.looping.is_some()
+    expect.frames.is_some()
+        || !expect.sprites.is_empty()
+        || expect.durations.is_some()
+        || expect.looping.is_some()
 }
 
 /// A clip against its block, each miss pushed.
@@ -709,6 +747,20 @@ fn clip_misses(clip: &ClipSubject, expect: &ClipExpect, misses: &mut Vec<String>
         && clip.frames.len() != frames as usize
     {
         misses.push(format!("{id}: {} frames, not {frames}", clip.frames.len()));
+    }
+    if !expect.sprites.is_empty() {
+        // The first place the two part, one past the end of either too.
+        let played = |at: usize| clip.frames.get(at).map(|(sprite, ..)| sprite);
+        let places = clip.frames.len().max(expect.sprites.len());
+        if let Some(at) = (0..places).find(|at| played(*at) != expect.sprites.get(*at)) {
+            let says =
+                |sprite: Option<&String>| sprite.map_or("nothing", String::as_str).to_owned();
+            misses.push(format!(
+                "{id}: frame {at} plays {}, not {}",
+                says(played(at)),
+                says(expect.sprites.get(at))
+            ));
+        }
     }
     let durations: Vec<u32> = clip.frames.iter().map(|(_, ms, _)| *ms).collect();
     match &expect.durations {

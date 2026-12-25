@@ -57,10 +57,10 @@ An entry's `expect` block states what code assumes of its file, and `tungsten ch
 
 | Section | Fields |
 | --- | --- |
-| `sprites` | `size` (`[width, height]`), `feet` (the lowest row holding a pixel of alpha above 0), `anchor` (`true` or `false`: whether it has one), `points` and `boxes` (names it has) |
+| `sprites` | `size` (`[width, height]`), `feet` (the lowest row holding a pixel of alpha above 0), `anchor` (`true` or `false`: whether it has one; or `[x, y]`: the point it is at), `points` and `boxes` (names it has) |
 | `sheets` | a sprite's fields, each held on every frame, and `count` (the frames it registers) |
 | `aseprite` | a sheet's fields, `size` the canvas's, and `clips`: `{ "<tag>": { … } }`, each tag named as it registers, its clip `<id>_<tag>` held to a clip's fields; the clip `<id>` of a file with no tag has no tag to name, so it takes none |
-| `animations` | a clip's fields: `frames` (how many it plays), `durations` (each frame's milliseconds, in order) or `duration` (every frame's), and `looping` |
+| `animations` | a clip's fields: `frames` (how many it plays), `sprites` (which, by ID and in order), `durations` (each frame's milliseconds, in order) or `duration` (every frame's), and `looping` |
 | `sounds` | `length`: `[min, max]` seconds, which the decoded length lies within |
 | `particles` | `max_alive`: the most the config's may be |
 
@@ -88,7 +88,7 @@ A game's asset families are its `tools/families/<name>.json` files, outside `ass
 | `scenes` | what its review shoots: a `name`, `tungsten render`'s arguments without `-o` as `render`, and an optional `env`; a file a scene names sits in `tools/families/<name>/` |
 | `checks` | what its review holds its items to: each of the [ten checks](#checks) `false`, `true` or its settings; one left out runs as its default |
 
-A build keeps the last stamps in `target/tungsten/stamps.json` and each builder's log in `target/tungsten/logs/<family>.log`, and records each family's entries, files and placeholders in the inventory, `tools/outputs.json`. Its refusals come before any write: a builder that fails, its log's end printed; two families making one file or entry; an entry or a file no family owns that differs from the build's, so a hand-made one is never overwritten, while an equal one is adopted; a staged manifest core's load refuses; a locked file it would change. A PNG compares by its pixels, an Aseprite file by its parse and any other file by its bytes, and the manifest is edited a value at a time, its other bytes kept. A placeholder honours its entry's `expect`: a sprite is a magenta-and-black checker of its size, its lowest opaque row its `feet`, its marks drawn on; a sheet's frames are numbered; a clip plays the family's first sheet's frames, else its first sprite; a sound is a 440 Hz tone as long as its `length`'s lower bound. `tools/locks.json` holds each locked family's files' SHA-256 and its date (`D-223`).
+A build keeps the last stamps in `target/tungsten/stamps.json` and each builder's log in `target/tungsten/logs/<family>.log`, and records each family's entries, files and placeholders in the inventory, `tools/outputs.json`. Its refusals come before any write: a builder that fails, its log's end printed; two families making one file or entry; an entry or a file no family owns that differs from the build's, so a hand-made one is never overwritten, while an equal one is adopted; a staged manifest core's load refuses; a locked file it would change. A PNG compares by its pixels, an Aseprite file by its parse and any other file by its bytes, and the manifest is edited a value at a time, its other bytes kept. A placeholder honours its entry's `expect`: a sprite is a magenta-and-black checker of its size, its lowest opaque row its `feet`, its marks drawn on; a sheet's frames are numbered; a clip plays the `sprites` it expects, else the family's first sheet's frames, else its first sprite; a sound is a 440 Hz tone as long as its `length`'s lower bound. `tools/locks.json` holds each locked family's files' SHA-256 and its date (`D-223`).
 
 ### Checks
 
@@ -96,7 +96,7 @@ A build keeps the last stamps in `target/tungsten/stamps.json` and each builder'
 
 | Check | Runs | What misses |
 | --- | --- | --- |
-| `expect` | on | an item off its `expect` block as the review measures it: a frame's `size`, a `count`, a clip's frames, durations and looping, a sound's `length`; with `loudness`, a sound's `peak` or `rms` in dBFS outside its `[lo, hi]`; `feet`, `points`, `boxes` and `max_alive` stay `tungsten check`'s |
+| `expect` | on | an item off its `expect` block as the review measures it: a frame's `size` and `anchor`, a `count`, a clip's frames, sprites, durations and looping, a sound's `length`; with `loudness`, a sound's `peak` or `rms` in dBFS outside its `[lo, hi]`; `feet`, `points`, `boxes` and `max_alive` stay `tungsten check`'s |
 | `palette` | on with a `palette` | a pixel with alpha above 0, maps and placeholders aside, off the palette: `#rrggbbaa` by its four channels, `#rrggbb` by three at alpha 255 |
 | `loops` | on | a looping sound whose step from its last sample to its first, in a channel, passes its largest inside; a looping clip whose change from its last frame to its first passes 1.5 times its largest inside; a loop of fewer than three frames or samples is not judged |
 | `anchors` | on | a point more than 1 px from an opaque pixel; a point moving more than `step` px (8) between a clip's frames or over its wrap; a `<name>_left` item off the mirror of `<name>`'s anchor and points by more than 1 px, and with `facings` a clip's e and w, ne and nw, se and sw frames |

@@ -67,7 +67,17 @@ impl ContractSection {
 
 /// The fields a clip's block takes: an animation's `expect`, or one of an
 /// Aseprite entry's `clips`.
-const CLIP_FIELDS: &[&str] = &["frames", "durations", "duration", "looping"];
+const CLIP_FIELDS: &[&str] = &["frames", "sprites", "durations", "duration", "looping"];
+
+/// What a contract states of every frame's anchor (Sexton's step 8e).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnchorExpect {
+    /// `true` or `false`: whether each has one.
+    Held(bool),
+    /// `[x, y]`: each has one, at this point exactly.
+    At([f32; 2]),
+}
 
 /// A clip's frame durations as a contract states them.
 #[non_exhaustive]
@@ -86,6 +96,8 @@ pub enum Durations {
 pub struct ClipExpect {
     /// `frames`: how many frames it plays.
     pub frames: Option<u32>,
+    /// `sprites`: the sprites it plays, by ID, in order, one a frame.
+    pub sprites: Vec<String>,
     /// `durations` or `duration`.
     pub durations: Option<Durations>,
     /// `looping`: whether it loops.
@@ -102,8 +114,8 @@ pub struct Expect {
     pub size: Option<[u32; 2]>,
     /// `feet`: every frame's lowest row holding a pixel of alpha above 0.
     pub feet: Option<u32>,
-    /// `anchor`: whether every frame has an anchor.
-    pub anchor: Option<bool>,
+    /// `anchor`: whether every frame has an anchor, or the point it is at.
+    pub anchor: Option<AnchorExpect>,
     /// `points`: the point names every frame has.
     pub points: Vec<String>,
     /// `boxes`: the box names every frame has.
@@ -113,7 +125,8 @@ pub struct Expect {
     /// `clips`: an Aseprite file's clips by tag, each registered as
     /// `<id>_<tag>`.
     pub clips: BTreeMap<String, ClipExpect>,
-    /// An animation's `frames`, `durations` or `duration`, and `looping`.
+    /// An animation's `frames`, `sprites`, `durations` or `duration`, and
+    /// `looping`.
     pub clip: ClipExpect,
     /// `length`: the bounds a sound's decoded length lies within,
     /// `[min, max]` in seconds.
@@ -162,7 +175,7 @@ pub(crate) fn parse_expect(section: ContractSection, value: &Value) -> Result<Ex
             "feet" if takes(field) => {
                 expect.feet = Some(whole(&path, value, 0, "a row, a whole number")?);
             }
-            "anchor" if takes(field) => expect.anchor = Some(flag(&path, value)?),
+            "anchor" if takes(field) => expect.anchor = Some(anchor(&path, value)?),
             "points" if takes(field) => expect.points = names(&path, value, "point")?,
             "boxes" if takes(field) => expect.boxes = names(&path, value, "box")?,
             "count" if takes(field) => {
@@ -207,6 +220,7 @@ fn parse_clip(path: &str, fields: &Map<String, Value>, takes: &str) -> Result<Cl
         let at = format!("{path}.{field}");
         match field.as_str() {
             "frames" => clip.frames = Some(whole(&at, value, 1, "a whole number above 0")?),
+            "sprites" => clip.sprites = played(&at, value)?,
             "durations" => {
                 let Some(list) = value.as_array().filter(|list| !list.is_empty()) else {
                     return Err(format!(
@@ -272,6 +286,34 @@ fn whole(path: &str, value: &Value, min: u32, what: &str) -> Result<u32, String>
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n >= min)
         .ok_or_else(|| format!("{path}: must be {what} (got {value})"))
+}
+
+/// `true`, `false` or `[x, y]`, the point read as an entry's own `anchor`
+/// is, so the two compare exactly.
+fn anchor(path: &str, value: &Value) -> Result<AnchorExpect, String> {
+    if let Value::Bool(held) = value {
+        return Ok(AnchorExpect::Held(*held));
+    }
+    serde_json::from_value(value.clone())
+        .map(AnchorExpect::At)
+        .map_err(|_| format!("{path}: must be `true`, `false` or a point `[x, y]` (got {value})"))
+}
+
+/// The sprites a clip plays, by ID and in order: one at least, each as
+/// often as it plays.
+fn played(path: &str, value: &Value) -> Result<Vec<String>, String> {
+    let Some(list) = value.as_array().filter(|list| !list.is_empty()) else {
+        return Err(format!(
+            "{path}: must list the sprites it plays, by ID (got {value})"
+        ));
+    };
+    (list.iter().enumerate())
+        .map(|(i, id)| {
+            (id.as_str().filter(|id| !id.is_empty()))
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{path}[{i}]: must be a sprite's ID (got {id})"))
+        })
+        .collect()
 }
 
 fn flag(path: &str, value: &Value) -> Result<bool, String> {

@@ -167,6 +167,28 @@ fn a_placeholder_clip_meets_its_expect() {
         clip(&json!({ "path": "a.json" }), &[]),
         Err("its family makes no sheet or sprite for the clip to play".to_owned())
     );
+    // Its expected sprites come before its family's, one a frame.
+    let played = |expect: Value| {
+        let (frames, _) = load(&json!({ "path": "a.json", "expect": expect }));
+        (frames.into_iter())
+            .map(|(name, ms)| format!("{name} {ms}"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        played(json!({ "sprites": ["hero_2", "hero_0", "hero_2"] })),
+        ["hero_2 100", "hero_0 100", "hero_2 100"]
+    );
+    assert_eq!(
+        played(json!({ "sprites": ["hero_2", "hero_0"], "durations": [80, 120] })),
+        ["hero_2 80", "hero_0 120"]
+    );
+    assert_eq!(
+        played(json!({ "sprites": ["hero_2"], "frames": 1, "duration": 50 })),
+        ["hero_2 50"]
+    );
+    // And a family with none of its own needs none.
+    let entry = json!({ "path": "a.json", "expect": { "sprites": ["hero_2"] } });
+    assert_eq!(clip(&entry, &[]), clip(&entry, &sprites));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

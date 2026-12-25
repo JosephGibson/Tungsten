@@ -22,7 +22,7 @@ pub use animation::{
 };
 pub use atlas::{AtlasPage, PackInput, PackResult, PackedSprite, UvRect, oversized, pack_shelf};
 pub use audio::{AudioDecodeError, AudioHandle, SoundData, SoundRegistry};
-pub use contract::{ClipExpect, Contract, ContractSection, Durations, Expect};
+pub use contract::{AnchorExpect, ClipExpect, Contract, ContractSection, Durations, Expect};
 pub use data::{DataError, DataRef, DataRegistry, StagedLoad, StagedLoadError};
 pub use derive::{EmissiveRecipe, MapRecipes, NormalRecipe};
 pub use manifest::{

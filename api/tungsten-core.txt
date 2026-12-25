@@ -453,6 +453,24 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::audio::S
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::audio::SoundRegistry
 pub const tungsten_core::assets::audio::SUPPORTED_SAMPLE_RATES: core::ops::range::RangeInclusive<u32>
 pub mod tungsten_core::assets::contract
+#[non_exhaustive] pub enum tungsten_core::assets::contract::AnchorExpect
+pub tungsten_core::assets::contract::AnchorExpect::At([f32; 2])
+pub tungsten_core::assets::contract::AnchorExpect::Held(bool)
+impl core::clone::Clone for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::clone(&self) -> tungsten_core::assets::contract::AnchorExpect
+impl core::cmp::PartialEq for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::eq(&self, &tungsten_core::assets::contract::AnchorExpect) -> bool
+impl core::fmt::Debug for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::StructuralPartialEq for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Freeze for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Send for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Sync for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Unpin for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::UnsafeUnpin for tungsten_core::assets::contract::AnchorExpect
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::contract::AnchorExpect
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::contract::AnchorExpect
 #[non_exhaustive] pub enum tungsten_core::assets::contract::ContractSection
 pub tungsten_core::assets::contract::ContractSection::Animations
 pub tungsten_core::assets::contract::ContractSection::Aseprite
@@ -507,6 +525,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::contract::D
 pub tungsten_core::assets::contract::ClipExpect::durations: core::option::Option<tungsten_core::assets::contract::Durations>
 pub tungsten_core::assets::contract::ClipExpect::frames: core::option::Option<u32>
 pub tungsten_core::assets::contract::ClipExpect::looping: core::option::Option<bool>
+pub tungsten_core::assets::contract::ClipExpect::sprites: alloc::vec::Vec<alloc::string::String>
 impl core::clone::Clone for tungsten_core::assets::contract::ClipExpect
 pub fn tungsten_core::assets::contract::ClipExpect::clone(&self) -> tungsten_core::assets::contract::ClipExpect
 impl core::cmp::Eq for tungsten_core::assets::contract::ClipExpect
@@ -546,7 +565,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::contract::Contract
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::contract::Contract
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::contract::Contract
 #[non_exhaustive] pub struct tungsten_core::assets::contract::Expect
-pub tungsten_core::assets::contract::Expect::anchor: core::option::Option<bool>
+pub tungsten_core::assets::contract::Expect::anchor: core::option::Option<tungsten_core::assets::contract::AnchorExpect>
 pub tungsten_core::assets::contract::Expect::boxes: alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::assets::contract::Expect::clip: tungsten_core::assets::contract::ClipExpect
 pub tungsten_core::assets::contract::Expect::clips: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::contract::ClipExpect>
@@ -4474,6 +4493,24 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap:
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::TilemapRegistry
 pub const tungsten_core::assets::tilemap::EMPTY_TILE: tungsten_core::assets::tilemap::TileIndex
 pub type tungsten_core::assets::tilemap::TileIndex = i32
+#[non_exhaustive] pub enum tungsten_core::assets::AnchorExpect
+pub tungsten_core::assets::AnchorExpect::At([f32; 2])
+pub tungsten_core::assets::AnchorExpect::Held(bool)
+impl core::clone::Clone for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::clone(&self) -> tungsten_core::assets::contract::AnchorExpect
+impl core::cmp::PartialEq for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::eq(&self, &tungsten_core::assets::contract::AnchorExpect) -> bool
+impl core::fmt::Debug for tungsten_core::assets::contract::AnchorExpect
+pub fn tungsten_core::assets::contract::AnchorExpect::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::StructuralPartialEq for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Freeze for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Send for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Sync for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::Unpin for tungsten_core::assets::contract::AnchorExpect
+impl core::marker::UnsafeUnpin for tungsten_core::assets::contract::AnchorExpect
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::contract::AnchorExpect
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::contract::AnchorExpect
 pub enum tungsten_core::assets::AnimationError
 pub tungsten_core::assets::AnimationError::Parse
 pub tungsten_core::assets::AnimationError::Parse::error: serde_json::error::Error
@@ -5665,6 +5702,7 @@ impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::terrain
 pub tungsten_core::assets::ClipExpect::durations: core::option::Option<tungsten_core::assets::contract::Durations>
 pub tungsten_core::assets::ClipExpect::frames: core::option::Option<u32>
 pub tungsten_core::assets::ClipExpect::looping: core::option::Option<bool>
+pub tungsten_core::assets::ClipExpect::sprites: alloc::vec::Vec<alloc::string::String>
 impl core::clone::Clone for tungsten_core::assets::contract::ClipExpect
 pub fn tungsten_core::assets::contract::ClipExpect::clone(&self) -> tungsten_core::assets::contract::ClipExpect
 impl core::cmp::Eq for tungsten_core::assets::contract::ClipExpect
@@ -5856,7 +5894,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::EmissiveRecipe
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
 #[non_exhaustive] pub struct tungsten_core::assets::Expect
-pub tungsten_core::assets::Expect::anchor: core::option::Option<bool>
+pub tungsten_core::assets::Expect::anchor: core::option::Option<tungsten_core::assets::contract::AnchorExpect>
 pub tungsten_core::assets::Expect::boxes: alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::assets::Expect::clip: tungsten_core::assets::contract::ClipExpect
 pub tungsten_core::assets::Expect::clips: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::contract::ClipExpect>

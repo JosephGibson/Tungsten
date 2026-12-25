@@ -1,4 +1,5 @@
 use super::*;
+use crate::assets::AnchorExpect;
 use crate::assets::material::MaterialUniformDefaults;
 use std::io::Write;
 
@@ -2574,7 +2575,7 @@ fn each_sections_contract_resolves_with_its_manifest_file_and_frames() {
     );
     assert_eq!(
         (hero.expect.size, hero.expect.feet, hero.expect.anchor),
-        (Some([16, 16]), Some(15), Some(true))
+        (Some([16, 16]), Some(15), Some(AnchorExpect::Held(true)))
     );
     assert_eq!(walk.file, file("walk.png"));
     assert_eq!(walk.frames, ["walk_0", "walk_1"]);
@@ -2686,11 +2687,11 @@ fn an_expect_refusal_fails_the_load_naming_its_path() {
         ),
         (
             r#"{"aseprite": {"knight": {"path": "knight.aseprite", "expect": {"clips": {"spin": {"loops": true}}}}}}"#,
-            "expect.clips.spin.loops: a clip takes `frames`, `durations`, `duration` and `looping`, not `loops`",
+            "expect.clips.spin.loops: a clip takes `frames`, `sprites`, `durations`, `duration` and `looping`, not `loops`",
         ),
         (
             r#"{"animations": {"stride": {"path": "walk.json", "expect": {"size": [1, 1]}}}}"#,
-            "expect.size: an `animations` entry's `expect` takes `frames`, `durations`, `duration` and `looping`, not `size`",
+            "expect.size: an `animations` entry's `expect` takes `frames`, `sprites`, `durations`, `duration` and `looping`, not `size`",
         ),
         (
             r#"{"sounds": {"jump": {"path": "jump.wav", "expect": {"length": [2, 1]}}}}"#,

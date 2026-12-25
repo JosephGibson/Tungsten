@@ -11,9 +11,11 @@
 //! - a sheet is the entry's `count` frames, as core registers them (else
 //!   `expect.count`, else 4), of its `frame` in one row, each a sprite's
 //!   body numbered from 0 in a 3×5 digit font, with its frame's marks;
-//! - an animation's clip file plays the sprites it is given (its family's
-//!   first sheet's frames, else its first sprite) for `expect`'s frames,
-//!   durations or duration and looping (else 4 frames of 100 ms, looping);
+//! - an animation's clip file plays its `expect.sprites`, else the sprites
+//!   it is given (its family's first sheet's frames, else its first
+//!   sprite), for `expect`'s frames (else one an expected sprite, else one
+//!   a duration, else 4), durations or duration and looping (else 100 ms
+//!   each, looping);
 //! - a sound is a 22,050 Hz mono 16-bit WAV of a 440 Hz sine at −18 dBFS,
 //!   the lower bound of `expect.length` long (else 0.25 s).
 //!
@@ -32,7 +34,7 @@ use crate::generate::pretty;
 use crate::png::{self, Rgba};
 
 /// The sections whose entries take a placeholder, in the order a family's
-/// are made: a clip plays its family's sheet frames or sprite.
+/// are made: a clip may play its family's sheet frames or sprite.
 pub(crate) const SECTIONS: [&str; 4] = ["sprites", "sheets", "sounds", "animations"];
 
 /// A sprite's size when its `expect` gives none.
@@ -188,19 +190,27 @@ pub(crate) fn sheet(entry: &Value) -> Result<Vec<u8>, String> {
     encode(&image)
 }
 
-/// An animation entry's placeholder clip file, playing `sprites` in turn.
+/// An animation entry's placeholder clip file, playing its expected sprites
+/// in turn, else `sprites`.
 ///
 /// # Errors
 ///
-/// An entry core's parse refuses, or no sprite to play.
+/// An entry core's parse refuses, or no sprite to play: neither its
+/// `expect` nor `sprites` names one.
 pub(crate) fn clip(entry: &Value, sprites: &[String]) -> Result<Vec<u8>, String> {
     let entry = parse!(entry, AnimationEntry)?;
     let ClipExpect {
         frames,
+        sprites: expected,
         durations,
         looping,
         ..
     } = entry.expect.map(|expect| expect.clip).unwrap_or_default();
+    let sprites = if expected.is_empty() {
+        sprites
+    } else {
+        &expected
+    };
     if sprites.is_empty() {
         return Err("its family makes no sheet or sprite for the clip to play".to_owned());
     }
@@ -213,6 +223,7 @@ pub(crate) fn clip(entry: &Value, sprites: &[String]) -> Result<Vec<u8>, String>
         _ => FRAME_MS,
     };
     let count = frames
+        .or_else(|| (!expected.is_empty()).then_some(expected.len() as u32))
         .or_else(|| each.as_ref().map(|each| each.len() as u32))
         .unwrap_or(FRAMES);
     let frames: Vec<Value> = (0..count as usize)

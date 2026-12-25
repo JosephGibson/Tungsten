@@ -4,7 +4,7 @@
   "texels": 3,
   "assets": {
     "sprites": {
-      "lamp": { "path": "sprites/lamp.png", "anchor": [48, 198], "filter": "nearest", "normal_map": "sprites/lamp_n.png", "expect": { "size": [96, 216] } }
+      "lamp": { "path": "sprites/lamp.png", "anchor": [48, 198], "filter": "nearest", "normal_map": "sprites/lamp_n.png", "expect": { "size": [96, 216], "anchor": [48, 198] } }
     }
   },
   "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#16302b", "#2a5247", "#4a7d6b", "#7fae98", "#2b241c", "#54483a", "#857560", "#b3a188", "#d6c8ac", "#efe6cf", "#2a0f0c", "#52201a", "#80372a", "#a8563a", "#16263a", "#2e4e70", "#5f8fb8", "#a4cde6", "#e4f4ff", "#0d0d0f59"],

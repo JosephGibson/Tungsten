@@ -56,6 +56,10 @@
         "size": [
           96,
           216
+        ],
+        "anchor": [
+          48,
+          198
         ]
       },
       "filter": "nearest",
@@ -225,6 +229,10 @@
         "size": [
           288,
           384
+        ],
+        "anchor": [
+          144,
+          312
         ]
       },
       "filter": "nearest",
@@ -2890,7 +2898,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_e_0",
+          "sexton_idle_e_1",
+          "sexton_idle_e_2",
+          "sexton_idle_e_3"
+        ]
       },
       "path": "animations/sexton/idle_e.json"
     },
@@ -2898,7 +2912,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_n_0",
+          "sexton_idle_n_1",
+          "sexton_idle_n_2",
+          "sexton_idle_n_3"
+        ]
       },
       "path": "animations/sexton/idle_n.json"
     },
@@ -2906,7 +2926,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_ne_0",
+          "sexton_idle_ne_1",
+          "sexton_idle_ne_2",
+          "sexton_idle_ne_3"
+        ]
       },
       "path": "animations/sexton/idle_ne.json"
     },
@@ -2914,7 +2940,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_nw_0",
+          "sexton_idle_nw_1",
+          "sexton_idle_nw_2",
+          "sexton_idle_nw_3"
+        ]
       },
       "path": "animations/sexton/idle_nw.json"
     },
@@ -2922,7 +2954,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_s_0",
+          "sexton_idle_s_1",
+          "sexton_idle_s_2",
+          "sexton_idle_s_3"
+        ]
       },
       "path": "animations/sexton/idle_s.json"
     },
@@ -2930,7 +2968,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_se_0",
+          "sexton_idle_se_1",
+          "sexton_idle_se_2",
+          "sexton_idle_se_3"
+        ]
       },
       "path": "animations/sexton/idle_se.json"
     },
@@ -2938,7 +2982,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_sw_0",
+          "sexton_idle_sw_1",
+          "sexton_idle_sw_2",
+          "sexton_idle_sw_3"
+        ]
       },
       "path": "animations/sexton/idle_sw.json"
     },
@@ -2946,7 +2996,13 @@
       "expect": {
         "duration": 240,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_idle_w_0",
+          "sexton_idle_w_1",
+          "sexton_idle_w_2",
+          "sexton_idle_w_3"
+        ]
       },
       "path": "animations/sexton/idle_w.json"
     },
@@ -2960,7 +3016,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_e_0",
+          "sexton_strike_e_1",
+          "sexton_strike_e_2",
+          "sexton_strike_e_3",
+          "sexton_strike_e_4"
+        ]
       },
       "path": "animations/sexton/strike_e.json"
     },
@@ -2974,7 +3037,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_n_0",
+          "sexton_strike_n_1",
+          "sexton_strike_n_2",
+          "sexton_strike_n_3",
+          "sexton_strike_n_4"
+        ]
       },
       "path": "animations/sexton/strike_n.json"
     },
@@ -2988,7 +3058,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_ne_0",
+          "sexton_strike_ne_1",
+          "sexton_strike_ne_2",
+          "sexton_strike_ne_3",
+          "sexton_strike_ne_4"
+        ]
       },
       "path": "animations/sexton/strike_ne.json"
     },
@@ -3002,7 +3079,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_nw_0",
+          "sexton_strike_nw_1",
+          "sexton_strike_nw_2",
+          "sexton_strike_nw_3",
+          "sexton_strike_nw_4"
+        ]
       },
       "path": "animations/sexton/strike_nw.json"
     },
@@ -3016,7 +3100,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_s_0",
+          "sexton_strike_s_1",
+          "sexton_strike_s_2",
+          "sexton_strike_s_3",
+          "sexton_strike_s_4"
+        ]
       },
       "path": "animations/sexton/strike_s.json"
     },
@@ -3030,7 +3121,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_se_0",
+          "sexton_strike_se_1",
+          "sexton_strike_se_2",
+          "sexton_strike_se_3",
+          "sexton_strike_se_4"
+        ]
       },
       "path": "animations/sexton/strike_se.json"
     },
@@ -3044,7 +3142,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_sw_0",
+          "sexton_strike_sw_1",
+          "sexton_strike_sw_2",
+          "sexton_strike_sw_3",
+          "sexton_strike_sw_4"
+        ]
       },
       "path": "animations/sexton/strike_sw.json"
     },
@@ -3058,7 +3163,14 @@
           110
         ],
         "frames": 5,
-        "looping": false
+        "looping": false,
+        "sprites": [
+          "sexton_strike_w_0",
+          "sexton_strike_w_1",
+          "sexton_strike_w_2",
+          "sexton_strike_w_3",
+          "sexton_strike_w_4"
+        ]
       },
       "path": "animations/sexton/strike_w.json"
     },
@@ -3066,7 +3178,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_e_0",
+          "sexton_walk_e_1",
+          "sexton_walk_e_2",
+          "sexton_walk_e_3",
+          "sexton_walk_e_4",
+          "sexton_walk_e_5"
+        ]
       },
       "path": "animations/sexton/walk_e.json"
     },
@@ -3074,7 +3194,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_n_0",
+          "sexton_walk_n_1",
+          "sexton_walk_n_2",
+          "sexton_walk_n_3",
+          "sexton_walk_n_4",
+          "sexton_walk_n_5"
+        ]
       },
       "path": "animations/sexton/walk_n.json"
     },
@@ -3082,7 +3210,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_ne_0",
+          "sexton_walk_ne_1",
+          "sexton_walk_ne_2",
+          "sexton_walk_ne_3",
+          "sexton_walk_ne_4",
+          "sexton_walk_ne_5"
+        ]
       },
       "path": "animations/sexton/walk_ne.json"
     },
@@ -3090,7 +3226,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_nw_0",
+          "sexton_walk_nw_1",
+          "sexton_walk_nw_2",
+          "sexton_walk_nw_3",
+          "sexton_walk_nw_4",
+          "sexton_walk_nw_5"
+        ]
       },
       "path": "animations/sexton/walk_nw.json"
     },
@@ -3098,7 +3242,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_s_0",
+          "sexton_walk_s_1",
+          "sexton_walk_s_2",
+          "sexton_walk_s_3",
+          "sexton_walk_s_4",
+          "sexton_walk_s_5"
+        ]
       },
       "path": "animations/sexton/walk_s.json"
     },
@@ -3106,7 +3258,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_se_0",
+          "sexton_walk_se_1",
+          "sexton_walk_se_2",
+          "sexton_walk_se_3",
+          "sexton_walk_se_4",
+          "sexton_walk_se_5"
+        ]
       },
       "path": "animations/sexton/walk_se.json"
     },
@@ -3114,7 +3274,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_sw_0",
+          "sexton_walk_sw_1",
+          "sexton_walk_sw_2",
+          "sexton_walk_sw_3",
+          "sexton_walk_sw_4",
+          "sexton_walk_sw_5"
+        ]
       },
       "path": "animations/sexton/walk_sw.json"
     },
@@ -3122,7 +3290,15 @@
       "expect": {
         "duration": 64,
         "frames": 6,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_walk_w_0",
+          "sexton_walk_w_1",
+          "sexton_walk_w_2",
+          "sexton_walk_w_3",
+          "sexton_walk_w_4",
+          "sexton_walk_w_5"
+        ]
       },
       "path": "animations/sexton/walk_w.json"
     },
@@ -3130,14 +3306,23 @@
       "expect": {
         "duration": 160,
         "frames": 4,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "engine_run_0",
+          "engine_run_1",
+          "engine_run_2",
+          "engine_run_3"
+        ]
       },
       "path": "animations/engine_run.json"
     },
     "engine_silent": {
       "expect": {
         "frames": 1,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "engine_silent"
+        ]
       },
       "path": "animations/engine_silent.json"
     },
@@ -3145,7 +3330,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_e_0",
+          "sexton_sprint_e_1",
+          "sexton_sprint_e_2",
+          "sexton_sprint_e_3",
+          "sexton_sprint_e_4",
+          "sexton_sprint_e_5",
+          "sexton_sprint_e_6",
+          "sexton_sprint_e_7"
+        ]
       },
       "path": "animations/sexton/sprint_e.json"
     },
@@ -3153,7 +3348,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_n_0",
+          "sexton_sprint_n_1",
+          "sexton_sprint_n_2",
+          "sexton_sprint_n_3",
+          "sexton_sprint_n_4",
+          "sexton_sprint_n_5",
+          "sexton_sprint_n_6",
+          "sexton_sprint_n_7"
+        ]
       },
       "path": "animations/sexton/sprint_n.json"
     },
@@ -3161,7 +3366,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_ne_0",
+          "sexton_sprint_ne_1",
+          "sexton_sprint_ne_2",
+          "sexton_sprint_ne_3",
+          "sexton_sprint_ne_4",
+          "sexton_sprint_ne_5",
+          "sexton_sprint_ne_6",
+          "sexton_sprint_ne_7"
+        ]
       },
       "path": "animations/sexton/sprint_ne.json"
     },
@@ -3169,7 +3384,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_nw_0",
+          "sexton_sprint_nw_1",
+          "sexton_sprint_nw_2",
+          "sexton_sprint_nw_3",
+          "sexton_sprint_nw_4",
+          "sexton_sprint_nw_5",
+          "sexton_sprint_nw_6",
+          "sexton_sprint_nw_7"
+        ]
       },
       "path": "animations/sexton/sprint_nw.json"
     },
@@ -3177,7 +3402,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_s_0",
+          "sexton_sprint_s_1",
+          "sexton_sprint_s_2",
+          "sexton_sprint_s_3",
+          "sexton_sprint_s_4",
+          "sexton_sprint_s_5",
+          "sexton_sprint_s_6",
+          "sexton_sprint_s_7"
+        ]
       },
       "path": "animations/sexton/sprint_s.json"
     },
@@ -3185,7 +3420,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_se_0",
+          "sexton_sprint_se_1",
+          "sexton_sprint_se_2",
+          "sexton_sprint_se_3",
+          "sexton_sprint_se_4",
+          "sexton_sprint_se_5",
+          "sexton_sprint_se_6",
+          "sexton_sprint_se_7"
+        ]
       },
       "path": "animations/sexton/sprint_se.json"
     },
@@ -3193,7 +3438,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_sw_0",
+          "sexton_sprint_sw_1",
+          "sexton_sprint_sw_2",
+          "sexton_sprint_sw_3",
+          "sexton_sprint_sw_4",
+          "sexton_sprint_sw_5",
+          "sexton_sprint_sw_6",
+          "sexton_sprint_sw_7"
+        ]
       },
       "path": "animations/sexton/sprint_sw.json"
     },
@@ -3201,7 +3456,17 @@
       "expect": {
         "duration": 50,
         "frames": 8,
-        "looping": true
+        "looping": true,
+        "sprites": [
+          "sexton_sprint_w_0",
+          "sexton_sprint_w_1",
+          "sexton_sprint_w_2",
+          "sexton_sprint_w_3",
+          "sexton_sprint_w_4",
+          "sexton_sprint_w_5",
+          "sexton_sprint_w_6",
+          "sexton_sprint_w_7"
+        ]
       },
       "path": "animations/sexton/sprint_w.json"
     }
@@ -3214,7 +3479,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3243,7 +3508,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3272,7 +3537,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3301,7 +3566,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3330,7 +3595,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3359,7 +3624,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3388,7 +3653,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3417,7 +3682,7 @@
       ],
       "count": 4,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 4,
         "size": [
           192,
@@ -3446,7 +3711,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3475,7 +3740,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3504,7 +3769,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3533,7 +3798,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3562,7 +3827,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3591,7 +3856,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3620,7 +3885,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3649,7 +3914,7 @@
       ],
       "count": 5,
       "expect": {
-        "anchor": true,
+        "anchor": [168, 204],
         "count": 5,
         "size": [
           336,
@@ -3678,7 +3943,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3707,7 +3972,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3736,7 +4001,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3765,7 +4030,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3794,7 +4059,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3823,7 +4088,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3852,7 +4117,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3881,7 +4146,7 @@
       ],
       "count": 6,
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 6,
         "size": [
           192,
@@ -3917,7 +4182,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [144, 312],
         "count": 4,
         "size": [
           288,
@@ -3946,7 +4211,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -3975,7 +4240,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4004,7 +4269,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4033,7 +4298,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4062,7 +4327,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4091,7 +4356,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4120,7 +4385,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,
@@ -4149,7 +4414,7 @@
         ]
       },
       "expect": {
-        "anchor": true,
+        "anchor": [96, 198],
         "count": 8,
         "size": [
           192,

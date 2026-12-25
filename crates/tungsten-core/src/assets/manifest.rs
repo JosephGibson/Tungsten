@@ -1446,8 +1446,9 @@ fn default_filter() -> FilterMode {
 #[serde(deny_unknown_fields)]
 pub struct AnimationEntry {
     pub path: String,
-    /// What code assumes of the clip (redo 8.3): its `frames`, `durations`
-    /// or `duration`, and `looping`, which `tungsten check` holds it to.
+    /// What code assumes of the clip (redo 8.3): its `frames`, the `sprites`
+    /// it plays, its `durations` or `duration`, and `looping`, which
+    /// `tungsten check` holds it to.
     #[serde(default, deserialize_with = "animation_expect")]
     pub expect: Option<Expect>,
 }

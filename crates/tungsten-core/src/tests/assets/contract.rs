@@ -22,7 +22,7 @@ fn each_sections_block_parses() {
     let sprite = parse(ContractSection::Sprites, &image);
     assert_eq!(sprite.size, Some([32, 48]));
     assert_eq!(sprite.feet, Some(47));
-    assert_eq!(sprite.anchor, Some(true));
+    assert_eq!(sprite.anchor, Some(AnchorExpect::Held(true)));
     assert_eq!(sprite.points, strings(&["hand", "muzzle"]));
     assert_eq!(sprite.boxes, strings(&["body"]));
     assert_eq!((sprite.count, sprite.clips.len()), (None, 0));
@@ -33,7 +33,12 @@ fn each_sections_block_parses() {
     );
     assert_eq!(
         (sheet.size, sheet.feet, sheet.anchor, sheet.count),
-        (Some([16, 16]), Some(0), Some(false), Some(8))
+        (
+            Some([16, 16]),
+            Some(0),
+            Some(AnchorExpect::Held(false)),
+            Some(8)
+        )
     );
 
     let file = parse(
@@ -43,6 +48,7 @@ fn each_sections_block_parses() {
             "clips": {
                 "walk": { "frames": 4, "durations": [100, 100, 150, 100], "looping": true },
                 "jump_up": { "duration": 80, "looping": false },
+                "turn": { "sprites": ["hero_4", "hero_5", "hero_4"] },
                 "idle": {}
             }
         }),
@@ -53,6 +59,7 @@ fn each_sections_block_parses() {
         file.clips["walk"],
         ClipExpect {
             frames: Some(4),
+            sprites: Vec::new(),
             durations: Some(Durations::Each(vec![100, 100, 150, 100])),
             looping: Some(true),
         }
@@ -61,25 +68,41 @@ fn each_sections_block_parses() {
         file.clips["jump_up"],
         ClipExpect {
             frames: None,
+            sprites: Vec::new(),
             durations: Some(Durations::Every(80)),
             looping: Some(false),
+        }
+    );
+    // Sprites alone, one of them twice.
+    assert_eq!(
+        file.clips["turn"],
+        ClipExpect {
+            sprites: strings(&["hero_4", "hero_5", "hero_4"]),
+            ..ClipExpect::default()
         }
     );
     assert_eq!(file.clips["idle"], ClipExpect::default());
 
     let animation = parse(
         ContractSection::Animations,
-        &json!({ "frames": 3, "duration": 120, "looping": true }),
+        &json!({ "frames": 3, "sprites": ["a", "b", "a"], "duration": 120, "looping": true }),
     );
     assert_eq!(
         animation.clip,
         ClipExpect {
             frames: Some(3),
+            sprites: strings(&["a", "b", "a"]),
             durations: Some(Durations::Every(120)),
             looping: Some(true),
         }
     );
     assert_eq!(animation.size, None);
+
+    let alone = parse(
+        ContractSection::Animations,
+        &json!({ "sprites": ["engine_silent"] }),
+    );
+    assert_eq!(alone.clip.sprites, strings(&["engine_silent"]));
 
     let sound = parse(ContractSection::Sounds, &json!({ "length": [0.25, 1] }));
     assert_eq!(sound.length, Some([0.25, 1.0]));
@@ -95,6 +118,23 @@ fn each_sections_block_parses() {
         parse(ContractSection::Sprites, &json!({})),
         Expect::default()
     );
+}
+
+/// A contract's point is the entry's own number for number: a fraction
+/// that no `f32` holds reads the same in both.
+#[test]
+fn an_anchors_point_reads_as_an_entrys_own_anchor() {
+    for section in [
+        ContractSection::Sprites,
+        ContractSection::Sheets,
+        ContractSection::Aseprite,
+    ] {
+        for point in ["[2, 3]", "[96.1, -0.3]"] {
+            let block = serde_json::from_str(&format!(r#"{{ "anchor": {point} }}"#)).unwrap();
+            let own: [f32; 2] = serde_json::from_str(point).unwrap();
+            assert_eq!(parse(section, &block).anchor, Some(AnchorExpect::At(own)));
+        }
+    }
 }
 
 #[test]
@@ -129,12 +169,12 @@ fn a_field_outside_its_section_fails_naming_its_path() {
         (
             Aseprite,
             json!({ "clips": { "walk": { "size": [1, 1] } } }),
-            "expect.clips.walk.size: a clip takes `frames`, `durations`, `duration` and `looping`, not `size`",
+            "expect.clips.walk.size: a clip takes `frames`, `sprites`, `durations`, `duration` and `looping`, not `size`",
         ),
         (
             Animations,
             json!({ "count": 3 }),
-            "expect.count: an `animations` entry's `expect` takes `frames`, `durations`, `duration` and `looping`, not `count`",
+            "expect.count: an `animations` entry's `expect` takes `frames`, `sprites`, `durations`, `duration` and `looping`, not `count`",
         ),
         (
             Sounds,
@@ -183,7 +223,22 @@ fn a_bad_value_fails_naming_its_path() {
         (
             Sprites,
             json!({ "anchor": "yes" }),
-            r#"expect.anchor: must be `true` or `false` (got "yes")"#,
+            r#"expect.anchor: must be `true`, `false` or a point `[x, y]` (got "yes")"#,
+        ),
+        (
+            Sprites,
+            json!({ "anchor": [2] }),
+            "expect.anchor: must be `true`, `false` or a point `[x, y]` (got [2])",
+        ),
+        (
+            Aseprite,
+            json!({ "anchor": [2, 3, 4] }),
+            "expect.anchor: must be `true`, `false` or a point `[x, y]` (got [2,3,4])",
+        ),
+        (
+            Sprites,
+            json!({ "anchor": 2 }),
+            "expect.anchor: must be `true`, `false` or a point `[x, y]` (got 2)",
         ),
         (
             Sprites,
@@ -244,6 +299,26 @@ fn a_bad_value_fails_naming_its_path() {
             Aseprite,
             json!({ "clips": { "walk": { "durations": [100, 0.5] } } }),
             "expect.clips.walk.durations[1]: must be whole milliseconds (got 0.5)",
+        ),
+        (
+            Aseprite,
+            json!({ "clips": { "walk": { "sprites": "walk_0" } } }),
+            r#"expect.clips.walk.sprites: must list the sprites it plays, by ID (got "walk_0")"#,
+        ),
+        (
+            Animations,
+            json!({ "sprites": [] }),
+            "expect.sprites: must list the sprites it plays, by ID (got [])",
+        ),
+        (
+            Animations,
+            json!({ "sprites": ["walk_0", 1] }),
+            "expect.sprites[1]: must be a sprite's ID (got 1)",
+        ),
+        (
+            Animations,
+            json!({ "sprites": [""] }),
+            r#"expect.sprites[0]: must be a sprite's ID (got "")"#,
         ),
         (
             Animations,

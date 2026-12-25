@@ -1290,6 +1290,39 @@ fn a_brief_builds_its_placeholders() {
 }
 
 #[test]
+fn a_family_of_clips_alone_plays_the_sprites_it_expects() {
+    let f = Fixture::new(MANIFEST);
+    f.put("tools/families/crate.json", brief().to_string());
+    let clips = |expect: Value| {
+        let entry = json!({ "path": "animations/crate_shut.json", "expect": expect });
+        let family = json!({ "assets": { "animations": { "crate_shut": entry } } });
+        f.put("tools/families/moves.json", family.to_string());
+    };
+    // Another family's frames, by name and in its own order.
+    clips(json!({ "sprites": ["crate_open_2", "crate_open_0"], "looping": false }));
+    let outcome = f.build(&all()).unwrap();
+    assert_eq!(
+        outcome.lines[1],
+        "moves: wrote 1 of 1 files, 1 placeholders; changed 1 of 1 entries"
+    );
+    let clip: Value = serde_json::from_slice(&f.read("assets/animations/crate_shut.json")).unwrap();
+    assert_eq!(
+        clip,
+        json!({ "looping": false, "frames": [
+            { "sprite": "crate_open_2", "duration_ms": 100 },
+            { "sprite": "crate_open_0", "duration_ms": 100 }
+        ] })
+    );
+    // Without them there is nothing of its own to play.
+    f.remove("assets/animations/crate_shut.json");
+    clips(json!({ "frames": 2 }));
+    assert_eq!(
+        f.build(&all()).unwrap_err().to_string(),
+        "moves: `animations.crate_shut`'s placeholder: its family makes no sheet or sprite for the clip to play; nothing written"
+    );
+}
+
+#[test]
 fn a_builders_file_replaces_its_placeholder() {
     let f = Fixture::new(MANIFEST);
     let entry = json!({ "path": "sprites/crate.png", "expect": { "size": [2, 2] } });
