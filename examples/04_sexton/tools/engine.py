@@ -17,8 +17,7 @@ the machine's ground point, the middle of its footprint, at (48, 104) px,
   two tell apart by the firelight and the vapour alone.
 
 Each has its clip in `assets/animations/`: `engine_run` plays the sheet's
-four frames and `engine_silent` the still alone, a clip `sheet.clip` cannot
-write, since it names a clip's frames `<sheet>_<n>`.
+four frames and `engine_silent` the still alone, by its name.
 
 The model is the mockup's engine ported: lengths in model units, a unit a px
 of rise and √1.5 of them a px of ground, its ground point at the origin. It
@@ -45,8 +44,8 @@ barrel's seams and under its rivets, and verdigris sits under the pipes'
 joints. The shade lies on the ground under it.
 
 Every number is elementwise float64 arithmetic on arrays and Python scalars,
-a sine on an array a polynomial (`wave`) and an angle there another
-(`bearing`), so a build draws the same bits on any machine and numpy from
+a sine on an array a polynomial and an angle there another (the toolkit's
+`vec`), so a build draws the same bits on any machine and numpy from
 1.26. Before it writes it checks each image's size; that no opaque texel
 lies within two of its border; that every drawn texel is a colour of the
 family's palette, the shade aside opaque; that amber's upper three steps
@@ -70,11 +69,9 @@ It is the builder of `tools/families/engine.json`, which `tungsten asset
 build` runs, and needs numpy, as `sdf` and `ink` do.
 """
 import argparse
-import json
 import math
 import pathlib
 import sys
-import zlib
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -83,6 +80,7 @@ import numpy as np  # noqa: E402
 
 import house  # noqa: E402
 from toolkit import colour, ink, noise, sdf, sheet  # noqa: E402
+from toolkit.vec import bearing, cross, minus, plus, power, times, wave  # noqa: E402
 
 GAME = TOOLS.parent
 TEXELS = 3
@@ -102,25 +100,19 @@ OUTLINE = SOOT[0]
 FIRE = tuple(house.GLOW['amber'])  # the emissive mask's colours
 SHADE = colour.rgba(house.SHADE)
 
-# Each material: its ramp, the place on it of its darkest and its lightest
-# lit level, in steps and their fractions, as the mockup drew it; its
-# grain, the grain's scale, its gloss and whether it glows. `ink` takes
-# whole steps, so `span` moves each texel by the fractions.
 LOOKS = {
-    'stone': (SOOT, 0.4, 3.6, 0.1, 0.6, 0.0, False),
-    'iron': (SOOT, 0.3, 3.6, 0.07, 0.8, 0.3, False),
-    'rib': (BRASS, 0.5, 3.0, 0.1, 0.8, 1.1, False),
-    'brass': (BRASS, 0.5, 3.1, 0.1, 0.6, 1.1, False),
-    'pipe': (BRASS, 0.7, 3.9, 0.05, 1.2, 1.6, False),
-    'lips': (BRASS, 1.2, 4.2, 0.05, 1.5, 1.2, False),
-    'skull': (BONE, 1.0, 3.9, 0.06, 1.5, 0.0, False),
-    'teeth': (BONE, 2.2, 4.2, 0.04, 2.0, 0.0, False),
-    'tallow': (BONE, 2.2, 4.0, 0.05, 0.8, 0.0, False),
-    'slot': (SOOT, 0.0, 0.6, 0.0, 1.0, 0.0, False),
-    'fire': (AMBER, 2.0, 4.0, 0.15, 0.8, 0.0, True),
+    'stone': ink.Material(SOOT, 0.4, 3.6, 0.1, 0.6),
+    'iron': ink.Material(SOOT, 0.3, 3.6, 0.07, 0.8, gloss=0.3),
+    'rib': ink.Material(BRASS, 0.5, 3.0, 0.1, 0.8, gloss=1.1),
+    'brass': ink.Material(BRASS, 0.5, 3.1, 0.1, 0.6, gloss=1.1),
+    'pipe': ink.Material(BRASS, 0.7, 3.9, 0.05, 1.2, gloss=1.6),
+    'lips': ink.Material(BRASS, 1.2, 4.2, 0.05, 1.5, gloss=1.2),
+    'skull': ink.Material(BONE, 1.0, 3.9, 0.06, 1.5),
+    'teeth': ink.Material(BONE, 2.2, 4.2, 0.04, 2.0),
+    'tallow': ink.Material(BONE, 2.2, 4.0, 0.05, 0.8),
+    'slot': ink.Material(SOOT, 0.0, 0.6),
+    'fire': ink.Material(AMBER, 2.0, 4.0, 0.15, 0.8, glow=True),
 }
-# The fire stopped: the gaps, the grate and the lips dark.
-COLD = (SOOT, 0.0, 1.0, 0.0, 1.0, 0.0, False)
 # The builder's marks: one step each, painted over a material.
 MARKS = {'rust': (RUST, 1), 'verdigris': (VERDIGRIS, 1), 'crack': (BONE, 0), 'lip_shadow': (BRASS, 0),
          'soot': (SOOT, 1), 'soot_thin': (SOOT, 2)}
@@ -130,74 +122,9 @@ SOOTS = ('soot', 'soot_thin')
 FLICKER = (0.0, -0.4, 0.3, -0.15)
 
 
-def whole(x):
-    return int(math.floor(x + 0.5))
-
-
-def materials(cold=False):
-    looks = dict(LOOKS, fire=COLD) if cold else LOOKS
-    out = {name: ink.Material(ramp, whole(lo), whole(hi), grain=grain, scale=scale, gloss=gloss, glow=glow)
-           for name, (ramp, lo, hi, grain, scale, gloss, glow) in looks.items()}
-    out.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
-    return out
-
-
-# ---- numbers on arrays and on Python floats ----
-
-HALF_PI = math.pi / 2
-
-
-def wave(x):
-    """The sine of each of `x`: its turn folded to within a quarter of
-    nought and a Taylor series there, within 1e-9 (`sexton.py`'s)."""
-    x = x - 2.0 * math.pi * np.floor((x + math.pi) / (2.0 * math.pi))
-    x = np.where(x > HALF_PI, math.pi - x, np.where(x < -HALF_PI, -math.pi - x, x))
-    s = x * x
-    return x * (1.0 + s * (-1.0 / 6 + s * (1.0 / 120 + s * (-1.0 / 5040 + s * (
-        1.0 / 362880 + s * (-1.0 / 39916800 + s / 6227020800.0))))))
-
-
-ATAN = (0.9999993329, -0.3332985605, 0.1994653599, -0.1390853351, 0.0964200441, -0.0559098861, 0.0218612288,
-        -0.0040540580)
-
-
-def bearing(across, ahead):
-    """The angle of (across, ahead) from ahead toward across, radians: an
-    arctangent of the smaller over the larger, a polynomial within 1e-7
-    (`sexton.py`'s)."""
-    a, b = np.abs(across), np.abs(ahead)
-    t = np.minimum(a, b) / np.maximum(np.maximum(a, b), 1e-12)
-    s = t * t
-    p = ATAN[-1]
-    for c in ATAN[-2::-1]:
-        p = p * s + c
-    angle = t * p
-    angle = np.where(a > b, HALF_PI - angle, angle)
-    angle = np.where(ahead < 0, math.pi - angle, angle)
-    return np.where(across < 0, -angle, angle)
-
-
-def rise(t):
-    """`t` to the 0.8125, for the mockup's 0.8: square roots alone."""
-    r = np.sqrt(t)
-    r4 = np.sqrt(r)
-    return r * r4 * np.sqrt(np.sqrt(r4))
-
-
-def plus(a, b):
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def minus(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def times(a, k):
-    return (a[0] * k, a[1] * k, a[2] * k)
-
-
-def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+LOOKS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
+# The fire stopped: the gaps, the grate and the lips dark.
+COLD = dict(LOOKS, fire=ink.Material(SOOT, 0.0, 1.0))
 
 
 def at(z, x=0.0, y=0.0):
@@ -237,7 +164,7 @@ def forward(p, rr):
 def vents(p, rr, z):
     """The slots cut along the gaps between the ribs, negative inside."""
     fwd = forward(p, rr)
-    climb = RIB_RISE * rise(1.0 - fwd)
+    climb = RIB_RISE * power(1.0 - fwd, 13)
     band = np.full(z.shape, 1e9)
     for low, high in zip(RIBS, RIBS[1:]):
         band = np.minimum(band, np.abs(z - ((low + high) / 2 + climb)) - VENT)
@@ -267,7 +194,7 @@ def rib(z0, flex):
         z = p[..., 2]
         fwd = forward(p, rr)
         a = rr - (profile(z) + 0.45 + flex)
-        b = z - (z0 + RIB_RISE * rise(1.0 - fwd))
+        b = z - (z0 + RIB_RISE * power(1.0 - fwd, 13))
         band = np.sqrt(a * a + b * b) - 1.25 + 0.3 * (1.0 - fwd)
         return np.maximum(band, -fwd - 0.55)
     return distance
@@ -283,7 +210,11 @@ def puddle(centre, radii, seed, rough):
 
 
 def machine(flex=0.0):
-    """The engine's model, its ribs flexed `flex` units out."""
+    """The engine's model, its ribs and sternum flexed `flex` units out, with
+    their grain and marks as they are at rest."""
+    def unflexed(p):
+        rr = np.maximum(radial(p), 1e-6)
+        return np.stack([p[:, 0] - flex * p[:, 0] / rr, p[:, 1] - flex * p[:, 1] / rr, p[:, 2]], -1)
     m = sdf.Model()
     m.add('plinth', chipped(sdf.box(at(2.0), (S, S, 2.0), 0.6), 1), 'stone')
     m.add('step', chipped(sdf.box(at(6.4), (S - 3.2, S - 3.2, 2.4), 0.5), 2), 'stone')
@@ -291,12 +222,13 @@ def machine(flex=0.0):
     m.add('lid', sdf.ellipsoid(at(TOP), (R + 0.2, R + 0.2, 5.5)), 'iron', group='chest', blend=1.0)
     m.add('furnace', furnace, 'fire')
     for i, z0 in enumerate(RIBS):
-        m.add(f'rib{i}', rib(z0, flex), 'rib', bound=(at(26.0 + i * 4.0), 26.0))
+        m.add(f'rib{i}', rib(z0, flex), 'rib', bound=(at(26.0 + i * 4.0), 26.0), rest=unflexed)
     s0 = plus(at(14.0), times(FRONT, R + 2.6 + flex))
     s1 = plus(at(50.0), times(FRONT, R + 2.4 + flex))
-    m.add('sternum', sdf.cone(s0, s1, 1.3, 1.6), 'brass')
+    m.add('sternum', sdf.cone(s0, s1, 1.3, 1.6), 'brass', rest=lambda p: p - sdf.point(FRONT) * flex)
     for name, places in rivet_rows().items():
-        m.add(name, studs(places, RIVET), 'iron', bound=bounding(places, RIVET))
+        distance, bound = sdf.studs(places, RIVET)
+        m.add(name, distance, 'iron', bound=bound)
     skull(m)
     firebox(m)
     pipes(m)
@@ -340,31 +272,6 @@ def rivet_rows():
     return rows
 
 
-def point(c):
-    return np.array([float(c[0]), float(c[1]), float(c[2])])
-
-
-def studs(places, radius):
-    """Spheres of `radius` at `places`, one distance."""
-    centres = [point(c) for c in places]
-
-    def distance(p):
-        best = sdf.length(p - centres[0])
-        for c in centres[1:]:
-            best = np.minimum(best, sdf.length(p - c))
-        return best - radius
-    return distance
-
-
-def bounding(places, radius):
-    """A sphere round `places`, (centre, radius)."""
-    n = len(places)
-    middle = (sum(c[0] for c in places) / n, sum(c[1] for c in places) / n, sum(c[2] for c in places) / n)
-    far = max(math.sqrt((c[0] - middle[0]) * (c[0] - middle[0]) + (c[1] - middle[1]) * (c[1] - middle[1])
-                        + (c[2] - middle[2]) * (c[2] - middle[2])) for c in places)
-    return middle, far + radius + 0.1
-
-
 MASK_PHI = 28.0  # the skull's bearing from the front: on the left face, toward the rows, turned to the viewer
 MASK_N = sdf.unit(plus(toward(MASK_PHI), (0.0, 0.0, 0.2)))
 MASK_C = plus(at(33.0), times(toward(MASK_PHI), R + 2.8))
@@ -393,7 +300,7 @@ def face(a, b, c):
 def on_face(q):
     """Model points `q` (..., 3) in the skull's terms, model units: across,
     up and out of it."""
-    d = q - point(FACE_C)
+    d = q - sdf.point(FACE_C)
     return sdf.along(d, MASK_SIDE), sdf.along(d, MASK_UP), sdf.along(d, MASK_N)
 
 
@@ -560,37 +467,6 @@ def pipes(m):
 # ---- drawing ----
 
 
-def span(frame, names, looks):
-    """Each texel's move along its ramp that turns `ink`'s whole steps into
-    its material's fractional span: the level `ink` gives it, the same way
-    (`sexton.py`'s)."""
-    out = np.zeros((frame.height, frame.width))
-    level = ink.lit(frame)
-    view = frame.view_normal()
-    light = frame.light
-    for name in sorted(set(names[frame.hit].tolist())):
-        if name not in looks:
-            continue
-        ramp, lo, hi, grain, scale, gloss, glow = looks[name]
-        on = frame.hit & (names == name)
-        g = 0.0
-        if grain:
-            g = (ink.fbm(frame.point[on], 0.9 * scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (grain * 2.0)
-        seen = view[on]
-        if glow:
-            value = sdf.clamp((0.2 + 0.8 * seen[:, 2] if gloss else 0.6) + g * 2.0)
-        else:
-            value = sdf.clamp(level[on] + g)
-        if gloss:
-            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
-            r = sdf.clamp(2.0 * facing * seen[:, 2] - light[2])
-            r2 = r * r
-            r8 = r2 * r2 * r2 * r2
-            value = sdf.clamp(value + gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
-        out[on] = (lo - whole(lo)) + value * ((hi - lo) - (whole(hi) - whole(lo)))
-    return out
-
-
 FLAT_Z = np.array([1.0, 1.0, 0.0])  # a point's place on the ground, for a mark that runs down
 DOWN_RUN = np.array([1.0, 1.0, 0.15])  # noise stretched up and down, for streaks
 
@@ -651,7 +527,7 @@ def pipe_marks(q, k, top):
     """Pipe `k`'s marks, (shift, mark): a light tarnish, darker under its
     mouth, verdigris under its top's joint."""
     foot = pipe_foot(k)
-    rel = q - point(foot)
+    rel = q - sdf.point(foot)
     lateral = sdf.along(rel, ALONG)
     ahead = sdf.along(rel, FRONT)
     height = rel[:, 2]
@@ -678,8 +554,9 @@ def soot_runs(k):
     """Pipe `k`'s runs of soot, each (its middle across the mouth, half its
     width, how far it runs out over the lid past the manifold): a long one
     and a short one, from hashes."""
-    return [((hashed(k, 40 + i) - 0.5) * 1.3 * MOUTH_HALF, 0.24 + 0.14 * hashed(k, 50 + i),
-             4.0 + 3.5 * hashed(k, 60 + i) if i == 0 else 1.0 + 2.0 * hashed(k, 60 + i)) for i in range(2)]
+    return [((noise.rand(VAPOUR_SEED, k, 40 + i) - 0.5) * 1.3 * MOUTH_HALF,
+             0.24 + 0.14 * noise.rand(VAPOUR_SEED, k, 50 + i),
+             far + more * noise.rand(VAPOUR_SEED, k, 60 + i)) for i, (far, more) in enumerate(((4.0, 3.5), (1.0, 2.0)))]
 
 
 def soot_streak(q, k, own):
@@ -689,7 +566,7 @@ def soot_streak(q, k, own):
     in front of it and out over the lid, wavering, narrowing and thinning to
     their ends."""
     foot = pipe_foot(k)
-    rel = q - point(foot)
+    rel = q - sdf.point(foot)
     lateral = sdf.along(rel, ALONG)
     ahead = sdf.along(rel, FRONT)
     start = foot[2] + mouth_height(k) - 1.5
@@ -716,10 +593,9 @@ def paint(frame, names, f, cold, notes=None):
     ring and the lid; and the fire's flicker on running frame `f`. `notes`,
     when given, takes each texel's pipe its soot is from, -1 for none, as
     'soot', and whether that soot is on the pipe, as 'on_pipe'."""
-    looks = dict(LOOKS, fire=COLD) if cold else LOOKS
     hit = frame.hit
-    q = frame.point
-    d = span(frame, names, looks)
+    q = frame.rest
+    d = np.zeros(names.shape)
     painted = np.full(names.shape, '', dtype=object)
     parts = np.array(list(frame.names) + [''], dtype=object)[
         np.where(frame.part >= 0, frame.part, len(frame.names))]
@@ -769,22 +645,10 @@ def paint(frame, names, f, cold, notes=None):
     return d, painted
 
 
-def project(point):
-    """A model point's texel (column, row) on the frame."""
-    gx, gy = point[0] / G, point[1] / G
-    sx, sy = gx - gy, (gx + gy) / 2.0 - point[2]
-    return (ANCHOR[0] + sx) * TEXELS, (ANCHOR[1] + sy) * TEXELS
-
-
 VAPOUR_LONG = 45  # how far a wisp rises, texels
 VAPOUR_PERIOD = 24  # texels: the wisp's pattern climbs a quarter of it a frame
 VAPOUR_STEM = 8  # texels of unbroken wisp over the lips
 VAPOUR_SEED = 7717
-
-
-def hashed(*values):
-    """A number from 0 to 1 from whole numbers."""
-    return noise.rand(VAPOUR_SEED, *values)
 
 
 def vapour(f, pipes=None):
@@ -798,35 +662,20 @@ def vapour(f, pipes=None):
     out = {}
     climb = VAPOUR_PERIOD // FRAMES
     for k in range(len(HEIGHTS)) if pipes is None else pipes:
-        c0, r0 = project(plus(mouth_of(k), (0.0, 0.0, 1.1)))
-        phase = hashed(k, 1) * 2.0 * math.pi
+        c0, r0 = sdf.texel(plus(mouth_of(k), (0.0, 0.0, 1.1)), ANCHOR, TEXELS)
+        phase = noise.rand(VAPOUR_SEED, k, 1) * 2.0 * math.pi
         for up in range(VAPOUR_LONG):
             tau = (up - climb * f) % VAPOUR_PERIOD
             thin = max(up - VAPOUR_STEM, 0) / (VAPOUR_LONG - VAPOUR_STEM)
-            if hashed(k, tau, 2) < 0.9 * thin:
+            if noise.rand(VAPOUR_SEED, k, tau, 2) < 0.9 * thin:
                 continue
             sway = (0.5 + 2.5 * up / VAPOUR_LONG) * float(wave(2.0 * math.pi * tau / VAPOUR_PERIOD + phase))
             col = int(math.floor(c0 + sway + 0.5))
             row = int(math.floor(r0 - up + 0.5))
             tone = SOOT[7] if thin < 0.3 else SOOT[6] if thin < 0.65 else SOOT[5]
             out[(col, row)] = tone
-            if up < VAPOUR_STEM + 6 or (thin < 0.5 and hashed(k, tau, 3) < 0.4):
+            if up < VAPOUR_STEM + 6 or (thin < 0.5 and noise.rand(VAPOUR_SEED, k, tau, 3) < 0.4):
                 out.setdefault((col + (1 if sway >= 0 else -1), row), tone)
-    return out
-
-
-def shade_under(image):
-    """The shade on the ground under it, where nothing of it is drawn: the
-    plinth's footprint and a px round it."""
-    height, width = image.shape[:2]
-    rows, columns = np.mgrid[0:height, 0:width]
-    sx = (columns + 0.5) / TEXELS - ANCHOR[0]
-    sy = (rows + 0.5) / TEXELS - ANCHOR[1]
-    gx, gy = sy + sx / 2.0, sy - sx / 2.0
-    reach = 21.5
-    under = (np.abs(gx) < reach) & (np.abs(gy) < reach) & (image[..., 3] == 0)
-    out = image.copy()
-    out[under] = SHADE
     return out
 
 
@@ -844,23 +693,15 @@ def draw(job):
         np.where(frame.part >= 0, frame.part, len(frame.names))]
     fire = frame.hit & (names == 'fire')
     lights = tuple(fire & (parts == part) for part in SKULL_LIGHTS)
-    if flex:
-        # The flexed ribs and sternum keep their grain and marks where they
-        # rest, so the flex moves them and not their tarnish.
-        ribs = frame.hit & np.isin(parts, [f'rib{i}' for i in range(len(RIBS))])
-        q = frame.point[ribs]
-        rr = np.maximum(radial(q), 1e-6)
-        q[:, 0] -= flex * q[:, 0] / rr
-        q[:, 1] -= flex * q[:, 1] / rr
-        frame.point[ribs] = q
-        frame.point[frame.hit & (parts == 'sternum')] -= point(FRONT) * flex
+    gx, gy = frame.ground()
+    foot = (np.abs(gx) < 21.5) & (np.abs(gy) < 21.5)  # the plinth's footprint and a px round it
     out = {}
     for f in wanted:
         cold = f == 'cold'
         notes = {}
-        image, normal, glow = ink.ink(frame, materials(cold), OUTLINE,
+        image, normal, glow = ink.ink(frame, COLD if cold else LOOKS, OUTLINE,
                                       paint=lambda fr, n: paint(fr, n, 0 if cold else f, cold, notes))
-        out[f] = (image, normal, glow, fire, soot_drawn(image, notes), lights)
+        out[f] = (ink.shade(image, house.SHADE, foot), normal, glow, fire, soot_drawn(image, notes), lights)
     return out
 
 
@@ -892,19 +733,13 @@ def compose(drawn):
     made = {}
     for f in range(FRAMES):
         image, normal, glow, fire, soot, lights = drawn[f]
-        image = shade_under(image)
-        normal = normal.copy()
-        wisp = np.zeros(fire.shape, bool)
-        for (col, row), tone in vapour(f).items():
-            if 0 <= row < image.shape[0] and 0 <= col < image.shape[1]:
-                image[row, col] = colour.rgba(tone)
-                normal[row, col] = ink.FLAT
-                wisp[row, col] = True
+        image, normal = image.copy(), normal.copy()
+        wisp = ink.lay(image, normal, vapour(f))
         made[f'engine_run_{f}'] = (image, normal, glow, fire, wisp, soot, lights)
     rest = FLEX.index(0.0)
     image, normal, glow, fire, soot, lights = drawn[rest]
     cold = drawn['cold'][0]
-    still = shade_under(np.where(fire[..., None], cold, image))
+    still = np.where(fire[..., None], cold, image)
     made['engine_silent'] = (still, normal.copy(), np.zeros(fire.shape, bool), fire, np.zeros(fire.shape, bool),
                              soot, lights)
     return made
@@ -1053,14 +888,6 @@ def skull_problems(made, fire_colours):
 # ---- writing ----
 
 
-def still_clip(name, ms):
-    """A clip file's bytes holding sprite `name` alone, in `sheet.clip`'s
-    format, which names a clip's frames `<sheet>_<n>` and so cannot name a
-    plain sprite."""
-    sprite = f'{{ "sprite": {json.dumps(name)}, "duration_ms": {ms} }}'
-    return f'{{\n  "looping": true,\n  "frames": [\n    {sprite}\n  ]\n}}\n'.encode()
-
-
 def write(made, out):
     sprites = out / 'assets' / 'sprites'
     clips = out / 'assets' / 'animations'
@@ -1070,7 +897,7 @@ def write(made, out):
                         np.concatenate([m[1] for m in running], 1))
     written += ink.write(sprites / 'engine_silent.png', made['engine_silent'][0], made['engine_silent'][1])
     (clips / 'engine_run.json').write_bytes(sheet.clip('engine_run', FRAMES, FRAME_MS, True))
-    (clips / 'engine_silent.json').write_bytes(still_clip('engine_silent', FRAME_MS))
+    (clips / 'engine_silent.json').write_bytes(sheet.clip_of(['engine_silent'], FRAME_MS))
     return written
 
 

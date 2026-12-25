@@ -30,10 +30,10 @@ steps darker and the crack one, no ink. The ground is a paving whose surface
 falls into its joints, the wall a block whose faces its joints carve. Both
 repeat every cell along the runs they lie in, the ground both ways, the wall's
 left face and top along x and its right face and top along y, so a tile
-meets its neighbours unbroken; each is traced past its cell and cut to its
-exact outline on the frame, the ground's diamond and the wall's prism. The
-band six texels inside each upright edge of the wall's faces is plain, as
-the coping's profile is, so the wall joins itself in a run.
+meets its neighbours unbroken; each runs past its cell and is traced inside
+its exact outline on the frame alone, the ground's diamond and the wall's
+prism. The band six texels inside each upright edge of the wall's faces is
+plain, as the coping's profile is, so the wall joins itself in a run.
 
 Every number is elementwise float64 arithmetic, and every random choice the
 toolkit's `noise.rand` of whole numbers on a lattice that wraps at the
@@ -53,7 +53,6 @@ It is the builder of `tools/families/terrain.json`, which `tungsten asset
 build` runs, and needs numpy, as `sdf` and `ink` do.
 """
 import argparse
-import functools
 import math
 import pathlib
 import sys
@@ -64,7 +63,7 @@ sys.path.insert(0, str(TOOLS))
 import numpy as np  # noqa: E402
 
 import house  # noqa: E402
-from toolkit import colour, ink, noise, sdf  # noqa: E402
+from toolkit import colour, ink, sdf  # noqa: E402
 
 SPRITES = TOOLS.parent / 'assets' / 'sprites'
 TEXELS = 3
@@ -82,58 +81,16 @@ BAND = 6  # texels inside an edge that stay plain
 ACROSS = TEXELS * 2.0 / math.sqrt(5.0)
 
 
-def wrap(x, period):
-    """`x` brought into [0, period)."""
-    return x - period * np.floor(x / period)
-
-
 def apart(x, at, period=CELL):
     """How far `x` lies from the nearest of `at` and its repeats."""
-    d = wrap(x - at, period)
+    d = ink.wrapped(x - at, period)
     return np.minimum(d, period - d)
-
-
-@functools.lru_cache(maxsize=None)
-def corners(seed, across, down):
-    """A lattice's values, `noise.rand(i, j, seed)` at row j and column i."""
-    return np.array([[noise.rand(i, j, seed) for i in range(across)] for j in range(down)])
-
-
-def lattice(x, y, seed, across, down):
-    """Value noise from 0 to 1 at lattice coordinates (x, y), repeating every
-    `across` cells across and `down` down: the toolkit's `noise.noise` on
-    arrays, with its values."""
-    table = corners(seed, across, down)
-    left, top = np.floor(x), np.floor(y)
-    fx, fy = x - left, y - top
-    fx, fy = fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy)
-    x0, x1 = wrap(left, across).astype(np.int64), wrap(left + 1.0, across).astype(np.int64)
-    y0, y1 = wrap(top, down).astype(np.int64), wrap(top + 1.0, down).astype(np.int64)
-    a, b, c, d = table[y0, x0], table[y0, x1], table[y1, x0], table[y1, x1]
-    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
-
-
-def tiled(u, v, seed, size, across=CELL, down=CELL):
-    """Two octaves of `lattice` over px, features about `size` across, as
-    the toolkit's `noise.tiled_fbm`: from 0 to 1, repeating every `across`
-    px along u and `down` along v, each a whole number of `size`s."""
-    cu, cv = int(across // size), int(down // size)
-    return (0.65 * lattice(u / size, v / size, seed, cu, cv)
-            + 0.35 * lattice(2.0 * u / size, 2.0 * v / size, seed + 7, 2 * cu, 2 * cv))
 
 
 def facing(frame):
     """How squarely each texel's normal faces the baked light."""
     view, light = frame.view_normal(), frame.light
     return view[..., 0] * light[0] + view[..., 1] * light[1] + view[..., 2] * light[2]
-
-
-def cut_to(frame, inside):
-    """`frame` with only the texels of `inside` drawn."""
-    fields = dict(frame.__dict__)
-    fields['hit'] = frame.hit & inside
-    fields['part'] = np.where(inside, frame.part, -1)
-    return sdf.Frame(**fields)
 
 
 def screen(size):
@@ -191,12 +148,12 @@ def paving(gx, gy):
     """The paving at ground points: each point's flag (0 and 1 the first
     course's, 2 the second's) and how far in from its flag's edge it lies,
     0 or less in a joint."""
-    u = gx + WANDER * 2.0 * (tiled(gx, gy, GROUND_SEED + 1, 8.0) - 0.5)
-    v = gy + WANDER * 2.0 * (tiled(gx, gy, GROUND_SEED + 2, 8.0) - 0.5)
-    first = wrap(v - BEDS[0], CELL) < BEDS[1] - BEDS[0]
+    u = gx + WANDER * 2.0 * (ink.tiled(gx, gy, GROUND_SEED + 1, 8.0, CELL) - 0.5)
+    v = gy + WANDER * 2.0 * (ink.tiled(gx, gy, GROUND_SEED + 2, 8.0, CELL) - 0.5)
+    first = ink.wrapped(v - BEDS[0], CELL) < BEDS[1] - BEDS[0]
     bed = np.minimum(apart(v, BEDS[0]), apart(v, BEDS[1]))
     head = np.where(first, np.minimum(apart(u, HEADS[0][0]), apart(u, HEADS[0][1])), apart(u, HEADS[1][0]))
-    flag = np.where(first, np.where(wrap(u - HEADS[0][0], CELL) < HEADS[0][1] - HEADS[0][0], 0, 1), 2)
+    flag = np.where(first, np.where(ink.wrapped(u - HEADS[0][0], CELL) < HEADS[0][1] - HEADS[0][0], 0, 1), 2)
     across, along = bed - JOINT, head - JOINT
     ca, cb = np.maximum(CORNER - across, 0.0), np.maximum(CORNER - along, 0.0)
     inward = np.where((ca > 0.0) & (cb > 0.0), CORNER - np.sqrt(ca * ca + cb * cb),
@@ -218,12 +175,10 @@ def ground_paint(frame, names):
     gx, gy = frame.point[..., 0] / G, frame.point[..., 1] / G
     flag, inward = paving(gx, gy)
     # A fine grain, under half a step either way.
-    grain = ((tiled(gx, gy, GROUND_SEED + 5, 2.0) - 0.5) * 0.6
-             + (tiled(gx, gy, GROUND_SEED + 6, 1.0) - 0.5) * 0.4)
+    grain = ((ink.tiled(gx, gy, GROUND_SEED + 5, 2.0, CELL) - 0.5) * 0.6
+             + (ink.tiled(gx, gy, GROUND_SEED + 6, 1.0, CELL) - 0.5) * 0.4)
     edge = np.where((inward > 0.0) & (inward < LIT), LIFT * (facing(frame) - FLAT_FACING), 0.0)
-    stone = GROUND_MATERIALS['stone']
-    traced = stone.lo + sdf.clamp(ink.lit(frame) + stone.bias) * (stone.hi - stone.lo)
-    shift = FLAG + np.array(TONES)[flag] + grain + edge - traced
+    shift = FLAG + np.array(TONES)[flag] + grain + edge - ink.places(frame, names, GROUND_MATERIALS)
     return np.where(frame.hit, shift, 0.0), np.where(frame.hit & (inward <= 0.0), 'joint', '')
 
 
@@ -231,7 +186,7 @@ def cracked(frame):
     """The crack's texels: on its flag, out of the flag's worn edge."""
     gx, gy = frame.point[..., 0] / G, frame.point[..., 1] / G
     _, inward = paving(gx, gy)
-    return frame.hit & (to_line(wrap(gx, CELL), wrap(gy, CELL), CRACK) < CRACK_WIDTH) & (inward > EDGE)
+    return frame.hit & (to_line(ink.wrapped(gx, CELL), ink.wrapped(gy, CELL), CRACK) < CRACK_WIDTH) & (inward > EDGE)
 
 
 # The flat paving's facing to the light, from which a worn edge turns.
@@ -240,48 +195,26 @@ GROUND_MATERIALS = {
     'stone': ink.Material(SOOT, 1, 4),
     'joint': ink.Material(SOOT, 2, 2),
 }
-# A ground normal's directions on the flat normal map: +x and +y of the
-# ground on the screen, and up toward the viewer.
-FLOOR_X = (2.0 / math.sqrt(5.0), 1.0 / math.sqrt(5.0))
-FLOOR_Y = (-2.0 / math.sqrt(5.0), 1.0 / math.sqrt(5.0))
 
 
 def diamond():
     """The texels whose centres lie on the cell's diamond."""
-    x, y = screen(GROUND_SIZE)
-    sx, sy = x - GROUND_AT[0], y - GROUND_AT[1]
-    gx, gy = sy + sx / 2.0, sy - sx / 2.0
+    gx, gy = sdf.ground_at(GROUND_SIZE, GROUND_AT, TEXELS)
     return (gx > 0.0) & (gx < CELL) & (gy > 0.0) & (gy < CELL), (gx, gy)
-
-
-def ground_map(frame):
-    """The ground's normal map: the paving's normals with the ground as the
-    sprite's plane, flat on a flag's face and leaning toward its joints."""
-    n = frame.normal
-    x = n[..., 0] * FLOOR_X[0] + n[..., 1] * FLOOR_Y[0]
-    y = n[..., 0] * FLOOR_X[1] + n[..., 1] * FLOOR_Y[1]
-    z = n[..., 2]
-    size = np.maximum(np.sqrt(x * x + y * y + z * z), 1e-9)
-    levels = [np.floor((c / size + 1.0) * 127.5 + 0.5) for c in (x, y, z)]
-    normal = np.zeros(frame.hit.shape + (4,), np.uint8)
-    normal[...] = ink.FLAT
-    for k, level in enumerate(levels):
-        normal[..., k] = np.where(frame.hit, np.minimum(np.maximum(level, 0.0), 255.0), normal[..., k])
-    return normal
 
 
 def draw_ground():
     """The ground's image, its normal map and what its checks read."""
     model = sdf.Model().add('paving', paving_distance, 'stone')
     inside, (gx, gy) = diamond()
-    frame = cut_to(sdf.trace(model, GROUND_SIZE, GROUND_AT, TEXELS), inside)
+    frame = sdf.trace(model, GROUND_SIZE, GROUND_AT, TEXELS, inside=inside)
     crack = cracked(frame)
     _, inward = paving(frame.point[..., 0] / G, frame.point[..., 1] / G)
     joints = frame.hit & ((inward <= 0.0) | crack)
-    image, _, _ = ink.ink(frame, GROUND_MATERIALS, OUTLINE, tile=True, joints=joints,
-                          paint=ground_paint)
+    image, normal, _ = ink.ink(frame, GROUND_MATERIALS, OUTLINE, tile=True, joints=joints, paint=ground_paint,
+                               normals=lambda fr, names: fr.ground_normal())
     edge = np.minimum(np.minimum(gx, gy), np.minimum(CELL - gx, CELL - gy)) * ACROSS
-    return {'image': image, 'normal': ground_map(frame), 'inside': inside,
+    return {'image': image, 'normal': normal, 'inside': inside,
             'band': inside & (edge < BAND), 'marks': crack}
 
 
@@ -344,7 +277,7 @@ def joints_on(a, z, heads):
     for c, (first, second) in enumerate(heads):
         here = course == c
         along = np.where(here, np.minimum(apart(a, first), apart(a, second)) - STONE_JOINT, along)
-        stone = np.where(here & (wrap(a - first, CELL) >= second - first), 1, stone)
+        stone = np.where(here & (ink.wrapped(a - first, CELL) >= second - first), 1, stone)
     rail = course == 4
     along = np.where(rail, np.minimum(apart(a, RAIL_JOINTS[0]), apart(a, RAIL_JOINTS[1])) - RAIL_JOINT, along)
     across = across - STONE_JOINT
@@ -399,10 +332,10 @@ def streaked(a, z, streaks, seed):
     top = LINES[3] - STONE_JOINT
     for k, (at, length, width) in enumerate(streaks):
         t = (top - z) / length
-        bend = 0.35 * (lattice(z / 6.0 + 16.0, at, seed + k, 32, 32) - 0.5)
+        bend = 0.35 * (ink.lattice(z / 6.0 + 16.0, at, seed + k, 32, 32) - 0.5)
         half = width * (1.0 - 0.45 * sdf.clamp(t)) / 2.0
         on = (np.abs(a - at - bend) < half) & (t >= 0.0) & (t <= 1.0)
-        kept = lattice(z / 1.5 + 64.0, at * 3.0, seed + 40 + k, 128, 128) > (t - 0.65) / 0.35
+        kept = ink.lattice(z / 1.5 + 64.0, at * 3.0, seed + 40 + k, 128, 128) > (t - 0.65) / 0.35
         dark = np.where(on & kept, np.minimum(dark, -1.0 + 0.4 * t), dark)
     return dark
 
@@ -420,10 +353,10 @@ def wall_paint(frame, names):
         for c, tones in enumerate(STONE_TONES):
             tone = np.where((course == c) & (stone == 0), tones[0], np.where((course == c) & (stone == 1), tones[1], tone))
         tone = np.where(course == 5, 0.2, tone)
-        grain = ((tiled(a, z + 16.0, WALL_SEED + (3 if side == 'left' else 4), 4.0, CELL, 128.0) - 0.5) * 0.6
-                 + (tiled(a, z + 16.0, WALL_SEED + (5 if side == 'left' else 6), 2.0, CELL, 128.0) - 0.5) * 0.3)
+        grain = ((ink.tiled(a, z + 16.0, WALL_SEED + (3 if side == 'left' else 4), 4.0, CELL, 128.0) - 0.5) * 0.6
+                 + (ink.tiled(a, z + 16.0, WALL_SEED + (5 if side == 'left' else 6), 2.0, CELL, 128.0) - 0.5) * 0.3)
         soot = streaked(a, z, STREAKS[side], WALL_SEED + (10 if side == 'left' else 20))
-        rise = DAMP + 2.5 * (tiled(a, z, WALL_SEED + (30 if side == 'left' else 31), 4.0, CELL, 128.0) - 0.5)
+        rise = DAMP + 2.5 * (ink.tiled(a, z, WALL_SEED + (30 if side == 'left' else 31), 4.0, CELL, 128.0) - 0.5)
         damp = -1.1 * sdf.clamp((rise - z) / DAMP)
         rail = course == 4
         glint = np.where(rail, 1.6 * rivets(a, z) / RIVET_PROUD, 0.0)
@@ -432,7 +365,8 @@ def wall_paint(frame, names):
         green = rail & ((apart(a, RAIL_JOINTS[0]) < 0.6) | (apart(a, RAIL_JOINTS[1]) < 0.6))
         name = np.where(green, 'verdigris', np.where(rail, 'brass', np.where(inward <= 0.0, 'joint', '')))
         painted = np.where(on & hit, name, painted)
-    grain = ((tiled(gx, gy, WALL_SEED + 50, 4.0) - 0.5) * 0.6 + (tiled(gx, gy, WALL_SEED + 51, 2.0) - 0.5) * 0.3)
+    grain = ((ink.tiled(gx, gy, WALL_SEED + 50, 4.0, CELL) - 0.5) * 0.6
+             + (ink.tiled(gx, gy, WALL_SEED + 51, 2.0, CELL) - 0.5) * 0.3)
     shift = np.where(top, FACE_SHIFT['top'] + grain, shift)
     return np.where(hit, shift, 0.0), painted
 
@@ -459,7 +393,7 @@ def draw_wall():
     """The wall's image, its normal map and what its checks read."""
     model = sdf.Model().add('block', wall_distance, 'stone')
     inside, x = prism()
-    frame = cut_to(sdf.trace(model, WALL_SIZE, WALL_AT, TEXELS), inside)
+    frame = sdf.trace(model, WALL_SIZE, WALL_AT, TEXELS, inside=inside)
     top, left, a, z, _ = faces(frame)
     joints = np.zeros(frame.hit.shape, bool)
     marks = np.zeros(frame.hit.shape, bool)

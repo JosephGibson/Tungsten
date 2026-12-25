@@ -68,7 +68,6 @@ import argparse
 import math
 import pathlib
 import sys
-import zlib
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -77,6 +76,7 @@ import numpy as np  # noqa: E402
 
 import house  # noqa: E402
 from toolkit import colour, ink, sdf  # noqa: E402
+from toolkit.vec import plus, times  # noqa: E402
 
 GAME = TOOLS.parent
 TEXELS = 3
@@ -91,19 +91,14 @@ SOOT, BRASS, VERDIGRIS, BONE, RUST, GAZE = (
     house.ramp(name) for name in ('soot', 'brass', 'verdigris', 'bone', 'rust', 'gaze'))
 PALETTE = house.palette('soot', 'brass', 'verdigris', 'bone', 'rust', 'gaze', 'shade')
 OUTLINE = SOOT[0]
-SHADE = colour.rgba(house.SHADE)
 
-# Each material: its ramp; the place on it of its darkest and its lightest
-# lit level, in steps and their fractions; the steps it is held between;
-# its grain, the grain's scale and its gloss. `ink` maps a level onto the
-# held steps, so `places` moves each texel to its place on the look's.
-LOOKS = {
-    'stone': (SOOT, 1.0, 3.45, (1, 3), 0.1, 1.2, 0.0),
-    'iron': (SOOT, 1.2, 4.6, (1, 5), 0.05, 1.0, 0.35),
-    'brass': (BRASS, 1.2, 4.3, (1, 5), 0.05, 1.0, 0.9),
-    'bone': (BONE, 0.8, 3.3, (1, 4), 0.06, 1.6, 0.0),
-    'glass': (GAZE, 1.0, 4.0, (1, 3), 0.03, 0.8, 0.0),
-    'tallow': (BONE, 1.2, 3.2, (1, 4), 0.04, 1.0, 0.0),
+MATERIALS = {
+    'stone': ink.Material(SOOT, 1.0, 3.45, 0.1, 1.2),
+    'iron': ink.Material(SOOT, 1.2, 4.6, 0.05, 1.0, gloss=0.35),
+    'brass': ink.Material(BRASS, 1.2, 4.3, 0.05, 1.0, gloss=0.9, held=(1, 5)),
+    'bone': ink.Material(BONE, 0.8, 3.3, 0.06, 1.6),
+    'glass': ink.Material(GAZE, 1.0, 4.0, 0.03, 0.8, held=(1, 3)),
+    'tallow': ink.Material(BONE, 1.2, 3.2, 0.04, 1.0),
 }
 # The builder's marks: one step each, painted over a material.
 MARKS = {'verdigris': (VERDIGRIS, 1), 'film': (GAZE, 0), 'glint': (GAZE, 4), 'soot': (SOOT, 1),
@@ -112,8 +107,6 @@ SOOTS = ('soot', 'soot_thin')
 RUSTS = ('rust', 'rust_dark')
 LOW_TOP = 3  # the foot's and the low post's highest step: soot's fourth
 
-MATERIALS = {name: ink.Material(ramp, held[0], held[1], grain=grain, scale=scale, gloss=gloss)
-             for name, (ramp, lo, hi, held, grain, scale, gloss) in LOOKS.items()}
 MATERIALS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
 
 # ---- the model ----
@@ -122,14 +115,6 @@ MATERIALS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in
 def at(z, x=0.0, y=0.0):
     """The model point over ground px (x, y) at z px of rise."""
     return sdf.ground(x, y, z)
-
-
-def plus(a, b):
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def times(a, k):
-    return (a[0] * k, a[1] * k, a[2] * k)
 
 
 def flat(degrees, length=1.0):
@@ -169,50 +154,6 @@ FINIAL = (56.5, 60.0, 0.4, 0.06)  # the spike: its foot, its tip, their radii
 KNOB = (57.1, 0.5)  # the knob at the spike's foot
 
 
-def octagon(z0, z1, apothem):
-    """An upright octagonal prism from `z0` to `z1`, a face toward the
-    viewer: the largest of its faces' and caps' distances, which never
-    overshoots the march."""
-    diagonal = math.sqrt(0.5)
-
-    def distance(p):
-        x, y = np.abs(p[..., 0]), np.abs(p[..., 1])
-        side = np.maximum(np.maximum(x, y), (x + y) * diagonal) - apothem
-        cap = np.maximum(z0 - p[..., 2], p[..., 2] - z1)
-        out_side, out_cap = np.maximum(side, 0.0), np.maximum(cap, 0.0)
-        return np.sqrt(out_side * out_side + out_cap * out_cap) + np.minimum(np.maximum(side, cap), 0.0)
-    return distance
-
-
-def frustum(z0, z1, r0, r1):
-    """An upright round frustum from radius `r0` at `z0` to `r1` at `z1`."""
-    slope = (r1 - r0) / (z1 - z0)
-    norm = math.sqrt(1.0 + slope * slope)
-
-    def distance(p):
-        rr = np.sqrt(p[..., 0] * p[..., 0] + p[..., 1] * p[..., 1])
-        side = (rr - (r0 + slope * (p[..., 2] - z0))) / norm
-        return np.maximum(side, np.maximum(z0 - p[..., 2], p[..., 2] - z1))
-    return distance
-
-
-def spire(z0, z1, half):
-    """A four-sided spire from `z0` to its apex at `z1`, its foot a square
-    `half` each way along the model's axes, so a corner of it faces the
-    viewer: the largest of its faces' and its foot's distances, which never
-    overshoots the march."""
-    rise = z1 - z0
-    norm = math.sqrt(rise * rise + half * half)
-    faces = [flat(90.0 * k) for k in range(4)]
-
-    def distance(p):
-        d = z0 - p[..., 2]
-        for n in faces:
-            d = np.maximum(d, (rise * sdf.along(p, n) + half * (p[..., 2] - z0) - half * rise) / norm)
-        return d
-    return distance
-
-
 def fin(bearing):
     """A buttress fin on the socle at `bearing`, from its reach at the foot
     sloping up into the post."""
@@ -237,30 +178,13 @@ def window(k):
     middle = plus(at((PAN[1] + LANTERN[1]) / 2.0), times(out, inset + (FORE if k == 0 else 0.0)))
     plate = sdf.box(middle, (PLATE, half, (LANTERN[1] - PAN[1]) / 2.0), 0.05, (out, across, (0.0, 0.0, 1.0)))
     sill, spring, apex, wide = LANCET
-    rise = apex - spring
-    e = (rise * rise - wide * wide) / (2.0 * wide)
-    radius = wide + e
-    centre = point(middle)
-
-    def distance(p):
-        d = p - centre
-        u = sdf.along(d, across)
-        v = p[..., 2] - spring
-        sides = np.maximum(np.abs(u) - wide, np.maximum(v - 0.5, sill - spring - v))
-        left, right = u - e, u + e
-        arch = np.maximum(np.maximum(np.sqrt(left * left + v * v), np.sqrt(right * right + v * v)) - radius, -v)
-        return np.maximum(plate(p), -np.minimum(sides, arch))
-    return distance
+    return sdf.without(plate, sdf.lancet((middle[0], middle[1], sill), across, spring, apex, wide))
 
 
 def fore(k):
     """How far the lantern's corner `k` stands forward: its front two by
     `FORE`, toward the viewer."""
     return times(FRONT, FORE) if k in (0, 1) else (0.0, 0.0, 0.0)
-
-
-def point(c):
-    return np.array([float(c[0]), float(c[1]), float(c[2])])
 
 
 def thorn(bearing, z, root, length, radius):
@@ -289,8 +213,8 @@ def lamp():
           'iron', group='post', blend=0.5)
     for k in range(4):
         m.add(f'fin{k}', fin(45.0 + 90.0 * k), 'iron', group='post', blend=0.3)
-    m.add('post', octagon(FOOT_TOP + 1.0, CORBEL[0] + 1.0, POST), 'iron', group='post', blend=0.5)
-    m.add('corbel', frustum(CORBEL[0], CORBEL[1], POST, CORBEL[2]), 'iron', group='post', blend=0.6)
+    m.add('post', sdf.octagon(at(FOOT_TOP + 1.0), CORBEL[0] + 1.0, POST), 'iron', group='post', blend=0.5)
+    m.add('corbel', sdf.frustum(at(CORBEL[0]), CORBEL[1], POST, CORBEL[2]), 'iron', group='post', blend=0.6)
     m.add('band', sdf.torus(at(BAND), (0.0, 0.0, 1.0), POST * 1.05, 0.42), 'iron')
     for k, bearing in enumerate(RIVETS):
         m.add(f'rivet{k}', sdf.sphere(plus(at(BAND), flat(bearing, POST * 1.05 + 0.4)), 0.3), 'iron')
@@ -344,7 +268,7 @@ def lamp():
     m.add('eave', sdf.box(plus(at((EAVE[0] + EAVE[1]) / 2.0), times(FRONT, FORE / 2.0)),
                           (eave + FORE / 2.0, eave, (EAVE[1] - EAVE[0]) / 2.0), 0.1, sdf.axes(FRONT)), 'iron',
           group='roof', blend=0.2)
-    m.add('spire', spire(ROOF[0], ROOF[1], ROOF[2]), 'iron', group='roof', blend=0.2)
+    m.add('spire', sdf.spire(at(ROOF[0]), ROOF[1], ROOF[2]), 'iron', group='roof', blend=0.2)
     for k in range(4):
         foot = plus(plus(at(EAVE[1]), flat(90.0 * k, EAVE[2] - 0.45)), fore(k))
         m.add(f'pinnacle{k}', sdf.cone(foot, plus(foot, (0.0, 0.0, PINNACLE[0])), PINNACLE[1], 0.05), 'iron')
@@ -360,36 +284,6 @@ def lamp():
 
 
 # ---- drawing ----
-
-
-def places(frame, names):
-    """Each texel's place on its ramp as its look gives it, and the place
-    `ink` gives it by its material's whole steps, the same way: their
-    difference is the shift `ink` takes."""
-    want = np.zeros((frame.height, frame.width))
-    base = np.zeros((frame.height, frame.width))
-    level = ink.lit(frame)
-    view = frame.view_normal()
-    light = frame.light
-    for name in sorted(set(names[frame.hit].tolist())):
-        if name not in LOOKS:
-            continue
-        ramp, lo, hi, (floor, top), grain, scale, gloss = LOOKS[name]
-        on = frame.hit & (names == name)
-        g = 0.0
-        if grain:
-            g = (ink.fbm(frame.point[on], 0.9 * scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (grain * 2.0)
-        value = sdf.clamp(level[on] + g)
-        if gloss:
-            seen = view[on]
-            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
-            r = sdf.clamp(2.0 * facing * seen[:, 2] - light[2])
-            r2 = r * r
-            r8 = r2 * r2 * r2 * r2
-            value = sdf.clamp(value + gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
-        want[on] = lo + value * (hi - lo)
-        base[on] = floor + value * (top - floor)
-    return want, base
 
 
 RIM = 0.86  # the globe's shaded edge from here out, a share of its radius on the screen
@@ -462,7 +356,8 @@ def paint(frame, names, notes=None):
     q = frame.point
     z = q[..., 2]
     parts = parts_of(frame)
-    want, base = places(frame, names)
+    base = ink.places(frame, names, MATERIALS)
+    want = base.copy()
     painted = np.full(names.shape, '', dtype=object)
     low = hit & (((names == 'iron') & (z < LOW)) | (names == 'stone'))
     want[low] = np.minimum(want[low], LOW_TOP + 0.45)
@@ -543,39 +438,22 @@ LEAN = 0.35
 DOWN = 0.3
 
 
-def lean(frame, normal):
-    """`normal` with the glass's normals leaned toward the viewer and down,
+def lean(frame, names):
+    """The map's normals with the glass's leaned toward the viewer and down,
     so the light from the lamp's foot and a neighbour's falls evenly on its
     painted face."""
-    names = np.array(list(frame.materials) + [''], dtype=object)[
-        np.where(frame.part >= 0, frame.part, len(frame.materials))]
+    out = frame.view_normal()
     glass = frame.hit & (names == 'glass')
-    v = frame.view_normal()[glass]
+    v = out[glass]
     x = v[:, 0] * LEAN
     y = v[:, 1] * LEAN + DOWN * (1.0 - LEAN)
     z = v[:, 2] * LEAN + (1.0 - LEAN)
     size = np.sqrt(x * x + y * y + z * z)
-    leaned = np.stack([x / size, y / size, z / size], -1)
-    out = normal.copy()
-    out[glass, :3] = np.minimum(np.maximum(np.floor((leaned + 1.0) * 127.5 + 0.5), 0.0), 255.0).astype(np.uint8)
+    out[glass] = np.stack([x / size, y / size, z / size], -1)
     return out
 
 
 SHADE_REACH = 5.0  # ground px each way from the ground point: the foot's 4.4 and a little round it
-
-
-def shade_under(image):
-    """The shade on the ground under it, where nothing of it is drawn: the
-    foot's footprint and a little round it."""
-    height, width = image.shape[:2]
-    rows, columns = np.mgrid[0:height, 0:width]
-    sx = (columns + 0.5) / TEXELS - ANCHOR[0]
-    sy = (rows + 0.5) / TEXELS - ANCHOR[1]
-    gx, gy = sy + sx / 2.0, sy - sx / 2.0
-    under = (np.abs(gx) < SHADE_REACH) & (np.abs(gy) < SHADE_REACH) & (image[..., 3] == 0)
-    out = image.copy()
-    out[under] = SHADE
-    return out
 
 
 def draw():
@@ -583,22 +461,15 @@ def draw():
     the marks painted)."""
     frame = sdf.trace(lamp(), SIZE, ANCHOR, texels=TEXELS)
     notes = {}
-    image, normal, _ = ink.ink(frame, MATERIALS, OUTLINE, paint=lambda fr, n: paint(fr, n, notes))
+    image, normal, _ = ink.ink(frame, MATERIALS, OUTLINE, paint=lambda fr, n: paint(fr, n, notes), normals=lean)
     names = np.array(list(frame.materials) + [''], dtype=object)[
         np.where(frame.part >= 0, frame.part, len(frame.materials))]
-    return shade_under(image), lean(frame, normal), frame, names, notes['painted']
+    gx, gy = frame.ground()
+    foot = (np.abs(gx) < SHADE_REACH) & (np.abs(gy) < SHADE_REACH)  # its footprint and a little round it
+    return ink.shade(image, house.SHADE, foot), normal, frame, names, notes['painted']
 
 
 # ---- checks ----
-
-
-def shifted(a, dy, dx, fill):
-    """`a` read at each texel's neighbour (dy, dx) away, `fill` past the edge."""
-    height, width = a.shape[:2]
-    out = np.full_like(a, fill)
-    out[max(0, -dy):min(height, height - dy), max(0, -dx):min(width, width - dx)] = \
-        a[max(0, dy):min(height, height + dy), max(0, dx):min(width, width + dx)]
-    return out
 
 
 def holds(image, colours):
@@ -673,12 +544,7 @@ def problems(image, normal, frame, names, painted):
     glass = hit & (names == 'glass')
     gaze = holds(image, GAZE)
     inked = holds(image, [OUTLINE])
-    nearer = np.zeros(hit.shape, bool)
-    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        other = shifted(frame.part, dy, dx, -1)
-        near = shifted(frame.depth, dy, dx, np.inf)
-        nearer |= hit & (other >= 0) & (other != frame.part) & (near < frame.depth - 1.2)
-    stray = glass & ~gaze & ~(inked & nearer)
+    stray = glass & ~gaze & ~(inked & ink.overlaps(frame, 1.2))
     if stray.any():
         wrong.append(f"{int(np.count_nonzero(stray))} of the globe's texels neither gaze's steps nor ink at an overlap")
     if (gaze & ~glass).any():
