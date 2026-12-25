@@ -28,9 +28,9 @@
   "sleep": { "from": 20, "to": 5, "wake": 6 },
   "starve": { "stat": "food", "band": 1, "hours": 6, "damage": 1 },
   "skills": [
-    { "slot": "gun", "ability": "gun", "fuel": "supply", "full": "supply_cap" },
+    { "slot": "gun", "ability": "gun", "fuel": "supply" },
     { "slot": "saw", "ability": "saw", "fuel": "stamina", "full": "max_stamina" },
-    { "slot": "rite", "ability": "litany", "fuel": "faith", "full": "faith_cap" },
+    { "slot": "rite", "ability": "litany", "fuel": "faith" },
     { "slot": "pit", "ability": "wrack", "fuel": "corruption" }
   ],
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },

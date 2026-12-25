@@ -1203,6 +1203,14 @@ impl Stats {
         self.find(stat).map(|stat| stat.value)
     }
 
+    /// `stat`'s bounds, the least and the most its value takes, when it has
+    /// the stat; an end it lacks is infinite. A meter is full at a finite
+    /// most.
+    #[must_use]
+    pub fn bounds(&self, stat: &str) -> Option<(f32, f32)> {
+        self.find(stat).map(|stat| (stat.min, stat.max))
+    }
+
     /// Adds `modifier` to `stat` from `source`, after its earlier ones, and
     /// recomputes it; whether the stats have `stat`. A stat the entity lacks
     /// takes nothing, since there is no base to change.

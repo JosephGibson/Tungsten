@@ -122,7 +122,8 @@ pub struct Skill {
     pub slot: String,
     pub ability: String,
     pub fuel: String,
-    /// The stat whose value fills the window; a fuel with none fills it at 1.
+    /// The stat whose value fills the window, for a fuel that declares no
+    /// `max` of its own to fill it at; with neither it is full at 1.
     #[serde(default)]
     pub full: Option<String>,
 }

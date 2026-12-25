@@ -4763,6 +4763,7 @@ pub fn tungsten_kit::Stats::add_line_per(&mut self, &str, &str, tungsten_kit::Li
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::bounds(&self, &str) -> core::option::Option<(f32, f32)>
 pub fn tungsten_kit::Stats::get(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::get_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::has_lines_id(&self, tungsten_kit::StatId) -> bool
@@ -14267,6 +14268,7 @@ pub fn tungsten_kit::Stats::add_line_per(&mut self, &str, &str, tungsten_kit::Li
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::bounds(&self, &str) -> core::option::Option<(f32, f32)>
 pub fn tungsten_kit::Stats::get(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::get_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::has_lines_id(&self, tungsten_kit::StatId) -> bool

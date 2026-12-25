@@ -53,7 +53,6 @@
       "supply_cap": 12,
       "faith": 0.5,
       "faith_rate": 0,
-      "faith_cap": 1,
       "corruption": 0,
       "corruption_rate": 0,
       "corruption_cap": 0.7,

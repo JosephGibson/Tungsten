@@ -47,7 +47,7 @@ use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
     teleport, traced_steps,
 };
-use crate::kit::sim::{Body, SimClock, SimState, skip, space_of};
+use crate::kit::sim::{Body, SimClock, SimState, add_delta, skip, space_of};
 use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
@@ -2208,6 +2208,38 @@ fn a_pilgrims_needs_fall_and_the_inns_hearth_warms_the_hall() {
         assert!(world.get::<Tags>(pilgrim).unwrap().has("status.in_hall"));
         let felt = f64::from(world.get::<Stats>(pilgrim).unwrap().get("felt").unwrap());
         assert!(felt > target - 6.0, "dt {dt}: warmed to {felt}");
+    }
+}
+
+/// Sexton's step 8f: a meter of a pilgrim's food finds where it is empty
+/// and where it is full in the stat itself, the ends its `stats` entry
+/// declares: a feast fills the meter and no more, a fast empties it.
+#[test]
+fn a_pilgrims_food_reads_its_declared_bounds() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let pilgrim = spawn(&mut harness, "pilgrim", [0.0, 0.0]);
+        harness.step(1);
+        let bounds = |harness: &Harness, stat: &str| {
+            let stats = harness.world().get::<Stats>(pilgrim).unwrap();
+            stats.bounds(stat)
+        };
+        let meter = |harness: &Harness| {
+            let (empty, full) = bounds(harness, "food").expect("it eats");
+            let (empty, full) = (f64::from(empty), f64::from(full));
+            (sim_value(harness, pilgrim, "food") - empty) / (full - empty)
+        };
+        assert!(
+            (meter(&harness) - 0.8).abs() < 1e-3,
+            "dt {dt}: as it set out"
+        );
+        for (by, reads) in [(5.0, 1.0), (-0.75, 0.25), (-5.0, 0.0)] {
+            assert!(add_delta(harness.world_mut(), pilgrim, "food", by));
+            assert!((meter(&harness) - reads).abs() < 1e-6, "dt {dt}: {by}");
+        }
+        // The air it feels has ends of its own; a pilgrim has no rest.
+        assert_eq!(bounds(&harness, "felt"), Some((-50.0, 80.0)), "dt {dt}");
+        assert_eq!(bounds(&harness, "rest"), None, "dt {dt}");
     }
 }
 

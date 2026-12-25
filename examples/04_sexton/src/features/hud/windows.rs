@@ -77,7 +77,11 @@ pub fn fuel(world: &World, holder: Entity, skill: &Skill) -> Option<Fuel> {
     let level = state
         .and_then(|state| state.value(&skill.fuel, now))
         .or_else(|| stat(&skill.fuel))?;
-    let full = skill.full.as_deref().and_then(stat).unwrap_or(1.0);
+    let full = match &skill.full {
+        Some(name) => stat(name),
+        None => stats.bounds(&skill.fuel).map(|(_, most)| f64::from(most)),
+    };
+    let full = full.filter(|full| full.is_finite()).unwrap_or(1.0);
     let share = |of: f64| (of / full.max(f64::EPSILON)).clamp(0.0, 1.0) as f32;
     if skill.ability == parish.forbidden.ability {
         let rite = data.get::<Effect>(RITE).and_then(Effect::restore);

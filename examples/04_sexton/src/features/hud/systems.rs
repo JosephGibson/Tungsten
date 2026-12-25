@@ -3,7 +3,7 @@
 
 use tungsten::core::{Entity, World};
 use tungsten::kit::sim::{InputRecord, RateRecord, SimClock, explain_rate};
-use tungsten::kit::{Effects, LineOutcome, LineRecord, Modifier};
+use tungsten::kit::{Effects, LineOutcome, LineRecord, Modifier, Stats};
 
 use crate::features::parish::{self, HudWords};
 
@@ -18,7 +18,7 @@ pub struct Line {
     pub pending: bool,
 }
 
-/// How near a meter's end counts as at it.
+/// How near a stat's end counts as at it.
 const EDGE: f64 = 1e-6;
 
 /// The word for the `source` of a line on `holder`'s input `stat`: an
@@ -112,23 +112,26 @@ fn band(clock: &SimClock, record: &RateRecord, words: &HudWords) -> Option<Strin
     Some(text)
 }
 
-/// What moves `holder`'s `stat`, whose meter is full at `max`: a stat on
-/// a rate as its rate an hour, the cause of it and its next band (`-0.06/h
-/// hungry at 14:20`), one moving toward a target as its direction, the
-/// target and the cause (`falling to 0.30  hunger`); the `steady` word
-/// for one that does not move, at its target or held at an end of its
-/// meter by its rate. `None` while the sim gives no record of it.
+/// What moves `holder`'s `stat`: a stat on a rate as its rate an hour, the
+/// cause of it and its next band (`-0.06/h  hungry at 14:20`), one moving
+/// toward a target as its direction, the target and the cause (`falling to
+/// 0.30  hunger`); the `steady` word for one that does not move, at its
+/// target or held at one of its bounds by its rate. `None` while the sim
+/// gives no record of it.
 #[must_use]
-pub fn line(world: &World, holder: Entity, stat: &str, max: f64) -> Option<Line> {
+pub fn line(world: &World, holder: Entity, stat: &str) -> Option<Line> {
     let words = &parish::data(world)?.hud;
     let clock = world.get_resource::<SimClock>()?;
     let record = explain_rate(world, holder, stat)?;
     let input = record.inputs.first()?;
     let way = if input.role == "rate" {
         let rate = input.value;
-        let moves =
-            (rate > 0.0 && record.value < max - EDGE) || (rate < 0.0 && record.value > EDGE);
-        moves.then_some(rate)
+        let (least, most) = world.get::<Stats>(holder)?.bounds(stat)?;
+        let left = [
+            record.value - f64::from(least),
+            f64::from(most) - record.value,
+        ];
+        (rate != 0.0 && left[usize::from(rate > 0.0)] > EDGE).then_some(rate)
     } else {
         let gap = input.value - record.value;
         (gap.abs() >= 0.005).then_some(gap)

@@ -94,7 +94,7 @@ fn a_blighted_cell_is_drawn_and_taints_who_stands_there() {
         lines.iter().any(|line| line.source.starts_with("effect#")),
         "{lines:?}"
     );
-    let shown = line(harness.world(), sexton, "corruption", 1.0).expect("its line");
+    let shown = line(harness.world(), sexton, "corruption").expect("its line");
     assert!(
         shown.text.contains("the blight underfoot"),
         "{}",

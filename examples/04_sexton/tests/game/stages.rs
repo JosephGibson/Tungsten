@@ -79,7 +79,7 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].0, "stat");
     assert!((lines[0].1 - 0.0044).abs() < 0.0001, "{lines:?}");
-    let shown = line(harness.world(), body, "corruption", 1.0).expect("its line");
+    let shown = line(harness.world(), body, "corruption").expect("its line");
     assert!(
         shown.text.starts_with("+0.004/h  the dark"),
         "{}",
@@ -96,7 +96,7 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     });
     let lines = sources(&harness, body);
     assert_eq!(lines, [("band:heard:above".to_owned(), -0.008)]);
-    let shown = line(harness.world(), body, "corruption", 1.0).expect("its line");
+    let shown = line(harness.world(), body, "corruption").expect("its line");
     assert!(shown.text.contains("the hymn"), "{}", shown.text);
     let mended = gained(&mut harness, body, 1.0);
     assert!(

@@ -4075,6 +4075,39 @@ fn a_scavengers_wake_is_one_crossing_with_its_rest_lines() {
     }
 }
 
+/// Sexton's step 8f: a scavenger's rest bar takes its two ends from the
+/// stat's own declaration, so it stands a fifth full as the scavenger lies
+/// down under the lean-to and full as it wakes.
+#[test]
+fn a_scavengers_rest_reads_its_declared_bounds() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "lean_to", [0.0, 0.0]);
+        spawn(&mut harness, "ember_stove", [80.0, 32.0]);
+        let scavenger = spawn(&mut harness, "scavenger", [40.0, 32.0]);
+        harness.step(2);
+        let bounds = |harness: &Harness, stat: &str| {
+            let stats = harness.world().get::<Stats>(scavenger).unwrap();
+            stats.bounds(stat).expect("it has the stat")
+        };
+        let bar = |harness: &Harness| {
+            let (empty, full) = bounds(harness, "rest");
+            let (empty, full) = (f64::from(empty), f64::from(full));
+            (sim_value(harness, scavenger, "rest") - empty) / (full - empty)
+        };
+        assert!((bar(&harness) - 0.2).abs() < 1e-6, "dt {dt}: weary");
+        let rested_from = sim_now(&harness);
+        EffectRequest::new(scavenger, DataRef::by_id("resting")).apply(harness.world_mut());
+        harness.step(2);
+        let skipped = skip(harness.world_mut(), rested_from + 12 * HOUR, &[scavenger]).unwrap();
+        assert_eq!(skipped.reason, SkipReason::Wake(scavenger), "dt {dt}");
+        assert!((bar(&harness) - 1.0).abs() < 1e-6, "dt {dt}: rested");
+        // Its speed has a floor and no ceiling, which no bar can show.
+        let speed = bounds(&harness, Stats::MOVE_SPEED);
+        assert_eq!(speed, (0.0, f32::INFINITY), "dt {dt}");
+    }
+}
+
 /// 8.1's third plan: a searchlight's cone follows its entity's rotation,
 /// set here with no oscillator: the lit point 100 px along it, nothing a
 /// quarter turn off.

@@ -3,19 +3,24 @@
 //! rising where he hears the hymn; and the save's schema, which refuses a
 //! run from before them. What the HUD shows of them is `hud.rs`'s.
 
+use example_04_sexton::features::hud::windows;
 use example_04_sexton::features::parish::{self, SILENT};
 use example_04_sexton::features::people::{self, Townsperson};
 use example_04_sexton::features::town::TOWN;
 use example_04_sexton::features::trip::live_place;
-use example_04_sexton::save::SaveGame;
+use example_04_sexton::save::{self, SaveGame};
+use example_04_sexton::shell::RunStart;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
-use tungsten::core::{Entity, SaveData};
+use tungsten::core::{Entity, SaveData, SaveSlots};
 use tungsten::kit::sim::{add_delta, explain_rate};
 use tungsten::kit::{LineOutcome, Modifier, Stats};
 use tungsten::testing::UiHarness;
 
-use super::{centre, harness, player_entity, skip_hours, start, stat, step_until, tagged, value};
+use super::{
+    centre, harness, player_entity, skip_hours, start, start_with, stat, step_until, tagged,
+    user_folder, value,
+};
 
 /// Stands him at the centre of the town's place `place` and steps until
 /// he hears the hymn as `heard`, by his next event there.
@@ -143,6 +148,102 @@ fn flesh_comes_back_by_the_second_and_not_by_the_hour() {
     spend(&mut harness);
     harness.step(60);
     assert_eq!(stat(&harness, "stamina"), 0.0);
+}
+
+/// Sets his `fuel` to `to`: his flesh by its base, the sim's by its delta.
+fn set_fuel(harness: &mut UiHarness, fuel: &str, to: f64) {
+    let sexton = player_entity(harness);
+    if fuel == "stamina" {
+        let stats = harness.world_mut().get_mut::<Stats>(sexton);
+        stats.expect("his stats").set_base(fuel, to as f32);
+    } else {
+        let by = to - value(harness, sexton, fuel);
+        add_delta(harness.world_mut(), sexton, fuel, by);
+    }
+}
+
+#[test]
+fn each_skills_window_is_full_where_its_fuel_is() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    let sexton = player_entity(&harness);
+    let skills = parish::data(harness.world()).expect("the parish");
+    let skills = skills.skills.clone();
+    for (ability, full) in [
+        ("gun", 12.0),
+        ("saw", 10.0),
+        ("litany", 1.0),
+        ("wrack", 1.0),
+    ] {
+        let skill = skills.iter().find(|skill| skill.ability == ability);
+        let skill = skill.expect("one of his four");
+        for (share, reads) in [(1.0, 1.0), (0.5, 0.5), (0.0, 0.0)] {
+            set_fuel(&mut harness, &skill.fuel, full * share);
+            let shown = windows::fuel(harness.world(), sexton, skill).expect("his fuel");
+            assert!(
+                (shown.level - reads).abs() < 1e-5,
+                "{ability}: {} at {} of {full}",
+                shown.level,
+                full * share
+            );
+        }
+    }
+    // A wounded arm lowers what his flesh is full at, and the window's.
+    set_fuel(&mut harness, "stamina", 5.0);
+    let stats = harness.world_mut().get_mut::<Stats>(sexton);
+    stats.expect("his stats").set_base("max_stamina", 5.0);
+    let shown = windows::fuel(harness.world(), sexton, &skills[1]).expect("his flesh");
+    assert_eq!((skills[1].ability.as_str(), shown.level), ("saw", 1.0));
+}
+
+/// `saved` through its file, whose text `edit` changes, as an older build
+/// wrote it.
+fn rewritten(saved: &SaveGame, tag: &str, edit: impl FnOnce(&mut Value)) -> SaveGame {
+    let dir = user_folder(tag);
+    let slots = SaveSlots::new(Some(dir.clone()));
+    slots.save("old", saved).expect("written");
+    let file = dir.join("old.json");
+    let text = std::fs::read_to_string(&file).expect("its file");
+    let mut old: Value = text.parse().expect("its JSON");
+    edit(&mut old);
+    std::fs::write(&file, old.to_string()).expect("written again");
+    let old = slots.load("old").expect("an old save reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    old
+}
+
+/// His own `name` component in a save's text: what differs from his
+/// prefab's.
+fn his<'v>(save: &'v mut Value, name: &str) -> &'v mut Value {
+    let named = &mut save["data"]["world"]["global"]["named"];
+    let components = named["sexton"].get_mut("components").expect("his record");
+    components.get_mut(name).expect("one of his")
+}
+
+#[test]
+fn a_save_that_holds_a_faith_cap_loads() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    set_fuel(&mut harness, "faith", 0.4);
+    let saved = save::capture(harness.world()).expect("the run saves");
+    // His stats as a build before Step 8f saved them, with the cap his
+    // faith had beside its own bounds.
+    let old = rewritten(&saved, "faith-cap", |save| {
+        let stats = his(save, "stats");
+        assert!(stats.get("faith_cap").is_none(), "this build has none");
+        stats["faith_cap"] = stats["faith"].clone();
+        stats["faith_cap"]["base"] = Value::from(1.0);
+    });
+    start_with(&mut harness, RunStart::from(old));
+    let sexton = player_entity(&harness);
+    assert!((value(&harness, sexton, "faith") - 0.4).abs() < 0.01);
+    let skills = parish::data(harness.world()).expect("the parish");
+    let litany = skills.skills.iter().find(|skill| skill.ability == "litany");
+    let shown = windows::fuel(harness.world(), sexton, litany.expect("his rite"));
+    assert!((shown.expect("his faith").level - 0.4).abs() < 0.01);
+    assert!(save::capture(harness.world()).is_some(), "and saves again");
 }
 
 #[test]

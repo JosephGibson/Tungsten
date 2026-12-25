@@ -18,7 +18,6 @@
     "max": 5,
     "lines": [{ "modifier": { "add": { "from": "heard", "curve": [[0, 0], [1, 0.3]] } } }]
   },
-  "faith_cap": { "min": 0 },
   "corruption": {
     "min": 0,
     "max": 1,

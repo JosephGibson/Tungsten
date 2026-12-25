@@ -376,6 +376,31 @@ fn a_spawned_game_stat_takes_its_declared_bounds() {
 }
 
 #[test]
+fn bounds_reads_a_stats_two_ends_an_open_one_and_none() {
+    let (mut world, _) = rig();
+    let knight: PrefabData = serde_json::from_value(
+        json!({ "components": { "stats": { "armor": 4, "move_speed": 90 } } }),
+    )
+    .unwrap();
+    let mut prefabs = PrefabRegistry::new();
+    prefabs.insert("knight".to_string(), knight);
+    world.insert_resource(prefabs);
+    let entity = world.spawn_prefab("knight", [0.0, 0.0]).unwrap();
+    let stats = world.get::<Stats>(entity).unwrap();
+    assert_eq!(stats.bounds("armor"), Some((0.0, 10.0)), "as declared");
+    let open = Some((0.0, f32::INFINITY));
+    assert_eq!(stats.bounds(Stats::MOVE_SPEED), open, "the kit's own floor");
+    assert_eq!(stats.bounds("luck"), None, "a stat it lacks");
+    // A game's stat made in code has neither end until it is given one.
+    let stats = Stats::new().with("luck", 12.0);
+    let none = (f32::NEG_INFINITY, f32::INFINITY);
+    assert_eq!(stats.bounds("luck"), Some(none));
+    let stats = stats.with_bounds("luck", f32::NEG_INFINITY, 7.0);
+    assert_eq!(stats.bounds("luck"), Some((f32::NEG_INFINITY, 7.0)));
+    assert_eq!(stats.get("luck"), Some(7.0), "the value it stops at");
+}
+
+#[test]
 fn stats_apply_writes_the_movers_health_and_cooldowns() {
     let (mut world, mut schedule) = rig();
     let runner = world.spawn_with((
