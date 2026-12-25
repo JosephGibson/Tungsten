@@ -383,6 +383,9 @@
     },
     "courier": {
       "path": "prefabs/courier.json"
+    },
+    "hard_runner": {
+      "path": "prefabs/hard_runner.json"
     }
   },
   "data": {
@@ -548,6 +551,9 @@
       },
       "courier_dash": {
         "path": "data/effects/courier_dash.json"
+      },
+      "hard_run": {
+        "path": "data/effects/hard_run.json"
       }
     },
     "factions": {
@@ -605,6 +611,9 @@
       },
       "courier_dash": {
         "path": "data/abilities/courier_dash.json"
+      },
+      "hard_run": {
+        "path": "data/abilities/hard_run.json"
       }
     },
     "offers": {

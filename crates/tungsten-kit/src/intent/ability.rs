@@ -60,10 +60,14 @@ use crate::motion::drive::{
 };
 use crate::motion::knockback::knock_back;
 use crate::motion::linear::LinearMotion;
+use crate::motion::platformer::PlatformerController;
 use crate::motion::target::describe_target;
+use crate::nav::navigator::Navigator;
 use crate::overlap::cone::{CONE_PAYLOAD, Cone, ConeDef, describe_cone, fire as fire_cone, widen};
 use crate::overlap::hit::{Hitbox, MAX_EXTENT};
-use crate::present::character::{CLIPS_FORM, CharacterAnimator, Clips, check_clips};
+use crate::present::character::{
+    CLIPS_FORM, CharacterAnimator, Clips, DEFAULT_MIN_SPEED, check_clips, own_velocity,
+};
 use crate::react::cues::{
     ABILITY_HELD, ABILITY_READY, ABILITY_REFUSED, ABILITY_RELEASED, KitCue, cue_named,
     push_kit_cue, reason_of,
@@ -115,9 +119,9 @@ fn valid_stat(name: &str) -> bool {
 ///
 /// Data form, one field: `{ "action": "attack" }`, an [`Intent`] slot
 /// pressed; `{ "held": "fire" }`, a slot held, a use each step its cooldown
-/// and charges allow; `{ "interval": 1.5 }`, seconds of game time between
-/// uses; or `{ "manual": {} }`, [`use_ability`] and the `ability` cue action
-/// alone.
+/// and charges allow; `{ "held_moving": "dash" }`, the same on the steps its
+/// holder goes; `{ "interval": 1.5 }`, seconds of game time between uses; or
+/// `{ "manual": {} }`, [`use_ability`] and the `ability` cue action alone.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Trigger {
@@ -130,6 +134,17 @@ pub enum Trigger {
     /// The intent slot of this name, each step it is held: its cooldown and
     /// charges gate the uses, so a 0.1 s cooldown fires every 0.1 s.
     Held(String),
+    /// The intent slot of this name, as [`Held`](Self::Held), each step its
+    /// holder goes: its intent moves it or its [`Navigator`] is on its way,
+    /// and it moves by itself at 10 px/s or more, the speed a
+    /// [`CharacterAnimator`] walks from by default, across alone for a
+    /// platformer in the air; one with no `Velocity`, which nothing stops,
+    /// goes as it means to. A step it stands, leans on a wall or waits on a
+    /// stalled path is no use and no refusal. The slot is down while held
+    /// or pressed, so a tap let go between two steps, which `Held` drops,
+    /// counts once. The load refuses it a [`Weapon`] that charges or spins
+    /// up, which wait on `Held`.
+    HeldMoving(String),
 }
 
 /// Which direction a use takes. A match outside this crate needs a
@@ -911,7 +926,7 @@ impl Ability {
                 seconds.is_finite() && *seconds > 0.0,
                 "Ability::with_trigger: the interval must be finite and > 0 (got {seconds})"
             ),
-            Trigger::Action(slot) | Trigger::Held(slot) => assert!(
+            Trigger::Action(slot) | Trigger::Held(slot) | Trigger::HeldMoving(slot) => assert!(
                 valid_stat(slot),
                 "Ability::with_trigger: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
             ),
@@ -1401,6 +1416,7 @@ enum TriggerDef {
     Action(String),
     Interval(f32),
     Held(String),
+    HeldMoving(String),
 }
 
 /// A trigger's form, before its value is checked.
@@ -1411,6 +1427,7 @@ enum TriggerForm {
     Action(String),
     Interval(#[serde(deserialize_with = "positive")] f32),
     Held(String),
+    HeldMoving(String),
 }
 
 impl TryFrom<TriggerForm> for TriggerDef {
@@ -1435,6 +1452,14 @@ impl TryFrom<TriggerForm> for TriggerDef {
                     ));
                 }
                 TriggerDef::Held(slot)
+            }
+            TriggerForm::HeldMoving(slot) => {
+                if !valid_stat(&slot) {
+                    return Err(format!(
+                        "held_moving: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
+                    ));
+                }
+                TriggerDef::HeldMoving(slot)
             }
         })
     }
@@ -1918,6 +1943,7 @@ impl TryFrom<AbilityDef> for Ability {
                 TriggerDef::Action(slot) => Trigger::Action(slot),
                 TriggerDef::Interval(seconds) => Trigger::Interval(seconds),
                 TriggerDef::Held(slot) => Trigger::Held(slot),
+                TriggerDef::HeldMoving(slot) => Trigger::HeldMoving(slot),
             },
             direction: match def.direction {
                 DirectionDef::Aim => Direction::Aim,
@@ -1962,6 +1988,7 @@ impl From<Ability> for AbilityDef {
                 Trigger::Action(slot) => TriggerDef::Action(slot),
                 Trigger::Interval(seconds) => TriggerDef::Interval(seconds),
                 Trigger::Held(slot) => TriggerDef::Held(slot),
+                Trigger::HeldMoving(slot) => TriggerDef::HeldMoving(slot),
             },
             direction: match ability.direction {
                 Direction::Aim => DirectionDef::Aim,
@@ -4744,6 +4771,26 @@ pub(crate) struct CloneAbilities;
 #[cfg(test)]
 pub(crate) struct ReadAbilitiesMidTick;
 
+/// Whether `entity` goes by itself this step of `dt` seconds: its intent
+/// moves it or its navigator is on its way, and it is up to a character's
+/// walk. In the air a platformer's fall is not its going. A holder with no
+/// `Velocity` is moved with no cast, so nothing stops it.
+fn goes(world: &World, entity: Entity, dt: f32) -> bool {
+    let moves = |intent: &Intent| intent.movement() != Vec2::ZERO;
+    let walks = |navigator: &Navigator| navigator.is_on() && !navigator.arrived();
+    let meant = world.get::<Intent>(entity).is_some_and(moves)
+        || world.get::<Navigator>(entity).is_some_and(walks);
+    if !meant || !world.has::<Velocity>(entity) {
+        return meant;
+    }
+    let controller = world.get::<PlatformerController>(entity);
+    let mut velocity = own_velocity(world, entity, controller, dt);
+    if controller.is_some_and(|controller| !controller.grounded()) {
+        velocity.y = 0.0;
+    }
+    velocity.length() >= DEFAULT_MIN_SPEED
+}
+
 /// `entity`'s [`Abilities`] for its tick: taken, the default left in their
 /// place until the tick writes them back (redo 8.11, `D-342`'s KP7), since nothing
 /// between reads them through the World; cloned under [`CloneAbilities`].
@@ -4893,9 +4940,12 @@ impl Ticker {
                     }
                 }
                 // A try each step held, its cooldown and charges refusing the
-                // rest; the slot's going down and up cue when named.
-                Trigger::Held(slot) => {
-                    let down = held(slot);
+                // rest; the slot's going down and up cue when named. One that
+                // asks its holder to move takes a press let go since as down,
+                // and tries only on a step it goes.
+                Trigger::Held(slot) | Trigger::HeldMoving(slot) => {
+                    let moving = matches!(ability.trigger, Trigger::HeldMoving(_));
+                    let down = held(slot) || (moving && pressed(slot));
                     let released = entry.held && !down;
                     if down != entry.held {
                         entry.held = down;
@@ -4907,7 +4957,7 @@ impl Ticker {
                     match weapon {
                         // A charge fires at the release, at the level its
                         // hold reached.
-                        Some(weapon) if weapon.charged() => {
+                        Some(weapon) if !moving && weapon.charged() => {
                             if down {
                                 state_in(&mut abilities.skills, &entry.name).hold += dt;
                             } else if released
@@ -4921,7 +4971,7 @@ impl Ticker {
                             }
                         }
                         // A spin-up holds the first use until its time.
-                        Some(weapon) if weapon.spin_up() > 0.0 => {
+                        Some(weapon) if !moving && weapon.spin_up() > 0.0 => {
                             if down {
                                 let state = state_in(&mut abilities.skills, &entry.name);
                                 state.hold += dt;
@@ -4935,7 +4985,7 @@ impl Ticker {
                             }
                         }
                         _ => {
-                            if down {
+                            if down && (!moving || goes(world, entity, dt)) {
                                 self.scratch.uses.push(entry.name.clone());
                             }
                         }
@@ -5225,6 +5275,11 @@ fn describe_abilities(world: &mut World) {
                 "held",
                 FieldType::Text,
                 "an intent slot, tried each step it is held: its cooldown and charges gate the uses; a weapon's spin-up holds its first use, and a charge waits for the release",
+            ))
+            .field(FieldDescription::new(
+                "held_moving",
+                FieldType::Text,
+                "an intent slot, as `held` but tried only on a step its holder goes: its intent moves it or its navigator is on its way, and it moves by itself at 10 px/s or more, so standing, a wall, a fall and a stalled path try nothing; a tap let go between two steps counts once; a weapon that spins up or charges needs `held`",
             ))
             .field(FieldDescription::new(
                 "interval",

@@ -628,6 +628,7 @@ shape ability_trigger: What fires an ability.
   exactly one of its fields
   field action: text — an intent slot, used when pressed
   field held: text — an intent slot, tried each step it is held: its cooldown and charges gate the uses; a weapon's spin-up holds its first use, and a charge waits for the release
+  field held_moving: text — an intent slot, as `held` but tried only on a step its holder goes: its intent moves it or its navigator is on its way, and it moves by itself at 10 px/s or more, so standing, a wall, a fall and a stalled path try nothing; a tap let go between two steps counts once; a weapon that spins up or charges needs `held`
   field interval: f32 (> 0) — seconds of game time between uses, at most once a step
   field manual: {} — `use_ability` and the `ability` cue action alone
   sample: { "manual": {} }

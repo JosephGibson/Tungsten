@@ -42,7 +42,7 @@ pub(crate) const CLIPS_FORM: &str = "an animation ID; { left, right, up, down } 
 
 /// The default speed from which a character moves, in world pixels per
 /// second.
-const DEFAULT_MIN_SPEED: f32 = 10.0;
+pub(crate) const DEFAULT_MIN_SPEED: f32 = 10.0;
 
 /// Game milliseconds a one-shot treats as already shown, so a clip of whole
 /// frames ends on its last frame whatever the sum's rounding.
@@ -1666,11 +1666,7 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
     for &entity in entities.iter() {
         let controller = world.get::<PlatformerController>(entity);
         let airborne = controller.is_some_and(|controller| !controller.grounded());
-        let floor = controller
-            .filter(|controller| controller.grounded())
-            .and_then(PlatformerController::ground);
-        let velocity = velocity_of(world, entity, step)
-            - floor.map_or(Vec2::ZERO, |floor| carry(world, floor));
+        let velocity = own_velocity(world, entity, controller, step);
         let direction = world
             .get::<Facing>(entity)
             .map_or(velocity, Facing::direction);
@@ -1831,6 +1827,20 @@ fn hold_pose(
     if let (Some(sprite), Some(drawn)) = (sprite, world.get_mut::<Sprite>(entity)) {
         drawn.asset_id = sprite;
     }
+}
+
+/// The velocity `entity` moves at by itself: its own, less what the floor
+/// its `controller` stands on carries it at.
+pub(crate) fn own_velocity(
+    world: &World,
+    entity: Entity,
+    controller: Option<&PlatformerController>,
+    step: f32,
+) -> Vec2 {
+    let floor = controller
+        .filter(|controller| controller.grounded())
+        .and_then(PlatformerController::ground);
+    velocity_of(world, entity, step) - floor.map_or(Vec2::ZERO, |floor| carry(world, floor))
 }
 
 /// The velocity `floor` carries what stands on it at: a kinematic body's

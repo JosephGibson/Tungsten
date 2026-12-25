@@ -911,6 +911,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TraceKind
 #[non_exhaustive] pub enum tungsten_kit::prelude::Trigger
 pub tungsten_kit::prelude::Trigger::Action(alloc::string::String)
 pub tungsten_kit::prelude::Trigger::Held(alloc::string::String)
+pub tungsten_kit::prelude::Trigger::HeldMoving(alloc::string::String)
 pub tungsten_kit::prelude::Trigger::Interval(f32)
 pub tungsten_kit::prelude::Trigger::Manual
 impl core::clone::Clone for tungsten_kit::Trigger
@@ -7648,6 +7649,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TravelError
 #[non_exhaustive] pub enum tungsten_kit::Trigger
 pub tungsten_kit::Trigger::Action(alloc::string::String)
 pub tungsten_kit::Trigger::Held(alloc::string::String)
+pub tungsten_kit::Trigger::HeldMoving(alloc::string::String)
 pub tungsten_kit::Trigger::Interval(f32)
 pub tungsten_kit::Trigger::Manual
 impl core::clone::Clone for tungsten_kit::Trigger

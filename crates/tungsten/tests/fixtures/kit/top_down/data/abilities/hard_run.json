@@ -1,0 +1,4 @@
+{
+  "trigger": { "held_moving": "dash" },
+  "payload": [{ "effect": "hard_run" }]
+}

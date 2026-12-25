@@ -1,15 +1,14 @@
-//! The Sexton's systems: [`steer`], [`sprint`], [`click`] and the probe's
+//! The Sexton's systems: [`steer`], [`click`] and the probe's
 //! read, [`probe`].
 
 use tungsten::core::save::Value;
 use tungsten::core::{ActionMap, Entity, InputState, Position, RoutedInput, World, floor_of};
 use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{
-    CharacterAnimator, Health, Intent, Navigator, Stats, carried_by, cursor_to_world,
-    reservation_of, use_ability,
+    Health, Intent, Navigator, Stats, carried_by, cursor_to_world, reservation_of,
 };
 
-use super::{MOVE_TO, SPRINT, entity, stop, walk_to};
+use super::{MOVE_TO, entity, stop, walk_to};
 use crate::features::skills::Refusal;
 use crate::features::trip;
 use crate::game::GAMEPLAY;
@@ -30,37 +29,6 @@ pub fn steer(world: &mut World) {
         .is_some_and(|navigator| navigator.is_on() && (moved || navigator.arrived()));
     if done {
         stop(world);
-    }
-}
-
-/// `sexton_sprint`, in the intent phase after [`steer`] and before the
-/// navigator, with gameplay on top and no change running: each step his
-/// [`SPRINT`] slot is down while he goes somewhere, by WASD or an on
-/// navigator, and his animator saw him move at its last frame, his
-/// `sprint` ability is used, whose effects run him half again as fast on
-/// his stamina and lapse 0.1 s after its last use. So the key spends
-/// nothing while he stands, pushes into a wall or waits on a stalled path,
-/// which a held trigger in data cannot ask: a gap worked around here, in
-/// the roadmap's forced-change log.
-pub fn sprint(world: &mut World) {
-    let free = shell::top(world) == Some(GAMEPLAY)
-        && shell::idle(world)
-        && !tungsten::areas::changing(world);
-    let Some(sexton) = entity(world).filter(|_| free) else {
-        return;
-    };
-    let Some(intent) = world.get::<Intent>(sexton) else {
-        return;
-    };
-    let down = intent.held(SPRINT) || intent.pressed(SPRINT);
-    let meant = intent.movement().length_squared() > 0.0
-        || world.get::<Navigator>(sexton).is_some_and(Navigator::is_on);
-    let moved = world
-        .get::<CharacterAnimator>(sexton)
-        .is_some_and(|animator| animator.state() == "move");
-    let alive = !world.get::<Health>(sexton).is_some_and(Health::is_dead);
-    if down && meant && moved && alive {
-        use_ability(world, sexton, SPRINT);
     }
 }
 

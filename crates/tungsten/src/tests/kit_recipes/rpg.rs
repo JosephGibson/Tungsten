@@ -2980,6 +2980,38 @@ fn an_amblers_behaviour_sets_its_pattern() {
     }
 }
 
+/// Sexton's step 8f: a warden whose game holds its `run` slot down runs
+/// while its navigator walks it, and neither before it is sent nor once it
+/// is there.
+#[test]
+fn a_warden_runs_only_while_it_goes() {
+    use crate::kit::{Intent, NavGoal, navigate};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "road_warden", [60.0, 3000.0]);
+        let intent = harness.world_mut().get_mut::<Intent>(warden).unwrap();
+        intent.set_slot("run", true, false);
+        let runs = |harness: &Harness| {
+            let tags = harness.world().get::<Tags>(warden).unwrap();
+            tags.has("state.running")
+        };
+        for _ in 0..frames_for(0.5, dt) {
+            harness.step(1);
+            assert!(!runs(&harness), "dt {dt}: it stands");
+        }
+        let world = harness.world_mut();
+        let there = Vec2::new(180.0, 3000.0);
+        assert!(navigate(world, warden, NavGoal::point(there)));
+        world.get_mut::<Navigator>(warden).unwrap().set_on(true);
+        harness.step(frames_for(0.5, dt));
+        assert!(runs(&harness), "dt {dt}: on its way");
+        harness.step(frames_for(2.0, dt));
+        let navigator = harness.world().get::<Navigator>(warden).unwrap();
+        assert!(navigator.arrived(), "dt {dt}");
+        assert!(!runs(&harness), "dt {dt}: there, its slot still down");
+    }
+}
+
 /// 8.14's first plan: four outriders whose `outride` takes a slot in the
 /// nearest `team.player`'s formation ride at the caravan's four corners as
 /// it travels east, and keep them, turned with it, as it bears south.

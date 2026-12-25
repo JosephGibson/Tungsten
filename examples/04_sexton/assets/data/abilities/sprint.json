@@ -1,4 +1,5 @@
 {
+  "trigger": { "held_moving": "sprint" },
   "blocked_by": ["state.away"],
   "target": { "self": {} },
   "payload": [{ "effect": "sprint" }]

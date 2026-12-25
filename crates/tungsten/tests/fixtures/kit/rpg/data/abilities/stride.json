@@ -1,0 +1,4 @@
+{
+  "trigger": { "held_moving": "run" },
+  "payload": [{ "effect": "running" }]
+}

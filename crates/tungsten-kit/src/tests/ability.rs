@@ -1889,6 +1889,205 @@ fn a_held_trigger_cues_its_hold_and_release() {
     assert_eq!(counts(&world), (3, 1));
 }
 
+// Sexton's step 8f: a held trigger that asks its holder to move.
+
+/// A holder at `speed` px/s along x of `run`, which its slot of the same
+/// name fires while it goes.
+fn runner(world: &mut World, speed: f32, run: Ability) -> Entity {
+    let run = run.with_trigger(Trigger::HeldMoving("run".to_string()));
+    let run = insert(world, "run", run);
+    let moves = Velocity(Vec2::new(speed, 0.0));
+    let abilities = Abilities::new().with(run);
+    at(world, 0.0, 0.0, (abilities, Intent::default(), moves))
+}
+
+/// Something a use does that no test here looks at.
+fn armed() -> Ability {
+    Ability::new().with_payload(Payload::Hitbox(0.05))
+}
+
+fn intend(world: &mut World, entity: Entity, movement: Vec2, held: bool, pressed: bool) {
+    let intent = world.get_mut::<Intent>(entity).unwrap();
+    intent.set_movement(movement);
+    intent.set_slot("run", held, pressed);
+}
+
+#[test]
+fn a_held_moving_trigger_fires_while_its_holder_goes() {
+    let (mut world, mut schedule) = rig();
+    let hero = runner(&mut world, 90.0, armed());
+    let mut fired = Vec::new();
+    for i in 1..=8 {
+        // Down from step 2 through step 6; it walks until step 4.
+        let movement = if i <= 4 { Vec2::X } else { Vec2::ZERO };
+        intend(&mut world, hero, movement, (2..=6).contains(&i), i == 2);
+        steps(&mut world, &mut schedule, 1);
+        fired.extend((!uses(&world).is_empty()).then_some(i));
+    }
+    assert_eq!(fired, [2, 3, 4], "each step it goes with its slot down");
+
+    // Moved with no `Velocity`, it has nothing to stop it: it goes as it
+    // means to.
+    world.remove_component::<Velocity>(hero);
+    for (movement, count) in [(Vec2::ZERO, 0), (Vec2::X, 1)] {
+        intend(&mut world, hero, movement, true, false);
+        steps(&mut world, &mut schedule, 1);
+        assert_eq!(uses(&world).len(), count, "{movement}, no velocity");
+    }
+
+    // The data form, which a weapon that charges or spins up refuses.
+    let form = json!({ "held_moving": "run" });
+    let payload = json!([{ "hitbox": 0.1 }]);
+    let read: Ability =
+        serde_json::from_value(json!({ "trigger": form, "payload": payload })).unwrap();
+    assert_eq!(read.trigger(), &Trigger::HeldMoving("run".to_string()));
+    assert_eq!(serde_json::to_value(&read).unwrap()["trigger"], form);
+    let charge = json!([{ "after": 0.2, "payload": payload }]);
+    for (data, why) in [
+        (
+            json!({ "trigger": { "held_moving": "Run" }, "payload": payload }),
+            "held_moving: `Run` is not a slot name",
+        ),
+        (
+            json!({ "trigger": form, "payload": payload, "weapon": { "spin_up": 0.2 } }),
+            "a spin-up holds a `held` trigger's first use",
+        ),
+        (
+            json!({ "trigger": form, "weapon": { "charge": charge } }),
+            "a charge waits for a `held` trigger's release",
+        ),
+    ] {
+        let error = serde_json::from_value::<Ability>(data)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+#[test]
+fn a_held_moving_trigger_follows_an_on_navigator() {
+    use crate::nav::navigator::{NavGoal, Navigator};
+    let (mut world, mut schedule) = rig();
+    let hero = runner(&mut world, 90.0, armed());
+    intend(&mut world, hero, Vec2::ZERO, true, true);
+    world.insert(hero, Navigator::new(NavGoal::point(Vec2::new(500.0, 0.0))));
+    let mut fired = Vec::new();
+    // On, on with its path stalled, then off.
+    for (on, speed) in [(true, 90.0), (true, 0.0), (false, 90.0)] {
+        world.get_mut::<Navigator>(hero).unwrap().set_on(on);
+        world.insert(hero, Velocity(Vec2::new(speed, 0.0)));
+        steps(&mut world, &mut schedule, 1);
+        fired.push(uses(&world).len());
+    }
+    assert_eq!(fired, [1, 0, 0]);
+
+    // There, its navigator still on, a push moves it and it does not go.
+    let mut there = serde_json::to_value(world.get::<Navigator>(hero).unwrap()).unwrap();
+    there["on"] = json!(true);
+    there["arrived"] = json!(true);
+    let there: Navigator = serde_json::from_value(there).unwrap();
+    assert!(there.is_on() && there.arrived());
+    world.insert(hero, there);
+    steps(&mut world, &mut schedule, 1);
+    assert_eq!(uses(&world).len(), 0, "pushed off its goal");
+}
+
+/// A step it does not go is no use and no refusal, though it could not pay
+/// for one: standing, leaning on a wall, falling down one, slower than an
+/// animator's walk, or carried along without meaning to go.
+#[test]
+fn a_held_moving_trigger_at_rest_or_at_a_wall_tries_nothing() {
+    let (mut world, mut schedule) = rig();
+    world.register_event::<AbilityRefused>();
+    let mut cursor = EventCursor::new();
+    let hero = runner(&mut world, 0.0, armed().with_cost("mana", 1.0));
+    for (movement, speed, tried) in [
+        (Vec2::ZERO, 0.0, 0),
+        (Vec2::X, 0.0, 0),
+        (Vec2::X, 9.9, 0),
+        (Vec2::ZERO, 90.0, 0),
+        (Vec2::X, 10.0, 1),
+    ] {
+        intend(&mut world, hero, movement, true, false);
+        world.insert(hero, Velocity(Vec2::new(speed, 0.0)));
+        steps(&mut world, &mut schedule, 1);
+        let refused = refusals(&world, &mut cursor);
+        assert_eq!(refused.len(), tried, "{movement} at {speed}");
+        assert!(uses(&world).is_empty(), "it has no mana");
+    }
+    // A platformer in the air goes across alone.
+    world.insert(hero, PlatformerController::new(560.0, 1280.0));
+    for (across, tried) in [(0.0, 0), (-90.0, 1)] {
+        world.insert(hero, Velocity(Vec2::new(across, 300.0)));
+        steps(&mut world, &mut schedule, 1);
+        let refused = refusals(&world, &mut cursor);
+        assert_eq!(refused.len(), tried, "falling, {across} across");
+    }
+}
+
+/// Its slot is down while held or pressed, so a tap let go between two
+/// steps, or inside a hit stop, runs once where a plain `held` drops it.
+#[test]
+fn a_tap_on_a_held_moving_trigger_fires_once() {
+    use crate::lifecycle::hit_stop::{HitStopPlugin, hit_stop};
+    use tungsten_core::{ActionMap, Binding, InputState, KeyCode};
+
+    use crate::intent::action_input::{ActionInput, ActionInputPlugin};
+    let (mut world, mut schedule) = rig_with(|schedule, world| {
+        let mut actions = ActionMap::new();
+        for (action, code) in [
+            ("left", KeyCode::ArrowLeft),
+            ("right", KeyCode::ArrowRight),
+            ("run", KeyCode::ShiftLeft),
+        ] {
+            actions.replace_bindings(action, vec![Binding::Key { code }]);
+        }
+        world.insert_resource(actions);
+        world.insert_resource(InputState::new());
+        HitStopPlugin.build(schedule, world);
+        ActionInputPlugin.build(schedule, world);
+    });
+    let hero = runner(&mut world, 90.0, armed());
+    let held = armed().with_trigger(Trigger::Held("run".to_string()));
+    let held = insert(&mut world, "held", held);
+    world.get_mut::<Abilities>(hero).unwrap().add(held);
+    let input = ActionInput::new("left", "right").with_slot("run", "run");
+    world.insert(hero, input);
+    let frame = |world: &mut World, act: &dyn Fn(&mut InputState)| {
+        let input = world.resource_mut::<InputState>();
+        input.begin_frame();
+        act(input);
+    };
+    let mut names = |world: &mut World| {
+        steps(world, &mut schedule, 1);
+        let used = uses(world).into_iter().map(|(_, name, _)| name);
+        used.collect::<Vec<_>>()
+    };
+    let tap = |input: &mut InputState| {
+        input.key_down(KeyCode::ShiftLeft);
+        input.key_up(KeyCode::ShiftLeft);
+    };
+    frame(&mut world, &|input| input.key_down(KeyCode::ArrowRight));
+    assert_eq!(names(&mut world), [""; 0]);
+
+    frame(&mut world, &tap);
+    assert_eq!(names(&mut world), ["run"], "down and up between two steps");
+    frame(&mut world, &|_| {});
+    assert_eq!(names(&mut world), [""; 0], "once");
+
+    hit_stop(&mut world, hero, 3.0 * STEP);
+    let mut seen = Vec::new();
+    for step in 0..6 {
+        frame(&mut world, &|input| {
+            if step == 1 {
+                tap(input);
+            }
+        });
+        seen.extend(names(&mut world));
+    }
+    assert_eq!(seen, ["run"], "let go inside the stop, once out of it");
+}
+
 // 7.10c, Step 4: spawns by their centre, their motion kept, a lob.
 
 /// Registers sprite `id`, `size` source pixels, anchored at `anchor` when

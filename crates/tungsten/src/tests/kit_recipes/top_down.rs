@@ -1690,6 +1690,39 @@ fn a_sprinters_stamina_regenerates_and_a_sprint_spends_and_pauses_it() {
     }
 }
 
+/// Sexton's step 8f: a sprint its slot fires while it goes burns stamina as
+/// it walks, and none as it stands or leans on a wall, its key down
+/// throughout.
+#[test]
+fn a_sprinter_spends_no_stamina_standing_or_into_a_wall() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The wall's left face at x 290, so the runner stops at 280.
+        spawn(&mut harness, "wall", [300.0, 0.0]);
+        let runner = spawn(&mut harness, "hard_runner", [0.0, 0.0]);
+        harness.step(1);
+        let stamina = |harness: &Harness| {
+            let stats = harness.world().get::<Stats>(runner).unwrap();
+            stats.base("stamina").unwrap()
+        };
+        harness.press_action("dash");
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(stamina(&harness), 100.0, "dt {dt}: standing");
+        harness.press_action("move_right");
+        harness.step(frames_for(0.5, dt));
+        let speed = harness.world().get::<Velocity>(runner).unwrap().0.x;
+        assert!((speed - 180.0).abs() < 1e-3, "dt {dt}: it runs: {speed}");
+        let left = stamina(&harness);
+        assert!((82.0..88.0).contains(&left), "dt {dt}: 30 a second: {left}");
+        harness.step(frames_for(2.0, dt));
+        let at = body_at(&harness, runner).x;
+        assert!((at - 280.0).abs() < 0.1, "dt {dt}: at the wall: {at}");
+        let left = stamina(&harness);
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(stamina(&harness), left, "dt {dt}: against it");
+    }
+}
+
 // M74: an effect's source named after a load, a rung a tag skips, and a
 // game's own damage numbers.
 

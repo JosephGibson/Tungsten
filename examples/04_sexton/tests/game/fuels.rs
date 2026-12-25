@@ -6,20 +6,22 @@
 use example_04_sexton::features::hud::windows;
 use example_04_sexton::features::parish::{self, SILENT};
 use example_04_sexton::features::people::{self, Townsperson};
-use example_04_sexton::features::town::TOWN;
+use example_04_sexton::features::sexton;
+use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::live_place;
 use example_04_sexton::save::{self, SaveGame};
 use example_04_sexton::shell::RunStart;
+use tungsten::areas;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
-use tungsten::core::{Entity, SaveData, SaveSlots};
+use tungsten::core::{Entity, SaveData, SaveSlots, Vec2};
 use tungsten::kit::sim::{add_delta, explain_rate};
-use tungsten::kit::{LineOutcome, Modifier, Stats};
+use tungsten::kit::{LineOutcome, Modifier, Navigator, Stats};
 use tungsten::testing::UiHarness;
 
 use super::{
-    centre, harness, player_entity, skip_hours, start, start_with, stat, step_until, tagged,
-    user_folder, value,
+    at, centre, click_ground, harness, player_entity, skip_hours, start, start_with, stat,
+    step_until, tagged, user_folder, value,
 };
 
 /// Stands him at the centre of the town's place `place` and steps until
@@ -286,6 +288,79 @@ fn he_is_winded_as_his_stamina_runs_out_and_has_his_breath_again_at_rest() {
     until(&mut harness, "the last of his stamina", 0.5, true);
     hold(&mut harness, &run, false);
     until(&mut harness, "his breath again", 3.0, false);
+}
+
+/// The sprint, its key down throughout, spends his stamina as he goes, by
+/// the keys or after a click, and nothing as he stands, leans on a wall or
+/// changes areas.
+#[test]
+fn a_sprint_spends_only_as_he_goes() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    let sexton = player_entity(&harness);
+    let runs = |harness: &UiHarness| tagged(harness, sexton, "state.sprinting");
+    let from = at(&harness);
+    hold(&mut harness, &["sprint"], true);
+    harness.step(30);
+    assert!(!runs(&harness), "standing");
+    assert_eq!(stat(&harness, "stamina"), 10.0, "standing");
+
+    // By the keys: 4 a second, less the 2 his rest gives.
+    hold(&mut harness, &["move_down"], true);
+    harness.step(30);
+    let left = stat(&harness, "stamina");
+    assert!(runs(&harness) && left < 9.5, "by the keys: {left}");
+    hold(&mut harness, &["move_down"], false);
+    harness.step(12);
+    assert!(!runs(&harness), "let go");
+
+    // After a click, until he is there.
+    teleport(harness.world_mut(), sexton, from);
+    set_fuel(&mut harness, "stamina", 10.0);
+    click_ground(&mut harness, from + Vec2::new(96.0, 64.0));
+    harness.step(20);
+    let left = stat(&harness, "stamina");
+    assert!(runs(&harness) && left < 9.7, "after a click: {left}");
+    step_until(&mut harness, 120, "his arrival", |harness| {
+        let navigator = harness.world().get::<Navigator>(sexton);
+        !navigator.expect("he has one").is_on()
+    });
+    harness.step(12);
+    assert!(!runs(&harness), "there");
+
+    // Against the town's west edge.
+    teleport(harness.world_mut(), sexton, Vec2::new(60.0, 1470.0));
+    set_fuel(&mut harness, "stamina", 5.0);
+    hold(&mut harness, &["move_left"], true);
+    harness.step(40);
+    let (left, wall) = (stat(&harness, "stamina"), at(&harness));
+    harness.step(30);
+    assert_eq!(at(&harness), wall, "it stops him");
+    assert!(!runs(&harness), "against it");
+    assert!(stat(&harness, "stamina") > left, "he rests against it");
+    hold(&mut harness, &["sprint", "move_left"], false);
+
+    // Through the gate, his keys down from the change's first frame.
+    let gate = centre(&harness.world().resource::<Town>().gate);
+    assert!(sexton::walk_to(harness.world_mut(), gate));
+    step_until(&mut harness, 900, "the gate", |harness| {
+        areas::changing(harness.world())
+    });
+    hold(&mut harness, &["sprint", "move_right"], true);
+    let mut left = stat(&harness, "stamina");
+    step_until(&mut harness, 600, "the site", |harness| {
+        let now = stat(harness, "stamina");
+        let changing = areas::changing(harness.world());
+        assert!(
+            !changing || (now >= left && !runs(harness)),
+            "{now} of {left}"
+        );
+        left = now;
+        !changing
+    });
+    harness.step(20);
+    assert!(runs(&harness), "and he runs on once it is over");
 }
 
 #[test]
