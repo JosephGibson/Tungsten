@@ -43,8 +43,9 @@ import numpy as np  # noqa: E402
 
 import house  # noqa: E402
 import screens  # noqa: E402
-from screens import (IRON, Sheet, arch, disc, ellipse, fall, glow, noise, pointed, polygon, ring, rows, steps,  # noqa: E402
-                     stroke, texels)
+from screens import IRON, RAMPS, Sheet  # noqa: E402
+from toolkit.flat import (arch, cover, dimples, disc, ellipse, fall, glow, noise, pointed, polygon, ring,  # noqa: E402
+                          rows, steps, stroke, texels)
 from toolkit.noise import rand  # noqa: E402
 
 WIDTH, HEIGHT = 1280, 720
@@ -100,7 +101,7 @@ class Page:
         light = np.minimum(tallow + glass, 0.8)
         fine = noise(x, y, 4.0, seed + 5, 2) - 0.5
         value = (base + 1.8 * tallow / (1.0 + 0.8 * tallow) + 0.72 * glass
-                 + screens.dimples(x, y, 17.0, seed) * (0.045 + 0.30 * light)
+                 + dimples(x, y, 17.0, seed) * (0.045 + 0.30 * light)
                  + fine * (0.05 + 0.16 * light) + (noise(x, y, 170.0, seed + 9, 2) - 0.5) * 0.10)
         self.sheet.put(np.ones(x.shape, bool), IRON, steps(value, 7), (x0, y0))
         if self.hearth:
@@ -112,7 +113,7 @@ class Page:
         """Falls the iron to the window's step as `held` does, then gives it
         the ramp of its light."""
         sheet, iron = self.sheet, self.sheet.on(IRON)
-        step = np.where(iron, sheet.tone - screens.START[IRON], 0)
+        step = np.where(iron, sheet.tone - RAMPS.start[IRON], 0)
         sheet.put(iron, IRON, np.floor(PLAIN + (step - PLAIN) * self.held + 0.5).astype(np.int64))
         sheet.light(self.warm * self.held, self.green * self.held, self.seed + 60)
         return self
@@ -229,7 +230,7 @@ def etched(sheet, box, cx, cy, r):
     dx, dy = x - cx, y - cy
     q = np.sqrt(dx * dx + dy * dy)
     line = ((np.abs(rose(x, y, cx, cy, r, 12)) < 0.9) & (q < r)) | (np.abs(q - r - 3.0) < 0.8) | (np.abs(q - r - 9.0) < 0.6)
-    dull = sheet.on('glass')[y0:y1, x0:x1] & (sheet.tone[y0:y1, x0:x1] < screens.START['glass'] + 4)
+    dull = sheet.on('glass')[y0:y1, x0:x1] & (sheet.tone[y0:y1, x0:x1] < RAMPS.start['glass'] + 4)
     sheet.put(line & dull & (np.floor(y).astype(np.int64) % 3 != 2), 'glass', 5, (x0, y0))
 
 
@@ -360,7 +361,7 @@ def plinth(sheet, x, y):
         glint_x, glint_y = int(math.floor(at - 0.4)), int(math.floor(down - 0.5))
         sheet.shape(disc(at, down, 1.5), 'brass', 4).rect(glint_x, glint_y, glint_x + 1, glint_y + 1, 'brass', 5)
     # His own shade on it.
-    at, shade = screens.cover(ellipse(x, y + 1.0, 60.0, 17.0), sheet.width, sheet.height)
+    at, shade = cover(ellipse(x, y + 1.0, 60.0, 17.0), sheet.width, sheet.height)
     sheet.shift(shade, -1, at)
 
 
@@ -562,7 +563,7 @@ PAGES = {'ui_page_title': title, 'ui_page_menus': menus, 'ui_page_notebook': not
 def faults(name, page):
     """What of a finished page's edges, of its fringe's ground and of the
     places the files draw in is not the iron it should be."""
-    iron, plain = page.sheet.tone, screens.START['cabinet'] + PLAIN
+    iron, plain = page.sheet.tone, RAMPS.start['cabinet'] + PLAIN
     edges = {'left edge': iron[:, :2] == plain, 'foot': iron[-2:] == plain,
              "fringe's ground": (iron[:2] == plain) | page.sheet.on('brass')[:2]}
     width = page.width
@@ -577,7 +578,7 @@ def faults(name, page):
         lines.append((61, width))
     if name == 'ui_page_notebook':
         lines += [(y, 608) for y in range(107, 112)]
-    bare = np.isin(iron, [screens.START[ramp] + PLAIN for ramp in ('cabinet', 'candlelit', 'glasslit')])
+    bare = np.isin(iron, [RAMPS.start[ramp] + PLAIN for ramp in ('cabinet', 'candlelit', 'glasslit')])
     return wrong + [f'{name}: row {y} is not plain, where a line of the files lies'
                     for y, wide in lines if not bare[y, :wide].all()]
 

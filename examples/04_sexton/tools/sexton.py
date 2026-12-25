@@ -69,7 +69,7 @@ in gunmetal's top two steps from the hand out to 34 px of ground on the two
 fastest frames, the follow-through and the idle's stance.
 
 Every number is elementwise float64 arithmetic on arrays and Python scalars,
-an angle's sine on an array a polynomial (`wave`), so a build draws the same
+an angle's sine on an array a polynomial (`vec`'s), so a build draws the same
 bits on any machine and numpy from 1.26. Before it writes it checks every
 frame: no opaque texel within two of its border, every drawn texel a colour
 of the family's palette, the lenses' colours on the lenses alone and the
@@ -97,7 +97,6 @@ import argparse
 import math
 import pathlib
 import sys
-import zlib
 
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -106,6 +105,8 @@ import numpy as np  # noqa: E402
 
 import house  # noqa: E402
 from toolkit import colour, ink, rig, sdf, sheet, trace  # noqa: E402
+from toolkit.vec import (HALF_PI, bearing, cross, heading, inner, minus, mix, plus, power, size, times,  # noqa: E402
+                         turns, unit, wave)
 
 GAME = TOOLS.parent
 TEXELS = 3
@@ -135,34 +136,30 @@ PALETTE = house.palette('soot', 'brass', 'bone', 'flesh', 'rust', 'oxblood', 'gu
 OUTLINE = SOOT[0]
 LENS = tuple(house.GLOW['cyan'])  # the emissive mask's colours
 SHADE = colour.rgba(house.SHADE)
-SHADE_R = (8.0, 4.0)  # the shade's radii, px
+SHADE_R = math.sqrt(32.0)  # the shade's radius, px of ground: 8 px across, 4 down
 
-# Each material: its ramp, the place on it of its darkest and its lightest
-# lit level, in steps and their fractions, as the mockup drew him; its
-# grain, the grain's scale, its gloss and whether it glows. `ink` takes
-# whole steps, so `span` moves each texel by the fractions.
-LOOKS = {
-    'habit': (SOOT, 2.2, 6.7, 0.06, 1.4, 0.0, False),
-    'plate': (SOOT, 0.6, 3.0, 0.03, 1.0, 0.3, False),
-    'apron': (SOOT, 1.0, 4.0, 0.07, 1.0, 0.0, False),
-    'cord': (BONE, 1.2, 3.6, 0.06, 3.0, 0.0, False),
-    'stole': (BRASS, 1.0, 3.6, 0.06, 3.0, 0.35, False),
-    'flesh': (FLESH, 0.5, 3.6, 0.04, 2.0, 0.0, False),
-    'hose': (SOOT, 1.6, 4.4, 0.04, 1.0, 0.0, False),
-    'brass': (BRASS, 1.6, 4.6, 0.04, 1.0, 0.8, False),
-    'cloak': (OXBLOOD, 0.2, 3.4, 0.06, 1.4, 0.0, False),
-    'trim': (BRASS, 1.4, 4.4, 0.05, 2.0, 0.6, False),
-    'faceplate': (GUNMETAL, 2.4, 6.2, 0.03, 2.0, 1.0, False),
-    'rivet': (GUNMETAL, 3.2, 7.4, 0.06, 2.5, 1.4, False),
+MATERIALS = {
+    'habit': ink.Material(SOOT, 2.2, 6.7, 0.06, 1.4),
+    'plate': ink.Material(SOOT, 0.6, 3.0, 0.03, 1.0, gloss=0.3),
+    'apron': ink.Material(SOOT, 1.0, 4.0, 0.07, 1.0),
+    'cord': ink.Material(BONE, 1.2, 3.6, 0.06, 3.0),
+    'stole': ink.Material(BRASS, 1.0, 3.6, 0.06, 3.0, gloss=0.35),
+    'flesh': ink.Material(FLESH, 0.5, 3.6, 0.04, 2.0),
+    'hose': ink.Material(SOOT, 1.6, 4.4, 0.04, 1.0),
+    'brass': ink.Material(BRASS, 1.6, 4.6, 0.04, 1.0, gloss=0.8),
+    'cloak': ink.Material(OXBLOOD, 0.2, 3.4, 0.06, 1.4),
+    'trim': ink.Material(BRASS, 1.4, 4.4, 0.05, 2.0, gloss=0.6),
+    'faceplate': ink.Material(GUNMETAL, 2.4, 6.2, 0.03, 2.0, gloss=1.0),
+    'rivet': ink.Material(GUNMETAL, 3.2, 7.4, 0.06, 2.5, gloss=1.4),
     # The iron limbs' three greys, apart on gunmetal's ramp so each part
     # reads at 1x: iron low, the gunmetal body between, steel high.
-    'iron': (GUNMETAL, 0.8, 2.4, 0.04, 1.0, 0.5, False),
-    'gunmetal': (GUNMETAL, 2.6, 5.4, 0.07, 1.2, 0.9, False),
-    'steel': (GUNMETAL, 5.6, 7.4, 0.06, 2.5, 1.4, False),
-    'skull': (BONE, 1.4, 4.8, 0.07, 2.5, 0.0, False),
-    'lens': (CYAN, 1.6, 4.0, 0.02, 1.0, 0.6, True),
-    'lead': (SOOT, 3.4, 6.4, 0.05, 2.0, 0.5, False),
-    'arc': (GUNMETAL, 6.0, 7.0, 0.0, 1.0, 0.0, False),
+    'iron': ink.Material(GUNMETAL, 0.8, 2.4, 0.04, 1.0, gloss=0.5),
+    'gunmetal': ink.Material(GUNMETAL, 2.6, 5.4, 0.07, 1.2, gloss=0.9),
+    'steel': ink.Material(GUNMETAL, 5.6, 7.4, 0.06, 2.5, gloss=1.4),
+    'skull': ink.Material(BONE, 1.4, 4.8, 0.07, 2.5),
+    'lens': ink.Material(CYAN, 1.6, 4.0, 0.02, 1.0, gloss=0.6, glow=True),
+    'lead': ink.Material(SOOT, 3.4, 6.4, 0.05, 2.0, gloss=0.5),
+    'arc': ink.Material(GUNMETAL, 6.0, 7.0, 0.0, 1.0),
 }
 # The builder's marks: one step each, painted over a material.
 MARKS = {'stain': (RUST, 1), 'thread': (BRASS, 3), 'socket': (SOOT, 1), 'seam': (SOOT, 0)}
@@ -177,73 +174,10 @@ BOOT_PARTS = ('shin guard', 'ankle hinge', 'ankle cap', 'toe cap', 'toe rivet', 
 BOOTS_SHOWN = ('e', 'se', 's', 'sw', 'w')
 
 
-def whole(x):
-    return int(math.floor(x + 0.5))
-
-
-MATERIALS = {name: ink.Material(ramp, whole(lo), whole(hi), grain=grain, scale=scale, gloss=gloss, glow=glow)
-             for name, (ramp, lo, hi, grain, scale, gloss, glow) in LOOKS.items()}
 MATERIALS.update({name: ink.Material(ramp, step, step) for name, (ramp, step) in MARKS.items()})
 
-# ---- numbers on arrays and on Python floats ----
 
-HALF_PI = math.pi / 2
-
-
-def wave(x):
-    """The sine of each of `x`: its turn folded to within a quarter of
-    nought and a Taylor series there, within 1e-9."""
-    x = x - 2.0 * math.pi * np.floor((x + math.pi) / (2.0 * math.pi))
-    x = np.where(x > HALF_PI, math.pi - x, np.where(x < -HALF_PI, -math.pi - x, x))
-    s = x * x
-    return x * (1.0 + s * (-1.0 / 6 + s * (1.0 / 120 + s * (-1.0 / 5040 + s * (
-        1.0 / 362880 + s * (-1.0 / 39916800 + s / 6227020800.0))))))
-
-
-ATAN = (0.9999993329, -0.3332985605, 0.1994653599, -0.1390853351, 0.0964200441, -0.0559098861, 0.0218612288,
-        -0.0040540580)
-
-
-def bearing(across, ahead):
-    """The angle of (across, ahead) from ahead toward across, radians: an
-    arctangent of the smaller over the larger, a polynomial within 1e-7."""
-    a, b = np.abs(across), np.abs(ahead)
-    t = np.minimum(a, b) / np.maximum(np.maximum(a, b), 1e-12)
-    s = t * t
-    p = ATAN[-1]
-    for c in ATAN[-2::-1]:
-        p = p * s + c
-    angle = t * p
-    angle = np.where(a > b, HALF_PI - angle, angle)
-    angle = np.where(ahead < 0, math.pi - angle, angle)
-    return np.where(across < 0, -angle, angle)
-
-
-def turns(c, s, n):
-    """The cosine and sine of `n` times an angle, from its own."""
-    cn, sn = c, s
-    for _ in range(n - 1):
-        cn, sn = cn * c - sn * s, sn * c + cn * s
-    return cn, sn
-
-
-def heading(u, dv):
-    """The cosine and sine of the angle of (u, dv) from ahead, and its reach."""
-    rr = np.sqrt(u * u + dv * dv)
-    safe = np.maximum(rr, 1e-9)
-    return dv / safe, u / safe, rr
-
-
-def swell(t):  # t to the 1.25, for the mockup's 1.3
-    return t * np.sqrt(np.sqrt(t))
-
-
-def soft(t):  # t to the 0.75, for the mockup's 0.8
-    return np.sqrt(t) * np.sqrt(np.sqrt(t))
-
-
-def flare(t):  # t to the 1.125, for the mockup's 1.1
-    return t * np.sqrt(np.sqrt(np.sqrt(t)))
+# ---- numbers on arrays ----
 
 
 def ell(q, radii):
@@ -257,38 +191,6 @@ def lift_at(z):
     nought under the knee to whole at the shoulders."""
     t = sdf.clamp((z - 12.0) / 20.0)
     return t * t * (3.0 - 2.0 * t)
-
-
-def plus(a, b):
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def minus(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def times(a, k):
-    return (a[0] * k, a[1] * k, a[2] * k)
-
-
-def inner(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def size(a):
-    return math.sqrt(inner(a, a))
-
-
-def unit(a):
-    return sdf.unit(a)
-
-
-def mix(a, b, t):
-    return plus(a, times(minus(b, a), t))
 
 
 IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -835,7 +737,8 @@ class Figure:
         """A part; `label` names a part of his iron limbs, which `paint`
         inks where it stands in front and the checks count."""
         index = len(self.keys)
-        self.model.add(f'{material}{index}', distance, material, group=group, blend=blend, bound=bound)
+        self.model.add(f'{material}{index}', distance, material, group=group, blend=blend, bound=bound,
+                       rest=self.backs.get(key))
         self.keys.append(key)
         if label is not None:
             self.labels[index] = label
@@ -864,16 +767,6 @@ class Figure:
 
     def ellipsoid(self, material, key, c, radii, rows, **kw):
         return self.part(material, sdf.ellipsoid(c, radii, rows), key, (c, max(radii)), **kw)
-
-    def texture(self, frame):
-        """Each texel's point in his frame at rest, where its part was made."""
-        out = np.zeros_like(frame.point)
-        hit = frame.hit
-        keys = np.array(self.keys + [''], dtype=object)[np.where(frame.part >= 0, frame.part, len(self.keys))]
-        for key in sorted(set(keys[hit].tolist())):
-            on = hit & (keys == key)
-            out[on] = self.backs[key](frame.point[on])
-        return out
 
 
 def build(fig):
@@ -1040,7 +933,7 @@ def build(fig):
     z0 = 12.0
     while z0 < 29.0:
         reach = (4.75 + 0.1 * (z0 - 22.0) if z0 > 22.0
-                 else 4.5 + 1.9 * float(swell(min(max((22.0 - z0) / 16.4, 0.0), 1.0)))) + 0.9
+                 else 4.5 + 1.9 * float(power(min(max((22.0 - z0) / 16.4, 0.0), 1.0), 20))) + 0.9
         width = 3.1 + 0.07 * (30.5 - z0) - 0.25
         if reach * reach - width * width > 0:
             ahead = math.sqrt(reach * reach - width * width) + cloth.front * min(max((22.0 - z0) / (22.0 - cloth.hem), 0.0), 1.0)
@@ -1070,7 +963,7 @@ def medallion(fig, body, cloth):
     raised on it in brass, the bars laid by `house.choir_sign`."""
     us = -cloth.side
     tz = min(max((22.0 - ZC) / (22.0 - cloth.hem), 0.0), 1.0)
-    vs = 4.5 + 1.9 * float(swell(tz)) + 1.25 + cloth.front * tz
+    vs = 4.5 + 1.9 * float(power(tz, 20)) + 1.25 + cloth.front * tz
     at = fig.segment('medallion', body.low_at(ZC))
     ahead = at.turn(Y)
     fig.cylinder('plate', 'medallion', at(slim((us, vs - 0.35, ZC))), at(slim((us, vs + 0.05, ZC))), 1.6, 0.15)
@@ -1224,7 +1117,7 @@ def skirt(qs, cloth):
     u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
     top, bot = 22.0, cloth.hem
     t = sdf.clamp((top - z) / (top - bot))
-    rad = 4.5 + 1.9 * swell(t)
+    rad = 4.5 + 1.9 * power(t, 20)
     sv = 1.0 + cloth.deep * t
     c, s, rr = heading(u, (v - cloth.front * t) / sv)
     c4, s4 = turns(c, s, 4)
@@ -1232,7 +1125,7 @@ def skirt(qs, cloth):
     sa, ca = s9 * C13 + c9 * S13, c9 * C13 - s9 * S13
     b = 0.8 * s4
     fold = sa * wave(b + HALF_PI) + ca * wave(b)
-    folds = (0.3 + 0.38 * t) * fold * soft(t)
+    folds = (0.3 + 0.38 * t) * fold * power(t, 12)
     d = (rr - rad - folds) / np.sqrt(sv)
     d = np.maximum(d, np.maximum(z - top - 2.0, bot - z))
     gap = cloth.open0 + (cloth.stop - z) * cloth.slope
@@ -1244,7 +1137,7 @@ def skirt(qs, cloth):
 def apron(qs, cloth):
     u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
     t = sdf.clamp((22.0 - z) / (22.0 - cloth.hem))
-    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * swell(t)) + 0.55
+    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * power(t, 20)) + 0.55
     dv = v - cloth.front * t
     rr = np.sqrt(u * u + dv * dv)
     d = np.maximum(np.abs(rr - rad) - 0.32, np.abs(u + cloth.side) - (3.1 + 0.07 * (30.5 - z)))
@@ -1255,7 +1148,7 @@ def apron(qs, cloth):
 def stole(qs, cloth):
     u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
     t = sdf.clamp((22.0 - z) / (22.0 - cloth.hem))
-    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * swell(t)) + 0.95
+    rad = np.where(z > 22.0, 4.75 + 0.1 * (z - 22.0), 4.5 + 1.9 * power(t, 20)) + 0.95
     dv = v - cloth.front * t
     rr = np.sqrt(u * u + dv * dv)
     d = np.maximum(np.abs(rr - rad) - 0.2, np.abs(u + cloth.side) - 0.62)
@@ -1285,12 +1178,12 @@ def cape_fields(qs, cloth):
     there, the bell's units."""
     u, v, z = qs[:, 0], qs[:, 1], qs[:, 2]
     t = sdf.clamp((31.0 - z) / (31.0 - CAPE_BOT))
-    rad = 5.1 + 2.1 * flare(t)
+    rad = 5.1 + 2.1 * power(t, 18)
     sv = 1.0 + cloth.cape_deep * t
     dv = (v - cloth.cape_front * t) / sv
     c, s, rr = heading(u, dv)
     c7, s7 = turns(c, s, 7)
-    folds = (0.22 + 0.35 * t) * (s7 * C06 + c7 * S06) * soft(t)
+    folds = (0.22 + 0.35 * t) * (s7 * C06 + c7 * S06) * power(t, 12)
     half = cape_half(z)
     inside = wave(half) * dv - wave(half + HALF_PI) * np.abs(u)
     return z, rr, rad + folds, inside, cape_hem(u, dv, cloth)
@@ -1399,36 +1292,6 @@ def arc(q, start, end, inner_reach, height):
 # ---- drawing ----
 
 
-def span(frame, names):
-    """Each texel's move along its ramp that turns `ink`'s whole steps into
-    its material's fractional span: the level `ink` gives it, the same way."""
-    out = np.zeros((frame.height, frame.width))
-    level = ink.lit(frame)
-    view = frame.view_normal()
-    light = frame.light
-    for name in sorted(set(names[frame.hit].tolist())):
-        if name not in LOOKS:
-            continue
-        ramp, lo, hi, grain, scale, gloss, glow = LOOKS[name]
-        on = frame.hit & (names == name)
-        g = 0.0
-        if grain:
-            g = (ink.fbm(frame.point[on], 0.9 * scale, zlib.crc32(name.encode('utf-8'))) - 0.5) * (grain * 2.0)
-        seen = view[on]
-        if glow:
-            value = sdf.clamp((0.2 + 0.8 * seen[:, 2] if gloss else 0.6) + g * 2.0)
-        else:
-            value = sdf.clamp(level[on] + g)
-        if gloss:
-            facing = seen[:, 0] * light[0] + seen[:, 1] * light[1] + seen[:, 2] * light[2]
-            r = sdf.clamp(2.0 * facing * seen[:, 2] - light[2])
-            r2 = r * r
-            r8 = r2 * r2 * r2 * r2
-            value = sdf.clamp(value + gloss * (r8 * r8 * r8) * frame.shadow[on], 0.0, 1.15)
-        out[on] = (lo - whole(lo)) + value * ((hi - lo) - (whole(hi) - whole(lo)))
-    return out
-
-
 def sign_cells():
     """The Choir's sign across the cape's back: `house.choir_sign`'s cells,
     each 0.52 units across and 0.6 high, its foot at 24.4 units."""
@@ -1448,9 +1311,9 @@ def paint(fig, frame, names):
     seam; each seal's stamp; the skull's sockets, nose and teeth; old stains
     low on the cape; the arc's leading half lighter."""
     hit = frame.hit
-    q = frame.point
+    q = frame.rest
     u, v, z = q[..., 0], q[..., 1], q[..., 2]
-    d = span(frame, names)
+    d = np.zeros(names.shape)
     painted = np.full(names.shape, '', dtype=object)
     part = frame.part
     pose = fig.pose
@@ -1500,7 +1363,7 @@ def paint(fig, frame, names):
     for index, (centre, r) in fig.seals.items():
         on = hit & (part == index)
         if on.any():
-            p = frame.model_point
+            p = frame.point
             dx, dy, dz = p[..., 0] - centre[0], p[..., 1] - centre[1], p[..., 2] - centre[2]
             reach = np.sqrt(dx * dx + dy * dy + dz * dz)
             d[on & (np.abs(reach - r * 0.52) < 0.13)] -= 1.6
@@ -1519,33 +1382,13 @@ def paint(fig, frame, names):
         t = sdf.clamp((bearing(u, v) - end) / (start - end))
         d[on & (t > 0.45)] -= 0.7
         d[on & (t <= 0.45)] += 0.3
-    seam = proud_edges(fig, frame) & ~np.isin(names, ('lens', 'steel'))
+    # The limbs' bands, pistons, plates, caps and knuckles stand too little
+    # proud for `ink`'s own line.
+    limbs = [i for i, label in fig.labels.items() if label not in FLUSH]
+    seam = ink.overlaps(frame, PROUD, limbs) & ~np.isin(names, ('lens', 'steel'))
     painted[seam] = 'seam'
     fig.seams = int(np.count_nonzero(seam))
     return d, painted
-
-
-def neighbour(a, dy, dx, fill):
-    """`a` read at each texel's neighbour (dy, dx) away, `fill` past the edge."""
-    height, width = a.shape[:2]
-    out = np.full_like(a, fill)
-    out[max(0, -dy):min(height, height - dy), max(0, -dx):min(width, width - dx)] = \
-        a[max(0, dy):min(height, height + dy), max(0, dx):min(width, width + dx)]
-    return out
-
-
-def proud_edges(fig, frame):
-    """The texels a part of his iron limbs stands in front of, by `PROUD`
-    units or more, on another part: `ink`'s line where one part stands in
-    front of another, for the limbs' bands, pistons, plates, caps and
-    knuckles, which stand too little proud for `ink`'s own."""
-    limb = np.isin(frame.part, sorted(i for i, label in fig.labels.items() if label not in FLUSH))
-    edges = np.zeros(frame.hit.shape, bool)
-    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        nearer = neighbour(frame.depth, dy, dx, np.inf) < frame.depth - PROUD
-        other = neighbour(frame.part, dy, dx, -1)
-        edges |= frame.hit & neighbour(limb, dy, dx, False) & (other != frame.part) & nearer
-    return edges
 
 
 def draw(job):
@@ -1555,17 +1398,16 @@ def draw(job):
     pose, lag = POSES[clip_name][k]
     fig = Figure(facing, pose, lag)
     frame = sdf.trace(fig.model, clip.size, clip.anchor, texels=TEXELS)
-    frame.model_point = frame.point
-    frame.point = fig.texture(frame)
     image, normal, glow = ink.ink(frame, MATERIALS, OUTLINE, paint=lambda f, n: paint(fig, f, n))
     notes = {'arc': None, 'habit': habit_over_hem(fig, frame), 'parts': part_texels(fig, frame, image),
              'seams': fig.seams}
     if fig.arc is not None:
         on = frame.hit & (frame.part == fig.arc)
         if on.any():
-            p = frame.model_point[on]
+            p = frame.point[on]
             notes['arc'] = float(np.sqrt(p[:, 0] * p[:, 0] + p[:, 1] * p[:, 1]).max())
-    return shade_under(image, clip), normal, glow, notes
+    gx, gy = frame.ground()
+    return ink.shade(image, house.SHADE, gx * gx + gy * gy <= SHADE_R * SHADE_R), normal, glow, notes
 
 
 def part_texels(fig, frame, image):
@@ -1579,7 +1421,7 @@ def part_texels(fig, frame, image):
         name = frame.materials[index]
         if name not in own:
             m = MATERIALS[name]
-            steps = [colour.rgba(c) for c in m.ramp[m.lo:m.hi + 1]]
+            steps = [colour.rgba(c) for c in m.ramp[m.held[0]:m.held[1] + 1]]
             own[name] = np.isin(code, [r * 65536 + g * 256 + b for r, g, b, _ in steps])
         on = frame.hit & (frame.part == index) & own[name]
         counts[label] = counts.get(label, 0) + int(np.count_nonzero(on))
@@ -1595,21 +1437,8 @@ def habit_over_hem(fig, frame):
     habit = frame.hit & (names == 'habit')
     if not habit.any():
         return 0
-    q = fig.body.upper.back(frame.model_point[habit])
+    q = fig.body.upper.back(frame.point[habit])
     return int(np.count_nonzero(q[:, 2] > HEM + 0.05))
-
-
-def shade_under(image, clip):
-    """The shade on the ground under him, where nothing of him is drawn."""
-    height, width = image.shape[:2]
-    rows, columns = np.mgrid[0:height, 0:width]
-    ax, ay = clip.anchor[0] * TEXELS, clip.anchor[1] * TEXELS
-    rx, ry = SHADE_R[0] * TEXELS, SHADE_R[1] * TEXELS
-    dx, dy = (columns + 0.5 - ax) / rx, (rows + 0.5 - ay) / ry
-    under = (dx * dx + dy * dy <= 1.0) & (image[..., 3] == 0)
-    out = image.copy()
-    out[under] = SHADE
-    return out
 
 
 # ---- checks ----

@@ -41,9 +41,10 @@ import numpy as np  # noqa: E402
 
 import screens  # noqa: E402
 import sexton  # noqa: E402
-from screens import CLEAR, Sheet, shifted, slope  # noqa: E402
-from sexton import minus, plus, times  # noqa: E402
+from screens import Sheet  # noqa: E402
 from toolkit import sdf  # noqa: E402
+from toolkit.flat import CLEAR, shifted, slope  # noqa: E402
+from toolkit.vec import cross, minus, plus, times, unit  # noqa: E402
 
 LARGE, SMALL = 42, 28  # a sign's sizes: a skill's and a page's, a mark's and the rail's
 SAMPLES = 6  # a texel's samples a side
@@ -449,7 +450,7 @@ def traced(model, face, n, across, centre, right, toward, pieces, line, marks=No
     wide = (n + 8) * SAMPLES
     frame = screens.seen(model, face, wide, wide, n * SAMPLES / across, centre, right, toward)
     piece, depth = np.array([*pieces, -1], np.int64)[frame.part], frame.depth
-    lean = frame.normal[..., 0] * LIGHT[0] + frame.normal[..., 1] * LIGHT[1] + frame.normal[..., 2] * LIGHT[2]
+    lean = sdf.along(frame.view_normal(), LIGHT)
     lost, reach = np.zeros(frame.hit.shape, bool), int(line * SAMPLES + 0.5)
     for dy in range(-reach, reach + 1):
         for dx in range(-reach, reach + 1):
@@ -511,8 +512,8 @@ def iron_hand(limbs, move, shut):
     piece, its fingers the next four and its palm the sixth. Returns (its
     middle, the ways out of its palm, across it from the thumb and along
     it)."""
-    figure, along = limbs.figure, sexton.unit(minus(sexton.IRON_WRIST, sexton.IRON_ELBOW))
-    ways = (sexton.X, sexton.unit(sexton.cross(along, sexton.X)), along)
+    figure, along = limbs.figure, unit(minus(sexton.IRON_WRIST, sexton.IRON_ELBOW))
+    ways = (sexton.X, unit(cross(along, sexton.X)), along)
     middle = plus(sexton.IRON_WRIST, times(along, 1.6))
 
     def at(a, s, x):
@@ -612,8 +613,8 @@ def iron_arm(n):
     figure, up = limbs.figure, limbs.upper
     move, shoulder = up.after(bend), up.after(sexton.about(sexton.IRON, upper))(sexton.IRON)
     elbow, side = move(sexton.IRON_ELBOW), up.turn(sexton.X)
-    along = sexton.unit(minus(sexton.IRON_WRIST, sexton.IRON_ELBOW))
-    ways = (times(sexton.X, -1.0), sexton.unit(sexton.cross(along, sexton.X)), along)
+    along = unit(minus(sexton.IRON_WRIST, sexton.IRON_ELBOW))
+    ways = (times(sexton.X, -1.0), unit(cross(along, sexton.X)), along)
 
     def beside(reach):
         return plus(elbow, times(side, reach))
@@ -653,8 +654,8 @@ def flesh_arm(n):
     limbs = Limbs()
     figure, up, elbow = limbs.figure, limbs.upper, sexton.ELBOW
     sleeve, move = up.after(sexton.about(sexton.SHOULDER, upper)), up.after(bend)
-    along = sexton.unit(minus(sexton.WRIST, elbow))
-    ways = (sexton.X, sexton.unit(sexton.cross(along, sexton.X)), along)
+    along = unit(minus(sexton.WRIST, elbow))
+    ways = (sexton.X, unit(cross(along, sexton.X)), along)
 
     def at(s, a, x=0.0):
         return move(plus(sexton.WRIST, way((x, s, a + 1.55), *ways)))

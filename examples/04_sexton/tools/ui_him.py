@@ -34,7 +34,6 @@ build` runs, and needs numpy, as `screens.py` does. The frames and the parts
 are traced side by side in a pool of four.
 """
 import argparse
-import math
 import pathlib
 import sys
 
@@ -45,9 +44,10 @@ import numpy as np  # noqa: E402
 import house  # noqa: E402
 import screens  # noqa: E402
 import sexton  # noqa: E402
-from screens import Sheet, fall, noise, shifted, texels  # noqa: E402
-from sexton import minus, plus, times  # noqa: E402
+from screens import Sheet  # noqa: E402
 from toolkit import colour, ink, sdf  # noqa: E402
+from toolkit.flat import CLEAR, fall, noise, rows, shifted, texels  # noqa: E402
+from toolkit.vec import cross, minus, plus, times, unit  # noqa: E402
 
 HIM, STANDS, TEXELS = (200, 416), (118, 388), 8  # his picture, his ground point in it and its texels a px of the world
 PRINT, MIDDLE, CORNERS = (420, 160), (210, 78), (6, 2, 414, 154)  # a print, its middle, and the box its corners stand at
@@ -117,8 +117,6 @@ def himself(k):
     off his palette before he was lit again)."""
     fig = sexton.Figure('sw', *sexton.POSES['idle'][k])
     frame = sdf.trace(fig.model, tuple(n // TEXELS for n in HIM), tuple(n / TEXELS for n in STANDS), texels=TEXELS)
-    frame.model_point = frame.point
-    frame.point = fig.texture(frame)
     image, _, glow = ink.ink(frame, sexton.MATERIALS, sexton.OUTLINE, paint=lambda f, names: sexton.paint(fig, f, names))
     lost = int(np.count_nonzero(screens.off_palette(image, sexton.PALETTE)))
     x, y = texels(*HIM)
@@ -149,9 +147,9 @@ def hand(fig, model):
     A = fig.body.upper.after(swung)
     F = fig.body.upper.after(sexton.Rigid(fore, minus(swung(sexton.ELBOW), sexton.apply(fore, sexton.ELBOW))))
     elbow, wrist = sexton.ELBOW, sexton.WRIST
-    along = sexton.unit(minus(wrist, elbow))
+    along = unit(minus(wrist, elbow))
     out = (1.0, 0.0, 0.0)
-    across = sexton.unit(sexton.cross(along, out))
+    across = unit(cross(along, out))
     model.parts = [part for part in model.parts if part.material == 'flesh'][:1]
     labels = ['']
 
@@ -224,7 +222,7 @@ def pictured(name):
     *view, bright, wears = VIEWS[name]
     model, labels = alone(fig, name)
     frame = screens.seen(model, fig.face, *PRINT, *view)
-    hit, part, depth, normal = frame.hit, frame.part, frame.depth, frame.normal
+    hit, part, depth, normal = frame.hit, frame.part, frame.depth, frame.view_normal()
     names, label = (np.array([*held, ''], dtype=object)[part] for held in (frame.materials, labels))
     if name == 'head':
         for what, mask in features(fig, frame, names).items():
@@ -239,12 +237,12 @@ def pictured(name):
     step = np.minimum(np.maximum(np.floor(value * 9.3).astype(np.int64), 1), np.where(made, 7, 4))
     seam, edge = np.zeros(hit.shape, bool), np.zeros(hit.shape, bool)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        other, far = sexton.neighbour(part, dy, dx, -1), sexton.neighbour(depth, dy, dx, np.inf)
+        other, far = ink.beside(part, dy, dx, -1), ink.beside(depth, dy, dx, np.inf)
         seam |= hit & (other >= 0) & (far < depth - np.where(other != part, 0.10, 0.50))
         edge |= hit & (other < 0)
     down, across = np.nonzero(hit)
     at = (MIDDLE[0] - int(across.min() + across.max() + 1) // 2, MIDDLE[1] - int(down.min() + down.max() + 1) // 2)
-    step = np.where(step > 1, screens.rows(step, texels(*PRINT)[1] + at[1]), step)
+    step = np.where(step > 1, rows(step, texels(*PRINT)[1] + at[1]), step)
     for mask, to in ((label == 'dark', 0), (label == 'white', 4), (names == 'lens', 8), (edge, np.where(made, 7, 5)), (seam, 0)):
         step = np.where(mask, to, step)
     whole, worn = (Sheet(*PRINT).put(hit, 'print', step, at) for _ in range(2))
@@ -285,7 +283,7 @@ def draw():
             continue
         name = f'ui_print_{job}'
         pictures |= {name: first, f'{name}_worn': second}
-        rows_, columns = np.nonzero(first.tone != screens.CLEAR)
+        rows_, columns = np.nonzero(first.tone != CLEAR)
         box = [int(v) for v in (columns.min(), rows_.min(), columns.max() + 1, rows_.max() + 1)]
         off = [abs(box[n] + box[n + 2] - 2 * MIDDLE[n]) for n in (0, 1)]
         if max(off) > 1 or box[0] <= CORNERS[0] or box[1] <= CORNERS[1] or box[2] >= CORNERS[2] or box[3] >= CORNERS[3]:

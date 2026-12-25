@@ -37,7 +37,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 
 import screens  # noqa: E402
-from screens import Sheet, disc, fall, grain, noise, rows, steps, texels  # noqa: E402
+from screens import Sheet  # noqa: E402
+from toolkit.flat import disc, fall, grain, noise, rows, steps, texels  # noqa: E402
 from toolkit.noise import rand  # noqa: E402
 
 THEME = screens.GAME / 'assets' / 'ui' / 'themes' / 'sexton.json'

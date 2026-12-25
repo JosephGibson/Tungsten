@@ -35,7 +35,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 
 import screens  # noqa: E402
-from screens import CLEAR, Sheet, disc, ellipse, fall, noise, pointed, polygon, rows, steps, stroke, texels  # noqa: E402
+from screens import Sheet  # noqa: E402
+from toolkit.flat import (CLEAR, disc, ellipse, fall, noise, pointed, polygon, rows, steps, stroke,  # noqa: E402
+                          texels)
 
 THEME = screens.GAME / 'assets' / 'ui' / 'themes' / 'sexton.json'
 PANE, TILE, WINDOW = (455, 132), 46, (62, 74)
