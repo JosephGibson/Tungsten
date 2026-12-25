@@ -76,7 +76,7 @@ perf-test:
 clean-target *args:
     python3 -B scripts/clean-target.py "$@"
 
-# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight and Claude-hook tests (no GPU).
+# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight, capped-command and Claude-hook tests (no GPU).
 script-test: perf-test
     shellcheck scripts/*.sh .githooks/commit-msg
     actionlint
@@ -89,6 +89,7 @@ script-test: perf-test
     python3 -B scripts/test-release-preflight.py
     python3 -B scripts/test-status.py
     python3 -B scripts/test-preflight.py
+    python3 -B scripts/test-capped.py
     python3 -B scripts/test-claude-hooks.py
     python3 -B scripts/test-asset-session.py
     python3 -B -m unittest discover -s templates/basic/tools -p 'test_*.py'
@@ -125,6 +126,11 @@ sexton-check:
     cd examples/04_sexton && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     cd examples/04_sexton && cargo run --quiet --locked -p tungsten-cli -- check
     python3 -B -m unittest discover -s examples/04_sexton/tools -p 'test_*.py'
+
+# One heavy command in a scope of its own under a memory cap (12 GB, `--mem GB`) with four cargo jobs, once there is room beside the others, e.g. `just capped just check`; it runs where it is typed, its log goes to target/capped/, and its end and exit code come back.
+[no-cd]
+capped *args:
+    python3 -B "{{ justfile_directory() }}/scripts/capped.py" "$@"
 
 # Agent instruction budgets, links, skill symlinks and repo-byte totals.
 ctx:
