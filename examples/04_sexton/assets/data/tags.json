@@ -48,5 +48,7 @@
   "corruption",
   "stimulus.blight",
   "state.sprinting",
-  "state.winded"
+  "state.winded",
+  "state.away",
+  "state.given"
 ]

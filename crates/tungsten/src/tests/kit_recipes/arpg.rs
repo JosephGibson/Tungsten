@@ -37,8 +37,9 @@
 //! locks the next, its mana whole, until it has cooled; a brand whose hit
 //! on a dockhand names the arm it struck; and its fire heating a grafted
 //! one's brass arm where it sears the flesh of the rest. Its step 8f: a
-//! brass arm that keeps its donor's name, seed and traits; and the rare
-//! wand at half its condition, half as strong.
+//! brass arm that keeps its donor's name, seed and traits; the rare wand
+//! at half its condition, half as strong; and the piston blow, told which
+//! mana or tag refused it.
 
 use std::collections::BTreeMap;
 
@@ -3192,6 +3193,57 @@ fn an_overheated_arm_locks_its_blow_and_spares_the_mana() {
         assert!(!hot(&harness), "dt {dt}: cooled");
         assert_eq!(blow(&mut harness), Used::Used, "dt {dt}: unlocked");
         assert_eq!(mana(&harness), 80.0, "dt {dt}");
+    }
+}
+
+/// Sexton's step 8f: a blow that does nothing says why, the stat its cost
+/// wants or the first by name of the tags that lock it.
+#[test]
+fn a_refused_blow_names_the_mana_it_wants_or_the_tag_that_locks_it() {
+    use tungsten_core::{DataRef, EventCursor, EventQueue};
+
+    use crate::kit::{Abilities, AbilityRefused, Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().register_event::<AbilityRefused>();
+        let exile = spawn(&mut harness, "exile", [0.0, 0.0]);
+        let abilities = harness.world_mut().get_mut::<Abilities>(exile);
+        abilities.unwrap().add(DataRef::by_id("piston_blow"));
+        harness.step(1);
+        let mut cursor = EventCursor::<AbilityRefused>::new();
+        let mut blow = |harness: &mut Recipe| {
+            let used = use_ability(harness.world_mut(), exile, "piston_blow");
+            let queue = harness.world().resource::<EventQueue<AbilityRefused>>();
+            let told = cursor.read(queue).map(|told| {
+                assert_eq!((told.entity, told.reason), (exile, used));
+                (told.stat.clone(), told.tag.clone())
+            });
+            (used, told.collect::<Vec<_>>())
+        };
+        let named = |name: &str| Some(name.to_owned());
+        assert_eq!(blow(&mut harness), (Used::Used, vec![]), "dt {dt}: cold");
+        harness.step(1);
+        let locked = (Used::Blocked, vec![(None, named("status.overheated"))]);
+        assert_eq!(blow(&mut harness), locked, "dt {dt}: its own heat");
+        // The cold locks it too, and comes first by name.
+        let chill = |harness: &mut Recipe, cold: bool| {
+            let tags = harness.world_mut().get_mut::<Tags>(exile).unwrap();
+            if cold {
+                tags.insert("status.chilled");
+            } else {
+                tags.remove("status.chilled");
+            }
+        };
+        chill(&mut harness, true);
+        let locked = (Used::Blocked, vec![(None, named("status.chilled"))]);
+        assert_eq!(blow(&mut harness), locked, "dt {dt}: hot and chilled");
+        chill(&mut harness, false);
+        harness.step(frames_for(2.1, dt));
+        let stats = harness.world_mut().get_mut::<Stats>(exile).unwrap();
+        stats.set_base("mana", 4.0);
+        let short = (Used::NoCost, vec![(named("mana"), None)]);
+        assert_eq!(blow(&mut harness), short, "dt {dt}: cooled, and spent");
     }
 }
 

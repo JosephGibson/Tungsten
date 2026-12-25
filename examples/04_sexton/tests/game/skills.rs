@@ -4,16 +4,22 @@
 //! gun and the litany do. Each press is an action's tap with the cursor
 //! on the ground, as a player's is.
 
-use example_04_sexton::features::skills::{self, Refusal, Why};
+use example_04_sexton::features::sexton;
+use example_04_sexton::features::skills::{self, Refusal};
+use example_04_sexton::features::town::Town;
+use example_04_sexton::features::trip::YARD;
+use example_04_sexton::game::GAMEPLAY;
+use example_04_sexton::shell::{self as game_shell, RunStart, pause::PAUSE};
+use tungsten::areas;
 use tungsten::core::save::Value;
-use tungsten::core::{Entity, EventCursor, EventQueue, Vec2};
+use tungsten::core::{Entity, EventCursor, EventQueue, Time, Vec2};
 use tungsten::kit::sim::{SimState, add_delta, explain_rate};
 use tungsten::kit::{AbilityUsed, Damaged, Health, Stats, Used, Witnessed, damage, kill};
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, hud_reads, mend, player_entity, probe, quiet_site, sim_clock, start, stat,
-    step_until, tagged, to_site, value,
+    at, centre, foe, harness, hud_reads, mend, player_entity, probe, quiet_site, room, settle,
+    sim_clock, start, stat, step_until, tagged, tap, to_site, top, value,
 };
 
 /// What a test reads of each frame's events, which a queue keeps for a
@@ -50,18 +56,32 @@ impl Watch {
     }
 }
 
-/// Presses `action` with the cursor on the ground point `ground`, a frame
-/// down and a frame up: the abilities he used in them, by name.
-fn press(harness: &mut UiHarness, watch: &mut Watch, action: &str, ground: Vec2) -> Vec<String> {
+/// Puts the cursor on the ground point `ground`, which he aims at.
+fn aim(harness: &mut UiHarness, ground: Vec2) {
     let args = Value::from_iter([("at", vec![ground.x, ground.y])]);
     let read = probe(harness, "view", args);
     let axis = |i: usize| read["screen"][i].as_f64().expect("a screen point") as f32;
     harness.harness_mut().set_cursor(axis(0), axis(1));
-    harness.harness_mut().press_action(action);
+}
+
+/// Presses `actions` together, a frame down and a frame up: the abilities he
+/// used in them, by name.
+fn press_all(harness: &mut UiHarness, watch: &mut Watch, actions: &[&str]) -> Vec<String> {
+    for action in actions {
+        harness.harness_mut().press_action(action);
+    }
     let mut names = watch.step(harness);
-    harness.harness_mut().release_action(action);
+    for action in actions {
+        harness.harness_mut().release_action(action);
+    }
     names.extend(watch.step(harness));
     names
+}
+
+/// Presses `action` with the cursor on the ground point `ground`.
+fn press(harness: &mut UiHarness, watch: &mut Watch, action: &str, ground: Vec2) -> Vec<String> {
+    aim(harness, ground);
+    press_all(harness, watch, &[action])
 }
 
 /// His `fuel` now: a stat the sim owns by its state, a plain one by his
@@ -106,7 +126,7 @@ fn line(harness: &UiHarness) -> String {
 }
 
 /// The run's refusal as `(what, fuel, why)`.
-fn refusal(harness: &UiHarness) -> Option<(String, String, Why)> {
+fn refusal(harness: &UiHarness) -> Option<(String, String, Used)> {
     let refusal = harness.world().get_resource::<Refusal>()?;
     Some((refusal.what.clone(), refusal.fuel.clone(), refusal.why))
 }
@@ -130,8 +150,7 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
         set(&mut harness, fuel, cost * 0.5);
         assert_eq!(press(&mut harness, &mut watch, action, east), [""; 0]);
         assert_eq!(level(&harness, fuel), cost * 0.5, "{fuel} unspent");
-        let why = Why::Refused(Used::NoCost);
-        let named = (ability.to_owned(), fuel.to_owned(), why);
+        let named = (ability.to_owned(), fuel.to_owned(), Used::NoCost);
         assert_eq!(refusal(&harness), Some(named));
         assert_eq!(skills::shown(harness.world()).as_deref(), Some(said));
         harness.step(1);
@@ -144,13 +163,16 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
         assert_eq!(refusal(&harness), None, "its use clears its refusal");
     }
 
-    // The forbidden skill spends nothing; at his corruption's cap he has
-    // nothing left to give it.
+    // The forbidden skill spends nothing; at his corruption's cap, and not
+    // just under it, he has nothing left to give it.
     let cap = f64::from(stat(&harness, "corruption_cap"));
+    set(&mut harness, "corruption", cap - 0.01);
+    let used = press(&mut harness, &mut watch, "skill_pit", east);
+    assert_eq!((used, refusal(&harness)), (vec!["wrack".to_owned()], None));
     set(&mut harness, "corruption", cap);
     assert_eq!(press(&mut harness, &mut watch, "skill_pit", east), [""; 0]);
     assert_eq!(level(&harness, "corruption"), cap);
-    let named = ("wrack".to_owned(), "corruption".to_owned(), Why::Lost);
+    let named = ("wrack".to_owned(), "corruption".to_owned(), Used::Blocked);
     assert_eq!(refusal(&harness), Some(named));
     harness.step(1);
     assert_eq!(line(&harness), "The wrack: nothing left to give");
@@ -159,6 +181,113 @@ fn each_fuels_cost_refuses_at_empty_with_its_reason() {
     harness.step(150);
     assert_eq!(skills::shown(harness.world()), None);
     assert_ne!(line(&harness), "The wrack: nothing left to give");
+}
+
+/// Presses his four skills together while the game's clock runs, and wants
+/// none used, spent or refused.
+fn nothing_comes(harness: &mut UiHarness, watch: &mut Watch, when: &str) {
+    let clock = |harness: &UiHarness| harness.world().resource::<Time>().elapsed();
+    let fuels = ["stamina", "supply", "faith", "corruption"];
+    let levels = |harness: &UiHarness| fuels.map(|fuel| level(harness, fuel));
+    let (since, before) = (clock(harness), levels(harness));
+    let actions = ["skill_saw", "skill_gun", "skill_rite", "skill_pit"];
+    let used = press_all(harness, watch, &actions);
+    assert!(clock(harness) > since, "{when}: a step ran");
+    assert_eq!(used, [""; 0], "{when}");
+    assert_eq!(levels(harness), before, "{when}");
+    assert_eq!(refusal(harness), None, "{when}");
+}
+
+/// The four times his steps run and a press is not the game's to answer:
+/// under a run's curtain, the frame a pushed screen waits, while a change of
+/// area fades in, and once he is dead.
+#[test]
+fn a_press_while_he_is_away_does_nothing_and_says_nothing() {
+    let mut harness = harness();
+    let mut watch = Watch::default();
+    let running = |harness: &UiHarness| {
+        let time = harness.world().resource::<Time>();
+        top(harness) == Some(GAMEPLAY) && time.game_delta() > 0.0
+    };
+    game_shell::start_run(harness.world_mut(), RunStart::default(), None);
+    step_until(&mut harness, 200, "the run", running);
+    let east = at(&harness) + Vec2::new(60.0, 0.0);
+    aim(&mut harness, east);
+    assert!(game_shell::transitioning(harness.world()));
+    nothing_comes(&mut harness, &mut watch, "under the curtain");
+    settle(&mut harness);
+
+    harness.harness_mut().press_action("state_pause");
+    watch.step(&mut harness);
+    harness.harness_mut().release_action("state_pause");
+    assert_eq!(top(&harness), Some(GAMEPLAY), "the screen waits");
+    nothing_comes(&mut harness, &mut watch, "as a screen opens");
+    assert_eq!(top(&harness), Some(PAUSE));
+    tap(&mut harness, "state_pause");
+
+    // With his corruption at its cap, which refuses the wrack aloud.
+    let cap = f64::from(stat(&harness, "corruption_cap"));
+    set(&mut harness, "corruption", cap);
+    let gate = centre(&harness.world().resource::<Town>().gate);
+    assert!(sexton::walk_to(harness.world_mut(), gate));
+    step_until(&mut harness, 900, "the site", |harness| {
+        room(harness).as_deref() == Some(YARD) && running(harness)
+    });
+    quiet_site(&mut harness);
+    nothing_comes(&mut harness, &mut watch, "as the site fades in");
+    let changing = |harness: &UiHarness| areas::changing(harness.world());
+    assert!(changing(&harness), "it fades in still");
+    step_until(&mut harness, 60, "the change's end", |harness| {
+        !changing(harness)
+    });
+    let ahead = at(&harness) + Vec2::new(60.0, 0.0);
+    let used = press(&mut harness, &mut watch, "skill_gun", ahead);
+    assert_eq!(used, ["gun"], "his again");
+
+    let sexton = player_entity(&harness);
+    kill(harness.world_mut(), sexton);
+    assert_eq!(top(&harness), Some(GAMEPLAY));
+    // As in a step after his last, before the shell has seen him dead.
+    skills::systems::given(harness.world_mut());
+    assert!(tagged(&harness, sexton, skills::AWAY), "dead");
+    nothing_comes(&mut harness, &mut watch, "dead");
+}
+
+/// Two skills refused in one step: the HUD says the later of the parish's
+/// order, whichever his prefab's abilities fire first.
+#[test]
+fn the_gun_and_the_saw_refused_at_once_say_the_saw() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    famish(&mut harness);
+    let mut watch = Watch::default();
+    set(&mut harness, "supply", 0.5);
+    set(&mut harness, "stamina", 1.5);
+    let both = ["skill_gun", "skill_saw"];
+    assert_eq!(press_all(&mut harness, &mut watch, &both), [""; 0]);
+    let saw = ("saw".to_owned(), "stamina".to_owned(), Used::NoCost);
+    assert_eq!(refusal(&harness), Some(saw));
+}
+
+/// A slot let go and pressed again between two steps is a second press.
+#[test]
+fn the_gun_pressed_on_two_steps_running_fires_once_and_says_why() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    let east = at(&harness) + Vec2::new(60.0, 0.0);
+    aim(&mut harness, east);
+    let mut watch = Watch::default();
+    let supply = level(&harness, "supply");
+    harness.harness_mut().press_action("skill_gun");
+    assert_eq!(watch.step(&mut harness), ["gun"]);
+    harness.harness_mut().release_action("skill_gun");
+    harness.harness_mut().press_action("skill_gun");
+    assert_eq!(watch.step(&mut harness), [""; 0]);
+    let gun = ("gun".to_owned(), "supply".to_owned(), Used::NotReady);
+    assert_eq!(refusal(&harness), Some(gun));
+    assert!((level(&harness, "supply") - (supply - 1.0)).abs() < 1e-6);
 }
 
 #[test]
@@ -281,8 +410,7 @@ fn the_saw_cuts_what_he_faces_the_gun_reaches_and_the_litany_mends() {
     assert_eq!(health(&harness), 5.0);
     assert!((level(&harness, "faith") - (faith - 0.25)).abs() < 1e-6);
     assert_eq!(press(&mut harness, &mut watch, "skill_rite", aim), [""; 0]);
-    let why = Why::Refused(Used::NotReady);
-    let named = ("litany".to_owned(), "faith".to_owned(), why);
+    let named = ("litany".to_owned(), "faith".to_owned(), Used::NotReady);
     assert_eq!(refusal(&harness), Some(named));
     assert!((level(&harness, "faith") - (faith - 0.25)).abs() < 1e-6);
     harness.step(1);

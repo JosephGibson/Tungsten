@@ -3750,6 +3750,118 @@ fn a_block_reads_a_sim_bands_tag_at_the_hour_of_the_use() {
     assert_eq!(hot(&world), [true, false], "each settled at its use");
 }
 
+/// The refusals sent since `cursor` last read.
+fn refusals(world: &World, cursor: &mut EventCursor<AbilityRefused>) -> Vec<AbilityRefused> {
+    let queue = world.resource::<EventQueue<AbilityRefused>>();
+    cursor.read(queue).cloned().collect()
+}
+
+/// Sexton's step 8f: each refused use of an ability its user owns goes out
+/// with its reason, the stat its cost wanted and the first by name of the
+/// tags carried that block it.
+#[test]
+fn a_refused_use_tells_its_reason_its_stat_and_the_tag_that_blocked_it() {
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    let (mut world, mut schedule) = place_rig();
+    world.register_event::<AbilityRefused>();
+    let claim = json!({ "cap": { "group": "claims", "max": 1, "past": "refuse" } });
+    let shape = json!({ "kind": "aabb", "half_extents": [4, 4] });
+    let block = json!({ "rigid_body": { "kind": "static", "shape": shape } });
+    for (id, components) in [("claim", claim), ("block", block)] {
+        let data = json!({ "tag": id, "components": components });
+        prefab(&mut world, id, data);
+    }
+    let armed = || Ability::new().with_payload(Payload::Hitbox(0.1));
+    let put = |id: &str| {
+        let ability = Ability::new().with_target(at_spot());
+        ability.with_payload(place_of(id))
+    };
+    let locks = ["team.enemy", "status.swift", "status.overheated"];
+    let mut abilities = Abilities::new();
+    for (name, ability) in [
+        ("cool", armed().with_cooldown(1.0)),
+        ("spent", armed().with_charges(1, 100.0, false)),
+        ("dear", armed().with_cost("mana", 50.0)),
+        ("lost", armed().with_target(AbilityTarget::Aim)),
+        ("hot", armed().with_blocked_by(locks)),
+        ("claim", put("claim")),
+        ("block", put("block")),
+    ] {
+        abilities = abilities.with(insert(&mut world, name, ability));
+    }
+    let stats = Stats::new().with("mana", 5.0);
+    // Two of the three locks, so not the first of them by name.
+    let carried = Tags::new([locks[0], locks[1]]);
+    let hero = at(&mut world, 0.0, 0.0, (abilities, stats, carried));
+    // Open ground, then a wall.
+    let spot = at(&mut world, 0.0, 100.0, (Tags::new(["spot"]),));
+    let wall = Vec2::new(200.0, 0.0);
+    let size = Collider::aabb(Vec2::splat(6.0));
+    world.spawn_with(RigidBodyBundle::r#static(Position(wall), size));
+    steps(&mut world, &mut schedule, 1);
+
+    let mut cursor = EventCursor::new();
+    for name in ["cool", "spent", "claim"] {
+        assert_eq!(use_ability(&mut world, hero, name), Used::Used, "{name}");
+    }
+    flush(&mut world);
+    assert_eq!(refusals(&world, &mut cursor), [], "each of them ran");
+    for (name, reason, stat, tag) in [
+        ("cool", Used::NotReady, None, None),
+        ("spent", Used::NoCharge, None, None),
+        ("dear", Used::NoCost, Some("mana"), None),
+        ("lost", Used::NoTarget, None, None),
+        ("hot", Used::Blocked, None, Some("status.swift")),
+        ("claim", Used::Capped, None, None),
+        ("block", Used::NoRoom, None, None),
+    ] {
+        if name == "block" {
+            world.insert(spot, Position(wall));
+            world.insert(spot, Transform::from_position(wall));
+        }
+        assert_eq!(use_ability(&mut world, hero, name), reason, "{name}");
+        let told = AbilityRefused {
+            entity: hero,
+            name: name.to_owned(),
+            reason,
+            stat: stat.map(str::to_owned),
+            tag: tag.map(str::to_owned),
+        };
+        assert_eq!(refusals(&world, &mut cursor), [told]);
+    }
+    assert_eq!(use_ability(&mut world, hero, "sword"), Used::NoAbility);
+    assert_eq!(refusals(&world, &mut cursor), [], "it owns no sword");
+}
+
+/// Sexton's step 8f: a World whose game has not asked for the event builds
+/// none; one that has is told of each step a held trigger is refused in.
+#[test]
+fn no_refused_use_is_told_without_its_queue() {
+    let (mut world, mut schedule) = rig();
+    let dear = Ability::new()
+        .with_trigger(Trigger::Held("fire".to_string()))
+        .with_cost("mana", 50.0)
+        .with_payload(Payload::Hitbox(0.1));
+    let abilities = Abilities::new().with(DataRef::inline(dear));
+    let stats = Stats::new().with("mana", 5.0);
+    let hero = at(&mut world, 0.0, 0.0, (abilities, stats, Intent::default()));
+    let intent = world.get_mut::<Intent>(hero).unwrap();
+    intent.set_slot("fire", true, true);
+    assert_eq!(use_ability(&mut world, hero, "#0"), Used::NoCost);
+    steps(&mut world, &mut schedule, 2);
+    assert!(!world.has_resource::<EventQueue<AbilityRefused>>());
+
+    world.register_event::<AbilityRefused>();
+    let mut cursor = EventCursor::new();
+    for _ in 0..3 {
+        steps(&mut world, &mut schedule, 1);
+        let told = refusals(&world, &mut cursor);
+        assert_eq!(told.len(), 1, "one a step held");
+        assert_eq!(told[0].reason, Used::NoCost);
+        assert_eq!(told[0].stat.as_deref(), Some("mana"));
+    }
+}
+
 #[test]
 fn blocked_by_round_trips_and_its_tags_are_declared() {
     let (world, _) = rig();

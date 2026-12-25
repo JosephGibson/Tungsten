@@ -7848,6 +7848,27 @@ impl core::marker::Unpin for tungsten_kit::AbilityReady
 impl core::marker::UnsafeUnpin for tungsten_kit::AbilityReady
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AbilityReady
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AbilityReady
+#[non_exhaustive] pub struct tungsten_kit::AbilityRefused
+pub tungsten_kit::AbilityRefused::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::AbilityRefused::name: alloc::string::String
+pub tungsten_kit::AbilityRefused::reason: tungsten_kit::Used
+pub tungsten_kit::AbilityRefused::stat: core::option::Option<alloc::string::String>
+pub tungsten_kit::AbilityRefused::tag: core::option::Option<alloc::string::String>
+impl core::clone::Clone for tungsten_kit::AbilityRefused
+pub fn tungsten_kit::AbilityRefused::clone(&self) -> tungsten_kit::AbilityRefused
+impl core::cmp::Eq for tungsten_kit::AbilityRefused
+impl core::cmp::PartialEq for tungsten_kit::AbilityRefused
+pub fn tungsten_kit::AbilityRefused::eq(&self, &tungsten_kit::AbilityRefused) -> bool
+impl core::fmt::Debug for tungsten_kit::AbilityRefused
+pub fn tungsten_kit::AbilityRefused::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AbilityRefused
+impl core::marker::Freeze for tungsten_kit::AbilityRefused
+impl core::marker::Send for tungsten_kit::AbilityRefused
+impl core::marker::Sync for tungsten_kit::AbilityRefused
+impl core::marker::Unpin for tungsten_kit::AbilityRefused
+impl core::marker::UnsafeUnpin for tungsten_kit::AbilityRefused
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AbilityRefused
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AbilityRefused
 #[non_exhaustive] pub struct tungsten_kit::AbilityUsed
 pub tungsten_kit::AbilityUsed::entity: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::AbilityUsed::name: alloc::string::String

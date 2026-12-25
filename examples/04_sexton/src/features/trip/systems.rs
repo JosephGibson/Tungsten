@@ -6,7 +6,7 @@ use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{Health, TravelError, Used};
 
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place, room};
-use crate::features::skills::{Refusal, Why};
+use crate::features::skills::Refusal;
 use crate::features::town::Town;
 use crate::features::{annals, dead, hud, parish, sexton, site, spiral};
 use crate::game::GAMEPLAY;
@@ -128,7 +128,7 @@ pub fn depart(world: &mut World) {
             world.insert_resource(Refusal {
                 what: ROAD.to_owned(),
                 fuel: SUPPLY.to_owned(),
-                why: Why::Refused(Used::NoCost),
+                why: Used::NoCost,
                 at,
             });
             answer(world);

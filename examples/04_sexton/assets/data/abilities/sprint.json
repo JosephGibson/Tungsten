@@ -1,4 +1,5 @@
 {
+  "blocked_by": ["state.away"],
   "target": { "self": {} },
   "payload": [{ "effect": "sprint" }]
 }

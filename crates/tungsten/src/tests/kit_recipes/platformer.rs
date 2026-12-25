@@ -35,7 +35,8 @@
 //! keg, whose body and hurtbox are its sheet's boxes, standing on the
 //! ground and hurt at its hurt box alone; a lamplighter whose lamp follows
 //! its sheet's `hand` frame by frame, its light with it; and a bearer
-//! whose body points mirror as it faces either way.
+//! whose body points mirror as it faces either way. Sexton's step 8f: the
+//! mage, told which stat a press of its spell wanted.
 
 use glam::Vec2;
 use tungsten_core::physics::Velocity;
@@ -665,6 +666,46 @@ fn a_hasted_runner_runs_faster_for_its_seconds_and_no_longer() {
 }
 
 // M72: mana a cast pauses, and an air jump.
+
+/// Sexton's step 8f: a press its own trigger refuses is told once, with
+/// the stat the spell wanted, and one that casts is not.
+#[test]
+fn a_mage_short_of_mana_is_told_so_by_its_own_press() {
+    use tungsten_core::{EventCursor, EventQueue};
+
+    use crate::kit::{AbilityRefused, Used};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().register_event::<AbilityRefused>();
+        spawn(&mut harness, "ground", [0.0, 300.0]);
+        let mage = spawn(&mut harness, "mage", [0.0, 270.0]);
+        harness.step(2);
+        let mut cursor = EventCursor::<AbilityRefused>::new();
+        // A frame down and a frame up, what each told.
+        let mut press = |harness: &mut super::Recipe| {
+            let mut told = Vec::new();
+            harness.press_action("attack");
+            for _ in 0..2 {
+                harness.step(1);
+                harness.release_action("attack");
+                let queue = harness.world().resource::<EventQueue<AbilityRefused>>();
+                told.extend(cursor.read(queue).map(|told| {
+                    let wanted = (told.reason, told.stat.clone());
+                    (told.entity, told.name.clone(), wanted)
+                }));
+            }
+            told
+        };
+        // Its 40 mana pays for two spells of 20.
+        for cast in ["first", "second"] {
+            assert_eq!(press(&mut harness), [], "dt {dt}: the {cast} casts");
+        }
+        let wanted = (Used::NoCost, Some("mana".to_owned()));
+        let short = (mage, "spell".to_owned(), wanted);
+        assert_eq!(press(&mut harness), [short], "dt {dt}: the third");
+    }
+}
 
 #[test]
 fn a_mages_mana_regenerates_to_its_max_and_a_cast_pauses_it() {

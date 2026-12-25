@@ -2825,7 +2825,9 @@ pub enum Used {
 /// charge and the cooldown are spent, the payloads run in order, [`AbilityUsed`] goes out and the trace records
 /// `ability_used`. A payload that cannot run (no `CommandBuffer` for a
 /// spawn, no [`Knockback`](crate::Knockback) for an impulse, no [`Hitbox`]
-/// for a window, no effects queue) is traced and skipped.
+/// for a window, no effects queue) is traced and skipped. A refused use
+/// spends nothing and, in a World that registers it, goes out as
+/// [`AbilityRefused`].
 ///
 /// # Examples
 ///
@@ -2887,6 +2889,53 @@ impl AbilityUsed {
         self.target = Some(target);
         self
     }
+}
+
+/// A use refused of an ability the entity owns, by whatever asked for it: a
+/// trigger, the `ability` cue action or [`use_ability`]. An event a game opts
+/// into by registering it, `world.register_event::<AbilityRefused>()`:
+/// [`AbilitiesPlugin`] does not, and a World without its queue builds none.
+///
+/// A `held` trigger asks each step its slot is down, so one it refuses sends
+/// an event a step. The cue event `ability_refused` tells the same, whose
+/// rule's `min_interval` spaces what is shown.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{DataRef, EventCursor, EventQueue, Plugin, Schedule, World};
+/// use tungsten_kit::{
+///     Abilities, AbilitiesPlugin, Ability, AbilityRefused, Payload, Stats, use_ability,
+/// };
+///
+/// let mut world = World::new();
+/// AbilitiesPlugin.build(&mut Schedule::new(), &mut world);
+/// world.register_event::<AbilityRefused>();
+/// let shout = Ability::new().with_cost("mana", 3.0).with_payload(Payload::Hitbox(0.2));
+/// let bard = world.spawn_with((
+///     Abilities::new().with(DataRef::inline(shout)),
+///     Stats::new().with("mana", 1.0),
+/// ));
+/// let mut cursor = EventCursor::<AbilityRefused>::new();
+/// use_ability(&mut world, bard, "#0");
+/// let queue = world.resource::<EventQueue<AbilityRefused>>();
+/// let wanted: Vec<_> = cursor.read(queue).map(|refused| refused.stat.as_deref()).collect();
+/// assert_eq!(wanted, [Some("mana")]);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AbilityRefused {
+    /// The entity that asked for it.
+    pub entity: Entity,
+    /// The ability's name in the entity's [`Abilities`].
+    pub name: String,
+    /// Why: any [`Used`] but [`Used::Used`] and [`Used::NoAbility`].
+    pub reason: Used,
+    /// The stat its cost wanted, for [`Used::NoCost`].
+    pub stat: Option<String>,
+    /// For [`Used::Blocked`], the first by name of the tags the entity
+    /// carries that [block it](Ability::with_blocked_by).
+    pub tag: Option<String>,
 }
 
 /// An entry turned ready, sent once [`AbilitiesPlugin`] has registered its
@@ -4027,10 +4076,14 @@ pub(crate) fn refuse_points(world: &World, run: &RunOf<'_>) -> Option<Used> {
 }
 
 /// [`use_ability`]'s work, with `scratch`: a refused use of an owned
-/// ability pushes `ability_refused` with its reason when named.
+/// ability sends [`AbilityRefused`] to a World that registers it and pushes
+/// `ability_refused` with its reason when named.
 fn use_with(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch) -> Used {
     let used = try_use(world, entity, name, scratch);
     let reason = reason_of(used);
+    if reason != 0 && world.has_resource::<EventQueue<AbilityRefused>>() {
+        tell_refused(world, entity, name, used);
+    }
     if reason != 0
         && cue_named(world, entity, ABILITY_REFUSED)
         && let Some(entry) = world
@@ -4051,6 +4104,42 @@ fn use_with(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch
     used
 }
 
+/// Sends [`AbilityRefused`] for `entity`'s ability `name`, refused for
+/// `reason`: a refusal has changed nothing since, so what it met is still
+/// there to name.
+fn tell_refused(world: &mut World, entity: Entity, name: &str, reason: Used) {
+    let owned = world.get::<Abilities>(entity);
+    let entry = owned.and_then(|abilities| abilities.find(name));
+    let Some(ability) = entry.and_then(|entry| definition(world, &entry.ability)) else {
+        return;
+    };
+    let stat = match reason {
+        Used::NoCost => ability.cost().map(|(stat, _)| stat.to_owned()),
+        _ => None,
+    };
+    let tag = match reason {
+        Used::Blocked => blocking(world, entity, ability).map(str::to_owned),
+        _ => None,
+    };
+    let refused = AbilityRefused {
+        entity,
+        name: name.to_owned(),
+        reason,
+        stat,
+        tag,
+    };
+    if let Some(queue) = world.get_resource_mut::<EventQueue<AbilityRefused>>() {
+        queue.send(refused);
+    }
+}
+
+/// The first by name of the tags `entity` carries that block `ability`.
+fn blocking<'a>(world: &World, entity: Entity, ability: &'a Ability) -> Option<&'a str> {
+    let carried = world.get::<Tags>(entity)?;
+    let mut locks = ability.blocked_by().iter();
+    locks.find(|tag| carried.has(tag)).map(String::as_str)
+}
+
 /// Whether a tag `entity` carries blocks `ability` (Sexton's step 8), its
 /// user settled first, so a sim status's band has granted or given back its
 /// tag by the hour of the use. One no tag blocks settles nothing.
@@ -4059,9 +4148,7 @@ fn blocked(world: &mut World, entity: Entity, ability: &Ability) -> bool {
         return false;
     }
     crate::sim::settle(world, entity);
-    world
-        .get::<Tags>(entity)
-        .is_some_and(|carried| ability.blocked_by().iter().any(|tag| carried.has(tag)))
+    blocking(world, entity, ability).is_some()
 }
 
 /// A use's attempt: its checks, its spending and its payloads.

@@ -9,6 +9,7 @@
     }
   ],
   "blocked_by": [
-    "status.overheated"
+    "status.overheated",
+    "status.chilled"
   ]
 }

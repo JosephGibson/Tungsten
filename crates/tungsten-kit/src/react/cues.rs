@@ -194,9 +194,11 @@ fn valid_event(name: &str) -> bool {
 /// amount, 0 for a free one), `jump_refused` (a press in the air refused
 /// for its cost) and `landed` (the speed it fell at the amount, px/s), each
 /// at its feet, an ability's `ability_refused` (a use of an owned ability
-/// refused, with its reason), `ability_ready` (the step its counting makes
-/// it ready), `ability_held` and `ability_released` (a held trigger's slot
-/// going down and up), each about its user, a [`Cap`](crate::Cap)'s `culled`
+/// refused, with its reason; the same as the event
+/// [`AbilityRefused`](crate::AbilityRefused)), `ability_ready` (the step
+/// its counting makes it ready), `ability_held` and `ability_released` (a
+/// held trigger's slot going down and up), each about its user, a
+/// [`Cap`](crate::Cap)'s `culled`
 /// (about the instance it ended), a [`PathFollower`](crate::PathFollower)'s
 /// `arrived` and `departed` (as it reaches an end and leaves it), a
 /// [`Navigator`](crate::Navigator)'s `arrived` (at its goal, once a goal or

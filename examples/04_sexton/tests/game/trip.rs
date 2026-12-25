@@ -7,7 +7,7 @@
 //! still names.
 
 use example_04_sexton::features::sexton::{self, NAME};
-use example_04_sexton::features::skills::{Refusal, Why};
+use example_04_sexton::features::skills::Refusal;
 use example_04_sexton::features::spiral;
 use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::{SITES_AT, Trip, YARD};
@@ -159,7 +159,7 @@ fn hours_since(harness: &UiHarness, since: u64) -> f64 {
 }
 
 /// The run's refusal as `(what, fuel, why)`.
-fn refusal(harness: &UiHarness) -> Option<(String, String, Why)> {
+fn refusal(harness: &UiHarness) -> Option<(String, String, Used)> {
     let refusal = harness.world().get_resource::<Refusal>()?;
     Some((refusal.what.clone(), refusal.fuel.clone(), refusal.why))
 }
@@ -223,8 +223,7 @@ fn the_trip_moves_the_clock_and_the_supply_by_its_cost() {
         refusal(harness).is_some()
     });
     let named = ("road".to_owned(), "supply".to_owned());
-    let why = Why::Refused(Used::NoCost);
-    assert_eq!(refusal(&harness), Some((named.0, named.1, why)));
+    assert_eq!(refusal(&harness), Some((named.0, named.1, Used::NoCost)));
     harness.step(60);
     assert_eq!(room(&harness), None, "he stays in town");
     let stood = hours_since(&harness, asked);

@@ -1,4 +1,6 @@
 {
+  "trigger": { "action": "saw" },
+  "blocked_by": ["state.away"],
   "target": { "aim": {} },
   "cost": { "stat": "stamina", "amount": 3 },
   "cooldown": 0.35,

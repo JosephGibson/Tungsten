@@ -1,4 +1,6 @@
 {
+  "trigger": { "action": "gun" },
+  "blocked_by": ["state.away"],
   "target": { "aim": {} },
   "cost": { "stat": "supply", "amount": 1 },
   "cooldown": 0.5,

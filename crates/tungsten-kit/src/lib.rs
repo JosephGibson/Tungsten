@@ -85,12 +85,12 @@
 //!   world point under the cursor, and [`cursor_floor`] the floor it
 //!   points on. [`Aim`] and [`AimPlugin`]: the direction
 //!   an entity aims in, from its intent, the cursor, its movement or a
-//!   target. [`Ability`], [`Abilities`], [`use_ability`], [`AbilityUsed`]
-//!   and [`AbilitiesPlugin`]: what an entity can do on a trigger (an
-//!   action pressed or held, an interval, or the `ability` cue action), at
-//!   a cost, with a cooldown and charges, at a target, along the aim or the
-//!   movement or away from the target ([`Direction`]): a spawn (from its
-//!   centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
+//!   target. [`Ability`], [`Abilities`], [`use_ability`], [`AbilityUsed`],
+//!   [`AbilityRefused`] and [`AbilitiesPlugin`]: what an entity can do on a
+//!   trigger (an action pressed or held, an interval, or the `ability` cue
+//!   action), at a cost, with a cooldown and charges, at a target, along the
+//!   aim or the movement or away from the target ([`Direction`]): a spawn (from
+//!   its centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
 //!   aim's point by [`lob_velocity`]), a [`Volley`] of rounds fanned,
 //!   ringed or spun, its count, pierce, chain and fork from a skill's
 //!   sheet, an effect, an impulse (a negative one a recoil) or a hitbox
@@ -553,9 +553,9 @@ pub use foundation::tags::{TagFilter, Tags, TagsPlugin};
 pub use foundation::trace::{KIT_TRACE_STEP, KitTrace, TraceEntry, TraceKind};
 pub use foundation::world_sources::{WorldSource, WorldSources};
 pub use intent::ability::{
-    ABILITY_TICK, Abilities, AbilitiesPlugin, Ability, AbilityReady, AbilityTarget, AbilityUsed,
-    Conduct, Conducted, Conduction, Direction, Lob, Payload, Place, SpawnWith, Trigger, Used,
-    conduct_from, conductions, lob_velocity, use_ability,
+    ABILITY_TICK, Abilities, AbilitiesPlugin, Ability, AbilityReady, AbilityRefused, AbilityTarget,
+    AbilityUsed, Conduct, Conducted, Conduction, Direction, Lob, Payload, Place, SpawnWith,
+    Trigger, Used, conduct_from, conductions, lob_velocity, use_ability,
 };
 pub use intent::action_input::{ACTION_INPUT, ActionInput, ActionInputPlugin, Intent};
 pub use intent::aim::{AIM, Aim, AimPlugin};

@@ -119,7 +119,7 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         .map(|fuel| (fuel, Value::from(level(world, sexton, fuel))))
         .collect();
     let refused = world.get_resource::<Refusal>().map(|refusal| {
-        let why = refusal.why.word();
+        let why = refusal.word();
         let why = why.strip_prefix("refused.").unwrap_or(why);
         Value::from_iter([("what", refusal.what.as_str()), ("why", why)])
     });
