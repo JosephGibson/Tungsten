@@ -5,7 +5,8 @@
 //! The families built are those named; with none named, those whose stamp
 //! changed or an owned file is missing (`--all` and `--check` take every
 //! family); and every family that uses one of them, through every use. A
-//! stamp is the SHA-256 of the family file, the builder's arguments, each
+//! stamp is the SHA-256 of the family file, the builder's arguments, or for
+//! a brief, which has none, how this CLI draws its placeholders, each
 //! input's game-relative path and bytes, and the stamps of the families it
 //! uses; the last build's are kept in `target/tungsten/stamps.json`.
 //!
@@ -580,6 +581,10 @@ fn stamps(
         for arg in family.builder.iter().flatten() {
             hash.framed(arg.as_bytes());
         }
+        if family.builder.is_none() {
+            hash.framed(b"placeholders");
+            hash.framed(placeholder::DRAWING);
+        }
         hash.framed(b"inputs");
         for path in files.iter().filter(|path| !excluded.contains(*path)) {
             let bytes = std::fs::read(dir.join(path))
@@ -991,8 +996,8 @@ fn add_placeholders(
         }
         let section = key_path(key)[0];
         let bytes = match section {
-            "sprites" => placeholder::sprite(entry),
-            "sheets" => placeholder::sheet(entry),
+            "sprites" => placeholder::sprite(key, entry),
+            "sheets" => placeholder::sheet(key, entry),
             "sounds" => placeholder::sound(entry),
             "animations" => placeholder::clip(entry, &clip_sprites(made, game, stage)),
             _ => bail!(

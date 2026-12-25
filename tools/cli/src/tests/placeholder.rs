@@ -3,6 +3,7 @@
 //! the WAV through `SoundData::decode`, and a manifest naming them through
 //! `ResolvedManifest::load`.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -30,6 +31,65 @@ fn feet(image: &Rgba, from: u32, to: u32) -> Option<u32> {
         .find(|&y| (from..to).any(|x| image.get(x, y)[3] > 0))
 }
 
+/// The colours of `image`'s pixels.
+fn colours(image: &Rgba) -> BTreeSet<[u8; 4]> {
+    (0..image.size[1])
+        .flat_map(|y| (0..image.size[0]).map(move |x| image.get(x, y)))
+        .collect()
+}
+
+#[test]
+fn a_placeholder_is_flat_and_tinted_by_its_key() {
+    // The SHA-256 of `sprites.crate` starts da 83 55: a hue of 55,939 of
+    // 65,536, 0.12 into the wheel's last sixth, and the second of the four
+    // values, 136, its darkest channel two fifths of it, 54.
+    let entry = json!({ "path": "a.png", "expect": { "size": [24, 40] } });
+    let draw = |key: &str| png::decode(&sprite(key, &entry).unwrap()).unwrap();
+    let image = draw("sprites.crate");
+    let (body, edge) = ([136, 54, 127, 255], [175, 121, 169, 255]);
+    assert_eq!([tint("sprites.crate"), frame_of(body)], [body, edge]);
+    for y in 0..40 {
+        for x in 0..24 {
+            let inside = (1..23).contains(&x) && (1..39).contains(&y);
+            let want = if inside { body } else { edge };
+            assert_eq!(image.get(x, y), want, "{x}, {y}");
+        }
+    }
+    // Two IDs, and one ID in two sections, each their own colour, and each
+    // of a sheet's frames its sheet's.
+    let keys = ["sprites.crate", "sprites.barrel", "sheets.crate"];
+    let tints: BTreeSet<[u8; 4]> = keys.iter().map(|key| tint(key)).collect();
+    assert_eq!(tints.len(), 3, "{tints:?}");
+    for key in keys {
+        assert_eq!(
+            colours(&draw(key)),
+            BTreeSet::from([tint(key), frame_of(tint(key))]),
+            "{key}"
+        );
+    }
+    let walk = json!({ "path": "a.png", "frame": [12, 12], "count": 3 });
+    let walk = png::decode(&sheet("sheets.walk", &walk).unwrap()).unwrap();
+    let own = tint("sheets.walk");
+    assert_eq!(colours(&walk), BTreeSet::from([own, frame_of(own), NUMBER]));
+    // Whatever the key, a middle value, opaque, on which the number and the
+    // marks read: its brightest channel one of four, its darkest two fifths
+    // of that, and all four and each hue's side come up.
+    let mut bright = BTreeSet::new();
+    let mut order = BTreeSet::new();
+    for n in 0..200 {
+        let [r, g, b, alpha] = tint(&format!("sprites.s{n}"));
+        let high = r.max(g).max(b);
+        assert_eq!(
+            (alpha, u32::from(r.min(g).min(b))),
+            (255, u32::from(high) * 2 / 5)
+        );
+        bright.insert(u32::from(high));
+        order.insert([r >= g, g >= b, b >= r]);
+    }
+    assert_eq!(bright, BTreeSet::from(VALUES));
+    assert_eq!(order.len(), 6, "{order:?}");
+}
+
 #[test]
 fn a_placeholder_sprite_meets_its_expect() {
     let entry = json!({
@@ -39,18 +99,26 @@ fn a_placeholder_sprite_meets_its_expect() {
         "boxes": { "body": [2, 4, 12, 16] },
         "expect": { "size": [16, 24], "feet": 21, "anchor": true, "points": ["hand"], "boxes": ["body"] }
     });
-    let bytes = sprite(&entry).unwrap();
-    assert_eq!(sprite(&entry).unwrap(), bytes, "the same bytes run to run");
+    let key = "sprites.hero";
+    let (body, edge) = (tint(key), frame_of(tint(key)));
+    let bytes = sprite(key, &entry).unwrap();
+    assert_eq!(
+        sprite(key, &entry).unwrap(),
+        bytes,
+        "the same bytes run to run"
+    );
     let image = png::decode(&bytes).unwrap();
     assert_eq!(image.size, [16, 24]);
     // The body to `feet`, a point below it left out.
     assert_eq!(feet(&image, 0, 16), Some(21));
     assert_eq!(image.get(3, 22), [0, 0, 0, 0]);
-    // The frame, the checker and the marks, each its colour.
-    assert_eq!(image.get(0, 0), EDGE);
-    assert_eq!(image.get(15, 21), EDGE);
-    assert_eq!(image.get(1, 1), [255, 0, 255, 255]);
-    assert_eq!(image.get(5, 1), [0, 0, 0, 255]);
+    // The frame, the body and the marks, each its colour, and no other.
+    assert_eq!([image.get(0, 0), image.get(15, 21)], [edge; 2]);
+    assert_eq!([image.get(1, 1), image.get(5, 1)], [body; 2]);
+    assert_eq!(
+        colours(&image),
+        BTreeSet::from([[0; 4], body, edge, ANCHOR, POINT, BOX])
+    );
     for [x, y] in [[8, 20], [6, 20], [10, 20], [8, 18], [8, 21]] {
         assert_eq!(image.get(x, y), ANCHOR, "{x}, {y}");
     }
@@ -60,7 +128,7 @@ fn a_placeholder_sprite_meets_its_expect() {
     }
     assert_ne!(image.get(7, 11), BOX);
     // With no `expect`: 32×32, the body to the last row.
-    let plain = png::decode(&sprite(&json!({ "path": "a.png" })).unwrap()).unwrap();
+    let plain = png::decode(&sprite(key, &json!({ "path": "a.png" })).unwrap()).unwrap();
     assert_eq!(plain.size, SPRITE_SIZE);
     assert_eq!(feet(&plain, 0, 32), Some(31));
     // Marks far past the body draw only on it, at once.
@@ -70,13 +138,13 @@ fn a_placeholder_sprite_meets_its_expect() {
         "boxes": { "hit": [0, 0, 1e15, 1e15], "out": [-1e30, -1e30, 1, 1] },
         "expect": { "size": [8, 8] }
     });
-    let image = png::decode(&sprite(&far).unwrap()).unwrap();
+    let image = png::decode(&sprite(key, &far).unwrap()).unwrap();
     assert_eq!([image.get(5, 0), image.get(0, 5)], [BOX; 2]);
-    assert_eq!([image.get(7, 5), image.get(5, 7)], [EDGE; 2]);
+    assert_eq!([image.get(7, 5), image.get(5, 7)], [edge; 2]);
     // A side past 16,384 pixels is refused.
     let huge = json!({ "path": "a.png", "expect": { "size": [40000, 40000] } });
     assert_eq!(
-        sprite(&huge),
+        sprite(key, &huge),
         Err("`expect.size` [40000, 40000] passes a placeholder's 16384 pixels a side".to_owned())
     );
 }
@@ -90,7 +158,8 @@ fn a_placeholder_sheet_meets_its_expect() {
         "points": { "hand": [[7, 3], [8, 4]] },
         "expect": { "size": [10, 12], "count": 3, "feet": 10, "points": ["hand"] }
     });
-    let image = png::decode(&sheet(&entry).unwrap()).unwrap();
+    let key = "sheets.walk";
+    let image = png::decode(&sheet(key, &entry).unwrap()).unwrap();
     assert_eq!(image.size, [30, 12]);
     for n in 0..3 {
         assert_eq!(feet(&image, n * 10, n * 10 + 10), Some(10), "frame {n}");
@@ -101,26 +170,29 @@ fn a_placeholder_sheet_meets_its_expect() {
     assert_eq!(image.get(18, 4), POINT);
     assert_ne!(image.get(27, 3), POINT);
     // Each frame numbered: 0's top row is three pixels, 1's its middle.
-    assert_eq!([2, 3, 4].map(|x| image.get(x, 2)), [EDGE; 3]);
-    assert_eq!(image.get(13, 2), EDGE);
-    assert_ne!(image.get(12, 2), EDGE);
+    assert_eq!([2, 3, 4].map(|x| image.get(x, 2)), [NUMBER; 3]);
+    assert_eq!(image.get(13, 2), NUMBER);
+    assert_eq!(image.get(12, 2), tint(key));
     // The entry's own `count` first, as core registers it, else 4.
     let counted = json!({ "path": "a.png", "frame": [8, 8], "count": 6, "expect": { "count": 4 } });
     assert_eq!(
-        png::decode(&sheet(&counted).unwrap()).unwrap().size,
+        png::decode(&sheet(key, &counted).unwrap()).unwrap().size,
         [48, 8]
     );
     let plain = json!({ "path": "a.png", "frame": [8, 8] });
-    assert_eq!(png::decode(&sheet(&plain).unwrap()).unwrap().size, [32, 8]);
+    assert_eq!(
+        png::decode(&sheet(key, &plain).unwrap()).unwrap().size,
+        [32, 8]
+    );
     assert_eq!(sheet_count(&plain), Ok(FRAMES));
     let wide = json!({ "path": "a.png", "frame": [5000, 8], "count": 4 });
     assert_eq!(
-        sheet(&wide),
+        sheet(key, &wide),
         Err("4 frames 5000 pixels wide pass a placeholder's 16384".to_owned())
     );
     let tall = json!({ "path": "a.png", "frame": [8, 20000] });
     assert_eq!(
-        sheet(&tall),
+        sheet(key, &tall),
         Err("`frame` [8, 20000] passes a placeholder's 16384 pixels a side".to_owned())
     );
 }
@@ -235,8 +307,14 @@ fn placeholders_resolve_through_the_manifests_load() {
     let sound_entry = json!({ "path": "sounds/step.wav", "expect": { "length": [0.1, 0.2] } });
     let frames: Vec<String> = (0..3).map(|n| format!("walk_{n}")).collect();
     for (path, bytes) in [
-        ("sprites/hero.png", sprite(&sprite_entry).unwrap()),
-        ("sheets/walk.png", sheet(&sheet_entry).unwrap()),
+        (
+            "sprites/hero.png",
+            sprite("sprites.hero", &sprite_entry).unwrap(),
+        ),
+        (
+            "sheets/walk.png",
+            sheet("sheets.walk", &sheet_entry).unwrap(),
+        ),
         ("animations/walk.json", clip(&clip_entry, &frames).unwrap()),
         ("sounds/step.wav", sound(&sound_entry).unwrap()),
     ] {

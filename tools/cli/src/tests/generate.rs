@@ -1238,7 +1238,7 @@ fn a_brief_builds_its_placeholders() {
     let assets = &brief()["assets"];
     assert_eq!(
         f.read("assets/sprites/crate.png"),
-        placeholder::sprite(&assets["sprites"]["crate"]).unwrap()
+        placeholder::sprite("sprites.crate", &assets["sprites"]["crate"]).unwrap()
     );
     assert_eq!(
         png::decode(&f.read("assets/sprites/crate_open.png"))
@@ -1322,6 +1322,49 @@ fn a_family_of_clips_alone_plays_the_sprites_it_expects() {
     );
 }
 
+/// `family`'s stamp as the CLI wrote it before a brief's held how its
+/// placeholders are drawn, for a family with no inputs and no uses.
+fn stamp_before(f: &Fixture, family: &str) -> String {
+    let rel = format!("tools/families/{family}.json");
+    let file = f.read(&rel);
+    let fields: Value = serde_json::from_slice(&file).unwrap();
+    let mut hash = Sha256::new();
+    hash.framed(b"tungsten asset stamp 1");
+    hash.framed(b"builder");
+    for arg in fields["builder"].as_array().into_iter().flatten() {
+        hash.framed(arg.as_str().unwrap().as_bytes());
+    }
+    for part in [&b"inputs"[..], b"file", rel.as_bytes(), &file, b"uses"] {
+        hash.framed(part);
+    }
+    sha256::hex(&hash.finish())
+}
+
+#[test]
+fn a_brief_is_built_again_once_its_placeholders_are_drawn_otherwise() {
+    let f = Fixture::new(MANIFEST);
+    f.put("tools/families/crate.json", brief().to_string());
+    f.family("a", json!({}), &json!([{ "text": ["assets/a.txt", "a"] }]));
+    f.build(&changed()).unwrap();
+    let mut saved: BTreeMap<String, String> = serde_json::from_slice(&f.read(STAMPS)).unwrap();
+    // A built family keeps the stamp an earlier CLI gave it; a brief's is new.
+    assert_eq!(saved["a"], stamp_before(&f, "a"));
+    assert_ne!(saved["crate"], stamp_before(&f, "crate"));
+    // So a brief that CLI built, its sprite drawn as it drew one, is built
+    // again, and once.
+    let rel = "assets/sprites/crate.png";
+    let drawn = f.read(rel);
+    f.put(rel, rgba_png([24, 24], [255, 0, 255, 255]));
+    saved.insert("crate".to_owned(), stamp_before(&f, "crate"));
+    f.put(STAMPS, serde_json::to_string(&saved).unwrap());
+    assert_eq!(built(&f.build(&changed()).unwrap()), ["crate"]);
+    assert_eq!(f.read(rel), drawn);
+    assert_eq!(
+        f.build(&changed()).unwrap().lines,
+        ["nothing to build: each family's stamp holds and its files are there"]
+    );
+}
+
 #[test]
 fn a_builders_file_replaces_its_placeholder() {
     let f = Fixture::new(MANIFEST);
@@ -1358,7 +1401,10 @@ fn a_builders_file_replaces_its_placeholder() {
     // The builder making it no more, the placeholder is back.
     f.actions("props", &json!([]));
     f.build(&all()).unwrap();
-    assert_eq!(f.read(rel), placeholder::sprite(&entry).unwrap());
+    assert_eq!(
+        f.read(rel),
+        placeholder::sprite("sprites.crate", &entry).unwrap()
+    );
     assert_eq!(placeholders(&f), BTreeSet::from([rel.to_owned()]));
     assert_eq!(files(&f), BTreeSet::new());
 }

@@ -3,11 +3,13 @@
 //! and `tungsten check` passes before its art exists. Each honours the
 //! entry's `expect`, and the same entry gives the same bytes run to run:
 //!
-//! - a sprite, `expect.size` (else 32×32), is a magenta-and-black checker
-//!   in a 1-pixel frame whose lowest opaque row is `expect.feet` (else the
-//!   last), the entry's anchor a cross, its points single pixels and its
-//!   boxes outlines, each kind its own colour, drawn on the body's pixels
-//!   only so the lowest opaque row stays `feet`;
+//! - a sprite, `expect.size` (else 32×32), is one flat colour, a tint of
+//!   its own from its key, `<section>.<id>`, in a 1-pixel frame a third of
+//!   the way to white, so two side by side tell apart and a camera's move
+//!   changes edges, not surfaces; its lowest opaque row is `expect.feet`
+//!   (else the last), the entry's anchor a cross, its points single pixels
+//!   and its boxes outlines, each kind its own colour, drawn on the body's
+//!   pixels only so the lowest opaque row stays `feet`;
 //! - a sheet is the entry's `count` frames, as core registers them (else
 //!   `expect.count`, else 4), of its `frame` in one row, each a sprite's
 //!   body numbered from 0 in a 3×5 digit font, with its frame's marks;
@@ -32,6 +34,7 @@ use tungsten_core::assets::{ClipExpect, Durations};
 
 use crate::generate::pretty;
 use crate::png::{self, Rgba};
+use crate::sha256::Sha256;
 
 /// The sections whose entries take a placeholder, in the order a family's
 /// are made: a clip may play its family's sheet frames or sprite.
@@ -55,13 +58,17 @@ const MOST_SIDE: u32 = 16_384;
 const TONE_HZ: f64 = 440.0;
 const LEVEL_DBFS: f64 = -18.0;
 
-/// A checker square's side, in pixels.
-const CHECK: u32 = 4;
+/// The drawing's version, which a brief's stamp holds: one more whenever an
+/// entry's placeholder changes, so a brief that an earlier CLI built is
+/// built again.
+pub(crate) const DRAWING: &[u8] = b"2";
+
 const CLEAR: [u8; 4] = [0, 0, 0, 0];
-const MAGENTA: [u8; 4] = [255, 0, 255, 255];
-const BLACK: [u8; 4] = [0, 0, 0, 255];
-/// The frame round the body, and a sheet frame's number.
-pub(crate) const EDGE: [u8; 4] = [255, 255, 255, 255];
+/// A body's brightest channel, one of these by its key: middle values, on
+/// which its number and its marks read.
+const VALUES: [u32; 4] = [112, 136, 160, 184];
+/// A sheet frame's number.
+pub(crate) const NUMBER: [u8; 4] = [255, 255, 255, 255];
 /// The anchor's cross, the points and the boxes' outlines.
 pub(crate) const ANCHOR: [u8; 4] = [0, 255, 255, 255];
 pub(crate) const POINT: [u8; 4] = [255, 255, 0, 255];
@@ -97,12 +104,43 @@ macro_rules! parse {
     };
 }
 
-/// A sprite entry's placeholder PNG.
+/// The colour of `key`'s body, from the SHA-256 of `<section>.<id>`: a hue
+/// from its first two bytes, its brightest channel one of [`VALUES`] by the
+/// third and its darkest two fifths of that.
+fn tint(key: &str) -> [u8; 4] {
+    let mut hash = Sha256::new();
+    hash.update(key.as_bytes());
+    let digest = hash.finish();
+    let high = VALUES[usize::from(digest[2]) % VALUES.len()];
+    let low = high * 2 / 5;
+    // The hue as a sixth of the wheel and how far along it.
+    let turn = u32::from(u16::from_be_bytes([digest[0], digest[1]])) * 6;
+    let (sixth, along) = (turn >> 16, turn & 0xffff);
+    let rising = low + (((high - low) * along) >> 16);
+    let falling = high - (((high - low) * along) >> 16);
+    let [r, g, b] = match sixth {
+        0 => [high, rising, low],
+        1 => [falling, high, low],
+        2 => [low, high, rising],
+        3 => [low, falling, high],
+        4 => [rising, low, high],
+        _ => [high, low, falling],
+    };
+    [r as u8, g as u8, b as u8, 255]
+}
+
+/// The frame round a body of `tint`: that colour a third of the way to
+/// white.
+fn frame_of(tint: [u8; 4]) -> [u8; 4] {
+    tint.map(|channel| channel + (255 - channel) / 3)
+}
+
+/// The placeholder PNG of the sprite entry `key`, `<section>.<id>`.
 ///
 /// # Errors
 ///
 /// An entry core's parse refuses, or a side past 16,384 pixels.
-pub(crate) fn sprite(entry: &Value) -> Result<Vec<u8>, String> {
+pub(crate) fn sprite(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
     let entry = parse!(entry, SpriteEntry)?;
     let expect = entry.expect.unwrap_or_default();
     let size = expect.size.unwrap_or(SPRITE_SIZE);
@@ -118,7 +156,15 @@ pub(crate) fn sprite(entry: &Value) -> Result<Vec<u8>, String> {
         points: entry.points.into_values().collect(),
         boxes: entry.boxes.into_values().collect(),
     };
-    body(&mut image, [0, 0], size, expect.feet, &marks, None);
+    body(
+        &mut image,
+        [0, 0],
+        size,
+        tint(key),
+        expect.feet,
+        &marks,
+        None,
+    );
     encode(&image)
 }
 
@@ -136,12 +182,13 @@ pub(crate) fn sheet_count(entry: &Value) -> Result<u32, String> {
         .unwrap_or(FRAMES))
 }
 
-/// A sheet entry's placeholder PNG: its frames in one row, each numbered.
+/// The placeholder PNG of the sheet entry `key`, `<section>.<id>`: its
+/// frames in one row, each numbered.
 ///
 /// # Errors
 ///
 /// An entry core's parse refuses, or a row or a frame past 16,384 pixels.
-pub(crate) fn sheet(entry: &Value) -> Result<Vec<u8>, String> {
+pub(crate) fn sheet(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
     let count = sheet_count(entry)?;
     let entry = parse!(entry, SheetEntry)?;
     let expect = entry.expect.clone().unwrap_or_default();
@@ -182,6 +229,7 @@ pub(crate) fn sheet(entry: &Value) -> Result<Vec<u8>, String> {
             &mut image,
             [n * width, 0],
             [width, height],
+            tint(key),
             expect.feet,
             &marks,
             Some(n),
@@ -294,12 +342,13 @@ fn wav(frames: u32) -> Vec<u8> {
 }
 
 /// Draws a frame's body at `origin`: `size`, its rows to `feet` opaque (to
-/// the last without), a checker in a 1-pixel frame, then `number` and the
-/// marks, each on the body's pixels only.
+/// the last without), `tint` in a 1-pixel frame of its own, then `number`
+/// and the marks, each on the body's pixels only.
 fn body(
     image: &mut Rgba,
     origin: [u32; 2],
     size: [u32; 2],
+    tint: [u8; 4],
     feet: Option<u32>,
     marks: &Marks,
     number: Option<u32>,
@@ -309,13 +358,7 @@ fn body(
     for y in 0..=bottom {
         for x in 0..width {
             let edge = x == 0 || y == 0 || x == width - 1 || y == bottom;
-            let colour = if edge {
-                EDGE
-            } else if (x / CHECK + y / CHECK).is_multiple_of(2) {
-                MAGENTA
-            } else {
-                BLACK
-            };
+            let colour = if edge { frame_of(tint) } else { tint };
             image.set(origin[0] + x, origin[1] + y, colour);
         }
     }
@@ -330,7 +373,7 @@ fn body(
             for row in 0..5_i64 {
                 for column in 0..3_i64 {
                     if (glyph >> (14 - (row * 3 + column))) & 1 == 1 {
-                        mark(2 + place as i64 * 4 + column, 2 + row, EDGE);
+                        mark(2 + place as i64 * 4 + column, 2 + row, NUMBER);
                     }
                 }
             }
