@@ -1,0 +1,19 @@
+{
+  "tag": "marksman",
+  "components": {
+    "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [10, 10] } },
+    "tags": ["team.player"],
+    "action_input": {
+      "move": ["move_left", "move_right", "move_up", "move_down"],
+      "slots": { "fire": "fire" }
+    },
+    "abilities": ["crack"],
+    "cues": { "ability_used": [{ "noise": { "radius": 900 } }] },
+    "smart_object": {
+      "adverts": [
+        { "id": "swept", "tags": ["advert.sweep"], "behaviour": "sweep", "capacity": 4 },
+        { "id": "fought", "tags": ["advert.fight"], "behaviour": "stand_and_fight", "capacity": 4 }
+      ]
+    }
+  }
+}

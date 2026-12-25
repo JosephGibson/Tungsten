@@ -39,7 +39,9 @@ use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 use crate::motion::top_down::TopDownMover;
-use crate::nav::navigator::{NavGoal, Navigator, goal_unreachable, navigate};
+use crate::nav::navigator::{
+    NavGoal, Navigator, Remembered, goal_unreachable, goal_unresolved, navigate,
+};
 use crate::nav::walker::Walker;
 use crate::overlap::interact::{Interactable, use_object};
 use crate::react::cues::{CueAction, check_list, run_list};
@@ -67,7 +69,7 @@ const HOUR_SECONDS: f32 = 3_600.0;
 const REAIM: f32 = 8.0;
 
 /// A `go` step's form (the describe test's probe value).
-pub(crate) const GO_FORM: &str = "`\"spot\"`, the held place's spot, `\"drop\"`, a haul's reserved cell, or `{ \"place\": \"<room>.<place>\" }`";
+pub(crate) const GO_FORM: &str = "`\"spot\"`, the held place's spot, `\"drop\"`, a haul's reserved cell, `{ \"place\": \"<room>.<place>\" }` or `{ \"remembered\": { \"within\": s, \"sense\": .. } }`, where it last sensed its quarry";
 /// A `wait` step's form (the describe test's probe value).
 pub(crate) const WAIT_FORM: &str = "game seconds, `\"hours\"` (the advert's hours of world time) or `\"rethink\"` (until a recheck switches)";
 /// The form of a step that takes nothing.
@@ -76,6 +78,9 @@ const NOTHING_FORM: &str = "`{}`";
 /// Where a `go` step walks.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Go {
+    /// Where its own perception last sensed its quarry, a navigator's
+    /// `remembered` goal (Sexton's step 8f).
+    Remembered(Remembered),
     /// The held place's spot.
     Spot,
     /// The cell a haul's `pick_up` reserved (redo 8.9's second part, §2.4).
@@ -90,6 +95,7 @@ impl Serialize for Go {
             Go::Spot => serializer.serialize_str("spot"),
             Go::Drop => serializer.serialize_str("drop"),
             Go::Place(place) => serde_json::json!({ "place": place }).serialize(serializer),
+            Go::Remembered(goal) => serde_json::json!({ "remembered": goal }).serialize(serializer),
         }
     }
 }
@@ -100,6 +106,11 @@ impl<'de> Deserialize<'de> for Go {
         match Value::deserialize(deserializer)? {
             Value::String(text) if text == "spot" => Ok(Go::Spot),
             Value::String(text) if text == "drop" => Ok(Go::Drop),
+            Value::Object(fields) if fields.len() == 1 && fields.contains_key("remembered") => {
+                serde_json::from_value(fields["remembered"].clone())
+                    .map(Go::Remembered)
+                    .map_err(|error| D::Error::custom(format!("remembered: {error}")))
+            }
             Value::Object(fields) => match (fields.len(), fields.get("place")) {
                 (1, Some(Value::String(place))) if destination(place).is_some() => {
                     Ok(Go::Place(place.clone()))
@@ -426,16 +437,26 @@ pub(crate) fn end_use(world: &mut World, entity: Entity) {
     end_work(world, entity);
 }
 
-/// Stands `entity` still: its navigator off and a zero movement written,
-/// its walker's goal cleared and the walker off.
+/// Stands `entity` still: its walk ended and a zero movement written.
 pub(crate) fn stand(world: &mut World, entity: Entity) {
-    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
-        navigator.set_on(false);
-    }
+    end_walk(world, entity);
     if let Some(intent) = world.get_mut::<Intent>(entity) {
         intent.set_movement(Vec2::ZERO);
     }
+}
+
+/// Ends `entity`'s walk: its navigator off, its walker's goal cleared and
+/// the walker off, and neither for the end of a hold to turn on again.
+pub(crate) fn end_walk(world: &mut World, entity: Entity) {
+    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+        navigator.set_on(false);
+    }
     stop_walking(world, entity);
+    if let Some(mind) = world.get_mut::<Mind>(entity)
+        && mind.run.held.is_some()
+    {
+        mind.run.held = Some(false);
+    }
 }
 
 /// Whether `entity`'s running step is a `go` its walker took up (redo
@@ -517,6 +538,7 @@ enum Act {
     GoSpot,
     GoDrop,
     GoPlace,
+    GoRemembered(Remembered),
     Use,
     Wait(Wait),
     Cue,
@@ -534,6 +556,7 @@ impl Act {
             Step::Go(Go::Spot) => Act::GoSpot,
             Step::Go(Go::Drop) => Act::GoDrop,
             Step::Go(Go::Place(_)) => Act::GoPlace,
+            Step::Go(Go::Remembered(goal)) => Act::GoRemembered(*goal),
             Step::Use(_) => Act::Use,
             Step::Wait(wait) => Act::Wait(*wait),
             Step::Cue(_) => Act::Cue,
@@ -548,7 +571,7 @@ impl Act {
 
     fn name(self) -> &'static str {
         match self {
-            Act::GoSpot | Act::GoDrop | Act::GoPlace => "go",
+            Act::GoSpot | Act::GoDrop | Act::GoPlace | Act::GoRemembered(_) => "go",
             Act::Use => "use",
             Act::Wait(_) => "wait",
             Act::Cue => "cue",
@@ -795,9 +818,9 @@ fn run_step(
         .map(|mind| mind.run.stepped)
         .unwrap_or_default();
     match act {
-        Act::GoSpot | Act::GoDrop | Act::GoPlace => {
+        Act::GoSpot | Act::GoDrop | Act::GoPlace | Act::GoRemembered(_) => {
             if !world.has::<Navigator>(entity) {
-                if !matches!(act, Act::GoPlace) && world.has::<Walker>(entity) {
+                if matches!(act, Act::GoSpot | Act::GoDrop) && world.has::<Walker>(entity) {
                     return walk_to(world, entity, act, choice, stepped);
                 }
                 return Progress::Failed("no navigator");
@@ -812,6 +835,10 @@ fn run_step(
                         Some(at) => NavGoal::point(at),
                         None => return Progress::Failed("no cell"),
                     },
+                    Act::GoRemembered(goal) if goal.recalls(world, entity) => {
+                        NavGoal::remembered(goal.within, goal.sense)
+                    }
+                    Act::GoRemembered(_) => return Progress::Failed("no memory"),
                     _ => match choice.and_then(|choice| spot(world, entity, choice)) {
                         Some(at) => NavGoal::point(at),
                         None => return Progress::Failed("no spot"),
@@ -836,12 +863,20 @@ fn run_step(
                 navigate(world, entity, NavGoal::point(live));
                 return Progress::Waiting;
             }
+            // Forgotten on the way: there is nowhere left to go.
+            if let Act::GoRemembered(goal) = act
+                && !goal.recalls(world, entity)
+            {
+                return Progress::Done;
+            }
             let arrived = world
                 .get::<Navigator>(entity)
                 .is_some_and(Navigator::arrived);
+            // What it recalls and cannot walk toward is on another floor.
+            let lost = matches!(act, Act::GoRemembered(_)) && goal_unresolved(world, entity);
             if arrived {
                 Progress::Done
-            } else if goal_unreachable(world, entity) {
+            } else if lost || goal_unreachable(world, entity) {
                 Progress::Failed("unreachable")
             } else {
                 Progress::Waiting

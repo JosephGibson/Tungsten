@@ -1,0 +1,10 @@
+{
+  "tag": "sought_sneak",
+  "components": {
+    "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [6, 6] } },
+    "tags": ["team.player"],
+    "smart_object": {
+      "adverts": [{ "id": "sought", "tags": ["advert.search"], "behaviour": "search", "capacity": 4 }]
+    }
+  }
+}

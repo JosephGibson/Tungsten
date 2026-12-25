@@ -224,6 +224,12 @@
     },
     "spotter": {
       "path": "prefabs/spotter.json"
+    },
+    "sweeper": {
+      "path": "prefabs/sweeper.json"
+    },
+    "marksman": {
+      "path": "prefabs/marksman.json"
     }
   },
   "data": {
@@ -239,6 +245,9 @@
       },
       "waves": {
         "path": "data/wave_tags.json"
+      },
+      "sweep": {
+        "path": "data/sweep_tags.json"
       }
     },
     "cue_rules": {
@@ -328,6 +337,9 @@
       },
       "heavy_shot": {
         "path": "data/abilities/heavy_shot.json"
+      },
+      "crack": {
+        "path": "data/abilities/crack.json"
       }
     },
     "stats": {
@@ -363,6 +375,9 @@
       },
       "wary_trooper": {
         "path": "data/minds/wary_trooper.json"
+      },
+      "sweeper": {
+        "path": "data/minds/sweeper.json"
       }
     },
     "patterns": {
@@ -379,6 +394,12 @@
       },
       "fall_back": {
         "path": "data/behaviours/fall_back.json"
+      },
+      "sweep": {
+        "path": "data/behaviours/sweep.json"
+      },
+      "stand_and_fight": {
+        "path": "data/behaviours/stand_and_fight.json"
       }
     },
     "factions": {

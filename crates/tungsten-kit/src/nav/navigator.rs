@@ -123,11 +123,20 @@ enum GoalKind {
 /// perception younger than `within` seconds, of `sense` when given.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Remembered {
+pub(crate) struct Remembered {
     #[serde(deserialize_with = "positive")]
-    within: f32,
+    pub(crate) within: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    sense: Option<Sense>,
+    pub(crate) sense: Option<Sense>,
+}
+
+impl Remembered {
+    /// Whether `entity`'s own perception holds such a record.
+    pub(crate) fn recalls(self, world: &World, entity: Entity) -> bool {
+        world
+            .get::<Perception>(entity)
+            .is_some_and(|perception| recalled(perception, self).is_some())
+    }
 }
 
 impl NavGoal {
@@ -752,6 +761,16 @@ pub(crate) fn goal_unreachable(world: &World, entity: Entity) -> bool {
         .iter()
         .find(|field| field.key == key && field.valid)
         .is_some_and(|field| field.cost(grid.footprint_at(at, field.key.k)) == UNREACHED)
+}
+
+/// Whether `entity`'s navigator has planned since its goals last changed
+/// and found none to walk to, as one on a floor no link leads toward.
+pub(crate) fn goal_unresolved(world: &World, entity: Entity) -> bool {
+    let unresolved = |navigator: &Navigator| {
+        let walk = &navigator.walk;
+        navigator.on && walk.goal.is_none() && walk.since > 0.0
+    };
+    world.get::<Navigator>(entity).is_some_and(unresolved)
 }
 
 /// Sends `entity`'s navigator after `goal` alone, its arrival cleared: the

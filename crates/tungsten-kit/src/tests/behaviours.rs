@@ -903,7 +903,6 @@ fn a_failing_when_aborts_a_machine_behaviour() {
 }
 
 #[test]
-#[ignore = "known issue: a switch leaves the walk to the released place running"]
 fn a_switch_to_a_behaviour_without_a_go_stops_the_walk_to_the_released_place() {
     let (mut world, mut schedule) = rig();
     insert_behaviour(
@@ -1091,4 +1090,361 @@ fn a_hold_stands_a_walker_and_its_end_walks_it_on_to_the_spot() {
         "its goal set again"
     );
     assert!(position(&world, tobin).x > stopped.x, "on its way again");
+}
+
+// Sexton's step 8f: a `go` to what its own perception remembers.
+
+#[test]
+fn a_go_to_a_memory_ends_at_its_goal_or_as_it_fades() {
+    use crate::ai::perception::{Perception, PerceptionPlugin, Sense};
+    let (mut world, mut schedule) = rig();
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    near_mind(&mut world);
+    insert_behaviour(
+        &mut world,
+        "hunt",
+        json!({ "steps": [{ "go": { "remembered": { "within": 1 } } }, { "wait": 60 }] }),
+    );
+    let den = object(
+        &mut world,
+        Vec2::ZERO,
+        vec![Advert::new("hunt", "hunt").with_capacity(2)],
+    );
+    let hunter = |world: &mut World, at: Vec2, heard: Vec2| {
+        let hunter = walker(world, at, "near");
+        let mut perception = Perception::new().with_memory(60.0, 4);
+        perception.remember(None, heard, Sense::Heard, 0.0);
+        world.insert(hunter, perception);
+        hunter
+    };
+    // 60 px at 120 px/s are half a second; 600 are five, and it forgets.
+    let near = hunter(&mut world, Vec2::ZERO, Vec2::new(60.0, 0.0));
+    let far = hunter(&mut world, Vec2::new(0.0, 100.0), Vec2::new(600.0, 100.0));
+    steps(&mut world, &mut schedule, 40);
+    assert_eq!(mind(&world, near).step(), Some(1), "at its goal");
+    assert!(position(&world, near).distance(Vec2::new(60.0, 0.0)) <= 4.0);
+    assert_eq!(mind(&world, far).step(), Some(0), "on its way");
+    steps(&mut world, &mut schedule, 40);
+    assert_eq!(mind(&world, far).step(), Some(1), "forgotten");
+    let stood = position(&world, far);
+    assert!(stood.x > 60.0 && stood.x < 200.0, "{stood}");
+    steps(&mut world, &mut schedule, 30);
+    assert!(position(&world, far).distance(stood) <= 4.0, "it stands");
+    // A memory that wakes in the wait: its navigator is on still, as after
+    // every `go`, and walks to it.
+    let perception = world.get_mut::<Perception>(far).unwrap();
+    perception.remember(None, Vec2::new(stood.x, 160.0), Sense::Heard, 0.0);
+    steps(&mut world, &mut schedule, 40);
+    assert_eq!(mind(&world, far).step(), Some(1), "in the same wait");
+    assert!(position(&world, far).distance(Vec2::new(stood.x, 160.0)) <= 4.0);
+    assert_eq!(reserved(&world, den, "hunt"), 2, "both at it still");
+}
+
+#[test]
+fn a_go_to_a_memory_fails_with_nothing_remembered_no_path_or_no_navigator() {
+    use crate::ai::perception::{Perception, PerceptionPlugin, Sense};
+    let (mut world, mut schedule) = rig();
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.insert_resource(KitTrace::new(256));
+    walls(
+        &mut world,
+        &[
+            "............",
+            "......###...",
+            "......#.#...",
+            "......###...",
+            "............",
+        ],
+    );
+    near_mind(&mut world);
+    insert_behaviour(
+        &mut world,
+        "hunt",
+        json!({ "steps": [{ "go": { "remembered": { "within": 1, "sense": "heard" } } }] }),
+    );
+    object(
+        &mut world,
+        cell(1, 1),
+        vec![Advert::new("hunt", "hunt").with_capacity(8)],
+    );
+    let (open, shut) = (cell(4, 0), cell(7, 2));
+    // A holder at the column's top, remembering a point sensed `age` ago.
+    let mut hunter = |at: Vec2, recall: Option<(Vec2, Sense, f32)>| {
+        let hunter = walker(&mut world, at, "near");
+        if let Some((point, sense, age)) = recall {
+            let mut perception = Perception::new().with_memory(60.0, 4);
+            perception.remember(None, point, sense, age);
+            world.insert(hunter, perception);
+        }
+        hunter
+    };
+    let blank = hunter(cell(0, 0), None);
+    let saw = hunter(cell(1, 0), Some((open, Sense::Seen, 0.0)));
+    let old = hunter(cell(2, 0), Some((open, Sense::Heard, 2.0)));
+    let walled = hunter(cell(3, 0), Some((shut, Sense::Heard, 0.0)));
+    let rooted = hunter(cell(0, 4), Some((open, Sense::Heard, 0.0)));
+    world.remove_component::<Navigator>(rooted);
+    // A walker walks to a spot or a cell alone.
+    world.insert(rooted, Walker::new(1.0));
+    steps(&mut world, &mut schedule, 4);
+    for (entity, why) in [
+        (blank, "no memory"),
+        (saw, "no memory"),
+        (old, "no memory"),
+        (walled, "unreachable"),
+        (rooted, "no navigator"),
+    ] {
+        assert_eq!(failures(&world, entity).first(), Some(&("go", why)));
+    }
+}
+
+#[test]
+fn a_remembered_go_reads_its_two_fields_and_refuses_others() {
+    let read = |go: &serde_json::Value| {
+        serde_json::from_value::<Behaviour>(json!({ "steps": [{ "go": go }] }))
+    };
+    for go in [
+        json!({ "remembered": { "within": 6.0 } }),
+        json!({ "remembered": { "within": 0.5, "sense": "heard" } }),
+    ] {
+        let back = serde_json::to_value(read(&go).unwrap()).unwrap();
+        assert_eq!(back["steps"][0]["go"], go);
+    }
+    for (go, why) in [
+        (
+            json!({ "remembered": {} }),
+            "remembered: missing field `within`",
+        ),
+        (
+            json!({ "remembered": { "sense": "heard" } }),
+            "missing field `within`",
+        ),
+        (
+            json!({ "remembered": { "within": 0 } }),
+            "must be finite and > 0",
+        ),
+        (
+            json!({ "remembered": { "within": 6, "sense": "smelt" } }),
+            "unknown variant `smelt`",
+        ),
+        (
+            json!({ "remembered": { "within": 6, "who": "prey" } }),
+            "unknown field `who`",
+        ),
+        (json!({ "remembered": 6 }), "remembered: invalid type"),
+        (
+            json!({ "remembered": { "within": 6 }, "place": "den.door" }),
+            "`{ \"place\": ",
+        ),
+    ] {
+        let error = read(&go).unwrap_err().to_string();
+        assert!(error.contains(why), "{go}: {error}");
+    }
+}
+
+/// Sexton's step 8f: a memory of a floor no link leads to is as far out of
+/// reach as a walled one, and fails the step while it still lasts.
+#[test]
+fn a_go_to_a_memory_on_a_floor_no_link_leads_to_fails() {
+    use crate::ai::perception::{Perception, PerceptionPlugin, Sense};
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let (mut world, mut schedule) = rig();
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.insert_resource(KitTrace::new(64));
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(&mut world, table));
+    near_mind(&mut world);
+    insert_behaviour(
+        &mut world,
+        "hunt",
+        json!({ "steps": [{ "go": { "remembered": { "within": 6 } } }] }),
+    );
+    let den = vec![Advert::new("hunt", "hunt").with_capacity(2)];
+    object(&mut world, Vec2::ZERO, den);
+    let mut hunter = |floor: i8| {
+        let hunter = walker(&mut world, Vec2::ZERO, "near");
+        let mut perception = Perception::new().with_memory(60.0, 4);
+        perception.remember_on(None, Vec2::new(300.0, 0.0), Sense::Heard, 0.0, floor);
+        world.insert(hunter, perception);
+        hunter
+    };
+    let (here, above) = (hunter(0), hunter(1));
+    steps(&mut world, &mut schedule, 4);
+    assert_eq!(mind(&world, here).step(), Some(0), "on its way");
+    assert!(failures(&world, here).is_empty());
+    assert_eq!(failures(&world, above), [("go", "unreachable")]);
+}
+
+/// Sexton's step 8f: a hold's end takes the walk up again, but on the step
+/// its mind starts something else, which stands it.
+#[test]
+fn a_choice_as_a_hold_ends_takes_up_no_walk() {
+    let (mut world, mut schedule) = rig();
+    let near = json!([{ "input": "distance", "curve": "falloff" }]);
+    let hold = json!({ "any": ["status.jammed"] });
+    let jammable = json!({ "considerations": near, "hold": hold });
+    insert_mind(&mut world, "jammable", jammable);
+    let stroll = json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] });
+    insert_behaviour(&mut world, "stroll", stroll);
+    insert_behaviour(&mut world, "rest", json!({ "steps": [{ "wait": 60 }] }));
+    let post = vec![Advert::new("visit", "stroll")];
+    let post = object(&mut world, Vec2::new(400.0, 0.0), post);
+    let tobin = walker(&mut world, Vec2::ZERO, "jammable");
+    world.insert(tobin, Tags::new(["team.player"]));
+    steps(&mut world, &mut schedule, 20);
+    let tag = |world: &mut World, jammed: bool| {
+        let tags = world.get_mut::<Tags>(tobin).unwrap();
+        if jammed {
+            tags.insert("status.jammed");
+        } else {
+            tags.remove("status.jammed");
+        }
+    };
+    tag(&mut world, true);
+    steps(&mut world, &mut schedule, 10);
+    assert!(mind(&world, tobin).is_held());
+    let stood = position(&world, tobin);
+    assert!(stood.x > 20.0, "it was on its way: {stood}");
+    // A mere end of the hold walks it on.
+    tag(&mut world, false);
+    steps(&mut world, &mut schedule, 10);
+    assert!(position(&world, tobin).x > stood.x);
+    // One on the step its mind turns to something nearer does not.
+    tag(&mut world, true);
+    steps(&mut world, &mut schedule, 10);
+    let stood = position(&world, tobin);
+    object(&mut world, stood, vec![Advert::new("sit", "rest")]);
+    assert!(rethink(&mut world, tobin));
+    tag(&mut world, false);
+    steps(&mut world, &mut schedule, 30);
+    assert_eq!(mind(&world, tobin).behaviour(), Some("rest"));
+    assert_eq!(reserved(&world, post, "visit"), 0);
+    assert_eq!(position(&world, tobin), stood, "it rests where it stood");
+}
+
+/// Sexton's step 8f: a start stands no holder its pattern steers: the
+/// movement is the pattern's, which writes a far one's every few steps.
+#[test]
+fn a_start_leaves_a_steered_holder_its_patterns_movement() {
+    let (mut world, mut schedule) = rig();
+    near_mind(&mut world);
+    insert_behaviour(&mut world, "rest", json!({ "steps": [{ "wait": 60 }] }));
+    let bench = vec![Advert::new("sit", "rest").with_capacity(2)];
+    object(&mut world, Vec2::ZERO, bench);
+    let mut going = |steered: bool| {
+        let going = walker(&mut world, Vec2::ZERO, "near");
+        if steered {
+            world.insert(going, crate::ai::pattern::Pattern::new("wander"));
+        }
+        let intent = world.get_mut::<Intent>(going).unwrap();
+        intent.set_movement(Vec2::X);
+        going
+    };
+    let (steered, bare) = (going(true), going(false));
+    step(&mut world, &mut schedule);
+    for (entity, movement) in [(steered, Vec2::X), (bare, Vec2::ZERO)] {
+        assert_eq!(mind(&world, entity).behaviour(), Some("rest"));
+        let intent = world.get::<Intent>(entity).unwrap();
+        assert_eq!(intent.movement(), movement);
+    }
+}
+
+/// Sexton's step 8f: a behaviour starts with its holder standing. A walk of
+/// the holder's own ends there, at a first choice, under a machine and at a
+/// switch, and a leading `go` walks in the same step all the same.
+#[test]
+fn a_walker_stands_as_its_minds_behaviour_starts() {
+    let far = Vec2::new(700.0, 288.0);
+    let walks = |world: &World, tobin: Entity| {
+        let walker = world.get::<Walker>(tobin).unwrap();
+        walker.is_on().then(|| walker.goal()).flatten()
+    };
+    let send = |world: &mut World, tobin: Entity| {
+        let walker = world.get_mut::<Walker>(tobin).unwrap();
+        walker.set_on(true);
+        walker.set_goal(Some(far));
+    };
+    for rest in [
+        json!({ "steps": [{ "wait": "rethink" }] }),
+        json!({ "machine": true }),
+    ] {
+        let (mut world, mut schedule, post) = platform_stroll();
+        insert_behaviour(&mut world, "rest", rest.clone());
+        insert_mind(
+            &mut world,
+            "pulled",
+            json!({ "considerations": [
+                { "input": { "stat": "pull_a" }, "with": { "any": ["advert.a"] } },
+                { "input": { "stat": "pull_b" }, "with": { "any": ["advert.b"] } }
+            ], "recheck": { "near": 60, "far": 60 } }),
+        );
+        world.despawn(post);
+        object(
+            &mut world,
+            Vec2::new(400.0, 288.0),
+            vec![Advert::new("visit", "stroll").with_tags(["advert.a"])],
+        );
+        object(
+            &mut world,
+            Vec2::new(100.0, 288.0),
+            vec![Advert::new("sit", "rest").with_tags(["advert.b"])],
+        );
+        let holder = |world: &mut World, a: f32, b: f32| {
+            let tobin = platform_holder(world, Vec2::new(100.0, 300.0), true, "pulled");
+            world.insert(tobin, Stats::new().with("pull_a", a).with("pull_b", b));
+            send(world, tobin);
+            tobin
+        };
+
+        // Its first choice, of one with no `go`.
+        let first = holder(&mut world, 0.2, 0.5);
+        step(&mut world, &mut schedule);
+        assert_eq!(mind(&world, first).behaviour(), Some("rest"), "{rest}");
+        assert_eq!(walks(&world, first), None, "{rest}: at its first choice");
+        let stood = position(&world, first);
+        steps(&mut world, &mut schedule, 30);
+        assert!(position(&world, first).distance(stood) <= 4.0, "{rest}");
+        world.despawn(first);
+
+        // A leading `go` walks to its own goal from the same step on.
+        let tobin = holder(&mut world, 0.5, 0.2);
+        step(&mut world, &mut schedule);
+        assert_eq!(mind(&world, tobin).behaviour(), Some("stroll"));
+        assert_eq!(
+            walks(&world, tobin),
+            Some(Vec2::new(400.0, 288.0)),
+            "{rest}"
+        );
+        steps(&mut world, &mut schedule, 20);
+        assert!(position(&world, tobin).x > 120.0, "{rest}: on its way");
+        // And a switch to one with none stops it.
+        let stats = world.get_mut::<Stats>(tobin).unwrap();
+        stats.set_base("pull_b", 0.9);
+        rethink(&mut world, tobin);
+        step(&mut world, &mut schedule);
+        assert_eq!(mind(&world, tobin).behaviour(), Some("rest"));
+        assert_eq!(walks(&world, tobin), None, "{rest}: at the switch");
+        let stood = position(&world, tobin);
+        steps(&mut world, &mut schedule, 30);
+        assert!(position(&world, tobin).distance(stood) <= 4.0, "{rest}");
+    }
+
+    // A haul's leading `go` walks to the log's cell at once, off a walk of
+    // the holder's own the other way.
+    use crate::sim::hauling::tests::{haul_rig, lying, stockpile};
+    let (mut world, mut schedule) = haul_rig();
+    stockpile(&mut world, [200.0, -16.0, 32.0, 32.0], &["item.log"]);
+    let log = lying(&mut world, Vec2::new(60.0, 0.0), "log", 1);
+    let tobin = walker(&mut world, Vec2::ZERO, "near");
+    navigate(&mut world, tobin, NavGoal::point(Vec2::new(-600.0, 0.0)));
+    world.get_mut::<Navigator>(tobin).unwrap().set_on(true);
+    steps(&mut world, &mut schedule, 10);
+    assert_eq!(mind(&world, tobin).object(), Some(log));
+    assert!(world.get::<Navigator>(tobin).unwrap().is_on());
+    assert!(position(&world, tobin).x > 10.0, "to the log");
 }

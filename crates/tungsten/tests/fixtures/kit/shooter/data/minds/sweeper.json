@@ -1,0 +1,9 @@
+{
+  "considerations": [
+    { "input": "threat", "curve": [[0.3, 1], [0.6, 0]], "with": { "any": ["advert.fight"] } },
+    { "input": "threat", "curve": [[0.3, 0], [0.6, 0.5], [5.8, 0.5], [6, 0]], "with": { "any": ["advert.sweep"] } }
+  ],
+  "recheck": { "near": 0.25 },
+  "search": 1600,
+  "hostile": { "any": ["team.player"] }
+}

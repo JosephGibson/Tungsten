@@ -26,7 +26,8 @@
 //! 8.14's second plan: a spotter's threat table ranking the nearest of
 //! three runners first, its entries fading as they leave. Sexton's step 8:
 //! a jam that locks the pulse carbine's held trigger, its magazine whole,
-//! until it clears.
+//! until it clears. Its step 8f: a sweeper that walks to a shot it heard and
+//! breaks off to fight.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2290,6 +2291,55 @@ fn a_rifleman_tells_the_squad_and_a_far_trooper_hears_the_shot() {
         let at = body_at(&harness, near);
         assert!(at.distance(seen_at) <= 12.0, "dt {dt}: near at {at}");
         assert_eq!(memory(&harness, near)[0].2, Sense::Seen, "dt {dt}");
+    }
+}
+
+/// Sexton's step 8f: a sweeper hears a marksman's shot past its sight and
+/// walks to where it rang out by its behaviour's own `go`; the marksman
+/// seen on the way, its mind turns to a behaviour with no `go`, and it
+/// stands and fights from there.
+#[test]
+fn a_sweeper_walks_to_the_shot_it_heard_and_breaks_off_to_fight() {
+    use crate::kit::{Navigator, Perception, Sense};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let sweeper = spawn(&mut harness, "sweeper", [0.0, 0.0]);
+        let marksman = spawn(&mut harness, "marksman", [600.0, 0.0]);
+        let runs = |harness: &Harness| {
+            let world = harness.world();
+            let on = world.get::<Navigator>(sweeper).unwrap().is_on();
+            let mind = world.get::<Mind>(sweeper).unwrap();
+            (mind.behaviour().map(str::to_owned), on)
+        };
+        let sees = |harness: &Harness| {
+            let perception = harness.world().get::<Perception>(sweeper).unwrap();
+            perception.sees(marksman)
+        };
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(runs(&harness), (None, false), "dt {dt}: all quiet");
+        harness.tap_action("fire");
+        harness.step(frames_for(1.2, dt));
+        let perception = harness.world().get::<Perception>(sweeper).unwrap();
+        let heard = perception.freshest().expect("the shot");
+        assert_eq!(heard.sense(), Sense::Heard, "dt {dt}");
+        assert_eq!(heard.point(), Vec2::new(600.0, 0.0), "dt {dt}");
+        assert_eq!(runs(&harness), (Some("sweep".to_owned()), true), "dt {dt}");
+        let mut met = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            met |= sees(&harness);
+            if met && runs(&harness).0.as_deref() == Some("stand_and_fight") {
+                break;
+            }
+        }
+        let fights = (Some("stand_and_fight".to_owned()), false);
+        assert_eq!(runs(&harness), fights, "dt {dt}: it breaks off");
+        let from = body_at(&harness, sweeper);
+        assert!(from.x > 340.0 && from.x < 480.0, "dt {dt}: met at {from}");
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(runs(&harness), fights, "dt {dt}");
+        let walked = body_at(&harness, sweeper).distance(from);
+        assert!(walked <= 1.0, "dt {dt}: it stands: {walked}");
     }
 }
 

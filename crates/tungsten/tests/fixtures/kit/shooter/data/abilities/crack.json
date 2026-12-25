@@ -1,0 +1,4 @@
+{
+  "trigger": { "action": "fire" },
+  "payload": [{ "hitbox": 0.05 }]
+}

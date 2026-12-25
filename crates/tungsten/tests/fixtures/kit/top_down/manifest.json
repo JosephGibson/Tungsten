@@ -386,6 +386,12 @@
     },
     "hard_runner": {
       "path": "prefabs/hard_runner.json"
+    },
+    "searcher": {
+      "path": "prefabs/searcher.json"
+    },
+    "sought_sneak": {
+      "path": "prefabs/sought_sneak.json"
     }
   },
   "data": {
@@ -418,6 +424,9 @@
       },
       "wind": {
         "path": "data/wind_tags.json"
+      },
+      "search": {
+        "path": "data/search_tags.json"
       }
     },
     "stats": {
@@ -762,6 +771,9 @@
       },
       "board": {
         "path": "data/behaviours/board.json"
+      },
+      "search": {
+        "path": "data/behaviours/search.json"
       }
     },
     "minds": {
@@ -776,6 +788,9 @@
       },
       "jackal": {
         "path": "data/minds/jackal.json"
+      },
+      "searcher": {
+        "path": "data/minds/searcher.json"
       }
     },
     "acts": {

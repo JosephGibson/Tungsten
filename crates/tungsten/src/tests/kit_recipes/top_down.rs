@@ -53,6 +53,7 @@
 //! Sexton's grey-box kit: the sheltered scavenger's night by a skip is one
 //! `BandCrossed` at the next step, with the line that moved its rest; the
 //! keeper's sight of a poach is one `Witnessed` with the poach's world time.
+//! Its step 8f: a searcher that walks to where it lost the sneak.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4747,6 +4748,41 @@ fn a_prowler_looks_where_it_saw_the_sneak_then_walks_its_beat() {
             perception_of(&harness, prowler).memory().is_empty(),
             "dt {dt}"
         );
+    }
+}
+
+/// Sexton's step 8f: a searcher that loses its sneak walks to where it last
+/// saw it by its behaviour's own `go`, waits there, and gives up once its
+/// 3 s memory has gone, standing where it looked.
+#[test]
+fn a_searcher_walks_to_where_it_lost_the_sneak_and_gives_up() {
+    use crate::kit::Mind;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let searcher = spawn(&mut harness, "searcher", [0.0, 0.0]);
+        let sneak = spawn(&mut harness, "sought_sneak", [150.0, 0.0]);
+        let runs = |harness: &Harness| {
+            let mind = harness.world().get::<Mind>(searcher).unwrap();
+            mind.behaviour().map(str::to_owned)
+        };
+        harness.step(frames_for(0.5, dt));
+        assert!(perception_of(&harness, searcher).sees(sneak), "dt {dt}");
+        assert_eq!(runs(&harness), None, "dt {dt}: nothing to search for");
+        let lost_at = body_at(&harness, sneak);
+        teleport(&mut harness, sneak, Vec2::new(900.0, 900.0));
+        // It starts within half a second and is there 1.5 s after.
+        harness.step(frames_for(0.8, dt));
+        assert_eq!(runs(&harness).as_deref(), Some("search"), "dt {dt}");
+        assert!(body_at(&harness, searcher).x > 10.0, "dt {dt}: on its way");
+        harness.step(frames_for(1.5, dt));
+        let looks = body_at(&harness, searcher);
+        assert!(looks.distance(lost_at) <= 4.0, "dt {dt}: {looks}");
+        assert!(!perception_of(&harness, searcher).memory().is_empty());
+        harness.step(frames_for(3.0, dt));
+        assert!(perception_of(&harness, searcher).memory().is_empty());
+        assert_eq!(runs(&harness), None, "dt {dt}: it gave up");
+        assert!(!navigator_of(&harness, searcher).is_on(), "dt {dt}");
+        assert!(body_at(&harness, searcher).distance(looks) <= 1.0);
     }
 }
 

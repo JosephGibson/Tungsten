@@ -1,0 +1,14 @@
+{
+  "tag": "sweeper",
+  "components": {
+    "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [10, 10] } },
+    "top_down_mover": { "speed": 160 },
+    "tags": ["team.enemy"],
+    "navigator": { "goals": [{ "point": [0, 0] }], "arrive": 6, "on": false },
+    "perception": {
+      "sight": { "range": 240, "see": { "any": ["team.player"] } },
+      "hearing": { "hear": { "any": ["team.player"] } }
+    },
+    "mind": { "mind": "sweeper" }
+  }
+}

@@ -25,7 +25,8 @@ use tungsten_core::{
 
 use super::acts::{check_act_tags, witnessed};
 use super::behaviour::{
-    Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
+    Behaviour, Ending, behave_system, describe_behaviours, end, end_walk, register_behaviours,
+    stand,
 };
 use super::choice::{keep, record};
 use super::cover::{
@@ -35,6 +36,7 @@ use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
 use super::influence::{InfluenceEntry, level_at};
 use super::meetings::{self, MEET};
 use super::neighbours::{Neighbours, ensure_crowd, is_member};
+use super::pattern::steers;
 use super::relations::{Stances, WHO_SHAPE, Who, describe_who, opinion, stance};
 use super::smart::{
     Advert, COVER, Held, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
@@ -2361,6 +2363,14 @@ fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f3
     }
     if switching && let Some(counts) = world.get_resource_mut::<MindCounts>() {
         counts.aborted += 1;
+    }
+    // Whatever walk the last behaviour left on: a leading `go` turns the
+    // navigator on again in this same step. A movement its pattern steers
+    // stays, a far holder's written every few steps.
+    if steers(world, entity) {
+        end_walk(world, entity);
+    } else {
+        stand(world, entity);
     }
     let Some(mind) = world.get_mut::<Mind>(entity) else {
         return;

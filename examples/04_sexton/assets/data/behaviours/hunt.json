@@ -1,1 +1,1 @@
-{ "steps": [{ "pattern": "search" }, { "wait": 1 }] }
+{ "steps": [{ "pattern": "search" }, { "go": { "remembered": { "within": 6 } } }, { "wait": 1 }] }
