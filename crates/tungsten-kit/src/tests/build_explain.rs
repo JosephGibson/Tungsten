@@ -787,6 +787,52 @@ fn explain_item_lists_a_rolled_wand() {
 }
 
 #[test]
+fn explain_item_shows_a_condition_below_1_beside_the_scaled_lines() {
+    let mut world = item_rig();
+    let holder = keeper(&mut world);
+    for c in [0.4, 1.0, 0.0] {
+        crate::give_item(&mut world, holder, rolled_wand().with_condition(c)).unwrap();
+    }
+    let at = |cell: usize| explain_item(&world, uid_at(&world, holder, cell)).unwrap();
+    let worn = at(0);
+    assert_eq!(worn.condition, 0.4);
+    let text = worn.to_string();
+    // The affixes as they rolled, and what a wearer gains at 40 %; the crit
+    // chance 7 % × (1 + 0.15 × 0.4).
+    for line in [
+        "  rare, level 42, seed 0x2a, condition 40%",
+        "    +22% damage with damage.fire",
+        "    +15% crit_chance (local)",
+        "  after its local lines 3\u{2013}7 damage.fire, use time 0.8 s, crit chance 7.42%",
+        "    +3.2% damage with skill.spell",
+        "    +8.8% damage with damage.fire",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line:?} in\n{text}");
+    }
+    assert_eq!(
+        worn.lines,
+        [
+            "+3.2% damage with skill.spell",
+            "+8.8% damage with damage.fire"
+        ]
+    );
+    let whole = at(1);
+    assert_eq!(whole.condition, 1.0);
+    assert!(!whole.to_string().contains("condition"), "{whole}");
+    let broken = at(2);
+    assert!(
+        broken.to_string().contains("seed 0x2a, condition 0%\n"),
+        "{broken}"
+    );
+    assert_eq!(
+        (broken.lines.len(), broken.affixes[0].lines.as_slice()),
+        (0, &["+22% damage with damage.fire".to_owned()][..])
+    );
+    let (own, after) = broken.block.unwrap();
+    assert_eq!(own, after, "no local line of its left");
+}
+
+#[test]
 fn explain_item_names_a_uniques_handler() {
     let mut world = item_rig();
     let holder = keeper(&mut world);

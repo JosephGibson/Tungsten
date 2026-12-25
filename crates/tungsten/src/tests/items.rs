@@ -318,6 +318,45 @@ fn a_cells_tooltip_shows_its_name_in_its_rarity_style_and_its_lines() {
 }
 
 #[test]
+fn a_worn_down_items_tooltip_shows_its_condition() {
+    let (mut ui, warden, _) = rig();
+    for c in [0.4, 1.0, 0.999, 0.0] {
+        give_item(ui.world_mut(), warden, fine_charm().with_condition(c)).expect("room");
+    }
+    opened(&mut ui, warden);
+    // The tooltip over a cell: its condition, and its lines.
+    let mut shown = |cell: &str| {
+        let widget = keyed(&ui, cell);
+        ui.hover(widget);
+        ui.step(1);
+        ui.wait(popup::TooltipSettings::default().delay);
+        ui.step(2);
+        let root = popup::shown_tooltip(ui.world()).expect("the cell's tooltip");
+        let tree = ui.tree();
+        let find = |key: &str| tree.find_key(root, UiKey::new(key)).expect(key);
+        (
+            tree.plain_text(find("condition")),
+            texts(&ui, find("lines")),
+        )
+    };
+    let (worn, whole) = (shown("cells/0"), shown("cells/1"));
+    let (scratched, broken) = (shown("cells/2"), shown("cells/3"));
+    let lines = |c: f32| -> Vec<String> {
+        built(ui.world(), &fine_charm().with_condition(c))
+            .expect("built")
+            .lines()
+            .iter()
+            .map(|line| line.text().to_owned())
+            .collect()
+    };
+    assert_eq!(worn, ("40%".to_owned(), lines(0.4)));
+    assert_eq!(whole, (String::new(), lines(1.0)), "nothing while whole");
+    assert_ne!(worn.1, whole.1, "its lines at what they give");
+    assert_eq!(scratched.0, "99%", "not whole");
+    assert_eq!(broken, ("0%".to_owned(), Vec::new()));
+}
+
+#[test]
 fn the_cell_menu_uses_wears_and_drops() {
     let (mut ui, warden, _) = rig();
     let world = ui.world_mut();

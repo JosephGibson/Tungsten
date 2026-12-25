@@ -10,6 +10,7 @@
         "children": [
           { "kind": "label", "key": "name", "bind": { "text": "item.name", "style": "item.style" } },
           { "kind": "small", "key": "slot", "bind": { "text": "item.slot" } },
+          { "kind": "small", "key": "condition", "bind": { "text": "item.condition" } },
           { "kind": "repeat", "key": "block", "rows": "item.block", "row": { "kind": "small", "field": "text" } },
           { "kind": "repeat", "key": "lines", "rows": "item.lines", "row": { "kind": "small", "field": "text" } },
           { "kind": "small", "key": "requires", "bind": { "text": "item.requires" } },

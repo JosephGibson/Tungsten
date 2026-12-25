@@ -177,6 +177,7 @@ pub tungsten_kit::build::ItemExplain::affixes: alloc::vec::Vec<tungsten_kit::bui
 pub tungsten_kit::build::ItemExplain::base: alloc::string::String
 pub tungsten_kit::build::ItemExplain::base_name: core::option::Option<alloc::string::String>
 pub tungsten_kit::build::ItemExplain::block: core::option::Option<(tungsten_kit::WeaponBlock, tungsten_kit::WeaponBlock)>
+pub tungsten_kit::build::ItemExplain::condition: f32
 pub tungsten_kit::build::ItemExplain::found: tungsten_kit::build::ItemFound
 pub tungsten_kit::build::ItemExplain::level: u32
 pub tungsten_kit::build::ItemExplain::lines: alloc::vec::Vec<alloc::string::String>
@@ -11229,6 +11230,7 @@ pub struct tungsten_kit::Item
 impl tungsten_kit::Item
 pub fn tungsten_kit::Item::affixes(&self) -> &[tungsten_kit::RolledAffix]
 pub fn tungsten_kit::Item::base(&self) -> &str
+pub fn tungsten_kit::Item::condition(&self) -> f32
 pub fn tungsten_kit::Item::count(&self) -> u32
 pub fn tungsten_kit::Item::data(&self, &str) -> core::option::Option<&serde_json::value::Value>
 pub fn tungsten_kit::Item::data_entries(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &serde_json::value::Value)>
@@ -11242,6 +11244,7 @@ pub fn tungsten_kit::Item::stacks_with(&self, &tungsten_kit::Item) -> bool
 pub fn tungsten_kit::Item::uid(&self) -> u32
 pub fn tungsten_kit::Item::unique(&self) -> core::option::Option<(&str, &[f32])>
 pub fn tungsten_kit::Item::with_affix(self, tungsten_kit::RolledAffix) -> Self
+pub fn tungsten_kit::Item::with_condition(self, f32) -> Self
 pub fn tungsten_kit::Item::with_count(self, u32) -> Self
 pub fn tungsten_kit::Item::with_data(self, &str, impl core::convert::Into<serde_json::value::Value>) -> Self
 pub fn tungsten_kit::Item::with_level(self, u32) -> Self
@@ -15743,6 +15746,7 @@ pub fn tungsten_kit::reserved(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::rethink(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
+pub fn tungsten_kit::set_item_condition(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_kit::ItemPlace, f32) -> bool
 pub fn tungsten_kit::set_item_data(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_kit::ItemPlace, &str, core::option::Option<serde_json::value::Value>) -> bool
 pub fn tungsten_kit::set_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>

@@ -1818,6 +1818,11 @@ const COUNT_STATS: [(&str, f32, f32); 5] = [
     (Stats::FORK, 0.0, 3.0),
 ];
 
+/// Whether `stat` is a count stat, which a use floors to a whole number.
+pub(crate) fn is_count(stat: &str) -> bool {
+    COUNT_STATS.iter().any(|&(name, ..)| name == stat)
+}
+
 impl Sheet {
     /// Count stat `stat` for a payload whose own value is `base`: `base`
     /// with the stat's lines at the use, clamped to the stat's bounds,

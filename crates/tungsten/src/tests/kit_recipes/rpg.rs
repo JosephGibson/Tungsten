@@ -36,7 +36,8 @@
 //! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
 //! be hardy, a monster's affix; thorns whose cut sits at the site their
 //! hit names; and a brass hand the same thorns leave whole. Its step 8f: a
-//! flask that keeps to its own stack while it is labelled.
+//! flask that keeps to its own stack while it is labelled; and a charm that
+//! wears down to nothing and is mended.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -51,8 +52,8 @@ use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, UseRefused, built, count_of, damage,
-    give, move_item, reservation_of, reserve, reserved, set_item_data, use_advert, use_item,
-    use_item_at,
+    give, move_item, reservation_of, reserve, reserved, set_item_condition, set_item_data,
+    use_advert, use_item, use_item_at,
 };
 use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
@@ -1927,6 +1928,46 @@ fn a_labelled_flask_keeps_to_its_own_stack() {
             [(0, 2, false), (3, 2, false)],
             "dt {dt}: a plain flask again, the first stack with room"
         );
+    }
+}
+
+/// Sexton's step 8 (SX7): the satchel warden's magic charm, worn, gives its
+/// `+8 pickup_radius` and `+7% move_speed` whole, half of each at half,
+/// nothing worn out, and both again once mended.
+#[test]
+fn a_charm_wears_down_to_nothing_and_is_mended() {
+    let charm = ItemPlace::worn("charm_1");
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        // The prefab gives the warden no stats.
+        let stats = Stats::new()
+            .with("pickup_radius", 0.0)
+            .with(Stats::MOVE_SPEED, 100.0);
+        harness.world_mut().insert(warden, stats);
+        move_item(
+            harness.world_mut(),
+            warden,
+            ItemPlace::Cell(2),
+            charm.clone(),
+        )
+        .unwrap();
+        for (condition, reach, speed) in [
+            (1.0, 8.0, 107.0),
+            (0.5, 4.0, 103.5),
+            (0.0, 0.0, 100.0),
+            (1.0, 8.0, 107.0),
+        ] {
+            let world = harness.world_mut();
+            assert!(set_item_condition(world, warden, &charm, condition));
+            harness.step(1);
+            let stats = harness.world().get::<Stats>(warden).unwrap();
+            let reads = ["pickup_radius", Stats::MOVE_SPEED].map(|stat| stats.get(stat).unwrap());
+            assert!(
+                (reads[0] - reach).abs() < 1e-4 && (reads[1] - speed).abs() < 1e-4,
+                "dt {dt}, at {condition}: {reads:?}"
+            );
+        }
     }
 }
 

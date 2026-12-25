@@ -771,6 +771,366 @@ fn items_stack_only_with_equal_data() {
     );
 }
 
+/// What a part of the base `fields` describe builds into at condition `c`.
+fn part_at(world: &mut World, fields: &Value, c: f32) -> BuiltItem {
+    let mut whole = json!({ "name": "Part", "icon": "part" });
+    let rest = fields.as_object().unwrap().clone();
+    whole.as_object_mut().unwrap().extend(rest);
+    let part = base(whole).unwrap_or_else(|e| panic!("{fields}: {e}"));
+    world.resource_mut::<DataRegistry>().insert("part", part);
+    built(world, &Item::new("part").with_condition(c)).unwrap()
+}
+
+#[test]
+fn each_kind_of_line_scales_by_its_items_condition() {
+    let mut world = rig();
+    let spell = json!({ "all": ["skill.spell"] });
+    // Each line, and the line a base would write to give what it does at
+    // half: its value halved, a `mul`'s way from 1, and an `override` whole.
+    for (line, half) in [
+        (
+            json!({ "stat": "max_health", "modifier": { "add": 20 } }),
+            json!({ "stat": "max_health", "modifier": { "add": 10 } }),
+        ),
+        (
+            json!({ "stat": "damage", "modifier": { "pct": -0.5 }, "with": spell }),
+            json!({ "stat": "damage", "modifier": { "pct": -0.25 }, "with": spell }),
+        ),
+        (
+            json!({ "stat": "damage", "modifier": { "mul": 2 } }),
+            json!({ "stat": "damage", "modifier": { "mul": 1.5 } }),
+        ),
+        (
+            json!({ "stat": "damage", "modifier": { "mul": 0 } }),
+            json!({ "stat": "damage", "modifier": { "mul": 0.5 } }),
+        ),
+        (
+            json!({ "stat": "move_speed", "modifier": { "override": 60 } }),
+            json!({ "stat": "move_speed", "modifier": { "override": 60 } }),
+        ),
+        (
+            json!({ "added": { "damage.cold": [3, 5] }, "with": spell }),
+            json!({ "added": { "damage.cold": [1.5, 2.5] }, "with": spell }),
+        ),
+        (
+            json!({ "pen": { "damage.fire": 0.25 } }),
+            json!({ "pen": { "damage.fire": 0.125 } }),
+        ),
+        (
+            json!({ "convert": { "from": "damage.fire", "to": "damage.cold", "pct": 0.5 } }),
+            json!({ "convert": { "from": "damage.fire", "to": "damage.cold", "pct": 0.25 } }),
+        ),
+        (
+            json!({ "extra": { "from": "damage.fire", "to": "damage.cold", "pct": 0.25 } }),
+            json!({ "extra": { "from": "damage.fire", "to": "damage.cold", "pct": 0.125 } }),
+        ),
+        (
+            json!({ "resist": "damage.fire", "modifier": { "add": -0.5 }, "floor": { "add": -0.25 } }),
+            json!({ "resist": "damage.fire", "modifier": { "add": -0.25 }, "floor": { "add": -0.125 } }),
+        ),
+        (
+            json!({ "resist": "damage.fire", "modifier": { "pct": 0.5 }, "floor": { "pct": 0.5 } }),
+            json!({ "resist": "damage.fire", "modifier": { "pct": 0.25 }, "floor": { "pct": 0.25 } }),
+        ),
+        (
+            json!({ "resist": "damage.fire", "modifier": { "mul": 0.5 }, "floor": { "mul": 2 } }),
+            json!({ "resist": "damage.fire", "modifier": { "mul": 0.75 }, "floor": { "mul": 1.5 } }),
+        ),
+        (
+            json!({ "resist": "damage.fire", "modifier": { "override": 0.5 }, "floor": { "override": 0.25 } }),
+            json!({ "resist": "damage.fire", "modifier": { "override": 0.5 }, "floor": { "override": 0.25 } }),
+        ),
+    ] {
+        let made = part_at(&mut world, &json!({ "implicit": [line] }), 0.5);
+        let want = part_at(&mut world, &json!({ "implicit": [half] }), 1.0);
+        assert_eq!(made.lines().len(), 1, "{line}");
+        assert_eq!(
+            made.lines(),
+            want.lines(),
+            "{line}: its number and its text"
+        );
+    }
+
+    // A local line scales before it folds: fire (4 + 1) × 1.5 and
+    // (8 + 2) × 1.5, a use time of 1 less a quarter, a crit chance of 0.25
+    // and a half of 0.5.
+    let rod = json!({
+        "implicit": [
+            { "added": { "damage.fire": [2, 4] }, "local": true },
+            { "stat": "damage", "modifier": { "mul": 2 }, "local": true },
+            { "stat": "use_time", "modifier": { "pct": -0.5 }, "local": true },
+            { "stat": "crit_chance", "modifier": { "add": 0.5 }, "local": true }
+        ],
+        "weapon": { "damage": { "damage.fire": [4, 8] }, "use_time": 1, "crit_chance": 0.25 }
+    });
+    let block = part_at(&mut world, &rod, 0.5).block().cloned().unwrap();
+    assert_eq!(
+        block.damage().collect::<Vec<_>>(),
+        [("damage.fire", [7.5, 15.0])]
+    );
+    assert_eq!((block.use_time(), block.crit_chance()), (0.75, 0.5));
+
+    // Rolled lines after they resolve, the implicit one with them.
+    wand_data(&mut world);
+    let wand = item(wand_json()).unwrap();
+    let half = lines_of(&built(&world, &wand.clone().with_condition(0.5)).unwrap());
+    let want = [
+        Modifier::Pct(0.04),
+        Modifier::Pct(0.11),
+        Modifier::Pct(0.055),
+        Modifier::Pct(0.13),
+        Modifier::Add(-0.095),
+    ];
+    assert_eq!(half.len(), want.len(), "{half:?}");
+    for ((name, modifier, _), want) in half.iter().zip(want) {
+        assert!(close(*modifier, want), "{name}: {modifier:?} for {want:?}");
+    }
+    assert_eq!(
+        built(&world, &wand.clone().with_condition(1.0)),
+        built(&world, &wand),
+        "whole, as one never asked"
+    );
+}
+
+#[test]
+fn an_item_at_condition_0_gives_no_line_and_its_bases_block() {
+    let mut world = rig();
+    wand_data(&mut world);
+    // The implicit line, `searing`'s, and `honed`'s local one.
+    let wand = Item::new("ashwood_wand")
+        .with_level(30)
+        .with_affix(RolledAffix::new("honed", 2, [4.0, 7.0]))
+        .with_affix(RolledAffix::new("searing", 2, [20.0]));
+    let at = |c: f32| built(&world, &wand.clone().with_condition(c)).unwrap();
+    let gone = at(0.0);
+    assert_eq!(gone.lines(), [], "its implicit line with the rest");
+    let own: WeaponBlock = serde_json::from_value(
+        json!({ "damage": { "damage.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 }),
+    )
+    .unwrap();
+    assert_eq!(gone.block(), Some(&own), "the base's, no cold part of 0");
+    assert_eq!(
+        (gone.name(), gone.rarity(), gone.known()),
+        (at(1.0).name(), "normal", true)
+    );
+    // Just above it each line stands, however little it gives.
+    let last = at(0.001);
+    assert_eq!(last.lines().len(), 2);
+    assert_eq!(last.block().unwrap().damage().count(), 2);
+}
+
+#[test]
+fn a_count_line_rounds_away_from_0_and_never_past_its_value() {
+    let mut world = rig();
+    let mut at = |stat: &str, modifier: Value, c: f32| -> Modifier {
+        let line = json!({ "stat": stat, "modifier": modifier });
+        let made = part_at(&mut world, &json!({ "implicit": [line] }), c);
+        made.lines()[0].as_stat().unwrap().1.modifier()
+    };
+    for stat in ["projectile_count", "pierce", "repeats", "chain", "fork"] {
+        for (whole, c, want) in [
+            (1.0, 0.9, 1.0),
+            (1.0, 0.01, 1.0),
+            (3.0, 0.5, 2.0),
+            (2.0, 0.5, 1.0),
+            // A third, a tenth and seven tenths are not whole in an `f32`:
+            // a hair over is no more than the number it means.
+            (3.0, 1.0 / 3.0, 1.0),
+            (3.0, 2.0 / 3.0, 2.0),
+            (10.0, 0.1, 1.0),
+            (10.0, 0.7, 7.0),
+            (-1.0, 0.5, -1.0),
+            (-3.0, 0.5, -2.0),
+            // Two halves make a whole, so a half stays one.
+            (0.5, 0.5, 0.5),
+            (2.5, 0.5, 2.0),
+            (2.5, 0.9, 2.5),
+        ] {
+            assert_eq!(
+                at(stat, json!({ "add": whole }), c),
+                Modifier::Add(want),
+                "{stat} {whole} at {c}"
+            );
+        }
+    }
+    assert_eq!(
+        at("projectile_count", json!({ "pct": 0.5 }), 0.5),
+        Modifier::Pct(0.25),
+        "its `add` alone rounds"
+    );
+    assert_eq!(
+        at("projectile_count", json!({ "mul": 2 }), 0.5),
+        Modifier::Mul(1.5)
+    );
+    assert_eq!(
+        at("max_health", json!({ "add": 1 }), 0.5),
+        Modifier::Add(0.5),
+        "no count"
+    );
+}
+
+#[test]
+fn a_lines_own_text_shows_its_scaled_number() {
+    let mut world = rig();
+    wand_data(&mut world);
+    let mut text = |line: &Value, values: &[f32], c: f32| -> String {
+        let ranges: Vec<[f32; 2]> = values.iter().map(|&v| [v, v]).collect();
+        let worded = affix(json!({
+            "kind": "prefix", "group": "worded",
+            "tiers": [{ "level": 1, "weight": 1, "values": ranges }], "lines": [line]
+        }))
+        .unwrap_or_else(|e| panic!("{line}: {e}"));
+        world
+            .resource_mut::<DataRegistry>()
+            .insert("worded", worded);
+        let ring = Item::new("iron_band")
+            .with_affix(RolledAffix::new("worded", 1, values.iter().copied()))
+            .with_condition(c);
+        let made = built(&world, &ring).unwrap();
+        assert_eq!(made.lines().len(), 1, "{line}");
+        made.lines()[0].text().to_owned()
+    };
+    for (line, values, whole, half) in [
+        // In the value's own units, whatever its line's `times`.
+        (
+            json!({ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } },
+                    "text": "+{0}% damage and 9 sparks" }),
+            &[22.0][..],
+            "+22% damage and 9 sparks",
+            "+11% damage and 9 sparks",
+        ),
+        (
+            json!({ "resist": "damage.fire", "modifier": { "add": { "value": 0, "times": -0.01 } },
+                    "text": "{0}% less fire" }),
+            &[19.0],
+            "19% less fire",
+            "9.5% less fire",
+        ),
+        // A `mul` goes half its way to 1.
+        (
+            json!({ "stat": "damage", "modifier": { "mul": { "value": 0 } }, "text": "damage x{0}" }),
+            &[1.5],
+            "damage x1.5",
+            "damage x1.25",
+        ),
+        (
+            json!({ "stat": "damage", "modifier": { "mul": { "value": 0, "times": 0.01 } },
+                    "text": "{0}% of its damage" }),
+            &[150.0],
+            "150% of its damage",
+            "125% of its damage",
+        ),
+        // A count is the whole number it gives.
+        (
+            json!({ "stat": "projectile_count", "modifier": { "add": { "value": 0 } },
+                    "text": "fires {0} more" }),
+            &[3.0],
+            "fires 3 more",
+            "fires 2 more",
+        ),
+        // An `override` stands whole.
+        (
+            json!({ "stat": "move_speed", "modifier": { "override": { "value": 0 } },
+                    "text": "walks at {0}" }),
+            &[60.0],
+            "walks at 60",
+            "walks at 60",
+        ),
+        // A value read at `times` 0, and one no amount reads, scale alone.
+        (
+            json!({ "stat": "damage", "modifier": { "add": { "value": 0, "times": 0 } },
+                    "text": "hums at {0}" }),
+            &[8.0],
+            "hums at 8",
+            "hums at 4",
+        ),
+        (
+            json!({ "stat": "damage", "modifier": { "add": { "value": 0 } }, "text": "+{0}, mark {1}" }),
+            &[4.0, 6.0],
+            "+4, mark 6",
+            "+2, mark 3",
+        ),
+        // One two amounts read shows the first's: the factor's, whose
+        // `mul` goes to 0.75 where the floor's `add` goes to 0.25.
+        (
+            json!({ "resist": "damage.fire", "modifier": { "mul": { "value": 0 } },
+                    "floor": { "add": { "value": 0 } }, "text": "fire x{0}" }),
+            &[0.5],
+            "fire x0.5",
+            "fire x0.75",
+        ),
+    ] {
+        assert_eq!(text(&line, values, 1.0), whole);
+        assert_eq!(text(&line, values, 0.5), half);
+    }
+    // A generic text reads the scaled line.
+    let plain = json!({ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } } });
+    assert_eq!(text(&plain, &[22.0], 0.5), "+11% damage");
+}
+
+#[test]
+fn condition_round_trips_refuses_out_of_range_and_parts_stacks() {
+    let worn = Item::new("iron_band").with_condition(0.4);
+    assert_eq!(worn.condition(), 0.4);
+    let text = serde_json::to_string(&worn).unwrap();
+    assert!(text.contains(r#""condition":0.4"#), "{text}");
+    assert_eq!(serde_json::from_str::<Item>(&text).unwrap(), worn);
+    let broken = Item::new("iron_band").with_condition(0.0);
+    let written = serde_json::to_value(&broken).unwrap();
+    assert_eq!(written["condition"], json!(0.0));
+    assert_eq!(item(written).unwrap(), broken);
+
+    // Whole is the default, unwritten.
+    let whole = Item::new("iron_band");
+    assert_eq!(whole.condition(), 1.0);
+    assert_eq!(worn.with_condition(1.0), whole);
+    assert!(
+        serde_json::to_value(&whole)
+            .unwrap()
+            .get("condition")
+            .is_none()
+    );
+    assert_eq!(
+        item(json!({ "base": "iron_band", "condition": 1 })).unwrap(),
+        whole
+    );
+    for (bad, why) in [
+        (json!(-0.1), "condition: 0 to 1 (got -0.1)"),
+        (json!(1.5), "condition: 0 to 1 (got 1.5)"),
+        (json!("half"), "invalid type"),
+        (json!(null), "invalid type"),
+    ] {
+        let error = item(json!({ "base": "iron_band", "condition": bad })).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+
+    let flask = Item::new("oil_flask");
+    let half = flask.clone().with_condition(0.5);
+    assert!(!flask.stacks_with(&half) && !half.stacks_with(&flask));
+    assert!(half.stacks_with(&half.clone().with_count(4)));
+    assert!(!half.stacks_with(&flask.clone().with_condition(0.25)));
+    // Beside data, each kept where the other is set or goes.
+    let both = half.with_data("label", "night");
+    assert_eq!(
+        (both.condition(), both.data("label")),
+        (0.5, Some(&json!("night")))
+    );
+    let mended = both.clone().with_condition(1.0);
+    assert_eq!(
+        (mended.condition(), mended.data("label")),
+        (1.0, Some(&json!("night")))
+    );
+    let mut bare = both;
+    bare.set_data("label", None).unwrap();
+    assert_eq!(bare, flask.with_condition(0.5));
+}
+
+#[test]
+#[should_panic(expected = "Item::with_condition: 0 to 1 (got 1.5)")]
+fn a_condition_past_whole_panics() {
+    let _ = Item::new("iron_band").with_condition(1.5);
+}
+
 /// A started clock at world time `ms`.
 fn clock_at(ms: u64) -> crate::sim::SimClock {
     serde_json::from_value(json!({ "now": ms, "started": true })).unwrap()

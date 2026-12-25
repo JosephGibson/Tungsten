@@ -1284,7 +1284,7 @@ shape interaction_output: One thing a rule, a status's end or a band's entry doe
   field delta: shape delta_output — an amount added at once to a dynamic stat the receiver simulates (redo 8.9)
   field cue: shape cue_output — a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)
   sample: { "remove": "burning" }
-shape item: An item instance: its base, level, rarity, seed, rolled affixes or unique, name, count and what a game keeps on it.
+shape item: An item instance: its base, level, rarity, seed, rolled affixes or unique, name, count, condition and what a game keeps on it.
   field uid: u32 = 0 — its uid, 0 until a bag first takes it
   field base: text — its `item_bases` ID; the load checks it
   field level: u32 (>= 1, <= 100) = 1 — its item level, at or above each affix tier's
@@ -1296,6 +1296,7 @@ shape item: An item instance: its base, level, rarity, seed, rolled affixes or u
   field name: list of text = [] — at most 4 words shown in place of its base's name
   field count: u32 (>= 1, <= 9999) = 1 — how many it stands for, within its base's stack
   field made: u32 = 0 — the world minute plus one it was made, 0 for never; a spoiling base's item is stamped at its first uid or landing
+  field condition: f32 (>= 0, <= 1) = 1.0 — how much of its lines it gives: that share of what each adds, that share of a `mul`'s way from 1, an `override` whole, and an `add` to a stat that counts whole things on to the next one away from 0; at 0 it gives no line, its base's block, grants and `use` standing
   field data: name → value = {} — what a game keeps on it, a donor's name or a seed: at most 16 names (`[a-z][a-z0-9_]*`), each a string of at most 200 characters, a number, a bool or a list of at most 32 of those; the kit reads none of it, and items stack only when theirs are equal
   sample: { "base": "ashwood_wand" }
 shape item_action: Some of a base given to, or taken from, the subject's or the other's bag.

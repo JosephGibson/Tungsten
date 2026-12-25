@@ -1,7 +1,8 @@
 //! Item bases (redo 8.1's second plan, PA-12): the `item_bases` kind, the
 //! weapon block a base may carry, how it spoils (redo 8.9's second part,
 //! §2.5), and the item lines bases and affixes share, with the numbers an
-//! affix's lines take from its rolled values.
+//! affix's lines take from its rolled values and what a worn-down item
+//! gives of them (Sexton's step 8f).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -15,7 +16,7 @@ use crate::damage::kinds::{check_rule, check_type};
 use crate::foundation::lines::{Line, Scope, Sums};
 use crate::foundation::stats::{Modifier, Stats, check_stat, valid_stat};
 use crate::foundation::tags::{TagFilter, check_declared, covers, valid_tag};
-use crate::intent::sheet::SkillLine;
+use crate::intent::sheet::{SkillLine, is_count};
 use crate::items::affix::MAX_LEVEL;
 use crate::react::cues::{CueAction, check_list};
 use crate::story::condition::Condition;
@@ -155,6 +156,35 @@ enum Op {
     Override,
 }
 
+impl Op {
+    /// What an item at `condition` gives of a line's number `v` (Sexton's
+    /// step 8f): that share of what it adds, that share of a `mul`'s way
+    /// from 1, and an `override` whole. An `add` to a `count` stat goes on
+    /// to the next whole number away from 0, never past `v`. At 1 it is `v`
+    /// to the bit.
+    fn worn(self, v: f32, condition: f32, count: bool) -> f32 {
+        if condition >= 1.0 {
+            return v;
+        }
+        match self {
+            Op::Add if count => {
+                let share = (v * condition).abs();
+                // A share as near a whole number as an `f32` comes is it.
+                let near = share.round();
+                let whole = if near > 0.0 && (share - near).abs() <= near * 1e-5 {
+                    near
+                } else {
+                    share.ceil()
+                };
+                whole.min(v.abs()).copysign(v)
+            }
+            Op::Add | Op::Pct => v * condition,
+            Op::Mul => 1.0 + (v - 1.0) * condition,
+            Op::Override => v,
+        }
+    }
+}
+
 /// A modifier whose number may be a rolled value.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ItemModifierFields", into = "ItemModifierFields")]
@@ -216,10 +246,12 @@ impl From<ItemModifier> for ItemModifierFields {
 }
 
 impl ItemModifier {
-    /// The kit's modifier at these rolled values.
-    fn resolve(self, values: &[f32]) -> Option<Modifier> {
+    /// The kit's modifier at these rolled values, of an item at `condition`;
+    /// `count` on a count stat.
+    fn resolve(self, values: &[f32], condition: f32, count: bool) -> Option<Modifier> {
         let v = self.amount.resolve(values)?;
-        v.is_finite().then_some(match self.op {
+        let v = v.is_finite().then(|| self.op.worn(v, condition, count))?;
+        Some(match self.op {
             Op::Add => Modifier::Add(v),
             Op::Pct => Modifier::Pct(v),
             Op::Mul => Modifier::Mul(v),
@@ -291,8 +323,9 @@ impl ItemRuleFields {
 /// writes them, or a `resist` modifier, with its filters; `local` folds it
 /// into the base's weapon block instead of the wearer, and `text`, shown in
 /// place of the generic text, writes `{0}` to `{3}` for the affix's rolled
-/// values. A number in an affix's line may be `{ "value": i, "times": k }`,
-/// the `i`-th rolled value times `k`.
+/// values, each at what the item's condition leaves of it; a number typed
+/// into the text stays as it is typed. A number in an affix's line may be
+/// `{ "value": i, "times": k }`, the `i`-th rolled value times `k`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ItemLineFields", into = "ItemLineFields")]
 pub(crate) struct ItemLine {
@@ -584,18 +617,56 @@ impl ItemLine {
         }
     }
 
-    /// The rolled values its numbers read.
-    pub(crate) fn rolled_values(&self) -> impl Iterator<Item = u8> {
-        let amounts: Vec<Amount> = match &self.form {
-            LineForm::Stat { modifier, .. } => vec![modifier.amount],
-            LineForm::Added { range, .. } => range.to_vec(),
-            LineForm::Pen { points, .. } => vec![*points],
+    /// Its numbers in order, each with how a condition scales it: one that
+    /// is no modifier's as a `pct`, by its share.
+    fn amounts(&self) -> Vec<(Op, Amount)> {
+        let of = |modifier: &ItemModifier| (modifier.op, modifier.amount);
+        match &self.form {
+            LineForm::Stat { modifier, .. } => vec![of(modifier)],
+            LineForm::Added { range, .. } => range.map(|end| (Op::Pct, end)).to_vec(),
             LineForm::Resist {
                 modifier, floor, ..
-            } => modifier.iter().chain(floor).map(|m| m.amount).collect(),
-            LineForm::Convert { pct, .. } | LineForm::Extra { pct, .. } => vec![*pct],
+            } => modifier.iter().chain(floor).map(of).collect(),
+            LineForm::Pen { points: share, .. }
+            | LineForm::Convert { pct: share, .. }
+            | LineForm::Extra { pct: share, .. } => vec![(Op::Pct, *share)],
+        }
+    }
+
+    /// The rolled values its numbers read.
+    pub(crate) fn rolled_values(&self) -> impl Iterator<Item = u8> {
+        self.amounts()
+            .into_iter()
+            .filter_map(|(_, amount)| amount.rolled())
+    }
+
+    /// Whether its `add` is to a stat that counts whole things.
+    fn counts(&self) -> bool {
+        matches!(&self.form, LineForm::Stat { stat, .. } if is_count(stat))
+    }
+
+    /// `values` as its own text shows them of an item at `condition`: each
+    /// in its own units, what the first number that reads it gives there
+    /// over its `times`; one that no number reads, or one read at `times` 0,
+    /// that share of it.
+    fn worn_values(&self, values: &[f32], condition: f32) -> Vec<f32> {
+        if condition >= 1.0 {
+            return values.to_vec();
+        }
+        let amounts = self.amounts();
+        let worn = |(i, &v): (usize, &f32)| {
+            let reads = amounts.iter().find_map(|&(op, amount)| match amount {
+                Amount::Rolled { value, times } if usize::from(value) == i => Some((op, times)),
+                _ => None,
+            });
+            match reads {
+                Some((op, times)) if times != 0.0 => {
+                    op.worn(v * times, condition, self.counts()) / times
+                }
+                _ => v * condition,
+            }
         };
-        amounts.into_iter().filter_map(Amount::rolled)
+        values.iter().enumerate().map(worn).collect()
     }
 
     /// A `convert` or `extra` line's rolled `pct`: its value and times.
@@ -647,33 +718,42 @@ impl ItemLine {
         }
     }
 
-    /// The line at these rolled values, as the wearer takes it, with its
-    /// text; `None` when a number cannot be read or does not stand.
+    /// [`build_at`](Self::build_at) whole: an affix as it rolled, or what a
+    /// monster takes.
     pub(crate) fn build(&self, values: &[f32]) -> Option<BuiltLine> {
+        self.build_at(values, 1.0)
+    }
+
+    /// The line at these rolled values, as the wearer takes it from an item
+    /// at `condition` (Sexton's step 8f), with its text; `None` when a
+    /// number cannot be read or does not stand.
+    pub(crate) fn build_at(&self, values: &[f32], condition: f32) -> Option<BuiltLine> {
+        let count = self.counts();
+        let share = |amount: Amount| Some(Op::Pct.worn(amount.resolve(values)?, condition, false));
         let kind = match &self.form {
             LineForm::Stat { stat, modifier } => {
-                let modifier = modifier.resolve(values)?;
+                let modifier = modifier.resolve(values, condition, count)?;
                 BuiltKind::Stat {
                     stat: stat.clone(),
                     line: Line::scoped(modifier, self.scope()).ok()?,
                 }
             }
             LineForm::Added { kind, range } => {
-                let (min, max) = (range[0].resolve(values)?, range[1].resolve(values)?);
+                let (min, max) = (share(range[0])?, share(range[1])?);
                 if !(min.is_finite() && max.is_finite() && 0.0 <= min && min <= max) {
                     return None;
                 }
                 BuiltKind::Skill(self.skill_line("added", serde_json::json!({ kind: [min, max] }))?)
             }
             LineForm::Pen { kind, points } => {
-                let points = points.resolve(values)?;
+                let points = share(*points)?;
                 if !points.is_finite() {
                     return None;
                 }
                 BuiltKind::Skill(self.skill_line("pen", serde_json::json!({ kind: points }))?)
             }
             LineForm::Convert { from, to, pct } | LineForm::Extra { from, to, pct } => {
-                let pct = pct.resolve(values)?;
+                let pct = share(*pct)?;
                 let rule = serde_json::json!({ "from": from, "to": to, "pct": pct });
                 BuiltKind::Skill(self.skill_line(self.rule_form(), rule)?)
             }
@@ -685,7 +765,7 @@ impl ItemLine {
                 let line = match modifier {
                     Some(modifier) => Some(
                         Line::from_parts(
-                            modifier.resolve(values)?,
+                            modifier.resolve(values, condition, count)?,
                             self.with.clone(),
                             TagFilter::new(),
                             self.against.clone(),
@@ -695,7 +775,7 @@ impl ItemLine {
                     None => None,
                 };
                 let floor = match floor {
-                    Some(floor) => Some(floor.resolve(values)?),
+                    Some(floor) => Some(floor.resolve(values, condition, count)?),
                     None => None,
                 };
                 BuiltKind::Resist {
@@ -706,7 +786,7 @@ impl ItemLine {
             }
         };
         let text = match &self.text {
-            Some(own) => own_text(own, values),
+            Some(own) => own_text(own, &self.worn_values(values, condition)),
             None => generic_text(&kind),
         };
         Some(BuiltLine { kind, text })
@@ -730,17 +810,18 @@ impl ItemLine {
         serde_json::from_value(Value::Object(object)).ok()
     }
 
-    /// The local fold term at these rolled values: `None` when it cannot
-    /// be read.
-    pub(crate) fn local_term(&self, values: &[f32]) -> Option<LocalTerm> {
+    /// The local fold term at these rolled values, of an item at
+    /// `condition`: `None` when it cannot be read.
+    pub(crate) fn local_term(&self, values: &[f32], condition: f32) -> Option<LocalTerm> {
+        let share = |amount: Amount| Some(Op::Pct.worn(amount.resolve(values)?, condition, false));
         match &self.form {
             LineForm::Stat { stat, modifier } => Some(LocalTerm::Stat {
                 stat: stat.clone(),
-                modifier: modifier.resolve(values)?,
+                modifier: modifier.resolve(values, condition, self.counts())?,
                 with: self.with.clone(),
             }),
             LineForm::Added { kind, range } => {
-                let (min, max) = (range[0].resolve(values)?, range[1].resolve(values)?);
+                let (min, max) = (share(range[0])?, share(range[1])?);
                 (min.is_finite() && max.is_finite() && 0.0 <= min && min <= max).then(|| {
                     LocalTerm::Added {
                         kind: kind.clone(),
@@ -796,7 +877,8 @@ pub struct BuiltLine {
 impl BuiltLine {
     /// Its text: the line's own, its `{0}` to `{3}` the rolled values, else
     /// a generic one (`+22% damage with damage.fire`, `adds 4–6
-    /// damage.fire`, `damage.fire resist +19%`).
+    /// damage.fire`, `damage.fire resist +19%`); either at what its item's
+    /// [condition](crate::Item::condition) leaves of the line.
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text

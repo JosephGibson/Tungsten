@@ -2,9 +2,9 @@
 //! a base with its level, rarity, seed, rolled affixes, name and count, and
 //! the world time it was made with its freshness (redo 8.9's second part,
 //! §2.5), or a unique at its values (redo 8.7's second plan, §2.5); what a
-//! game keeps on one (Sexton's step 8); the load's check of one a prefab
-//! holds; and what one builds into, its name, its block after its local
-//! lines and its global lines with their text.
+//! game keeps on one and its condition (Sexton's step 8); the load's check
+//! of one a prefab holds; and what one builds into, its name, its block
+//! after its local lines and its global lines with their text.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -139,9 +139,39 @@ impl RolledAffix {
 /// What an instance holds past its roll (Sexton's step 8), boxed and there
 /// only past its default, so an item that holds none of it is a pointer
 /// wider and allocates nothing.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Own {
+    /// How much of its lines it gives, 0 to 1.
+    condition: f32,
     data: BTreeMap<String, Value>,
+}
+
+impl Default for Own {
+    fn default() -> Self {
+        Self {
+            condition: whole(),
+            data: BTreeMap::new(),
+        }
+    }
+}
+
+/// The condition of an item that has not worn down.
+fn whole() -> f32 {
+    1.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_whole(condition: &f32) -> bool {
+    *condition == whole()
+}
+
+/// Whether `condition` is one: 0 to 1.
+fn check_condition(condition: f32) -> Result<(), String> {
+    if (0.0..=1.0).contains(&condition) {
+        Ok(())
+    } else {
+        Err(format!("0 to 1 (got {condition})"))
+    }
 }
 
 impl Own {
@@ -193,8 +223,9 @@ fn check_data(name: &str, value: &Value) -> Result<(), String> {
 /// first takes it), its `item_bases` ID, its level, rarity and seed, its
 /// rolled affixes, the words of its own name, how many it stands for,
 /// when it was made (`made`, a world minute plus one, 0 for none; redo
-/// 8.9's second part, §2.5), written only when not 0, and what a game
-/// keeps on it (`data`), written only when it keeps any.
+/// 8.9's second part, §2.5), written only when not 0, how far it has worn
+/// down (`condition`), written only below 1, and what a game keeps on it
+/// (`data`), written only when it keeps any.
 ///
 /// ```json
 /// { "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
@@ -212,8 +243,9 @@ fn check_data(name: &str, value: &Value) -> Result<(), String> {
 ///
 /// The parse holds the level to 1–100, the seed to a hex `u64`, at most 12
 /// affixes and 4 words, a unique's values to at most 4 finite numbers,
-/// the count to 1–9,999, and its [data](Item::data) to its bounds; a data
-/// item a prefix holds is checked at load
+/// the count to 1–9,999, its [condition](Item::condition) to 0–1, and its
+/// [data](Item::data) to its bounds; a data item a prefix holds is checked
+/// at load
 /// against its base and affixes or its unique
 /// ([`ItemsPlugin`](crate::ItemsPlugin)). A restored item is kept as
 /// saved: what it names that the data lacks builds to nothing, warned once.
@@ -246,9 +278,9 @@ pub struct Item {
     own: Option<Box<Own>>,
 }
 
-/// An item as data writes it; `count` written past 1, `made` past 0, `data`
-/// when it holds any, and a unique as `unique` and `values` in place of
-/// `affixes`.
+/// An item as data writes it; `count` written past 1, `made` past 0,
+/// `condition` below 1, `data` when it holds any, and a unique as `unique`
+/// and `values` in place of `affixes`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemFields {
@@ -277,6 +309,8 @@ struct ItemFields {
     count: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     made: u32,
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    condition: f32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     data: BTreeMap<String, Value>,
 }
@@ -408,6 +442,7 @@ impl TryFrom<ItemFields> for Item {
         if !(1..=MAX_STACK).contains(&fields.count) {
             return Err(format!("count: 1 to {MAX_STACK} (got {})", fields.count));
         }
+        check_condition(fields.condition).map_err(|why| format!("condition: {why}"))?;
         if fields.data.len() > MAX_DATA {
             return Err(format!("data: at most {MAX_DATA} names"));
         }
@@ -424,7 +459,11 @@ impl TryFrom<ItemFields> for Item {
             name: fields.name,
             count: fields.count,
             made: fields.made,
-            own: Own { data: fields.data }.boxed(),
+            own: Own {
+                condition: fields.condition,
+                data: fields.data,
+            }
+            .boxed(),
         })
     }
 }
@@ -454,6 +493,7 @@ impl From<Item> for ItemFields {
             name: item.name,
             count: item.count,
             made: item.made,
+            condition: own.condition,
             data: own.data,
         }
     }
@@ -461,7 +501,7 @@ impl From<Item> for ItemFields {
 
 impl Item {
     /// One of base `base`: level 1, `normal`, seed 0, no affixes, its
-    /// base's name, uid 0, made never, no data.
+    /// base's name, uid 0, made never, whole, no data.
     #[must_use]
     pub fn new(base: impl Into<String>) -> Self {
         Self {
@@ -610,6 +650,19 @@ impl Item {
         self
     }
 
+    /// At `condition`, how much of its lines it [gives](Self::condition).
+    ///
+    /// # Panics
+    ///
+    /// Past 0–1.
+    #[must_use]
+    #[track_caller]
+    pub fn with_condition(mut self, condition: f32) -> Self {
+        check_condition(condition).unwrap_or_else(|e| panic!("Item::with_condition: {e}"));
+        self.set_condition(condition);
+        self
+    }
+
     /// Keeping `value` under `name` in its [data](Self::data), in place of
     /// what it kept there.
     ///
@@ -690,6 +743,37 @@ impl Item {
         self.made
     }
 
+    /// How much of its lines it gives, 0 to 1 (Sexton's step 8): 1 for one
+    /// that has not worn down. What wears it down or mends it is the game's,
+    /// by [`with_condition`](Self::with_condition) and, for an item a bag
+    /// holds, [`set_item_condition`](crate::set_item_condition).
+    ///
+    /// At `c` each line it builds into, implicit ones and those that fold
+    /// into its weapon block included, gives `c` of what it adds, and a
+    /// `mul` goes `c` of its way from 1; an `override` stands whole, and an
+    /// `add` to a stat that counts whole things (`projectile_count`,
+    /// `pierce`, `repeats`, `chain`, `fork`) goes on to the next whole number
+    /// away from 0, never past its full value, so a lone `+1` stands until
+    /// the item is worn out. A line's text shows what it gives. At 0 the item
+    /// gives no line and its block is its base's own. What its base is, its
+    /// block's own numbers, its grants, a unique's handler and its `use`
+    /// list, stands at any condition.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::Item;
+    ///
+    /// let arm = Item::new("brass_arm");
+    /// assert_eq!(arm.condition(), 1.0);
+    /// let worn = arm.with_condition(0.4);
+    /// assert!(!worn.stacks_with(&Item::new("brass_arm")), "worn down");
+    /// ```
+    #[must_use]
+    pub fn condition(&self) -> f32 {
+        self.own.as_ref().map_or_else(whole, |own| own.condition)
+    }
+
     /// What a game keeps on it under `name` (Sexton's step 8): the name of
     /// the donor an arm came from, a seed, a label. At most 16 names
     /// (`[a-z][a-z0-9_]*`), each a string of at most 200 characters, a
@@ -726,9 +810,9 @@ impl Item {
             .map(|(name, value)| (name.as_str(), value))
     }
 
-    /// Whether it stacks with `other`: the same base, level, rarity and
-    /// data, value for value, and neither is a unique or has affixes or a
-    /// name of its own, whenever each was made.
+    /// Whether it stacks with `other`: the same base, level, rarity,
+    /// condition and data, value for value, and neither is a unique or has
+    /// affixes or a name of its own, whenever each was made.
     #[must_use]
     pub fn stacks_with(&self, other: &Item) -> bool {
         self.unique().is_none()
@@ -741,6 +825,13 @@ impl Item {
             && self.name.is_empty()
             && other.name.is_empty()
             && self.own == other.own
+    }
+
+    /// Sets its condition, held to 0–1.
+    pub(crate) fn set_condition(&mut self, condition: f32) {
+        let mut own = self.own.take().map_or_else(Own::default, |own| *own);
+        own.condition = condition.clamp(0.0, 1.0);
+        self.own = own.boxed();
     }
 
     /// Writes `value` under `name` in its data, or removes that name for
@@ -781,10 +872,10 @@ impl Item {
 }
 
 /// The save options of a component that holds items, `inventory`,
-/// `ground_item` and `hauling`: version 2, whose items may keep data
-/// (Sexton's step 8). A version 1 value holds none, which version 2 reads
-/// as none, so its step passes it on; a build before it refuses the newer
-/// version whole, not a field it does not know.
+/// `ground_item` and `hauling`: version 2, whose items may keep data and be
+/// worn down (Sexton's step 8). A version 1 value says neither, which
+/// version 2 reads as none and whole, so its step passes it on; a build
+/// before it refuses the newer version whole, not a field it does not know.
 pub(crate) fn saved_items<T: Serialize + DeserializeOwned + 'static>() -> SaveOptions<T> {
     SaveOptions::new().version(2).step(1, Ok)
 }
@@ -1081,7 +1172,9 @@ impl BuiltItem {
 /// in a World with no data registry. A base the data lacks leaves the item
 /// shown by its base ID with no block or lines; a unique, an affix, a tier
 /// or a line the data or the saved values cannot fill leaves those lines
-/// out, a gone unique showing its base's name; each warned once.
+/// out, a gone unique showing its base's name; each warned once. Each line
+/// gives what the item's [condition](Item::condition) leaves of it, and an
+/// item worn out gives none.
 ///
 /// # Examples
 ///
@@ -1123,7 +1216,11 @@ pub fn built(world: &World, item: &Item) -> Option<BuiltItem> {
     };
     let mut terms: Vec<LocalTerm> = Vec::new();
     let mut lines = Vec::new();
+    let condition = item.condition();
     let mut take = |line: &crate::items::base::ItemLine, values: &[f32], key: String| {
+        if condition == 0.0 {
+            return;
+        }
         if line.is_local() {
             if base.weapon().is_none() {
                 warn_once(world, key.clone(), || {
@@ -1131,14 +1228,14 @@ pub fn built(world: &World, item: &Item) -> Option<BuiltItem> {
                         "item line {key}: a local line on a base with no weapon block; left out"
                     )
                 });
-            } else if let Some(term) = line.local_term(values) {
+            } else if let Some(term) = line.local_term(values, condition) {
                 terms.push(term);
             } else {
                 warn_once(world, key.clone(), || {
                     format!("item line {key}: its saved values do not fill it; left out")
                 });
             }
-        } else if let Some(built) = line.build(values) {
+        } else if let Some(built) = line.build_at(values, condition) {
             lines.push(built);
         } else {
             warn_once(world, key.clone(), || {

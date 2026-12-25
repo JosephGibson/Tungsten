@@ -367,7 +367,10 @@ pub struct ItemExplain {
     pub level: u32,
     /// Its roll's seed.
     pub seed: u64,
-    /// Its affixes, in order.
+    /// Its [condition](crate::Item::condition), 1 for one that has not worn
+    /// down.
+    pub condition: f32,
+    /// Its affixes, in order, as they rolled.
     pub affixes: Vec<AffixExplain>,
     /// Its unique, when it is one.
     pub unique: Option<UniqueExplain>,
@@ -375,7 +378,8 @@ pub struct ItemExplain {
     pub block: Option<(WeaponBlock, WeaponBlock)>,
     /// The source a wearer's lines from it sit under: `item:<uid>`.
     pub source: String,
-    /// The texts of the lines a wearer gains, in order.
+    /// The texts of the lines a wearer gains, in order, at what its condition
+    /// leaves of each.
     pub lines: Vec<String>,
 }
 
@@ -387,6 +391,9 @@ pub struct ItemExplain {
 /// name, ranges, values, lines and handler; its weapon block before and
 /// after its local lines; and the lines a wearer gains, under
 /// `item:<uid>`. Values are the saved ones, today's data read around them.
+/// An item worn down shows its condition beside its seed: its affixes and
+/// its unique as they rolled, the block after its lines and the lines a
+/// wearer gains at what that leaves of them.
 ///
 /// `None` for uid 0, or when no inventory or ground item holds it: a
 /// hauler's cargo is not searched until it is laid.
@@ -491,6 +498,7 @@ pub fn explain_item(world: &World, uid: u32) -> Option<ItemExplain> {
         rarity: item.rarity().to_owned(),
         level: item.level(),
         seed: item.seed(),
+        condition: item.condition(),
         affixes,
         unique,
         block: base
@@ -602,11 +610,15 @@ impl fmt::Display for ItemExplain {
             write!(f, ", tags {}", self.tags.join(", "))?;
         }
         writeln!(f)?;
-        writeln!(
+        write!(
             f,
             "  {}, level {}, seed {:#x}",
             self.rarity, self.level, self.seed
         )?;
+        if self.condition < 1.0 {
+            write!(f, ", condition {}%", shown(self.condition * 100.0))?;
+        }
+        writeln!(f)?;
         for affix in &self.affixes {
             let kind = match affix.kind {
                 Some(AffixKind::Prefix) => "prefix",

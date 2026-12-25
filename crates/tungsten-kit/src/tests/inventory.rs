@@ -1067,6 +1067,203 @@ fn the_inventory_saves_its_slots_empty_or_worn_and_restores() {
 }
 
 #[test]
+fn set_item_condition_wears_the_item_again_in_its_place_unheard() {
+    use crate::build::{BuildPlugins, Hook, Unique, add_handler};
+
+    let (mut world, mut schedule) = rig();
+    BuildPlugins::set().build(&mut Schedule::new(), &mut world);
+    // A ring whose equip handler each wear calls.
+    add_handler(&mut world, "chime", Hook::Equip, |_, _| {});
+    let chime: Unique = serde_json::from_value(json!({
+        "base": "ring", "name": "Chime", "level": 1, "weight": 1, "handler": { "name": "chime" }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("chime", chime);
+    let warden = holder(
+        &mut world,
+        bag(3)
+            .with_item(Item::new("ring").with_unique("chime", Vec::new()))
+            .with_item(Item::new("ring"))
+            .with_item(Item::new("ring")),
+    );
+    let (first, second) = (ItemPlace::worn("ring_1"), ItemPlace::worn("ring_2"));
+    moved(&mut world, warden, &ItemPlace::Cell(0), &first);
+    let one_more = Effect::new().with_modifier(Stats::DAMAGE, Modifier::Add(1.0));
+    assert_eq!(afflict(&mut world, warden, one_more), 1);
+    moved(&mut world, warden, &ItemPlace::Cell(1), &second);
+    assert_eq!(serials(&world, warden), [0, 1, 2]);
+    assert_eq!(damage_of(&world, warden), 15.0, "10, two rings' 2 and 1");
+    let before = heard(&world);
+    assert_eq!(before[2], 1, "the wear itself called it");
+
+    let condition = |world: &mut World, place: &ItemPlace, c: f32| {
+        assert!(set_item_condition(world, warden, place, c), "{place:?} {c}");
+        let bag = inventory(world, warden).unwrap();
+        match place {
+            ItemPlace::Cell(cell) => bag.cell(*cell).unwrap().condition(),
+            ItemPlace::Worn(name) => bag.worn(name).unwrap().condition(),
+        }
+    };
+    assert_eq!(condition(&mut world, &first, 0.5), 0.5);
+    assert_eq!(damage_of(&world, warden), 14.0, "its own 2 at half");
+    assert_eq!(serials(&world, warden), [0, 1, 2], "its number and place");
+    let slot = inventory(&world, warden).unwrap().slot("ring_1").unwrap();
+    assert_eq!(slot.status(), Some(0));
+    assert!(world.get::<Tags>(warden).unwrap().has(RINGED));
+    assert_eq!(heard(&world), before, "no event, cue, handler or trace");
+
+    // In a cell it takes the number and no more; past the range it clamps.
+    let cell = ItemPlace::Cell(2);
+    assert_eq!(condition(&mut world, &cell, -3.0), 0.0);
+    assert_eq!(condition(&mut world, &cell, f32::INFINITY), 1.0);
+    assert_eq!(condition(&mut world, &cell, 0.25), 0.25);
+    assert_eq!(damage_of(&world, warden), 14.0);
+
+    // An equal condition wears nothing again: a ring reloaded under it
+    // keeps the line it was worn with, until the next change.
+    insert_ring(&mut world, "ring", &[RINGED], &adding(8));
+    assert_eq!(condition(&mut world, &first, 0.5), 0.5);
+    assert_eq!(damage_of(&world, warden), 14.0);
+    assert_eq!(condition(&mut world, &first, 0.25), 0.25);
+    assert_eq!(damage_of(&world, warden), 15.0, "8 at a quarter");
+    // At 0 the status stands with its grant alone, and mends from there.
+    assert_eq!(condition(&mut world, &first, 0.0), 0.0);
+    assert_eq!(damage_of(&world, warden), 13.0);
+    assert_eq!(serials(&world, warden), [0, 1, 2]);
+    assert!(world.get::<Tags>(warden).unwrap().has(RINGED));
+    assert_eq!(condition(&mut world, &first, 1.0), 1.0);
+    assert_eq!(damage_of(&world, warden), 21.0);
+    assert_eq!(heard(&world), before);
+
+    // The next status takes the next number. A status the game ends stays
+    // ended through a change, as through a move, and the ring wears the new
+    // condition when it is next put on.
+    assert_eq!(afflict(&mut world, warden, Effect::new()), 3);
+    step(&mut world, &mut schedule);
+    assert!(crate::damage::effects::end_effect_serial(
+        &mut world, warden, 0
+    ));
+    assert_eq!(condition(&mut world, &first, 0.5), 0.5);
+    assert_eq!(serials(&world, warden), [1, 2, 3]);
+    assert_eq!(damage_of(&world, warden), 13.0);
+    moved(&mut world, warden, &first, &ItemPlace::Cell(0));
+    moved(&mut world, warden, &ItemPlace::Cell(0), &first);
+    assert_eq!(serials(&world, warden), [1, 2, 3, 4]);
+    assert_eq!(damage_of(&world, warden), 17.0);
+}
+
+#[test]
+fn an_ended_items_skill_lines_follow_its_condition() {
+    let (mut world, _) = rig();
+    let warden = holder(&mut world, bag(1).with_item(Item::new("wand")));
+    let hand = ItemPlace::worn("hand");
+    moved(&mut world, warden, &ItemPlace::Cell(0), &hand);
+    let oath = [SkillLine::added("damage.fire", 1.0, 1.0)];
+    let abilities = world.get_mut::<Abilities>(warden).unwrap();
+    abilities.add_lines("oath", oath);
+    let status = |world: &World| {
+        let bag = inventory(world, warden).unwrap();
+        bag.slot("hand").unwrap().status()
+    };
+    // The game ends the wand's status, which leaves its skill lines.
+    let worn = status(&world).expect("worn");
+    assert!(end_effect_serial(&mut world, warden, worn));
+    let adds = |world: &World| -> Vec<[f32; 2]> {
+        let lines = world.get::<Abilities>(warden).unwrap().holder_lines();
+        lines.map(|(_, line)| line.as_added().unwrap().1).collect()
+    };
+    assert_eq!(adds(&world), [[1.0, 3.0], [1.0, 1.0]]);
+    for (condition, lines) in [
+        (0.5, vec![[0.5, 1.5], [1.0, 1.0]]),
+        (0.0, vec![[1.0, 1.0]]),
+        // Back from none, they go last.
+        (1.0, vec![[1.0, 1.0], [1.0, 3.0]]),
+    ] {
+        assert!(set_item_condition(&mut world, warden, &hand, condition));
+        assert_eq!(adds(&world), lines, "at {condition}");
+        assert_eq!(statuses(&world, warden), 0, "it stays ended");
+        assert_eq!(status(&world), Some(worn));
+    }
+}
+
+#[test]
+fn set_item_condition_refuses_an_empty_place_and_a_nan() {
+    let (mut world, _) = rig();
+    let warden = holder(&mut world, bag(3).with_item(Item::new("ring")));
+    give(&mut world, warden, "oil_flask", 1);
+    let worn = ItemPlace::worn("ring_1");
+    moved(&mut world, warden, &ItemPlace::Cell(0), &worn);
+    let nobody = world.spawn_with((Tags::default(),));
+    let bag_of = |world: &World| inventory(world, warden).unwrap().clone();
+    let before = bag_of(&world);
+    for (who, place, c, why) in [
+        (nobody, &worn, 0.5, "no bag"),
+        (warden, &ItemPlace::Cell(0), 0.5, "an empty cell"),
+        (warden, &ItemPlace::Cell(9), 0.5, "no such cell"),
+        (warden, &ItemPlace::worn("ring_2"), 0.5, "an empty slot"),
+        (warden, &ItemPlace::worn("tail"), 0.5, "no such slot"),
+        (warden, &worn, f32::NAN, "no number, worn"),
+        (
+            warden,
+            &ItemPlace::Cell(1),
+            f32::NAN,
+            "no number, in a cell",
+        ),
+    ] {
+        assert!(!set_item_condition(&mut world, who, place, c), "{why}");
+        assert_eq!(bag_of(&world), before, "{why}");
+        assert_eq!(damage_of(&world, warden), 12.0, "{why}");
+    }
+}
+
+#[test]
+fn a_worn_rate_line_settles_at_the_change_of_condition() {
+    use crate::foundation::stats::StatBoundsList;
+    use crate::sim::{SimClock, SimPlugin, SimState};
+
+    let (mut world, mut schedule) = rig();
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let declared: StatBoundsList = serde_json::from_value(json!({
+        "food": { "min": 0, "max": 1, "rate": "food_rate" },
+        "food_rate": { "min": -10, "max": 10 }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("needs", declared);
+    let hungry = json!([{ "stat": "food_rate", "modifier": { "add": -0.5 } }]);
+    insert_ring(&mut world, "ring", &[], &hungry);
+    let eater = holder(&mut world, bag(1).with_item(Item::new("ring")));
+    let stats = world.get_mut::<Stats>(eater).unwrap();
+    stats.set_base("food", 1.0);
+    stats.set_base("food_rate", 0.0);
+    world.insert(eater, SimState::new());
+    let worn = ItemPlace::worn("ring_1");
+    moved(&mut world, eater, &ItemPlace::Cell(0), &worn);
+    step(&mut world, &mut schedule);
+    assert!(world.get::<SimState>(eater).unwrap().started());
+    // The clock moved on with no holder processed, as a deferred one is.
+    let start = world.resource::<SimClock>().now();
+    let jump = |world: &mut World, hours: u64| {
+        let mut saved = serde_json::to_value(world.resource::<SimClock>()).unwrap();
+        saved["now"] = json!(start + hours * HOUR);
+        *world.resource_mut::<SimClock>() = serde_json::from_value(saved).unwrap();
+    };
+    let food = |world: &World| {
+        let now = world.resource::<SimClock>().now();
+        world.get::<SimState>(eater).unwrap().value("food", now)
+    };
+    let near = |food: Option<f64>, want: f64| food.is_some_and(|food| (food - want).abs() < 1e-4);
+    jump(&mut world, 1);
+    assert!(set_item_condition(&mut world, eater, &worn, 0.5));
+    assert!(near(food(&world), 0.5), "an hour at the whole 0.5");
+    jump(&mut world, 2);
+    crate::sim::settle(&mut world, eater);
+    assert!(near(food(&world), 0.25), "and one at the half of it");
+}
+
+#[test]
 fn a_version_1_bag_and_ground_item_load_and_version_3_is_refused() {
     let bag: Value = serde_json::from_str(BAG).unwrap();
     let named = || {
@@ -1228,6 +1425,7 @@ fn a_save_from_before_item_data_loads_one_worn_one_laid_and_one_hauled() {
         .collect::<Vec<_>>();
     for item in bag.cells().flatten().chain([worn]).chain(lies) {
         assert_eq!(item.data_entries().count(), 0, "{item:?}");
+        assert_eq!(item.condition(), 1.0, "{item:?}");
     }
 }
 
@@ -2253,11 +2451,28 @@ fn a_worn_items_lines_keep_their_places_through_a_change_and_a_restore() {
     assert_eq!(forms(&loaded, again), changed, "to the number");
     assert_eq!(serials(&loaded, again), serials(&world, warden));
 
-    // Its old numbers back, each list is as it was; then the last status
-    // ends, and the sapphire's `override`s stand over the garnet's.
+    // Its old numbers back, each list is as it was.
     insert_ring(&mut world, "garnet", &[], &every_list(16.0));
     moved(&mut world, warden, &right, &left);
     assert_eq!(forms(&world, warden), worn);
+
+    // A change of condition is one of numbers alone too (Sexton's step 8f),
+    // through a restore as well, and undone it leaves nothing.
+    assert!(set_item_condition(&mut world, warden, &left, 0.5));
+    let half = forms(&world, warden);
+    assert_eq!(sources(&half), order, "each line where it stood at half");
+    assert_ne!(half, worn, "at half");
+    assert_eq!(reads(&world), won, "its `override`s whole, still passed");
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, again) = named(16.0);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(forms(&loaded, again), half, "to the number");
+    assert_eq!(serials(&loaded, again), serials(&world, warden));
+    assert!(set_item_condition(&mut world, warden, &left, 1.0));
+    assert_eq!(forms(&world, warden), worn);
+
+    // Then the last status ends, and the sapphire's `override`s stand over
+    // the garnet's.
     crate::damage::effects::end_effect_serial(&mut world, warden, last);
     assert_eq!(reads(&world), (32.0, 0.5, Some(0.25)));
     // Worn again with no line it leaves no place, so its next go last.
@@ -2266,6 +2481,16 @@ fn a_worn_items_lines_keep_their_places_through_a_change_and_a_restore() {
     assert!(garnets(&forms(&world, warden)).iter().all(Option::is_none));
     insert_ring(&mut world, "garnet", &[], &every_list(16.0));
     moved(&mut world, warden, &right, &left);
+    assert_eq!(reads(&world), (16.0, 0.25, Some(0.125)));
+    // So from a condition of 0, where it gave none: past the sapphire's,
+    // put on again after it.
+    let whole = ItemPlace::worn("whole");
+    moved(&mut world, warden, &whole, &ItemPlace::Cell(1));
+    moved(&mut world, warden, &ItemPlace::Cell(1), &whole);
+    assert_eq!(reads(&world), (32.0, 0.5, Some(0.25)));
+    assert!(set_item_condition(&mut world, warden, &left, 0.0));
+    assert!(garnets(&forms(&world, warden)).iter().all(Option::is_none));
+    assert!(set_item_condition(&mut world, warden, &left, 1.0));
     assert_eq!(reads(&world), (16.0, 0.25, Some(0.125)));
 }
 
@@ -2351,6 +2576,9 @@ fn a_dead_wearers_item_is_worn_again_and_kept_through_a_restore() {
         insert_ring(&mut world, "ring", &[RINGED], &adding(1));
         moved(&mut world, warden, &left, &right);
         wears(&world, warden, "right", "arm.right", 11.0);
+        // And by a change of its condition.
+        assert!(set_item_condition(&mut world, warden, &right, 0.5));
+        wears(&world, warden, "right", "arm.right", 10.5);
         // What it did not carry is refused it, as ever.
         let late = EffectRequest::new(warden, DataRef::inline(Effect::new()));
         assert_eq!(late.apply(&mut world), Applied::Ignored);
@@ -2361,6 +2589,7 @@ fn a_dead_wearers_item_is_worn_again_and_kept_through_a_restore() {
         let (mut loaded, again) = named();
         restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
         assert!(loaded.get::<Health>(again).unwrap().is_dead());
-        wears(&loaded, again, "right", "arm.right", 12.0);
+        // The day's ring adds 2: half of it.
+        wears(&loaded, again, "right", "arm.right", 11.0);
     }
 }

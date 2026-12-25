@@ -15,8 +15,8 @@ use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, SpawnContext, W
 
 use crate::build::handlers::queue_equip;
 use crate::damage::effects::{
-    Effect, EffectRequest, Effects, InstancePlace, apply_apart_quietly, apply_apart_quietly_at,
-    end_effect_serial, end_effect_serial_quietly, instance_place,
+    Effect, EffectRequest, Effects, apply_apart_quietly, apply_apart_quietly_at, end_effect_serial,
+    end_effect_serial_quietly, instance_place,
 };
 use crate::foundation::describe::{
     ARPG, ComponentDescription, FieldDescription, FieldType, RPG, describe, describe_shape,
@@ -26,6 +26,7 @@ use crate::foundation::stats::valid_stat;
 use crate::foundation::tags::{Tags, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::ability::Abilities;
+use crate::intent::sheet::SkillLine;
 use crate::items::base::{BuiltKind, ItemBase, MAX_STACK, WeaponBlock};
 use crate::items::item::{Item, built, check_item, fresh, saved_items, stamp};
 use crate::motion::drive::centre_of;
@@ -711,7 +712,7 @@ pub fn move_item(
             let site = slot.site.clone();
             bag.cells[a].clone_from(&old);
             if let Some(old) = old {
-                take_off(world, holder, &old, old_status, false);
+                take_off(world, holder, &old, old_status);
             }
             if wearing.uid() == 0 {
                 take_uid(world, &mut wearing);
@@ -745,7 +746,7 @@ pub fn move_item(
             let status = slot.status.take();
             let site = slot.site.clone();
             bag.cells[b] = Some(worn.clone());
-            take_off(world, holder, &worn, status, false);
+            take_off(world, holder, &worn, status);
             if let Some(mut wearing) = swapping {
                 if wearing.uid() == 0 {
                     take_uid(world, &mut wearing);
@@ -794,7 +795,7 @@ pub fn move_item(
             if sited {
                 for name in [&a, &b] {
                     if !ended(world, holder, name) {
-                        wear_again(world, holder, name);
+                        wear_again(world, holder, name, false);
                     }
                 }
             }
@@ -837,6 +838,62 @@ pub fn set_item_data(
         .get_mut::<Inventory>(holder)
         .and_then(|bag| bag.item_mut(place))
         .is_some_and(|item| item.set_data(name, value).is_ok())
+}
+
+/// Sets the [condition](Item::condition) of the item at `place` in
+/// `holder`'s inventory, held to 0–1 (Sexton's step 8), at once; a stack is
+/// one item. A worn item is worn again in its place, unheard: the wearer is
+/// settled first, so a rate its line gave a dynamic stat holds up to this
+/// instant; its status keeps its number and each line its place among the
+/// wearer's others, those back from 0 going last; and no event, cue,
+/// handler or trace says so. A dead or despawning wearer keeps what it
+/// wore, and an equipment status the game has ended stays ended.
+/// An equal condition is true and wears nothing again. Each change builds
+/// the worn item anew, so call it on an event or by the hour, not each
+/// frame.
+///
+/// False, changing nothing, for a holder with no inventory, a place that is
+/// no cell or slot or is empty, and a condition that is not a number.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::World;
+/// use tungsten_kit::{Inventory, Item, ItemPlace, inventory, set_item_condition};
+///
+/// let mut world = World::new();
+/// let arm = Item::new("brass_arm");
+/// let warden = world.spawn_with((Inventory::new(4).with_item(arm),));
+/// let place = ItemPlace::Cell(0);
+/// assert!(set_item_condition(&mut world, warden, &place, 0.75));
+/// let held = inventory(&world, warden).unwrap().cell(0).unwrap();
+/// assert_eq!(held.condition(), 0.75);
+/// assert!(!set_item_condition(&mut world, warden, &ItemPlace::Cell(1), 0.5), "an empty cell");
+/// ```
+pub fn set_item_condition(
+    world: &mut World,
+    holder: Entity,
+    place: &ItemPlace,
+    condition: f32,
+) -> bool {
+    if condition.is_nan() {
+        return false;
+    }
+    let Some(item) = world
+        .get_mut::<Inventory>(holder)
+        .and_then(|bag| bag.item_mut(place))
+    else {
+        return false;
+    };
+    let before = item.condition();
+    item.set_condition(condition);
+    if item.condition() != before
+        && let ItemPlace::Worn(name) = place
+    {
+        let ended = ended(world, holder, name);
+        wear_again(world, holder, name, ended);
+    }
+    true
 }
 
 /// Uses the item in `holder`'s cell `cell` on the holder at once: one is
@@ -982,26 +1039,17 @@ fn grants_whole(world: &World, holder: Entity, item: &Item, site: Option<&str>) 
         .unwrap_or_default()
 }
 
-/// Applies worn `item`'s equipment status to `holder`: one infinite
-/// effect instance of its global stat and resistance lines and its base's
+/// What worn `item` applies to `holder` by the data of the day: its
+/// status's effect, of its global stat and resistance lines and its base's
 /// grants, those of a slot at a `site` of the holder's body left to
-/// [`tags_at`], apart from every other, and its `added` and `pen` lines on
-/// the holder's skills under `item:<uid>`, and a unique's equip handler
-/// queued. The status's serial; none for an item whose base the data lacks.
-fn put_on(world: &mut World, holder: Entity, item: &Item, site: Option<&str>) -> Option<u64> {
-    put_on_as(world, holder, item, site, false, None)
-}
-
-/// [`put_on`], or quietly for a re-wear, which queues no handler, its
-/// status in `place` when given: that of the status the re-wear just ended.
-fn put_on_as(
-    world: &mut World,
+/// [`tags_at`]; and its lines for the holder's skills. None for an item
+/// whose base the data lacks.
+fn worn_form(
+    world: &World,
     holder: Entity,
     item: &Item,
     site: Option<&str>,
-    quiet: bool,
-    place: Option<&InstancePlace>,
-) -> Option<u64> {
+) -> Option<(Effect, Vec<SkillLine>)> {
     let made = built(world, item)?;
     if !made.known() {
         return None;
@@ -1023,38 +1071,36 @@ fn put_on_as(
             }
         }
     }
+    Some((effect, skill))
+}
+
+/// Applies worn `item`'s equipment status to `holder`: one infinite effect
+/// instance, apart from every other, with its skill lines under
+/// `item:<uid>`, and a unique's equip handler queued. The status's serial;
+/// none for an item whose base the data lacks.
+fn put_on(world: &mut World, holder: Entity, item: &Item, site: Option<&str>) -> Option<u64> {
+    let (effect, skill) = worn_form(world, holder, item, site)?;
     let request = EffectRequest::new(holder, DataRef::inline(effect));
-    let serial = match (quiet, place) {
-        (true, Some(place)) => apply_apart_quietly_at(world, &request, place),
-        (true, None) => apply_apart_quietly(world, &request),
-        (false, _) => request.apply_apart(world).1,
-    };
+    let serial = request.apply_apart(world).1;
     if !skill.is_empty() {
         match world.get_mut::<Abilities>(holder) {
             Some(abilities) => abilities.add_lines(&item_source(item.uid()), skill),
-            None if !quiet => trace(world, holder, || TraceKind::Skipped {
+            None => trace(world, holder, || TraceKind::Skipped {
                 event: "wear",
                 action: "skill_lines",
                 why: NO_ABILITIES,
             }),
-            None => {}
         }
     }
-    if !quiet {
-        queue_equip(world, holder, item);
-    }
+    queue_equip(world, holder, item);
     serial
 }
 
 /// Takes worn `item`'s status off `holder`: its instance ended by serial
-/// and its skill lines removed; quietly at a re-wear.
-fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>, quiet: bool) {
+/// and its skill lines removed.
+fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>) {
     if let Some(serial) = status {
-        if quiet {
-            end_effect_serial_quietly(world, holder, serial);
-        } else {
-            end_effect_serial(world, holder, serial);
-        }
+        end_effect_serial(world, holder, serial);
     }
     if let Some(abilities) = world.get_mut::<Abilities>(holder) {
         abilities.remove_lines(&item_source(item.uid()));
@@ -1067,10 +1113,11 @@ fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>,
 /// slot puts them on this wearer. Its status takes the serial and the place
 /// it had and each line stands where its earlier ones did, so the holder's
 /// statuses stay numbered and ordered and no `override` of its passes a
-/// later one's. No event, cue, equip handler or trace; a dead or despawning
-/// wearer keeps what it wore. A worn item whose base is gone stays worn and
-/// applies nothing.
-fn wear_again(world: &mut World, holder: Entity, name: &str) {
+/// later one's; a status the game has `ended` stays ended, and the skill
+/// lines, which that leaves on the holder, alone are worn again. No event,
+/// cue, equip handler or trace; a dead or despawning wearer keeps what it
+/// wore. A worn item whose base is gone stays worn and applies nothing.
+fn wear_again(world: &mut World, holder: Entity, name: &str, ended: bool) {
     // Settled first, as the take-off would: a status that ends there moves
     // the places.
     crate::sim::settle(world, holder);
@@ -1081,23 +1128,34 @@ fn wear_again(world: &mut World, holder: Entity, name: &str) {
     else {
         return;
     };
-    let place = status.and_then(|serial| instance_place(world, holder, serial));
-    let source = item_source(item.uid());
-    let before = world
-        .get::<Abilities>(holder)
-        .and_then(|abilities| abilities.lines_before(&source));
-    take_off(world, holder, &item, status, true);
-    let status = put_on_as(world, holder, &item, site.as_deref(), true, place.as_ref());
-    if let Some(before) = before
-        && let Some(abilities) = world.get_mut::<Abilities>(holder)
-    {
-        abilities.put_lines_back(&source, before);
+    let (effect, skill) = worn_form(world, holder, &item, site.as_deref()).unzip();
+    if !ended {
+        let place = status.and_then(|serial| instance_place(world, holder, serial));
+        if let Some(serial) = status {
+            end_effect_serial_quietly(world, holder, serial);
+        }
+        let status = effect.and_then(|effect| {
+            let request = EffectRequest::new(holder, DataRef::inline(effect));
+            match &place {
+                Some(place) => apply_apart_quietly_at(world, &request, place),
+                None => apply_apart_quietly(world, &request),
+            }
+        });
+        if let Some(slot) = world
+            .get_mut::<Inventory>(holder)
+            .and_then(|bag| bag.slots.get_mut(name))
+        {
+            slot.status = status;
+        }
     }
-    if let Some(slot) = world
-        .get_mut::<Inventory>(holder)
-        .and_then(|bag| bag.slots.get_mut(name))
-    {
-        slot.status = status;
+    if let Some(abilities) = world.get_mut::<Abilities>(holder) {
+        let source = item_source(item.uid());
+        let before = abilities.lines_before(&source);
+        abilities.remove_lines(&source);
+        abilities.add_lines(&source, skill.unwrap_or_default());
+        if let Some(before) = before {
+            abilities.put_lines_back(&source, before);
+        }
     }
 }
 
@@ -1122,7 +1180,7 @@ fn rebuild_worn(world: &mut World) {
             })
             .unwrap_or_default();
         for name in worn {
-            wear_again(world, holder, &name);
+            wear_again(world, holder, &name, false);
         }
     }
 }

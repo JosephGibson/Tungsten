@@ -37,7 +37,8 @@
 //! locks the next, its mana whole, until it has cooled; a brand whose hit
 //! on a dockhand names the arm it struck; and its fire heating a grafted
 //! one's brass arm where it sears the flesh of the rest. Its step 8f: a
-//! brass arm that keeps its donor's name, seed and traits.
+//! brass arm that keeps its donor's name, seed and traits; and the rare
+//! wand at half its condition, half as strong.
 
 use std::collections::BTreeMap;
 
@@ -717,6 +718,96 @@ fn the_wand_from_its_json_equips_shows_its_lines_and_saves_round_trip() {
             shown(&loaded, restored),
             (name, lines),
             "dt {dt}: shown the same"
+        );
+    }
+}
+
+/// Sexton's step 8 (SX7): the exile's rare wand worn down to half gives half
+/// of each line, reads and texts alike, its block the base's own, since
+/// none of its lines is local; the same after a load, and nothing at 0. A
+/// honed wand's local line folds into the block at half.
+#[test]
+fn the_worn_wand_weakens_with_its_condition_and_saves() {
+    use crate::kit::set_item_condition;
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    let level = |dt: f32| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let exile = spawn(&mut harness, "exile", [0.0, 0.0]);
+        save::name(harness.world_mut(), exile, None, "exile").unwrap();
+        (harness, exile)
+    };
+    let close =
+        |got: [f32; 4], want: [f32; 4]| got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4);
+    let hand = ItemPlace::worn("main_hand");
+    // 10 × (1 + 0.04 + 0.13) with spells, 10 × 1.11 with fire, 1 × 1.055,
+    // and fire's factor 1 − 0.095.
+    let half = [11.7, 11.1, 1.055, 0.905];
+    for dt in DTS {
+        let (mut kept, exile) = level(dt);
+        give_item(kept.world_mut(), exile, rare_wand()).unwrap();
+        move_item(kept.world_mut(), exile, ItemPlace::Cell(0), hand.clone()).unwrap();
+        kept.step(1);
+        assert!(set_item_condition(kept.world_mut(), exile, &hand, 0.5));
+        assert!(
+            close(wand_reads(&kept, exile), half),
+            "dt {dt}: {:?}",
+            wand_reads(&kept, exile)
+        );
+        kept.step(1);
+        // The worn wand's texts and block.
+        let shown = |harness: &Harness, exile: Entity| {
+            let bag = harness.world().get::<Inventory>(exile).unwrap();
+            let made = built(harness.world(), bag.worn("main_hand").unwrap()).unwrap();
+            let texts: Vec<String> = (made.lines().iter())
+                .map(|line| line.text().to_owned())
+                .collect();
+            (texts, made.block().unwrap().clone())
+        };
+        let (texts, block) = shown(&kept, exile);
+        assert_eq!(
+            texts,
+            [
+                "+4% damage with skill.spell",
+                "+11% damage with elemental.fire",
+                "+5.5% use_speed with skill.spell",
+                "+13% damage with skill.spell",
+                "+9.5% fire resistance"
+            ],
+            "dt {dt}"
+        );
+        assert_eq!(
+            block.damage().collect::<Vec<_>>(),
+            [("elemental.fire", [3.0, 7.0])],
+            "dt {dt}: the base's"
+        );
+        let saved = capture_world(kept.world()).unwrap();
+        let (mut loaded, exile) = level(dt);
+        restore_world(loaded.world_mut(), &saved, &(Restored,)).unwrap();
+        assert!(close(wand_reads(&loaded, exile), half), "dt {dt}: loaded");
+        assert_eq!(shown(&loaded, exile), (texts, block), "dt {dt}: loaded");
+        // Worn out, it gives nothing.
+        assert!(set_item_condition(loaded.world_mut(), exile, &hand, 0.0));
+        loaded.step(1);
+        assert!(
+            close(wand_reads(&loaded, exile), [10.0, 10.0, 1.0, 1.0]),
+            "dt {dt}: bare"
+        );
+        // `honed`'s 4–7 cold at half, beside the base's fire.
+        let honed = Item::new("ashwood_wand")
+            .with_level(30)
+            .with_affix(crate::kit::RolledAffix::new("honed", 2, [4.0, 7.0]))
+            .with_condition(0.5);
+        let made = built(loaded.world(), &honed).unwrap();
+        assert_eq!(
+            made.block().unwrap().damage().collect::<Vec<_>>(),
+            [
+                ("elemental.fire", [3.0, 7.0]),
+                ("elemental.cold", [2.0, 3.5])
+            ]
         );
     }
 }

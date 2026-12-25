@@ -35,7 +35,8 @@ pub const SHOP_OPEN: &str = "shop_open";
 /// `rarity.<rarity>`, empty for an empty cell) and `inventory.worn` (a row
 /// a worn slot, keyed by its name: `slot`, `icon`, `name`, `style`), text
 /// `inventory.coins` and visible `inventory.holding`; for a tooltip or a
-/// menu, text `item.name`, style `item.style`, text `item.slot`, rows
+/// menu, text `item.name`, style `item.style`, text `item.slot`, text
+/// `item.condition` (`40%`, empty for an item that has not worn down), rows
 /// `item.lines` and `item.block` (`text`), text `item.requires` (empty when
 /// the holder meets them), text `item.price` and visible `item.priced`;
 /// for a shop, text `shop.name` and `shop.coins` and rows `shop.stock`
@@ -77,6 +78,7 @@ impl Plugin for ItemsUiPlugin {
             .text("item.name", item_name)
             .style("item.style", item_style)
             .text("item.slot", item_slot)
+            .text("item.condition", item_condition)
             .rows("item.lines", item_lines)
             .rows("item.block", item_block)
             .text("item.requires", item_requires)
@@ -337,6 +339,22 @@ fn item_slot(world: &World) -> String {
     shown_item(world)
         .and_then(|item| base_of(world, item.base())?.slot().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// The item's condition, `40%`: empty while it is whole, and never `100%`
+/// or `0%` for one a little under or over.
+fn item_condition(world: &World) -> String {
+    let condition = shown_item(world).map_or(1.0, |item| item.condition());
+    if condition >= 1.0 {
+        return String::new();
+    }
+    let percent = (condition * 100.0).round();
+    let percent = if condition > 0.0 {
+        percent.clamp(1.0, 99.0)
+    } else {
+        percent
+    };
+    format!("{percent}%")
 }
 
 fn text_rows(lines: impl IntoIterator<Item = String>) -> Vec<UiRow> {
