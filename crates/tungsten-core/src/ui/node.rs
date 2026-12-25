@@ -290,6 +290,29 @@ pub(crate) struct NodeNames {
     pub(crate) look: Option<Box<str>>,
 }
 
+/// A label's content box and how far its committed run's tails reach under
+/// it (Sexton's step 8f), which paints and lays nothing out. No `Option`: a
+/// node's size is pinned, and its `rect` says whether it is laid out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ContentBox {
+    pub(crate) rect: Rect,
+    /// 0 for a run taller than its box.
+    pub(crate) overhang: f32,
+}
+
+impl ContentBox {
+    /// What a node with no content box holds.
+    pub(crate) const NONE: Self = Self::new(Rect::new(Vec2::ZERO, Vec2::ZERO));
+
+    /// `rect`, its run not yet committed.
+    pub(crate) const fn new(rect: Rect) -> Self {
+        Self {
+            rect,
+            overhang: 0.0,
+        }
+    }
+}
+
 /// The record behind a [`WidgetId`].
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)] // One behaviour flag each (w01 §14); no two are a state machine.
@@ -365,8 +388,9 @@ pub(crate) struct Node {
     /// The committed box; `None` before the first layout or when collapsed.
     pub(crate) rect: Option<Rect>,
     /// Labels: the committed content box, the box less Taffy's border and
-    /// padding, where the text commits and paints (M56).
-    pub(crate) content: Option<Rect>,
+    /// padding, where the text commits and paints (M56), with its run's
+    /// tails; read only while [`rect`](Self::rect) is some.
+    pub(crate) content: ContentBox,
     /// Paint only (M56): multiplied into the alpha of everything the
     /// subtree paints, 0..=1.
     pub(crate) opacity: f32,
@@ -433,7 +457,7 @@ impl Node {
             text_id: None,
             text_stale: true,
             rect: None,
-            content: None,
+            content: ContentBox::NONE,
             opacity: 1.0,
             translation: Vec2::ZERO,
             scale: 1.0,

@@ -24,9 +24,6 @@ use crate::features::annals;
 /// each end, in UI units.
 const OUT: f32 = 5.0;
 const ENDS: f32 = 4.0;
-/// How far the letters' tails hang under a line as low as a cause's, by its
-/// height: a label's box cuts what leaves it.
-const TAILS: f32 = 0.1;
 /// The real seconds from one row's light to the next, how long before its
 /// panes a row's lines light, and what each of either takes.
 const ROW: f32 = 0.075;
@@ -305,8 +302,6 @@ impl Glass {
                 continue;
             };
             let way = ways[pane.way].words.as_str();
-            // The first way is one line.
-            let tails = TAILS * ways[0].size.y * words;
             let (node, label) = if cause.entry.is_some() {
                 let button = widgets::button(tree, mount, way);
                 let mut style = place(pane.min, pane.size);
@@ -316,17 +311,11 @@ impl Glass {
                 tree.set_look(button, Some(look));
                 tree.set_key(button, &format!("cause/{}", self.nodes.len()));
                 tree.set_accessible_name(button, Some(cause.words.clone()));
-                let label = tree.children(button)[0];
-                let high = Sizing::Px(ways[pane.way].size.y * words + tails);
-                let mut style = LayoutStyle::default().with_size(Sizing::Auto, high);
-                style.margin.bottom = -tails;
-                tree.set_layout_style(label, style);
-                (button, label)
+                (button, tree.children(button)[0])
             } else {
                 let label = tree.label(mount, way);
                 let over = Vec2::new(0.0, BARE.y / 2.0);
-                let size = pane.size - 2.0 * over + Vec2::new(0.0, tails);
-                tree.set_layout_style(label, place(pane.min + over, size));
+                tree.set_layout_style(label, place(pane.min + over, pane.size - 2.0 * over));
                 (label, label)
             };
             tree.set_text_style(label, Some(style(cause)));

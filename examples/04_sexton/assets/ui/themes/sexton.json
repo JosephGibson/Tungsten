@@ -82,10 +82,10 @@
     "day": { "family": "grenze", "weight": 500, "size": 23.625, "line_height": 27, "color": "#938769", "align": "start", "shrink": 0.4 },
     "question": { "family": "grenze", "weight": 500, "size": 28.875, "line_height": 32.375, "color": "text", "align": "center" },
     "count": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28, "color": "focus", "align": "center" },
-    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 28, "color": "text", "align": "start" },
+    "notice": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 22, "color": "text", "align": "start" },
     "tooltip": { "family": "grenze", "weight": 500, "size": 25.375, "line_height": 28.875, "color": "text", "align": "start" },
 
-    "said": { "family": "grenze", "weight": 600, "size": 28, "line_height": 31, "color": "#120c06", "align": "start" },
+    "said": { "family": "grenze", "weight": 600, "size": 28, "line_height": 29.75, "color": "#120c06", "align": "start" },
     "number": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "text", "align": "end", "shrink": 0.4 },
     "key": { "family": "grenze", "weight": 600, "size": 26.25, "line_height": 29.75, "color": "focus", "align": "start" },
     "foot": { "family": "grenze", "weight": 500, "size": 26.25, "line_height": 34, "color": "#a39782", "align": "start", "shrink": 0.5 },

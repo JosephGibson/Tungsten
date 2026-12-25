@@ -466,17 +466,29 @@ pub struct TextMetrics {
     pub first_baseline: f32,
     /// Lines laid out.
     pub line_count: u32,
+    /// How far the face reaches under the last line, in pixels (Sexton's
+    /// step 8f): half of its ascent and descent past the line's height, 0
+    /// for a line set as high as its face or higher.
+    pub overhang: f32,
 }
 
 impl TextMetrics {
-    /// Metrics with these values.
+    /// Metrics with these values, and no overhang.
     #[must_use]
     pub const fn new(size: Vec2, first_baseline: f32, line_count: u32) -> Self {
         Self {
             size,
             first_baseline,
             line_count,
+            overhang: 0.0,
         }
+    }
+
+    /// The metrics with this [`overhang`](Self::overhang).
+    #[must_use]
+    pub const fn with_overhang(mut self, overhang: f32) -> Self {
+        self.overhang = overhang;
+        self
     }
 }
 

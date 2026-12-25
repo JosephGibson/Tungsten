@@ -27,7 +27,7 @@ use crate::text::{MeasureWidth, TextMetrics, TextNodeStore, TextOverflow, TextSt
 
 use super::super::geometry::Rect;
 use super::super::id::WidgetId;
-use super::super::node::{Node, Visibility, WidgetKind};
+use super::super::node::{ContentBox, Node, Visibility, WidgetKind};
 use super::super::style::{
     Align, Anchor, Direction, Edges, Justify, LayoutStyle, Placement, Sizing, Track,
 };
@@ -469,7 +469,9 @@ fn place(
     });
     if let Some(node) = tree.node_mut(id) {
         node.rect = Some(Rect::from_pos_size(pos, size));
-        node.content = content.map(|(at, size)| Rect::from_pos_size(at, size));
+        node.content = content.map_or(ContentBox::NONE, |(at, size)| {
+            ContentBox::new(Rect::from_pos_size(at, size))
+        });
     }
     if let Some((_, size)) = content {
         text_leaves.push((id, size));
@@ -516,7 +518,7 @@ fn clear_rects(tree: &mut UiTree, id: WidgetId) {
         return;
     };
     node.rect = None;
-    node.content = None;
+    node.content = ContentBox::NONE;
     let children = node.children.clone();
     for child in children {
         clear_rects(tree, child);
@@ -857,7 +859,13 @@ pub(crate) fn lay_out_root(
         {
             width = line;
         }
-        store.commit_layout(text_node, Vec2::new(width, content.y));
+        let laid = store.commit_layout(text_node, Vec2::new(width, content.y));
+        // A run taller than its box shows no more of itself.
+        if holds(content.y, laid.size.y)
+            && let Some(node) = tree.node_mut(id)
+        {
+            node.content.overhang = laid.overhang;
+        }
         result.commits += 1;
     }
     result

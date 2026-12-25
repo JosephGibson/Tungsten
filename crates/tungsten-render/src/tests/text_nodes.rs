@@ -531,3 +531,45 @@ fn a_coloured_span_outlines_in_the_outline_colour() {
     assert!(nodes.area(node.plain()).is_none(), "dropped once unnamed");
     assert!(!engine.nodes.plain_held, "nothing held after the sweep");
 }
+
+// Sexton's step 8f: how far a face reaches under its last line.
+
+#[test]
+fn a_low_lines_overhang_is_its_faces_reach() {
+    let mut engine = engine();
+    let mut commit = |text: &str, line_height: f32, height: f32| {
+        let style = TextStyle::new("sans", 16.0, line_height);
+        let node = node_with(&mut engine, text, &style);
+        // As layout does: measured with no height first.
+        let measured = engine.measure(node, None, MeasureWidth::MaxContent);
+        let laid = engine.commit_layout(node, Vec2::new(200.0, height));
+        (measured, laid)
+    };
+    // Inter's ascent and descent at 16 are 19.36: 2.68 past a line of 14
+    // each way, and inside one of 20.
+    let (measured, laid) = commit("gypsy", 14.0, 14.0);
+    assert_close(laid.overhang, 2.6797, "a low line");
+    assert_eq!((measured.overhang, measured.size.y), (laid.overhang, 14.0));
+    assert_eq!(commit("gypsy", 20.0, 20.0).1.overhang, 0.0, "a high one");
+    assert_close(
+        commit("a\ngypsy", 14.0, 28.0).1.overhang,
+        2.6797,
+        "the last",
+    );
+    assert_eq!(commit("", 14.0, 14.0).1.overhang, 0.0, "no glyph");
+    // A dash the sans face lacks is the mono's, 21.12 high: low on 20.
+    assert_close(
+        commit("\u{2500}", 20.0, 20.0).1.overhang,
+        0.56,
+        "its fallback's",
+    );
+    // Lines the box cuts off: the size that is left fits it, but the last
+    // line drawn is not the text's last, whichever of them is low.
+    for (text, lines, last) in [("\u{2500}\ntwo", 2, 0.0), ("one\ntwo\n\u{2500}", 3, 0.56)] {
+        let (measured, laid) = commit(text, 20.0, 20.0);
+        assert_eq!(measured.line_count, lines);
+        assert_close(measured.overhang, last, text);
+        assert_eq!((laid.line_count, laid.size.y), (1, 20.0), "{text}");
+        assert_eq!(laid.overhang, 0.0, "{text}");
+    }
+}

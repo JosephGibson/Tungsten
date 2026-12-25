@@ -150,7 +150,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **Switch** | A square of 16u, black in a green line | **On:** a brass mark in it. **Off:** empty. **Under the pointer** and **where the keys stand** as a deed. **Cannot:** its line and its mark dark green |
 | **Save** | A row: its slot, where he was, how long ago, how long he had played; and a small Delete beside it while there is a file | The five every control has. **An older version's:** says so in amber where the place was, and asks before it loads. **Empty:** dim, to be saved in and not loaded. **Damaged**, or **a newer version's:** says so in red, and only its Delete works |
 | **Question** | A pane of the glass 455 px wide with the frame and the fringe, in the middle of the screen, over a dark that hides most of it: the words, centred, and two deeds one under the other, the safe one last | **Asking:** the keys stand on the safe answer, and back gives it. **With a time to answer in:** a line in brass counts it down, and at its end the safe answer is given |
-| **Notice** | The hour's tile, 42 px high, in the middle of the foot's line: one line of words | **Shown**, for 2.5 seconds, a newer one under it. **Gone** |
+| **Notice** | The hour's tile, 36 px high, in the middle of the foot's line: one line of words | **Shown**, for 2.5 seconds, a newer one under it. **Gone** |
 | **Tooltip** | The same tile beside the thing it explains, at most 320u wide | **Shown**, once the pointer or the keys have stood there for half a second. **Gone** |
 | **Pointer** | 30 × 36 px, the same over everything: a lancet's blade over a diamond, one leaf in bone and one in brass. The tip, at (2, 2), is the spot | **Shown** while the mouse drives, and in the running world while the keys do, since the gun shoots at it. **Gone** while the keys drive a screen, and while a pad drives anything |
 
@@ -272,7 +272,7 @@ The four grades of a mark, whose words' ground lets a twentieth of the world thr
 - **A notice.** Its foot 1 px off the window's, so it lies on the foot's line and over nothing that can be pressed.
 - **Another window.** A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, with its fringe of arches over it alone, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges.
 - **The player's scales.** The UI scale and the text scale, 50 to 200 % between them, move the words and leave the art. Under 100 % the words are smaller in the same frames. Over it a slip, an entry and a deed grow by their lines, a list and the menus' glass scroll, the causes take what their title leaves them, and a name in a gothic face shrinks to its line.
-- **Tails.** A line's box cuts what leaves it, so a line set lower than 1.1 times its size loses the tails of its letters: the parts that need it lower lay its box over the next.
+- **Tails.** A label is as high as its lines, which may be lower than its words' own size, and the tails of its last line hang under it: a cause's pane, an entry's two lines and a notice leave them room.
 
 ## How it moves
 

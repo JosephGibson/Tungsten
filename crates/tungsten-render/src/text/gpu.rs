@@ -342,9 +342,10 @@ fn batch_areas<'a>(
 /// the text, which draws whole.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Revealed {
-    /// The bottom of the runs wholly revealed; `None` when none is.
+    /// The bottom of the runs wholly revealed, infinite past the last run,
+    /// the text's own bounds under it; `None` when none is.
     pub(crate) whole: Option<f32>,
-    /// The partly revealed run's top, bottom and right edge.
+    /// The partly revealed run's top, bottom, as `whole`'s, and right edge.
     pub(crate) band: Option<(f32, f32, f32)>,
 }
 
@@ -356,7 +357,8 @@ pub(crate) fn revealed(buffer: &glyphon::Buffer, count: u32) -> Option<Revealed>
     let mut left = count as usize;
     let mut whole = None;
     let mut line: Option<(usize, usize)> = None;
-    for run in buffer.layout_runs() {
+    let mut runs = buffer.layout_runs().peekable();
+    while let Some(run) = runs.next() {
         // Entering a line: the characters before it spent, its own revealed
         // byte offset found.
         let offset = match line {
@@ -375,7 +377,11 @@ pub(crate) fn revealed(buffer: &glyphon::Buffer, count: u32) -> Option<Revealed>
                 offset
             }
         };
-        let bottom = run.line_top + run.line_height;
+        // Nothing is drawn under the last run but its own tails.
+        let bottom = match runs.peek() {
+            Some(_) => run.line_top + run.line_height,
+            None => f32::INFINITY,
+        };
         let shown = |glyph: &&glyphon::LayoutGlyph| glyph.end <= offset;
         if run.glyphs.iter().all(|glyph| shown(&glyph))
             && (offset == run.text.len() || !run.glyphs.is_empty())

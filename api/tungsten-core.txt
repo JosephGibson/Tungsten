@@ -15360,9 +15360,11 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::text::TextLayout
 #[non_exhaustive] pub struct tungsten_core::text::TextMetrics
 pub tungsten_core::text::TextMetrics::first_baseline: f32
 pub tungsten_core::text::TextMetrics::line_count: u32
+pub tungsten_core::text::TextMetrics::overhang: f32
 pub tungsten_core::text::TextMetrics::size: glam::f32::vec2::Vec2
 impl tungsten_core::text::TextMetrics
 pub const fn tungsten_core::text::TextMetrics::new(glam::f32::vec2::Vec2, f32, u32) -> Self
+pub const fn tungsten_core::text::TextMetrics::with_overhang(self, f32) -> Self
 impl core::clone::Clone for tungsten_core::text::TextMetrics
 pub fn tungsten_core::text::TextMetrics::clone(&self) -> tungsten_core::text::TextMetrics
 impl core::cmp::PartialEq for tungsten_core::text::TextMetrics
@@ -27171,9 +27173,11 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::text::TextLayout
 #[non_exhaustive] pub struct tungsten_core::TextMetrics
 pub tungsten_core::TextMetrics::first_baseline: f32
 pub tungsten_core::TextMetrics::line_count: u32
+pub tungsten_core::TextMetrics::overhang: f32
 pub tungsten_core::TextMetrics::size: glam::f32::vec2::Vec2
 impl tungsten_core::text::TextMetrics
 pub const fn tungsten_core::text::TextMetrics::new(glam::f32::vec2::Vec2, f32, u32) -> Self
+pub const fn tungsten_core::text::TextMetrics::with_overhang(self, f32) -> Self
 impl core::clone::Clone for tungsten_core::text::TextMetrics
 pub fn tungsten_core::text::TextMetrics::clone(&self) -> tungsten_core::text::TextMetrics
 impl core::cmp::PartialEq for tungsten_core::text::TextMetrics

@@ -655,18 +655,25 @@ fn set_spans(
     );
 }
 
-/// Size, first baseline and line count of a laid-out buffer. Text with no
-/// lines measures one line height, the one the buffer lays out with.
+/// Size, first baseline and line count of a laid-out buffer, and its last
+/// line's overhang. Text with no lines measures one line height, the one the
+/// buffer lays out with.
 fn line_metrics(buffer: &Buffer) -> TextMetrics {
     let line_height = buffer.metrics().line_height;
     let mut width = 0.0_f32;
     let mut bottom = 0.0_f32;
     let mut first_baseline = None;
     let mut lines = 0_u32;
+    // The last run's line, and its place among that line's runs.
+    let mut last = (0, 0);
     for run in buffer.layout_runs() {
         width = width.max(run.line_w);
         bottom = run.line_top + run.line_height;
         first_baseline.get_or_insert(run.line_y);
+        last = match last {
+            (line, at) if lines > 0 && line == run.line_i => (line, at + 1),
+            _ => (run.line_i, 0),
+        };
         lines += 1;
     }
     if lines == 0 {
@@ -677,6 +684,21 @@ fn line_metrics(buffer: &Buffer) -> TextMetrics {
         first_baseline.unwrap_or(0.0),
         lines,
     )
+    .with_overhang(overhang(buffer, last).unwrap_or(0.0))
+}
+
+/// How far the face reaches under the buffer's last line, the run `at` of
+/// the line `line`: half of its ascent and descent past its height. `None`
+/// when that run is not the text's last, the buffer's height cutting the
+/// rest off.
+fn overhang(buffer: &Buffer, (line, at): (usize, usize)) -> Option<f32> {
+    let laid = buffer.lines.get(line)?.layout_opt()?;
+    let last = laid.get(at)?;
+    if at + 1 < laid.len() || line + 1 < buffer.lines.len() {
+        return None;
+    }
+    let height = last.line_height_opt.unwrap_or(buffer.metrics().line_height);
+    Some(((last.max_ascent + last.max_descent - height) / 2.0).max(0.0))
 }
 
 /// The node methods of the renderer's text engine, lent to layout as

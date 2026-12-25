@@ -795,3 +795,100 @@ fn the_plain_copies_of_coloured_text_reveal_with_it() {
 fn text_command(node: TextNodeId, at: Rect) -> PaintCommand {
     text(node, at, 0)
 }
+
+// Sexton's step 8f: the tails of a line set lower than its face.
+
+#[test]
+fn a_revealing_last_line_shows_its_tails() {
+    // "shalom", right to left, revealed whole at its first character.
+    for (word, what) in [
+        ("gypsy", "left to right"),
+        ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "right to left"),
+    ] {
+        let mut engine = engine();
+        let node = engine.create_node();
+        let text = StyledText::from(format!("Evening\n{word}").as_str());
+        engine.set_text(node, &text, &TextStyle::new("sans", 16.0, 14.0));
+        let laid = engine.commit_layout(node, Vec2::new(200.0, 28.0));
+        assert_eq!((laid.size.y, laid.line_count), (28.0, 2), "{what}");
+        assert!(laid.overhang > 2.0, "{what}: {}", laid.overhang);
+        let (_, nodes) = engine.batch_parts();
+        // The box a label paints in: its content and the overhang.
+        let bottom = |count: Option<u32>| {
+            let list = PaintList {
+                commands: vec![text_command(
+                    node,
+                    rect(10.0, 10.0, 200.0, 28.0 + laid.overhang),
+                )],
+                ..revealing(node, count)
+            };
+            let mut areas = Vec::new();
+            batch_areas(&list, 0..1, &nodes, &mut areas);
+            areas.iter().map(|area| area.bounds.bottom).max()
+        };
+        let full = bottom(None);
+        assert_eq!(full, Some(10 + 31), "{what}: 28 and 2.68, rounded out");
+        // Its last line begun: down to the text's own bounds.
+        assert_eq!(bottom(Some(8 + 2)), full, "{what}");
+        // The line over it alone: nothing of the last line's.
+        assert_eq!(bottom(Some(3)), Some(10 + 14), "{what}");
+        assert_eq!(bottom(Some(8)), Some(10 + 14), "{what}");
+    }
+}
+
+#[test]
+fn a_low_line_keeps_its_tails() {
+    use tungsten_core::AssetRegistry;
+    use tungsten_core::ui::theme::{StyleOverrides, TextOverrides};
+    use tungsten_core::ui::{LayoutStyle, UiDebug, UiLayer, UiTree};
+
+    let mut engine = engine();
+    let mut tree = UiTree::new();
+    let root = tree.add_root(UiLayer::Game, LayoutStyle::default());
+    let label = tree.label(root, "gypsy");
+    let low = TextOverrides {
+        family: Some("sans".to_owned()),
+        size: Some(16.0),
+        line_height: Some(14.0),
+        ..TextOverrides::default()
+    };
+    tree.set_overrides(
+        label,
+        StyleOverrides {
+            text: low,
+            ..StyleOverrides::default()
+        },
+    );
+    for scale in [1.0, 1.75] {
+        tree.layout(Vec2::new(400.0, 300.0), &mut engine);
+        let mut list = PaintList::default();
+        tree.paint(scale, &UiDebug::default(), &AssetRegistry::new(), &mut list);
+        let line = tree.rect(label).unwrap().max.y * scale;
+        let (fonts, nodes) = engine.batch_parts();
+        let mut areas = Vec::new();
+        batch_areas(&list, 0..list.commands.len(), &nodes, &mut areas);
+        assert_eq!(areas.len(), 1);
+        // The lowest row of its glyphs' images, placed as glyphon places them.
+        let area = &areas[0];
+        let mut images = glyphon::SwashCache::new();
+        let mut lowest = i32::MIN;
+        for run in area.buffer.layout_runs() {
+            let base = (run.line_y * area.scale).round() as i32;
+            for glyph in run.glyphs {
+                let at = glyph.physical((area.left, area.top), area.scale);
+                let image = images.get_image_uncached(fonts, at.cache_key).unwrap();
+                let top = base + at.y - image.placement.top;
+                lowest = lowest.max(top + image.placement.height as i32);
+            }
+        }
+        assert!(
+            lowest as f32 > line.ceil(),
+            "scale {scale}: the tails reach past the line, {lowest} past {line}"
+        );
+        assert!(
+            lowest <= area.bounds.bottom,
+            "scale {scale}: {lowest} inside {}",
+            area.bounds.bottom
+        );
+    }
+}

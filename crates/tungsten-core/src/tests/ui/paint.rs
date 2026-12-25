@@ -4,7 +4,7 @@ use glam::Vec2;
 
 use super::*;
 use crate::assets::{AssetRegistry, SpriteAssetId};
-use crate::text::TextNodeStore as _;
+use crate::text::{FontEpoch, MeasureWidth, StyledText, TextMeasure, TextMetrics, TextNodeStore};
 use crate::ui::theme::{StyleOverrides, WidgetState};
 use crate::ui::{
     Anchor, FixedAdvanceMeasure, LayoutStats, LayoutStyle, Sizing, SliderRange, Theme, UiVertex,
@@ -2380,4 +2380,124 @@ fn the_pointer_sprite_paints_last_at_the_pointer() {
 
 fn rect_of(x: f32, y: f32, width: f32, height: f32) -> Rect {
     rect(x, y, width, height)
+}
+
+// Sexton's step 8f: the tails of a line set lower than its face.
+
+/// A fixed-advance store whose every run reaches its second field under its
+/// last line.
+struct LowLines(FixedAdvanceMeasure, f32);
+
+impl TextMeasure for LowLines {
+    fn measure(
+        &mut self,
+        node: TextNodeId,
+        known_width: Option<f32>,
+        available: MeasureWidth,
+    ) -> TextMetrics {
+        let metrics = self.0.measure(node, known_width, available);
+        metrics.with_overhang(self.1)
+    }
+}
+
+impl TextNodeStore for LowLines {
+    fn font_epoch(&self) -> FontEpoch {
+        self.0.font_epoch()
+    }
+    fn create_node(&mut self) -> TextNodeId {
+        self.0.create_node()
+    }
+    fn remove_node(&mut self, node: TextNodeId) {
+        self.0.remove_node(node);
+    }
+    fn set_text(&mut self, node: TextNodeId, text: &StyledText, style: &TextStyle) {
+        self.0.set_text(node, text, style);
+    }
+    fn commit_layout(&mut self, node: TextNodeId, size: Vec2) -> TextMetrics {
+        self.0.commit_layout(node, size).with_overhang(self.1)
+    }
+    fn committed(&self, node: TextNodeId) -> Option<TextMetrics> {
+        let metrics = self.0.committed(node)?;
+        Some(metrics.with_overhang(self.1))
+    }
+}
+
+/// Lays `tree` out with runs that reach `overhang` under their last line,
+/// and paints it at `scale`.
+fn paint_low(tree: &mut UiTree, overhang: f32, scale: f32, sprites: &AssetRegistry) -> PaintList {
+    let mut store = LowLines(FixedAdvanceMeasure::default(), overhang);
+    tree.layout(VIEWPORT, &mut store);
+    let mut list = PaintList::default();
+    tree.paint(scale, &UiDebug::default(), sprites, &mut list);
+    list
+}
+
+#[test]
+fn an_overhang_moves_no_layout_and_no_scaled_run() {
+    // The panel's scale, the step its run draws at, and the paint scale.
+    for (set, drawn, unit) in [
+        (1.0, 1.0, 1.0),
+        (1.02, 1.0, 1.0),
+        (0.5, 0.5, 1.75),
+        (1.02, 1.0, 1.75),
+    ] {
+        let painted = |overhang: f32| {
+            let (mut tree, _root, panel, label, image, sprites) = painted_panel();
+            tree.set_scale(panel, set);
+            let list = paint_low(&mut tree, overhang, unit, &sprites);
+            let boxes = [panel, label, image].map(|id| tree.rect(id).unwrap());
+            (boxes, list)
+        };
+        let ((boxes, plain), (low_boxes, low)) = (painted(0.0), painted(3.0));
+        assert_eq!(boxes, low_boxes, "set {set}: the layout stands");
+        assert_eq!((kinds(&plain), kinds(&low)), ("RTI".into(), "RTI".into()));
+        let mut moved = rects(&plain);
+        moved[1].max.y += 3.0 * drawn * unit;
+        for (at, (want, got)) in moved.into_iter().zip(rects(&low)).enumerate() {
+            assert_eq!((want.min, want.max.x), (got.min, got.max.x), "{at}");
+            assert!((want.max.y - got.max.y).abs() < 1e-3, "{at}: {got:?}");
+        }
+    }
+}
+
+#[test]
+fn a_text_taller_than_its_box_shows_no_more_of_it() {
+    // Two lines of 20 in a box as high, and in one that cuts the second.
+    for (height, bottom) in [(40.0, 43.0), (30.0, 30.0)] {
+        let mut tree = UiTree::new();
+        let root = bare_root(&mut tree, LayoutStyle::default());
+        let label = tree.label(root, "ab\ncd");
+        tree.set_layout_style(label, at(0.0, 0.0, 100.0, height));
+        let list = paint_low(&mut tree, 3.0, 1.0, &AssetRegistry::new());
+        assert_eq!(rects(&list), [rect(0.0, 0.0, 100.0, bottom)]);
+    }
+}
+
+#[test]
+fn a_panel_under_a_tail_draws_over_it() {
+    let batches = |overhang: f32| {
+        let mut tree = UiTree::new();
+        let root = bare_root(&mut tree, LayoutStyle::default());
+        let label = tree.label(root, "gyp");
+        tree.set_layout_style(label, at(0.0, 0.0, 100.0, 20.0));
+        // Right under the label's box, and a label after both.
+        let panel = tree.panel(root, at(0.0, 20.0, 100.0, 20.0));
+        tree.set_overrides(panel, opaque());
+        let later = tree.label(root, "ab");
+        tree.set_layout_style(later, at(200.0, 0.0, 100.0, 20.0));
+        let list = paint_low(&mut tree, overhang, 1.0, &AssetRegistry::new());
+        assert_eq!(kinds(&list), "TRT");
+        list.text_batches()
+    };
+    let clear = batches(0.0);
+    assert_eq!(
+        (clear.len(), clear[0].clone()),
+        (1, 0..3),
+        "it touches none"
+    );
+    assert_eq!(
+        batches(3.0),
+        [0..1, 2..3],
+        "the tail's batch ends before it"
+    );
 }

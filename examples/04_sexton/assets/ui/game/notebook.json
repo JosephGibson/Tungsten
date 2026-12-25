@@ -493,7 +493,12 @@
                       "kind": "label",
                       "layout": {
                         "margin": {
-                          "top": -6.1
+                          "top": -4.225
+                        }
+                      },
+                      "overrides": {
+                        "text": {
+                          "line_height": 24.5
                         }
                       },
                       "style": "how"
@@ -551,10 +556,10 @@
                     "justify_content": "start",
                     "min_height": 58,
                     "padding": {
-                      "bottom": 2.7,
+                      "bottom": 3.95,
                       "left": 100.25,
                       "right": 22,
-                      "top": 3.4
+                      "top": 4.025
                     },
                     "width": "fill"
                   },

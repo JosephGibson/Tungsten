@@ -171,7 +171,6 @@ pub(crate) fn node_transform(node: &Node, rect: Rect, paint_scale: f32) -> UiTra
 /// scale (M58), which multiplies the run's scale unstepped.
 fn text_command(
     node: &Node,
-    rect: Rect,
     transform: UiTransform,
     unit: f32,
     layer: f32,
@@ -179,13 +178,15 @@ fn text_command(
     clip: u32,
 ) -> Option<PaintCommand> {
     let text_node = node.text_id?;
-    let exact = transform.rect(node.content.unwrap_or(rect));
+    let exact = transform.rect(node.content.rect);
     let text_scale = text_scale_step(transform.scale);
-    let text_rect = if text_scale == transform.scale {
+    let mut text_rect = if text_scale == transform.scale {
         exact
     } else {
         shrink_about_centre(exact, text_scale / transform.scale)
     };
+    // Its last line's tails, at the run's own scale.
+    text_rect.max.y += node.content.overhang * text_scale;
     Some(PaintCommand::Text {
         node: text_node,
         rect: scaled(text_rect, unit),
@@ -1126,8 +1127,7 @@ impl UiTree {
         match node.kind {
             WidgetKind::Label => {
                 let color = faded(resolved.text.color, alpha);
-                if let Some(command) = text_command(node, rect, transform, unit, layer, color, clip)
-                {
+                if let Some(command) = text_command(node, transform, unit, layer, color, clip) {
                     push_text(out, node, snap.text(command), &resolved.text, alpha);
                 }
             }
@@ -1206,7 +1206,7 @@ impl UiTree {
                 if self.focused() == Some(id)
                     && let Some(Control::Field(field)) = &node.control
                     && let Some(label) = node.children.first().and_then(|&child| self.node(child))
-                    && let Some(label_rect) = label.content.or(label.rect)
+                    && let Some(label_rect) = label.rect.map(|_| label.content.rect)
                 {
                     let line = label
                         .resolved
@@ -1383,7 +1383,7 @@ impl UiTree {
             // Snapped as the paint will be, so its glyphs fall in the same
             // fractions of a pixel.
             let color = resolved.text.color;
-            let command = text_command(node, rect, transform, unit, layer, color, 0);
+            let command = text_command(node, transform, unit, layer, color, 0);
             let snap = self.snap_of(node);
             out.commands
                 .extend(command.map(|command| snap.text(command)));
