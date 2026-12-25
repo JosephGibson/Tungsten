@@ -18,8 +18,8 @@ use tungsten::kit::{Hit, Interactor, Pickup, carried_by, kill};
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, centre, find_named, harness, home, offers, player_entity, start, start_with, step_until,
-    to_site, using, value,
+    at, body_at, centre, find_named, harness, home, offers, player_entity, start, start_with,
+    step_until, to_site, using, value,
 };
 
 /// Where `entity` stands: its body's point, else its transform's.
@@ -126,7 +126,7 @@ fn a_body_laid_in_the_chapel_feeds_the_engine() {
     // A body of the town's beside him, lifted by a press.
     let lift = |harness: &mut UiHarness| {
         let beside = at(harness) + Vec2::new(20.0, 0.0);
-        let body = dead::spawn(harness.world_mut(), beside).expect("a body spawns");
+        let body = body_at(harness, beside);
         press(harness);
         assert_eq!(carried_by(harness.world(), sexton), Some(body), "lifted");
         body
@@ -180,7 +180,7 @@ fn a_press_that_lays_a_body_uses_nothing_else() {
     start(&mut harness);
     let sexton = player_entity(&harness);
     let beside = at(&harness) + Vec2::new(20.0, 0.0);
-    let body = dead::spawn(harness.world_mut(), beside).expect("a body spawns");
+    let body = body_at(&mut harness, beside);
     press(&mut harness);
     assert_eq!(carried_by(harness.world(), sexton), Some(body), "lifted");
 

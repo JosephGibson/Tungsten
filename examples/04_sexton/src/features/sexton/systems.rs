@@ -11,7 +11,7 @@ use tungsten::kit::{
 
 use super::{MOVE_TO, SPRINT, entity, stop, walk_to};
 use crate::features::skills::Refusal;
-use crate::features::trip::Trip;
+use crate::features::trip;
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -111,9 +111,7 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         .get::<Position>(sexton)
         .ok_or("the Sexton has no body")?
         .0;
-    let room = world
-        .get_resource::<Trip>()
-        .and_then(|trip| trip.room.clone());
+    let room = trip::room(world);
     let using = reservation_of(world, sexton).map(|place| place.advert().to_owned());
     let health = world.get::<Health>(sexton).map_or(0.0, Health::current);
     let fuels: Value = FUELS

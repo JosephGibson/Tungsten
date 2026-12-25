@@ -10,12 +10,12 @@
 
 use serde::{Deserialize, Serialize};
 use tungsten::core::save::{WorldSave, capture_world};
-use tungsten::core::{Position, SaveData, World};
+use tungsten::core::{SaveData, World};
 use tungsten::kit::Health;
 
 use crate::features::sexton;
 use crate::features::town::TOWN;
-use crate::features::trip::Trip;
+use crate::features::trip;
 use crate::shell::{self, RunMeta};
 
 /// A save: the shell's run data, the run's World and the room the Sexton
@@ -51,8 +51,7 @@ pub fn capture(world: &World) -> Option<SaveGame> {
     if world.get::<Health>(sexton).is_none_or(Health::is_dead) {
         return None;
     }
-    let at = world.get::<Position>(sexton)?.0;
-    let room = world.get_resource::<Trip>()?.saved_room(at);
+    let room = trip::room(world).map(str::to_owned);
     let world = capture_world(world)
         .inspect_err(|err| log::warn!("The run was not saved: {err}"))
         .ok()?;

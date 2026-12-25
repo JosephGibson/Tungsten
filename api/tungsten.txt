@@ -271,6 +271,7 @@ impl<B> core::panic::unwind_safe::UnwindSafe for tungsten::areas::AreasPlugin<B>
 pub const tungsten::areas::AREAS_TRAVEL: &str
 pub fn tungsten::areas::changing(&tungsten_core::ecs::world::World) -> bool
 pub fn tungsten::areas::leave(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::result::Result<(), tungsten::areas::LeaveError>
+pub fn tungsten::areas::reset(&mut tungsten_core::ecs::world::World)
 pub fn tungsten::areas::start(&mut tungsten_core::ecs::world::World, &str) -> core::result::Result<tungsten_core::assets::room::spawn::SpawnedRoom, tungsten::areas::StartError>
 pub fn tungsten::areas::travel(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::story::travel::TravelError>
 pub mod tungsten::asset_loader

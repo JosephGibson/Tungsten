@@ -31,14 +31,16 @@ use glam::Vec2;
 use tungsten_core::assets::room::{PlaceShape, RoomLoad, RoomRegistry, SpawnedRoom};
 use tungsten_core::physics::{Position, teleport};
 use tungsten_core::post::{FadeParams, ScreenFade};
-use tungsten_core::save::{AreaError, RestoreError, enter_area};
+use tungsten_core::save::{
+    AreaError, Moved, RestoreError, SaveState, Saved, TakeError, enter_area, move_back, move_entity,
+};
 use tungsten_core::schedule::names::{STATE_DISPATCHER, UI_STATE_ROOTS};
 use tungsten_core::{
-    Bundle, CameraController, Climb, Entity, EventQueue, Floors, Plugin, Schedule, Stage, Time,
-    Transform, World, set_floor, system,
+    Bundle, CameraController, Climb, Entity, EventQueue, Floors, Plugin, Schedule, Stage,
+    TilemapInstance, TilemapRegistry, Time, Transform, World, set_floor, system,
 };
 
-use crate::kit::{Tags, TravelError, TravelRequest, may_travel, request_travel};
+use crate::kit::{Tags, TravelError, TravelRequest, carried_by, may_travel, request_travel};
 
 /// [`AreasPlugin`]'s system, in `PreUpdate` before the UI's roots and the
 /// state dispatcher, where the frame's command buffer is empty after the
@@ -134,6 +136,9 @@ struct Change {
     /// The traveller's point before the change, where a failed one puts it
     /// back.
     back: Vec2,
+    /// The body the traveller carries out of an area, and the identity it
+    /// had there, a failed change's to give back.
+    carried: Option<Moved>,
     phase: Phase,
 }
 
@@ -376,6 +381,41 @@ pub fn start(world: &mut World, room: &str) -> Result<SpawnedRoom, StartError> {
     Ok(spawned)
 }
 
+/// Forgets the run the driver was in (Sexton's step 8f): the room it is in,
+/// a change in flight, its clock stop and its fade lifted, a leave or a
+/// travel that waits, the changes not yet announced and the last error. It
+/// despawns no room and keeps no record: a game calls it at a run's end,
+/// where it puts its rooms away, so the next run starts from no room. A body
+/// the change had taken out of the room it left goes, since no room is left
+/// to take it. Nothing without [`AreasPlugin`].
+pub fn reset(world: &mut World) {
+    let Some(areas) = world.get_resource_mut::<Areas>() else {
+        return;
+    };
+    let (change, color) = (areas.change.take(), areas.settings.color);
+    areas.current = None;
+    areas.leaving = None;
+    areas.announce.clear();
+    areas.last_error = None;
+    areas.busy = false;
+    if let Some(request) = world.get_resource_mut::<TravelRequest>() {
+        request.take();
+    }
+    let Some(change) = change else {
+        return;
+    };
+    if let Phase::Loading { load } = change.phase {
+        load.abandon(world);
+    }
+    if let Some(moved) = change.carried {
+        world.despawn(moved.entity());
+    }
+    if let Some(time) = world.get_resource_mut::<Time>() {
+        time.set_loading(false);
+    }
+    set_fade(world, 0.0, color);
+}
+
 /// Asks for `who` to travel to `to`, `<room>.<place>`, as the kit's
 /// `travel` action does.
 ///
@@ -612,6 +652,7 @@ fn start_change(world: &mut World, who: Entity, to: Destination) {
         to,
         from: areas.current.clone(),
         back,
+        carried: None,
         phase: Phase::Out { elapsed: 0.0 },
     });
     areas.busy = true;
@@ -623,6 +664,69 @@ fn set_fade(world: &mut World, progress: f32, color: [f32; 4]) {
         world.insert_resource(ScreenFade::default());
     }
     world.resource_mut::<ScreenFade>().0 = FadeParams { progress, color };
+}
+
+/// What `who` carries, taken out of the area that owns it before the room
+/// it leaves unloads, with the identity it had: a body goes with its
+/// carrier, unless that one is gone by the cover. A global or an unsaved one
+/// is none's to take. An error is core's refusal, which stops the change.
+fn take_along(world: &mut World, who: Entity) -> Result<Option<Moved>, TakeError> {
+    let Some(body) = carried_by(world, who).filter(|_| world.is_alive(who)) else {
+        return Ok(None);
+    };
+    if world.get::<Saved>(body).and_then(Saved::area).is_none() {
+        return Ok(None);
+    }
+    move_entity(world, body, None).map(Some)
+}
+
+/// Gives what the change carried to `area` where the change landed, `at` on
+/// `floor`: a loaded area, or none. A body let go since the cover, or whose
+/// carrier is gone, has no room to lie in but this one, and is laid `at`.
+fn hand_over(world: &mut World, change: &mut Change, area: Option<&str>, at: Vec2, floor: i8) {
+    let Some(body) = change.carried.take().map(|moved| moved.entity()) else {
+        return;
+    };
+    if !world.is_alive(body) {
+        return;
+    }
+    if !world.is_alive(change.who) || carried_by(world, change.who) != Some(body) {
+        teleport(world, body, at);
+        if world.has_resource::<Floors>() {
+            set_floor(world, body, floor);
+        }
+    }
+    if let Some(area) = area
+        && let Err(err) = move_entity(world, body, Some(area))
+    {
+        log::warn!("areas: a carried body is no area's: {err}");
+    }
+}
+
+/// Gives what a failed change carried back as it was.
+fn hand_back(world: &mut World, change: &mut Change) {
+    if let Some(moved) = change.carried.take()
+        && world.is_alive(moved.entity())
+        && !move_back(world, &moved)
+    {
+        log::warn!("areas: a carried body is no area's: its own did not come back");
+    }
+}
+
+/// The loaded area whose live map holds `at`, the first by name: the game's
+/// own, where a leave lands.
+fn area_at(world: &World, at: Vec2) -> Option<String> {
+    let maps = world.get_resource::<TilemapRegistry>()?;
+    let state = world.get_resource::<SaveState>()?;
+    world
+        .query::<&TilemapInstance>()
+        .filter(|map| state.is_loaded(&map.id))
+        .filter(|map| {
+            maps.get(&map.id)
+                .is_some_and(|data| data.cell_at(map.origin, at).is_some())
+        })
+        .map(|map| map.id.clone())
+        .min()
 }
 
 /// The place's spot: a point, a rect's centre, a route's first stop.
@@ -663,10 +767,22 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
             }
             // Covered: the room left goes into its kept record, the
             // destination's load begins.
+            match take_along(world, change.who) {
+                Ok(carried) => change.carried = carried,
+                Err(err) => {
+                    fail(
+                        world,
+                        format!("what the traveller carries cannot leave: {err}; staying there"),
+                    );
+                    lift(world, change, None);
+                    return true;
+                }
+            }
             if let Some(from) = change.from.clone()
                 && let Err(err) = world.unload_room(&from)
             {
                 fail(world, format!("unloading `{from}`: {err}; staying there"));
+                hand_back(world, change);
                 lift(world, change, None);
                 return true;
             }
@@ -675,6 +791,8 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 // A leave (redo 8.4): the traveller lands on the game's map.
                 &Destination::Out(at) => {
                     land(world, change.who, at, Some(0));
+                    let area = area_at(world, at);
+                    hand_over(world, change, area.as_deref(), at, 0);
                     let areas = world.resource_mut::<Areas>();
                     areas.current = None;
                     areas.last_error = None;
@@ -765,6 +883,7 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 .unwrap_or(Vec2::ZERO);
             let floor = place.map_or(0, |place| place.floor);
             land(world, change.who, at, Some(floor));
+            hand_over(world, change, Some(&room), at, floor);
             let areas = world.resource_mut::<Areas>();
             areas.current = Some(room.clone());
             areas.last_error = None;
@@ -793,16 +912,24 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
 }
 
 /// Puts `who` at `at`, under a `Floors` table on `floor` when given, its
-/// place's, a climb it was on dropped (redo 8.13), and cuts the camera to
-/// it.
+/// place's, a climb it was on dropped (redo 8.13), what it carries as it
+/// held it, and cuts the camera to it.
 fn land(world: &mut World, who: Entity, at: Vec2, floor: Option<i8>) {
     if world.is_alive(who) {
+        let by = at - point_of(world, who);
         world.remove_component::<Climb>(who);
         teleport(world, who, at);
+        let body = carried_by(world, who);
+        if let Some(body) = body {
+            let held = point_of(world, body);
+            teleport(world, body, held + by);
+        }
         if let Some(floor) = floor
             && world.has_resource::<Floors>()
         {
-            set_floor(world, who, floor);
+            for entity in [who].into_iter().chain(body) {
+                set_floor(world, entity, floor);
+            }
         }
     }
     if let Some(camera) = world.get_resource_mut::<CameraController>() {
@@ -844,6 +971,7 @@ fn go_back(world: &mut World, change: &mut Change, spawner: &dyn Spawner, error:
         }
     }
     land(world, change.who, change.back, None);
+    hand_back(world, change);
     lift(world, change, None);
 }
 

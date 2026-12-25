@@ -58,12 +58,13 @@ mod view;
 
 use std::path::PathBuf;
 
+use example_04_sexton::features::dead::REMAINS;
 use example_04_sexton::features::hud::Hud;
 use example_04_sexton::features::people::{Townsperson, people as townspeople};
 use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
 use example_04_sexton::features::spiral;
 use example_04_sexton::features::town::{TOWN, Town};
-use example_04_sexton::features::trip::{EXIT, Trip, YARD, live_place};
+use example_04_sexton::features::trip::{EXIT, YARD, live_place, room as trip_room};
 use example_04_sexton::game;
 use example_04_sexton::shell::{self as game_shell, Difficulty, GameInfo, RunStart};
 use tungsten::areas;
@@ -352,7 +353,17 @@ pub fn at(harness: &UiHarness) -> Vec2 {
 
 /// The room the trip has him in, `None` in town.
 pub fn room(harness: &UiHarness) -> Option<String> {
-    harness.world().resource::<Trip>().room.clone()
+    trip_room(harness.world()).map(str::to_owned)
+}
+
+/// Spawns a `remains` the town owns at `at`.
+pub fn body_at(harness: &mut UiHarness, at: Vec2) -> Entity {
+    let world = harness.world_mut();
+    let scene = (SceneEntity {
+        state_id: game::GAMEPLAY,
+    },);
+    let body = world.prepare_prefab(REMAINS, at).expect("a body prepares");
+    body.saved(world, Some(TOWN)).with(scene).spawn(world)
 }
 
 /// Reads the probe `name` with `args`, as a script's step does.

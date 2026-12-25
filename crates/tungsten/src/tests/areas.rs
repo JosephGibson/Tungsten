@@ -1,13 +1,13 @@
 use super::*;
 use serde_json::json;
 use tungsten_core::assets::room::Room;
-use tungsten_core::save::{CaptureError, capture_world, on_area_unload};
+use tungsten_core::save::{CaptureError, capture_world, name, on_area_unload};
 use tungsten_core::{
     CameraState, CommandBuffer, Config, EventCursor, PrefabData, PrefabRegistry, system,
 };
 
 use crate::App;
-use crate::kit::{KitPlugins, TravelError};
+use crate::kit::{Hold, KitPlugins, TravelError, carry, release};
 use crate::state::{GameState, StateContext, StateId, StateStack};
 use crate::testing::Harness;
 
@@ -472,10 +472,11 @@ fn a_travel_takes_the_rooms_members_out_and_back() {
 
 #[test]
 fn stairway_travel_lands_on_its_places_floor() {
+    use tungsten_core::physics::{Collider, RigidBody, RigidBodyBundle};
     use tungsten_core::{Climb, Floor, Floors, PhysicsLayers, floor_of};
     // The attic's loft is on its floor 1: a traveller lands there on floor
     // 1, under the attic's table, a climb it was on dropped; back in the
-    // yard, which has no floors, on floor 0.
+    // yard, which has no floors, on floor 0. What it holds lands with it.
     let (mut harness, walker) = rig(0.0, 8);
     let world = harness.world_mut();
     world.insert_resource(PhysicsLayers::new([
@@ -496,6 +497,9 @@ fn stairway_travel_lands_on_its_places_floor() {
             left: 30.0,
         },
     );
+    let sack = RigidBodyBundle::kinematic(Position(Vec2::ZERO), Collider::circle(4.0));
+    let sack = world.spawn_with(sack.with_layers(1));
+    assert!(carry(world, walker, sack, Hold::new(HOLD)));
     travel(world, walker, "attic.loft").unwrap();
     until_settled(&mut harness);
     assert_eq!(room_of(&harness), Some("attic".to_owned()));
@@ -503,6 +507,10 @@ fn stairway_travel_lands_on_its_places_floor() {
     assert!(harness.world().has_resource::<Floors>());
     assert_eq!(position_of(&harness, walker), Vec2::new(48.0, 16.0));
     assert_eq!(floor_of(harness.world(), walker), 1);
+    assert_eq!(floor_of(harness.world(), sack), 1, "in its hold");
+    release(harness.world_mut(), walker, Vec2::ZERO).unwrap();
+    let layers = harness.world().get::<RigidBody>(sack).unwrap().layers;
+    assert_eq!(layers, 1 << 1, "let go on it");
     travel(harness.world_mut(), walker, "yard.door").unwrap();
     until_settled(&mut harness);
     assert_eq!(room_of(&harness), Some("yard".to_owned()));
@@ -731,4 +739,222 @@ fn a_start_drops_a_waiting_leave() {
     assert!(!changing(harness.world()));
     assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
     assert_eq!(position_of(&harness, walker), Vec2::new(20.0, 20.0));
+}
+
+/// How a carried sack is held.
+const HOLD: Vec2 = Vec2::new(6.0, -2.0);
+
+/// [`rig`] with a third room, `store`, whose one object is a sack: the
+/// driver in it in the yard's place, and the walker holding the sack.
+fn rig_carrying(fade: f32, slice: usize) -> (Harness, Entity, Entity) {
+    let (mut harness, walker) = rig(fade, slice);
+    let world = harness.world_mut();
+    let sack: PrefabData = serde_json::from_value(json!({ "tag": "sack", "components": {
+        "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 4 } } } }))
+    .unwrap();
+    let mut prefabs = world.remove_resource::<PrefabRegistry>().unwrap();
+    prefabs.insert("sack".into(), sack);
+    world.insert_resource(prefabs);
+    let store = json!({ "version": 1, "cell": [16, 16], "size": [8, 4],
+        "objects": [{ "id": "sack", "prefab": "sack", "at": [2, 1] }],
+        "places": [{ "id": "door", "point": [7, 2] }] });
+    let store = Room::from_json(&store.to_string()).unwrap();
+    world.insert_room("store", store).unwrap();
+    world.unload_room("yard").unwrap();
+    start(world, "store").unwrap();
+    world.insert(walker, Position(Vec2::new(20.0, 20.0)));
+    let sack = named(&harness, "store.sack");
+    assert!(carry(harness.world_mut(), walker, sack, Hold::new(HOLD)));
+    (harness, walker, sack)
+}
+
+/// The area `entity` is of, and whether it stands at the walker's hold.
+fn held(harness: &Harness, walker: Entity, entity: Entity) -> (Option<String>, bool) {
+    let world = harness.world();
+    assert_eq!(carried_by(world, walker), Some(entity), "in its hold");
+    let at = |entity| world.get::<Position>(entity).unwrap().0;
+    let area = world.get::<Saved>(entity).unwrap().area();
+    (area.map(str::to_owned), at(entity) == at(walker) + HOLD)
+}
+
+#[test]
+fn a_travel_takes_a_carried_body_into_the_room_it_enters_and_back() {
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(
+        held(&harness, walker, sack),
+        (Some("cellar".to_owned()), true)
+    );
+    let save = capture_world(harness.world()).unwrap();
+    let save = serde_json::to_value(&save).unwrap();
+    assert_eq!(save["areas"]["store"]["gone"], json!(["store.sack"]));
+    assert_eq!(save["areas"]["store"]["spawns"], json!([]));
+    let spawns = save["areas"]["cellar"]["spawns"].as_array().unwrap();
+    assert_eq!(spawns.len(), 1, "once, the cellar's");
+    travel(harness.world_mut(), walker, "store.door").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(
+        held(&harness, walker, sack),
+        (Some("store".to_owned()), true)
+    );
+    let state = harness.world().resource::<SaveState>();
+    let own = state.named_entity(tungsten_core::SaveId::authored("store.sack"));
+    assert!(own.is_none_or(|own| !harness.world().is_alive(own)));
+}
+
+#[test]
+fn a_leave_gives_a_carried_body_to_the_area_it_lands_in_or_none() {
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    // The game's own map, live under the driver's rooms.
+    let origin = Vec2::new(1000.0, 0.0);
+    harness
+        .world_mut()
+        .spawn_room("yard", origin, &(Spawned,))
+        .unwrap();
+    leave(harness.world_mut(), walker, origin + Vec2::new(40.0, 40.0)).unwrap();
+    until_settled(&mut harness);
+    assert_eq!(
+        held(&harness, walker, sack),
+        (Some("yard".to_owned()), true)
+    );
+    // Off every live map it is no area's, as its carrier is.
+    let (mut harness, walker, sack) = rig_carrying(0.0, 8);
+    leave(harness.world_mut(), walker, Vec2::new(500.0, 300.0)).unwrap();
+    until_settled(&mut harness);
+    assert_eq!(held(&harness, walker, sack), (None, true));
+}
+
+#[test]
+fn a_change_that_fails_leaves_a_carried_body_as_it_was() {
+    let of = |harness: &Harness, sack: Entity| {
+        let save = serde_json::to_value(capture_world(harness.world()).unwrap()).unwrap();
+        let saved = harness.world().get::<Saved>(sack).unwrap().clone();
+        (saved, save["areas"]["store"].clone())
+    };
+    // After its unload, by a place the cellar has not, and at it.
+    for (place, refused) in [("cellar.attic", false), ("cellar.stairs", true)] {
+        let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+        harness.step(1);
+        let before = of(&harness, sack);
+        if refused {
+            harness.world_mut().insert_resource(CommandBuffer::new());
+            on_area_unload(harness.world_mut(), "queue", queue_a_spawn);
+        }
+        travel(harness.world_mut(), walker, place).unwrap();
+        until_settled(&mut harness);
+        assert_eq!(room_of(&harness).as_deref(), Some("store"), "{place}");
+        let store = Some("store".to_owned());
+        assert_eq!(held(&harness, walker, sack), (store, true), "{place}");
+        assert_eq!(of(&harness, sack), before, "{place}");
+        assert_eq!(named(&harness, "store.sack"), sack, "{place}");
+    }
+}
+
+#[test]
+fn a_body_that_cannot_leave_stops_the_change() {
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    let world = harness.world_mut();
+    // One the game named itself has no prefab to come back from.
+    release(world, walker, Vec2::ZERO).unwrap();
+    let own = world.prepare_prefab("sack", [20.0, 20.0]).unwrap();
+    let own = own.with((Spawned,)).spawn(world);
+    name(world, own, Some("store"), "store.own").unwrap();
+    assert!(carry(world, walker, own, Hold::new(HOLD)));
+    travel(world, walker, "cellar.stairs").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness).as_deref(), Some("store"));
+    let store = Some("store".to_owned());
+    assert_eq!(held(&harness, walker, own), (store, true));
+    assert!(harness.world().is_alive(sack), "the store never left");
+    let error = harness.world().resource::<Areas>().last_error();
+    assert!(error.unwrap().contains("cannot leave"), "{error:?}");
+}
+
+#[test]
+fn a_traveller_gone_by_the_cover_takes_nothing_along() {
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    harness.step(1);
+    assert!(changing(harness.world()) && harness.world().is_alive(sack));
+    harness.world_mut().despawn(walker);
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
+    assert!(!harness.world().is_alive(sack), "unloaded with its room");
+    let save = capture_world(harness.world()).unwrap();
+    let save = serde_json::to_value(&save).unwrap();
+    assert_eq!(save["areas"]["store"]["gone"], json!([]), "still its own");
+}
+
+#[test]
+fn reset_forgets_the_run_the_driver_was_in() {
+    let (mut harness, walker) = rig(FADE, 2);
+    leave(harness.world_mut(), walker, Vec2::new(500.0, 300.0)).unwrap();
+    reset(harness.world_mut());
+    harness.step(2);
+    assert!(!changing(harness.world()), "the leave is dropped");
+    assert_eq!(room_of(&harness), None);
+    // In the middle of a load: the clock runs, uncovered, nothing loading.
+    start(harness.world_mut(), "cellar").unwrap();
+    harness.world_mut().unload_room("yard").unwrap();
+    travel(harness.world_mut(), walker, "yard.door").unwrap();
+    harness.step(3);
+    assert!(changing(harness.world()) && harness.world().resource::<Time>().is_loading());
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    reset(harness.world_mut());
+    assert!(!harness.world().resource::<Time>().is_loading());
+    assert_eq!(fade_of(&harness), 0.0);
+    assert!(capture_world(harness.world()).is_ok(), "nothing loads");
+    harness.step(4);
+    assert!(!changing(harness.world()), "the travel is dropped too");
+    assert_eq!(harness.events::<AreaChanged>().count(), 0);
+    start(harness.world_mut(), "yard").unwrap();
+    assert_eq!(room_of(&harness).as_deref(), Some("yard"));
+}
+
+#[test]
+fn reset_takes_a_body_on_its_way_and_none_that_has_landed() {
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    travel(harness.world_mut(), walker, "yard.door").unwrap();
+    harness.step(3);
+    assert!(harness.world().resource::<Time>().is_loading());
+    assert_eq!(held(&harness, walker, sack), (None, true));
+    reset(harness.world_mut());
+    assert!(
+        !harness.world().is_alive(sack),
+        "no room is left to take it"
+    );
+    assert!(
+        harness.world().is_alive(walker),
+        "the game's own to put away"
+    );
+    // Off every live map it is no area's from its landing on, whose fade
+    // lifts as the run ends.
+    let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+    leave(harness.world_mut(), walker, Vec2::new(500.0, 300.0)).unwrap();
+    harness.step(3);
+    assert!(changing(harness.world()) && room_of(&harness).is_none());
+    reset(harness.world_mut());
+    assert_eq!(held(&harness, walker, sack), (None, true));
+}
+
+#[test]
+fn a_body_let_go_as_the_next_room_loads_lies_where_its_carrier_lands() {
+    for gone in [false, true] {
+        let (mut harness, walker, sack) = rig_carrying(FADE, 2);
+        travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+        harness.step(3);
+        assert!(harness.world().resource::<Time>().is_loading());
+        if gone {
+            harness.world_mut().despawn(walker);
+        } else {
+            release(harness.world_mut(), walker, Vec2::ZERO).unwrap();
+        }
+        until_settled(&mut harness);
+        let world = harness.world();
+        let at = world.get::<Position>(sack).unwrap().0;
+        assert_eq!(at, Vec2::new(16.0, 48.0), "at the stairs, gone: {gone}");
+        let area = world.get::<Saved>(sack).unwrap().area();
+        assert_eq!(area, Some("cellar"), "gone: {gone}");
+    }
 }

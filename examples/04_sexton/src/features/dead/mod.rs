@@ -5,27 +5,21 @@
 //! [`CHAPEL`] is rendered: it goes, and the engine's tallow rises by the
 //! parish's `render`.
 //!
-//! The areas driver's leave unloads the site and with it every entity the
-//! site's area owns, a carried one too, and nothing gives an entity to
-//! another area: a gap worked around here, in the roadmap's forced-change
-//! log. At the way back [`bring_home`] lets the site's body go and
-//! despawns it, which the site's kept record holds as gone, and puts a
-//! `remains` the town owns in his hold in its place.
+//! The site's comes home in his hold, the town's from then on, by the areas
+//! driver's leave.
 
+use tungsten::Plugin;
 use tungsten::areas;
-use tungsten::core::save::Saved;
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Schedule, Vec2, World, system};
 use tungsten::kit::sim::add_delta;
 use tungsten::kit::{
     ACTION_INPUT, Hold, INTERACT, Intent, Interacted, Phase, Tags, carried_by, carry,
     ensure_phases, release,
 };
-use tungsten::{Plugin, SceneEntity};
 
 use crate::features::town::TOWN;
-use crate::features::trip::{Trip, inside, live_place};
+use crate::features::trip::{Trip, inside, live_place, room};
 use crate::features::{parish, sexton};
-use crate::game::GAMEPLAY;
 
 /// A body's prefab and its tag, the town's place a body is rendered in,
 /// the engine's stat it feeds and the intent slot his press is.
@@ -72,7 +66,7 @@ pub fn is_remains(world: &World, entity: Entity) -> bool {
 }
 
 /// Whether no body changes hands: the driver has taken a leg of the trip,
-/// whose bodies [`set_down`] and [`bring_home`] have placed.
+/// at whose start [`set_down`] has placed the town's.
 fn away(world: &World) -> bool {
     let trip = world.get_resource::<Trip>();
     trip.is_some_and(|trip| trip.leaving) || areas::changing(world)
@@ -134,9 +128,7 @@ fn lay(world: &mut World, sexton: Entity) {
     let Some(body) = release(world, sexton, Vec2::ZERO) else {
         return;
     };
-    let in_town = world
-        .get_resource::<Trip>()
-        .is_some_and(|trip| trip.room.is_none());
+    let in_town = room(world).is_none();
     let at = world.get::<Position>(body).map(|at| at.0);
     let chapel = live_place(world, TOWN, CHAPEL).filter(|_| in_town && is_remains(world, body));
     let (Some(at), Some(chapel)) = (at, chapel) else {
@@ -155,40 +147,4 @@ fn lay(world: &mut World, sexton: Entity) {
 /// dead stay the town's.
 pub fn set_down(world: &mut World, sexton: Entity) {
     release(world, sexton, Vec2::ZERO);
-}
-
-/// Spawns a `remains` the town owns at `at`: saved in the town's area, so
-/// it lies there through a save, and gameplay's, so it leaves with the
-/// run. `None`, logged, when the prefab does not load.
-pub fn spawn(world: &mut World, at: Vec2) -> Option<Entity> {
-    let prepared = match world.prepare_prefab(REMAINS, at) {
-        Ok(prepared) => prepared,
-        Err(err) => {
-            log::warn!("No `{REMAINS}` spawns: {err}");
-            return None;
-        }
-    };
-    let scene = (SceneEntity { state_id: GAMEPLAY },);
-    let prepared = prepared.saved(world, Some(TOWN)).with(scene);
-    Some(prepared.spawn(world))
-}
-
-/// At the way back, before the leave unloads the site: a body `sexton`
-/// carries that the town does not own is let go and despawned, and a
-/// `remains` of the town's takes its place in his hold.
-pub fn bring_home(world: &mut World, sexton: Entity) {
-    let held = carried_by(world, sexton).filter(|&body| is_remains(world, body));
-    let Some(body) = held else {
-        return;
-    };
-    let owner = world.get::<Saved>(body).and_then(Saved::area);
-    if owner == Some(TOWN) {
-        return;
-    }
-    let at = world.get::<Position>(body).map_or(Vec2::ZERO, |at| at.0);
-    release(world, sexton, Vec2::ZERO);
-    world.despawn(body);
-    if let Some(copy) = spawn(world, at) {
-        carry(world, sexton, copy, Hold::new(HOLD));
-    }
 }

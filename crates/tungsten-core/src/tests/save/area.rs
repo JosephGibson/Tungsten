@@ -1261,3 +1261,250 @@ fn a_restore_while_a_room_loads_in_slices_refuses_or_reaches_every_object() {
         );
     }
 }
+
+// Sexton's step 8f: a saved entity given to another area where it stands.
+
+#[test]
+fn a_rooms_object_moved_out_saves_there_and_is_gone_from_its_rooms_record() {
+    use crate::save::move_entity;
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    world.get_mut::<Health>(bat).unwrap().current = 7.0;
+    // One that names it, and what it names itself.
+    let holder = hunter(&mut world, vec![bat]);
+    let den_bat = named(&world, "den.bat_1");
+    world.insert(
+        bat,
+        Hits {
+            activation: 1,
+            targets: vec![den_bat],
+        },
+    );
+    let moved = move_entity(&mut world, bat, None).unwrap();
+    assert_eq!((moved.entity(), moved.was().area()), (bat, Some("cave")));
+    let id = world.get::<Saved>(bat).unwrap().id();
+    assert!(!id.is_authored(), "the name's ID is the room's");
+    let saved = world.get::<Saved>(bat).unwrap();
+    assert_eq!(
+        (saved.id(), saved.area(), saved.prefab()),
+        (id, None, Some("bat"))
+    );
+    // The room unloads without it, and its record says the name is gone.
+    world.unload_room("cave").unwrap();
+    assert!(world.is_alive(bat));
+    assert_eq!(targets(&world, holder), [bat]);
+    let out = value(&capture_world(&world).unwrap());
+    assert_eq!(out["areas"]["cave"]["gone"], json!(["cave.bat_1"]));
+    let spawns = out["global"]["spawns"].as_array().unwrap();
+    assert_eq!(spawns.len(), 1);
+    assert_eq!(spawns[0]["id"], json!(id.0));
+    assert_eq!(spawns[0]["components"]["health"], json!({ "current": 7.0 }));
+    // The room comes back without it; it goes to the den under its own ID.
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "cave", &(Scene,)).unwrap();
+    assert!(live(&world, "cave.bat_1").is_none());
+    assert!(live(&world, "cave.bat_2").is_some());
+    for _ in ["out of none", "there already"] {
+        move_entity(&mut world, bat, Some("den")).unwrap();
+        let saved = world.get::<Saved>(bat).unwrap();
+        assert_eq!((saved.id(), saved.area()), (id, Some("den")));
+    }
+    // A save made there loads it in the den, once, with its references.
+    let save = capture_world(&world).unwrap();
+    let mut again = with_rooms();
+    again.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    again.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let holder = hunter(&mut again, Vec::new());
+    let report = restore_world(&mut again, &save, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert!(live(&again, "cave.bat_1").is_none());
+    let back = again
+        .query::<(Entity, &Saved)>()
+        .find(|(_, saved)| saved.id() == id)
+        .map(|(entity, _)| entity)
+        .expect("in the save");
+    assert_eq!(again.get::<Saved>(back).unwrap().area(), Some("den"));
+    assert_eq!(again.get::<Health>(back).unwrap().current, 7.0);
+    assert_eq!(targets(&again, back), [named(&again, "den.bat_1")]);
+    assert_eq!(targets(&again, holder), [back]);
+}
+
+#[test]
+fn a_moved_object_keeps_the_references_it_waits_on() {
+    use crate::save::move_entity;
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let (bat, den_bat) = (named(&world, "cave.bat_1"), named(&world, "den.bat_1"));
+    world.insert(
+        bat,
+        Hits {
+            activation: 1,
+            targets: vec![den_bat],
+        },
+    );
+    // The den away: the bat's reference waits by the bat's ID.
+    world.unload_room("den").unwrap();
+    assert_eq!(targets(&world, bat), []);
+    move_entity(&mut world, bat, None).unwrap();
+    world.unload_room("cave").unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "den", &(Scene,)).unwrap();
+    assert_eq!(targets(&world, bat), [named(&world, "den.bat_1")]);
+}
+
+#[test]
+fn a_moved_object_is_given_back_its_name_and_its_record() {
+    use crate::save::{move_back, move_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let (bat, den_bat) = (named(&world, "cave.bat_1"), named(&world, "den.bat_1"));
+    world.get_mut::<Health>(bat).unwrap().current = 7.0;
+    world.insert(
+        bat,
+        Hits {
+            activation: 1,
+            targets: vec![den_bat],
+        },
+    );
+    // A reference that waits, by the name's ID.
+    world.unload_room("den").unwrap();
+    let own = world.get::<Saved>(bat).unwrap().clone();
+    let mut before = value(&capture_world(&world).unwrap());
+    for unloads in [false, true] {
+        let moved = move_entity(&mut world, bat, None).unwrap();
+        assert_eq!((moved.entity(), moved.was()), (bat, &own));
+        if unloads {
+            world.unload_room("cave").unwrap();
+            assert!(!move_back(&mut world, &moved), "no such area");
+            world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+            assert!(!move_back(&mut world, &moved), "its name is held");
+            enter_area(&mut world, "cave", &(Scene,)).unwrap();
+        }
+        assert!(move_back(&mut world, &moved));
+        assert!(!move_back(&mut world, &moved), "undone once");
+        assert_eq!(world.get::<Saved>(bat), Some(&own));
+        assert_eq!(named(&world, "cave.bat_1"), bat);
+        // The whole save as before the move, but the one ID it took.
+        before["next_id"] = json!(before["next_id"].as_u64().unwrap() + 1);
+        let after = value(&capture_world(&world).unwrap());
+        assert_eq!(after, before, "unloads: {unloads}");
+    }
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "den", &(Scene,)).unwrap();
+    assert_eq!(targets(&world, bat), [named(&world, "den.bat_1")]);
+    // Two out at once and a spawn between them: each comes back as itself,
+    // and the spawn keeps the ID it was given.
+    let other = named(&world, "cave.bat_2");
+    let moves = [bat, other].map(|bat| move_entity(&mut world, bat, None).unwrap());
+    let between = spawn_from(&mut world, bat);
+    let theirs = world.get::<Saved>(between).unwrap().clone();
+    assert!(!theirs.id().is_authored() && theirs.area().is_none());
+    assert!(moves.iter().rev().all(|moved| move_back(&mut world, moved)));
+    assert_eq!(
+        ["cave.bat_1", "cave.bat_2"].map(|name| named(&world, name)),
+        [bat, other]
+    );
+    assert_eq!(world.get::<Saved>(between), Some(&theirs));
+    // A move undone and made again: the first's answer is stale.
+    let again = move_entity(&mut world, bat, None).unwrap();
+    assert!(!move_back(&mut world, &moves[0]));
+    assert!(move_back(&mut world, &again));
+    // To where it is already, and back; and a run's spawn, which keeps its ID.
+    let still = move_entity(&mut world, bat, Some("cave")).unwrap();
+    assert!(move_back(&mut world, &still));
+    assert_eq!(world.get::<Saved>(bat), Some(&own));
+    let away = move_entity(&mut world, between, Some("cave")).unwrap();
+    assert!(move_back(&mut world, &away));
+    assert_eq!(world.get::<Saved>(between), Some(&theirs));
+    world.despawn(between);
+    assert!(!move_back(&mut world, &away), "gone");
+}
+
+#[test]
+fn a_replacement_given_back_leaves_the_name_of_what_it_replaced_gone() {
+    use crate::save::{move_back, move_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    // One in a room's object's place holds its ID, and the name reads gone.
+    let bat = named(&world, "cave.bat_1");
+    let id = world.get::<Saved>(bat).unwrap().id();
+    let prepared = world.prepare_prefab("bat", [16.0, 16.0]).unwrap();
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.replace_prefab(bat, prepared);
+    world.flush(commands);
+    let (stand_in, own) = world
+        .query::<(Entity, &Saved)>()
+        .find(|(_, saved)| saved.id() == id)
+        .map(|(entity, saved)| (entity, saved.clone()))
+        .unwrap();
+    assert_eq!((own.prefab(), world.is_alive(bat)), (Some("bat"), false));
+    let mut before = value(&capture_world(&world).unwrap());
+    let cave = &before["areas"]["cave"];
+    assert_eq!(cave["gone"], json!(["cave.bat_1"]));
+    assert_eq!(cave["spawns"].as_array().unwrap().len(), 1);
+    for unloads in [false, true] {
+        let moved = move_entity(&mut world, stand_in, None).unwrap();
+        if unloads {
+            world.unload_room("cave").unwrap();
+            world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+            enter_area(&mut world, "cave", &(Scene,)).unwrap();
+        }
+        assert!(move_back(&mut world, &moved), "unloads: {unloads}");
+        assert_eq!(world.get::<Saved>(stand_in), Some(&own));
+        before["next_id"] = json!(before["next_id"].as_u64().unwrap() + 1);
+        let after = value(&capture_world(&world).unwrap());
+        assert_eq!(after, before, "unloads: {unloads}");
+    }
+}
+
+#[test]
+fn move_entity_refuses_what_it_cannot_move() {
+    use crate::save::{TakeError, move_entity, name};
+    let mut bare = World::new();
+    let loose = bare.spawn();
+    assert_eq!(
+        move_entity(&mut bare, loose, None),
+        Err(TakeError::NoSaveState)
+    );
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    let before = world.get::<Saved>(bat).unwrap().clone();
+    assert_eq!(
+        move_entity(&mut world, bat, Some("den")),
+        Err(TakeError::NotLoaded {
+            area: "den".to_owned()
+        })
+    );
+    // One the game named itself has no prefab to come back from.
+    let mine = world.spawn();
+    name(&mut world, mine, Some("cave"), "cave.mine").unwrap();
+    assert_eq!(
+        move_entity(&mut world, mine, None),
+        Err(TakeError::Named {
+            name: "cave.mine".to_owned()
+        })
+    );
+    let kept = world.spawn();
+    let id = crate::save::take_id(&mut world).unwrap();
+    world.insert(kept, Saved::kept(id));
+    assert_eq!(
+        move_entity(&mut world, kept, Some("cave")),
+        Err(TakeError::Kept { id })
+    );
+    let unsaved = world.spawn();
+    assert_eq!(
+        move_entity(&mut world, unsaved, None),
+        Err(TakeError::Unsaved)
+    );
+    assert_eq!(world.get::<Saved>(bat), Some(&before), "nothing changed");
+    // It stays alive, so a command queued beside it refuses nothing.
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.spawn();
+    world.insert_resource(commands);
+    assert!(move_entity(&mut world, bat, None).is_ok());
+}

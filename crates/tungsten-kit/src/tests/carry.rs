@@ -447,6 +447,33 @@ fn carrier_of_reads_a_held_bodys_carrier() {
     assert_eq!(carrier_of(&world, load), None, "after the release");
 }
 
+/// Sexton's step 8f: a body goes to another floor in its carrier's hold,
+/// its own `RigidBody` put by meanwhile.
+#[test]
+fn a_held_body_is_let_go_on_the_floor_it_was_put_on() {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors, set_floor};
+    let (mut world, _) = rig(0.0);
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(&mut world, table));
+    let porter = porter(&mut world, Vec2::ZERO, Vec2::ZERO);
+    let own = |bits: u32| RigidBody::dynamic().with_layers(bits).with_mask(bits | 4);
+    let load = crate_at(&mut world, Vec2::ZERO);
+    world.insert(load, own(1));
+    let bits = |world: &World| {
+        let body = world.get::<RigidBody>(load).unwrap();
+        (body.kind, body.layers, body.mask)
+    };
+    for (floor, layer) in [(1, 2), (1, 2), (0, 1)] {
+        assert!(carry(&mut world, porter, load, Hold::new(OFFSET)));
+        set_floor(&mut world, load, floor);
+        assert_eq!(release(&mut world, porter, Vec2::ZERO), Some(load));
+        let want = own(layer);
+        assert_eq!(bits(&world), (want.kind, want.layers, want.mask), "{floor}");
+    }
+}
+
 #[test]
 fn a_centred_held_drop_hold_saves_and_loads() {
     use tungsten_core::save::{self, capture_world, restore_world};

@@ -121,9 +121,7 @@ fn a_retry_after_a_run_left_in_the_site_starts_in_town() {
         rooms.room(YARD).is_none(),
         "the last run's site is forgotten"
     );
-    // The driver's room outlives the run, which the game's own `Trip`
-    // works around.
-    assert_eq!(world.resource::<Areas>().current(), Some(YARD));
+    assert_eq!(world.resource::<Areas>().current(), None);
     assert_eq!(
         sextons(world),
         [player_entity(&harness)],
@@ -149,7 +147,7 @@ fn a_town_load_after_a_run_left_in_the_site_saves_no_room() {
     assert!(at(&harness).distance(saved_at) < 0.5, "restored in town");
     let world = harness.world();
     assert!(!live(world, YARD) && live(world, TOWN));
-    assert_eq!(world.resource::<Areas>().current(), Some(YARD));
+    assert_eq!(world.resource::<Areas>().current(), None);
     assert_eq!(sextons(world), [player_entity(&harness)]);
     assert_eq!(capture(&harness).room, None);
 }

@@ -4,18 +4,16 @@
 //! travels to the site's [`ENTRY`]; in the site, inside its [`EXIT`], he
 //! leaves for the town's `gate_return`. Each leg takes the parish's
 //! `trip` hours, skipped, and the way out its supply, refused without it
-//! ([`systems::depart`]). Where he is comes from the game's own
-//! [`Trip`], never the driver's `Areas::current`, which outlives a run:
-//! the driver keeping a stale room is a gap the game works around here,
-//! in the roadmap's forced-change log. The gameplay state's exit puts the
-//! run's live rooms away and forgets its site ([`despawn_rooms`]), so the
-//! next run spawns the town again and generates its own site.
+//! ([`systems::depart`]). Where he is, the driver knows ([`room`]). The
+//! gameplay state's exit puts the run's live rooms away, forgets its site
+//! and has the driver forget the run ([`despawn_rooms`]), so the next run
+//! spawns the town again and generates its own site.
 
 pub mod components;
 pub mod systems;
 
 use tungsten::Plugin;
-use tungsten::areas::{self, AREAS_TRAVEL, AreaChanged};
+use tungsten::areas::{self, AREAS_TRAVEL, AreaChanged, Areas};
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::{EventCursor, Schedule, Stage, TilemapInstance, Vec2, World, system};
 use tungsten::kit::{Phase, ensure_phases};
@@ -64,8 +62,14 @@ impl Plugin for TripPlugin {
     }
 }
 
+/// The room the areas driver has the Sexton in, `None` in town.
+#[must_use]
+pub fn room(world: &World) -> Option<&str> {
+    world.get_resource::<Areas>()?.current()
+}
+
 /// Starts the run in `room`, as a continue of a save made there does: the
-/// driver enters it at once, and [`Trip`] names it. False, logged, for a
+/// driver enters it at once. False, logged, for a
 /// room that is not [`YARD`], the one room the trip has a way out of (a
 /// save from before the site was generated names its template), and when
 /// the driver refuses it, a room this build does not have among them.
@@ -74,21 +78,18 @@ pub fn start_in(world: &mut World, room: &str) -> bool {
         log::warn!("The save's room `{room}` is no site of the trip's");
         return false;
     }
-    match areas::start(world, room) {
-        Ok(_) => world.resource_mut::<Trip>().room = Some(room.to_owned()),
-        Err(err) => {
-            log::warn!("The save's room `{room}` did not start: {err}");
-            return false;
-        }
-    }
-    true
+    areas::start(world, room)
+        .inspect_err(|err| log::warn!("The save's room `{room}` did not start: {err}"))
+        .is_ok()
 }
 
 /// Puts away each room the run left live, as example 01's rooms are put
 /// away: the town, which the next run's start or load spawns again, a
 /// room being live once at a time, and the site, forgotten with its kept
-/// record, so the next run generates its own.
+/// record, so the next run generates its own; and the driver forgets the
+/// room he was in.
 pub fn despawn_rooms(world: &mut World) {
+    areas::reset(world);
     if let Err(err) = world.despawn_room(TOWN) {
         log::warn!("The room `{TOWN}` stays: {err}");
     }

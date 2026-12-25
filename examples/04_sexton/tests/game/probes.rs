@@ -4,8 +4,7 @@
 //! under the view and home from the site (SX13), and a townsperson taking
 //! the meet advert the Sexton carries (SX28). A probe that fails on the
 //! engine's behaviour stays here ignored, its fallback named, as the
-//! roadmap's forced-change log records it; the carry home holds on the
-//! game's own way through the leave (`dead::bring_home`).
+//! roadmap's forced-change log records it.
 
 use example_04_sexton::features::dead;
 use example_04_sexton::features::sexton::INTERACT;
@@ -256,7 +255,7 @@ fn the_dead_he_carries_from_the_site_reach_town() {
     assert!(dead::is_remains(world, held), "the remains reach town");
     assert!(point(world, held).distance(point(world, sexton)) < 20.0);
     assert_eq!(area(world, held).as_deref(), Some(TOWN), "the town's");
-    assert!(!world.is_alive(remains), "the site's own is gone");
+    assert_eq!(held, remains, "the body he lifted");
     // Laid by the gate, and out again: the site holds it no more.
     harness.tap_action(INTERACT);
     harness.step(3);

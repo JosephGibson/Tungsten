@@ -24,7 +24,7 @@ use super::table::{
 };
 use crate::assets::{
     GenerateError, GeneratedRooms, Generation, PrefabError, PreparedPrefab, RoomGenerators,
-    RoomRegistry,
+    RoomRegistry, TilemapRegistry,
 };
 use crate::ecs::{Bundle, CommandBuffer, Entity, World};
 use crate::physics::{BodyKind, Position, RigidBody, free_spot, teleport};
@@ -230,6 +230,15 @@ pub enum TakeError {
         /// Its save ID.
         id: SaveId,
     },
+    /// [`move_entity`]'s area is not loaded.
+    #[error("area `{area}` is not loaded")]
+    NotLoaded {
+        /// The area.
+        area: String,
+    },
+    /// The run's save IDs ran out.
+    #[error("the run's save IDs ran out")]
+    NoId,
     /// The World's command buffer holds commands: a take runs at a frame
     /// boundary, after the flush.
     #[error("the command buffer holds {commands} commands; take after the flush")]
@@ -419,6 +428,172 @@ pub fn put_entity<B: Bundle + Clone>(
         log::warn!("{what}: {line}");
     }
     Ok(entity)
+}
+
+/// What [`move_entity`] moved and the identity it had, [`move_back`]'s to
+/// give back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moved {
+    entity: Entity,
+    /// Its save ID since the move.
+    id: SaveId,
+    was: Saved,
+}
+
+impl Moved {
+    /// The entity moved.
+    #[must_use]
+    pub fn entity(&self) -> Entity {
+        self.entity
+    }
+
+    /// The identity it had.
+    #[must_use]
+    pub fn was(&self) -> &Saved {
+        &self.was
+    }
+}
+
+/// Gives the saved entity `entity` to `area` (`None` for a global entity)
+/// where it stands, alive and with every component (Sexton's step 8f): the
+/// next capture writes it there, and the area it was of unloads without it.
+/// The answer undoes the move ([`move_back`]).
+///
+/// A run's spawn keeps its save ID. An object of a room is the room's by its
+/// name, which the room's next spawn takes again: it becomes a run's spawn
+/// of its prefab under the run's next ID, and the room's record holds its
+/// name as gone. What the room's file set on it and no save writes is its
+/// prefab's after a load, and its
+/// [`SpriteVariants`](crate::components::SpriteVariants) pick again. Live
+/// references to it stand.
+///
+/// # Errors
+///
+/// [`TakeError::NotLoaded`] for an area the World has not loaded, whose
+/// kept record it would be missing from; as [`take_entity`] for a World
+/// without save state, a dead or unsaved entity, a kept identity and a named
+/// entity that is no room's object; [`TakeError::NoId`] once the run's IDs
+/// ran out. Nothing changes on an error. A command waiting in the World's
+/// buffer refuses nothing: the entity stays, and takes it at the flush.
+pub fn move_entity(
+    world: &mut World,
+    entity: Entity,
+    area: Option<&str>,
+) -> Result<Moved, TakeError> {
+    let Some(state) = world.get_resource::<SaveState>() else {
+        return Err(TakeError::NoSaveState);
+    };
+    if !world.is_alive(entity) {
+        return Err(TakeError::Dead);
+    }
+    let Some(was) = world.get::<Saved>(entity).cloned() else {
+        return Err(TakeError::Unsaved);
+    };
+    if let Some(area) = area.filter(|area| !state.is_loaded(area)) {
+        return Err(TakeError::NotLoaded {
+            area: area.to_owned(),
+        });
+    }
+    let old = was.id;
+    if was.area.as_deref() == area {
+        return Ok(Moved {
+            entity,
+            id: old,
+            was,
+        });
+    }
+    let prefab = match (&was.prefab, state.named.get(&old)) {
+        (Some(prefab), _) => prefab.clone(),
+        (None, None) => return Err(TakeError::Kept { id: old }),
+        (None, Some(named)) => named
+            .area
+            .as_deref()
+            .and_then(|room| world.get_resource::<TilemapRegistry>()?.get(room))
+            .into_iter()
+            .flat_map(|map| &map.object_layers)
+            .flat_map(|layer| &layer.objects)
+            .find(|object| object.name == named.name)
+            .map(|object| object.class.clone())
+            .ok_or_else(|| TakeError::Named {
+                name: named.name.clone(),
+            })?,
+    };
+    // A name's ID is its area's: the name's next holder takes it.
+    let state = world.resource_mut::<SaveState>();
+    let id = if old.is_authored() {
+        let id = state.take_id().ok_or(TakeError::NoId)?;
+        if let Some(named) = state.named.get_mut(&old)
+            && named.entity == entity
+        {
+            named.entity = Entity::PLACEHOLDER;
+        }
+        rekey(state, old, id);
+        id
+    } else {
+        old
+    };
+    world.insert(
+        entity,
+        Saved {
+            id,
+            area: area.map(str::to_owned),
+            prefab: Some(prefab),
+        },
+    );
+    if id != old {
+        super::id::pick_variant(world, entity, id);
+    }
+    Ok(Moved { entity, id, was })
+}
+
+/// Undoes `moved`, for a journey that failed: its entity is again the
+/// area's it was of, and a room's object bears its name, so a capture writes
+/// what changed of it over its room's spawn as before. The run's ID an
+/// object took stays spent, since no ID is given twice.
+///
+/// False, changing nothing, when the entity is not alive or bears another
+/// ID than the move left it, when its area is not loaded, or when its area
+/// has no such name or another live entity holds it.
+pub fn move_back(world: &mut World, moved: &Moved) -> bool {
+    let Moved { entity, id, was } = moved;
+    let (Some(now), Some(state)) = (
+        world.get::<Saved>(*entity).map(|saved| saved.id),
+        world.get_resource::<SaveState>(),
+    ) else {
+        return false;
+    };
+    let loaded = |area: &String| state.is_loaded(area);
+    let free = !was.id.is_authored()
+        || state.named.get(&was.id).is_some_and(|named| {
+            let held = named.entity != *entity && world.is_alive(named.entity);
+            named.area == was.area && !held
+        });
+    if now != *id || !free || !was.area.as_ref().is_none_or(loaded) {
+        return false;
+    }
+    let state = world.resource_mut::<SaveState>();
+    // One that took a named object's place, a prefab of its own under the
+    // name's ID, never bore the name.
+    if was.prefab.is_none()
+        && let Some(named) = state.named.get_mut(&was.id)
+    {
+        named.entity = *entity;
+    }
+    rekey(state, now, was.id);
+    world.insert(*entity, was.clone());
+    if was.id != now {
+        super::id::pick_variant(world, *entity, was.id);
+    }
+    true
+}
+
+/// Hands the references the holder `old` waits on to `new`.
+fn rekey(state: &mut SaveState, old: SaveId, new: SaveId) {
+    for pending in &mut state.pending {
+        if pending.holder == Some(old) {
+            pending.holder = Some(new);
+        }
+    }
 }
 
 /// Why [`restore_world`] refused a save; the World is as it was.

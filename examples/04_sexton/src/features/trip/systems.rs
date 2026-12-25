@@ -5,7 +5,7 @@ use tungsten::core::{Entity, EventCursor, EventQueue, Position, Time, World};
 use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{Health, TravelError, Used};
 
-use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place};
+use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place, room};
 use crate::features::skills::{Refusal, Why};
 use crate::features::town::Town;
 use crate::features::{annals, dead, hud, parish, sexton, site, spiral};
@@ -22,23 +22,14 @@ pub const ROAD_WORD: &str = "cause.road";
 /// How near its cost his supply counts as enough.
 const EDGE: f64 = 1e-6;
 
-/// `trip_arrive`, in the frame's pre-update after the driver's system: each
-/// [`AreaChanged`] it sent names where the Sexton is now, and turns his
-/// navigator off before the frame's steps, its goal left in the room he
-/// left.
+/// `trip_arrive`, in the frame's pre-update after the driver's system: an
+/// [`AreaChanged`] it sent turns his navigator off before the frame's
+/// steps, its goal left in the room he left.
 pub fn arrive(world: &mut World, changes: &mut EventCursor<AreaChanged>) {
     let Some(queue) = world.get_resource::<EventQueue<AreaChanged>>() else {
         return;
     };
-    let entered: Vec<Option<String>> = changes
-        .read(queue)
-        .map(|change| change.to.clone())
-        .collect();
-    if world.get_resource::<Trip>().is_none() {
-        return;
-    }
-    for room in entered {
-        world.resource_mut::<Trip>().room = room;
+    if changes.read(queue).count() > 0 {
         sexton::stop(world);
     }
 }
@@ -48,9 +39,8 @@ pub fn arrive(world: &mut World, changes: &mut EventCursor<AreaChanged>) {
 fn standing(world: &World) -> Option<Leg> {
     let sexton = sexton::entity(world)?;
     let at = world.get::<Position>(sexton)?.0;
-    let trip = world.get_resource::<Trip>()?;
     let town = world.get_resource::<Town>()?;
-    match trip.room.as_deref() {
+    match room(world) {
         None => inside(&town.gate, at).then_some(Leg::Out),
         Some(YARD) => live_place(world, YARD, EXIT)
             .is_some_and(|exit| inside(&exit, at))
@@ -173,10 +163,9 @@ pub fn depart(world: &mut World) {
         }
     }
     world.resource_mut::<Trip>().leaving = true;
-    // His dead: the town's stay in town, the site's come home as its own.
-    match leg {
-        Leg::Out => dead::set_down(world, sexton),
-        Leg::Back => dead::bring_home(world, sexton),
+    // The town's dead stay in town; the site's come home in his hold.
+    if leg == Leg::Out {
+        dead::set_down(world, sexton);
     }
     if until > now
         && let Err(err) = spiral::pass(world, until, &[])

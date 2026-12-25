@@ -40,9 +40,9 @@ pub use registry::{
 pub use state::{StateLine, state_digest, state_lines};
 pub use table::expand_tables;
 pub use world::{
-    CaptureError, FORMAT, RestoreError, RestoreReport, TakeError, TakenEntity, WorldSave,
-    capture_world, check_world, on_area_load, on_area_unload, on_restore, put_entity, regenerate,
-    restore_world, take_entity,
+    CaptureError, FORMAT, Moved, RestoreError, RestoreReport, TakeError, TakenEntity, WorldSave,
+    capture_world, check_world, move_back, move_entity, on_area_load, on_area_unload, on_restore,
+    put_entity, regenerate, restore_world, take_entity,
 };
 
 /// The JSON value [`SaveData::migrate`] rewrites, re-exported so a game

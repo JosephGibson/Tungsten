@@ -6,7 +6,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{BodyKind, Position, PrevPosition, RigidBody, Velocity, wake};
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
-use tungsten_core::{Entity, World};
+use tungsten_core::{Entity, Floor, World, set_floor};
 
 use crate::foundation::saved::saving;
 use crate::foundation::tags::{TagFilter, Tags};
@@ -308,6 +308,10 @@ pub fn carry(world: &mut World, carrier: Entity, body: Entity, hold: Hold) -> bo
 /// The body `carrier` holds, if any.
 #[must_use]
 pub fn carried_by(world: &World, carrier: Entity) -> Option<Entity> {
+    // A World that carries nothing makes no query's shape.
+    if !world.has_any::<Carried>() {
+        return None;
+    }
     world
         .query::<(Entity, &Carried)>()
         .find(|(_, carried)| carried.by == Some(carrier))
@@ -396,6 +400,11 @@ fn let_go(world: &mut World, body: Entity, velocity: Vec2) {
         .or_else(|| world.get::<RigidBody>(body).copied());
     if let (Some(own), Some(rigid)) = (own, world.get_mut::<RigidBody>(body)) {
         *rigid = own;
+    }
+    // It may have been put on another floor since, as its carrier's landing
+    // in another room does.
+    if let Some(&Floor(floor)) = world.get::<Floor>(body) {
+        set_floor(world, body, floor);
     }
     if let Some(own) = world.get_mut::<Velocity>(body) {
         own.0 = velocity;
