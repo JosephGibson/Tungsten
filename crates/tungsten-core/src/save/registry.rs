@@ -407,7 +407,8 @@ impl<T: 'static> Erased for Typed<T> {
 pub(crate) struct Entry {
     pub(crate) type_name: &'static str,
     pub(crate) version: u32,
-    pub(crate) steps: BTreeMap<u32, MigrationStep>,
+    /// Shared by the registry's clones, one of which every area restore makes.
+    pub(crate) steps: Rc<BTreeMap<u32, MigrationStep>>,
     pub(crate) saved: Rc<dyn Erased>,
 }
 
@@ -467,7 +468,7 @@ impl Kind {
             Entry {
                 type_name,
                 version: options.version,
-                steps: options.steps,
+                steps: Rc::new(options.steps),
                 saved: Rc::new(Typed {
                     to: options.to,
                     leaves: options.leaves,

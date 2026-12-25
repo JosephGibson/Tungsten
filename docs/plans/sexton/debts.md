@@ -1,6 +1,6 @@
-# Engine and kit: what the body and the fight would work around (`sexton` step 8f) — draft
+# Engine and kit: what the body and the fight would work around (`sexton` step 8f) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Pay eleven rows of the forced-change log in the engine and the kit before the body (Step 9) and the fight (Step 10) build on the game's ways round them: an item that keeps data and wears down, a body that leaves a room in its carrier's hold, a refused use that says why, and eight smaller gaps. Each workaround goes from `examples/04_sexton` in the commit that pays for it, and the game plays as it does today.
 - **non-goals:**
   - Step 9's body and Step 10's fight: no graft, weapon, foe, screen or art here.
@@ -359,6 +359,7 @@ A test's name below is the step's to keep or better; what it proves is not. What
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-25 | done | Red, the change in under the old pins: `guards_areas` and `guards_sim_catchup` fail on `allocated_bytes` alone, `3306010 -> 3294618` and `160399740 -> 160346940`, no other count. `CORE save` → exit 0, `170 passed`. PINS → `areas.json allocated_bytes -11392` and `sim-catchup.json allocated_bytes -52800`. `cargo fmt --all -- --check` and `just repo-check` → exit 0. `just check` ran here, and runs in the steps below, as its three parts side by side, each under `just capped`: `just fmt-check`, `just lint` with a target folder of its own, `just test` (`7603 passed`, 73 skipped, then the doctests) → exit 0 each. Review: no finding | `crates/tungsten-core/src/save/registry.rs`, 02's two pins |
 
 ## Follow-ups
 
