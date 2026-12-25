@@ -206,6 +206,8 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- debts' follow-ups (Sexton's step 8f, 0.124, `D-358`):
+  - **A held body's floor.** A body held by one that takes a stair or a ladder keeps the `Floor` it was picked up on, in the hold and once let go: `take_link` crosses the climber alone, `hold_bodies` writes a held body's place and velocity, and `let_go` puts it on its own `Floor` (`crates/tungsten-kit/src/motion/carry.rs`, `nav/door.rs`). The areas driver writes the floor of a body whose carrier it lands. Read, not run; no game has stairs and bodies yet. `hold_bodies` copying its carrier's floor would close it.
 - tools' follow-ups (Sexton's step 8e, 0.124, `D-357`):
   - **`noise.tiled_fbm` where its size does not divide its cell.** The toolkit's `noise.py` counts the cells with `//`, so a `size` that does not divide `cell`, or divides it in all but floating point (`1.0 // 0.1` is 9), draws noise that does not repeat, and nothing says so. Its callers pass sizes that divide; `ink.tiled`, the same values on arrays, rounds the count and refuses the rest, and is the fix to copy.
 - ui-parts's follow-ups (Sexton's step 8c, 0.124, `D-352`):
