@@ -5,10 +5,10 @@
 //! The families built are those named; with none named, those whose stamp
 //! changed or an owned file is missing (`--all` and `--check` take every
 //! family); and every family that uses one of them, through every use. A
-//! stamp is the SHA-256 of the family file, the builder's arguments, or for
-//! a brief, which has none, how this CLI draws its placeholders, each
-//! input's game-relative path and bytes, and the stamps of the families it
-//! uses; the last build's are kept in `target/tungsten/stamps.json`.
+//! stamp is the SHA-256 of the family file, the builder's arguments, how this
+//! CLI draws placeholders when the family has any, each input's game-relative
+//! path and bytes, and the stamps of the families it uses; the last build's
+//! are kept in `target/tungsten/stamps.json`.
 //!
 //! Builders run as child processes from the game's folder, which the
 //! command polls with `try_wait` so it adds no thread, in waves of `uses`
@@ -556,13 +556,15 @@ fn excluded(inventory: &Inventory) -> BTreeSet<String> {
 
 /// Each family's stamp, by its place in `families`. A path among the
 /// inputs that names no file stamps as absent, so the file's coming
-/// changes the stamp.
+/// changes the stamp. A family that has placeholders by `inventory`, a
+/// builder or not, stamps how they are drawn.
 fn stamps(
     dir: &Path,
     families: &[Family],
     index: &BTreeMap<String, usize>,
-    excluded: &BTreeSet<String>,
+    inventory: &Inventory,
 ) -> anyhow::Result<Vec<String>> {
+    let excluded = excluded(inventory);
     let mut stamps = vec![String::new(); families.len()];
     for at in topological(families, index) {
         let family = &families[at];
@@ -581,7 +583,8 @@ fn stamps(
         for arg in family.builder.iter().flatten() {
             hash.framed(arg.as_bytes());
         }
-        if family.builder.is_none() {
+        let owned = inventory.get(&family.name);
+        if owned.is_some_and(|owned| !owned.placeholders.is_empty()) {
             hash.framed(b"placeholders");
             hash.framed(placeholder::DRAWING);
         }
@@ -1373,7 +1376,7 @@ pub(crate) fn build(
     }
     let inventory = read_inventory(dir)?;
     let locks = read_locks(dir)?;
-    let stamps_now = stamps(dir, &families, &index, &excluded(&inventory))?;
+    let stamps_now = stamps(dir, &families, &index, &inventory)?;
     let old_stamps = read_stamps(dir);
 
     // The families built: those asked for, and every family that uses one.
@@ -1810,7 +1813,7 @@ pub(crate) fn build(
     write_set(dir, &set, write)?;
     // The stamps last, each built family's as its inputs now stand; the
     // game is written, so a failure here is a line of the report.
-    let saved = stamps(dir, &families, &index, &excluded(&new_inventory)).and_then(|after| {
+    let saved = stamps(dir, &families, &index, &new_inventory).and_then(|after| {
         let mut saved = old_stamps;
         for orphan in &orphans {
             saved.remove(orphan);

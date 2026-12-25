@@ -1322,8 +1322,8 @@ fn a_family_of_clips_alone_plays_the_sprites_it_expects() {
     );
 }
 
-/// `family`'s stamp as the CLI wrote it before a brief's held how its
-/// placeholders are drawn, for a family with no inputs and no uses.
+/// `family`'s stamp as the CLI wrote it before a stamp held how placeholders
+/// are drawn, for a family with no inputs and no uses.
 fn stamp_before(f: &Fixture, family: &str) -> String {
     let rel = format!("tools/families/{family}.json");
     let file = f.read(&rel);
@@ -1341,24 +1341,39 @@ fn stamp_before(f: &Fixture, family: &str) -> String {
 }
 
 #[test]
-fn a_brief_is_built_again_once_its_placeholders_are_drawn_otherwise() {
+fn placeholders_drawn_otherwise_are_built_again() {
     let f = Fixture::new(MANIFEST);
+    // A brief, a family whose builder makes every file, and one whose
+    // builder makes one sprite of its two.
     f.put("tools/families/crate.json", brief().to_string());
     f.family("a", json!({}), &json!([{ "text": ["assets/a.txt", "a"] }]));
+    f.art("made.png", rgba_png([2, 2], [9, 9, 9, 255]));
+    f.family(
+        "part",
+        json!({ "assets": { "sprites": {
+            "made": { "path": "sprites/made.png" },
+            "unmade": { "path": "sprites/unmade.png" }
+        } } }),
+        &json!([{ "copy": ["assets/sprites/made.png", "../art/made.png"] }]),
+    );
     f.build(&changed()).unwrap();
     let mut saved: BTreeMap<String, String> = serde_json::from_slice(&f.read(STAMPS)).unwrap();
-    // A built family keeps the stamp an earlier CLI gave it; a brief's is new.
+    // A family with no placeholder keeps the stamp an earlier CLI gave it.
     assert_eq!(saved["a"], stamp_before(&f, "a"));
-    assert_ne!(saved["crate"], stamp_before(&f, "crate"));
-    // So a brief that CLI built, its sprite drawn as it drew one, is built
-    // again, and once.
-    let rel = "assets/sprites/crate.png";
-    let drawn = f.read(rel);
-    f.put(rel, rgba_png([24, 24], [255, 0, 255, 255]));
-    saved.insert("crate".to_owned(), stamp_before(&f, "crate"));
+    // One with any, as that CLI drew and stamped it, is built again, and
+    // once.
+    let families = ["crate", "part"];
+    let files = ["assets/sprites/crate.png", "assets/sprites/unmade.png"];
+    let drawn = files.map(|rel| f.read(rel));
+    for (family, rel) in families.into_iter().zip(files) {
+        let before = stamp_before(&f, family);
+        assert_ne!(saved[family], before, "{family}");
+        saved.insert(family.to_owned(), before);
+        f.put(rel, rgba_png([24, 24], [255, 0, 255, 255]));
+    }
     f.put(STAMPS, serde_json::to_string(&saved).unwrap());
-    assert_eq!(built(&f.build(&changed()).unwrap()), ["crate"]);
-    assert_eq!(f.read(rel), drawn);
+    assert_eq!(built(&f.build(&changed()).unwrap()), families);
+    assert_eq!(files.map(|rel| f.read(rel)), drawn);
     assert_eq!(
         f.build(&changed()).unwrap().lines,
         ["nothing to build: each family's stamp holds and its files are there"]

@@ -58,9 +58,9 @@ const MOST_SIDE: u32 = 16_384;
 const TONE_HZ: f64 = 440.0;
 const LEVEL_DBFS: f64 = -18.0;
 
-/// The drawing's version, which a brief's stamp holds: one more whenever an
-/// entry's placeholder changes, so a brief that an earlier CLI built is
-/// built again.
+/// The drawing's version, which the stamp of a family with placeholders holds:
+/// one more whenever an entry's placeholder changes, so a family whose
+/// placeholders an earlier CLI drew is built again.
 pub(crate) const DRAWING: &[u8] = b"2";
 
 const CLEAR: [u8; 4] = [0, 0, 0, 0];
