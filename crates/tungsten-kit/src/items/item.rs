@@ -1,14 +1,18 @@
 //! Item instances (redo 8.1's second plan, PA-12, §4.6 of the ARPG design):
 //! a base with its level, rarity, seed, rolled affixes, name and count, and
 //! the world time it was made with its freshness (redo 8.9's second part,
-//! §2.5), or a unique at its values (redo 8.7's second plan, §2.5); the
-//! load's check of one a prefab holds; and what one builds into, its name,
-//! its block after its local lines and its global lines with their text.
+//! §2.5), or a unique at its values (redo 8.7's second plan, §2.5); what a
+//! game keeps on one (Sexton's step 8); the load's check of one a prefab
+//! holds; and what one builds into, its name, its block after its local
+//! lines and its global lines with their text.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use tungsten_core::save::SaveOptions;
 use tungsten_core::{DataRegistry, MissingAsset, World};
 
 use crate::build::uniques::{UNIQUES, Unique};
@@ -26,6 +30,12 @@ const MAX_AFFIXES: usize = 12;
 const MAX_WORDS: usize = 4;
 /// The most characters of a name's word.
 const MAX_WORD: usize = 32;
+/// The most names an instance's data holds.
+const MAX_DATA: usize = 16;
+/// The most characters of a string in an instance's data.
+const MAX_DATA_TEXT: usize = 200;
+/// The most entries of a list in an instance's data.
+const MAX_DATA_LIST: usize = 32;
 /// A world minute in world milliseconds.
 const MINUTE_MS: u64 = 60_000;
 /// A world hour in world milliseconds.
@@ -126,11 +136,65 @@ impl RolledAffix {
     }
 }
 
+/// What an instance holds past its roll (Sexton's step 8), boxed and there
+/// only past its default, so an item that holds none of it is a pointer
+/// wider and allocates nothing.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Own {
+    data: BTreeMap<String, Value>,
+}
+
+impl Own {
+    /// What an item holds for it: nothing at its default.
+    fn boxed(self) -> Option<Box<Self>> {
+        (self != Self::default()).then(|| Box::new(self))
+    }
+}
+
+/// Whether `name` is one an instance's data holds a value under.
+fn check_data_name(name: &str) -> Result<(), String> {
+    if valid_stat(name) {
+        Ok(())
+    } else {
+        Err(format!("data: `{name}` is not a name (`[a-z][a-z0-9_]*`)"))
+    }
+}
+
+/// Whether an instance's data takes `value` under `name`: a name, and a
+/// string, a number, a bool or a list of those, within their bounds. A
+/// `null` would say what a missing name does, and an object's keys could be
+/// the `-` a save's patch reads as its list of removed ones.
+fn check_data(name: &str, value: &Value) -> Result<(), String> {
+    fn plain(value: &Value) -> Result<(), String> {
+        match value {
+            Value::String(text) if text.chars().count() > MAX_DATA_TEXT => {
+                Err(format!("at most {MAX_DATA_TEXT} characters"))
+            }
+            Value::String(_) | Value::Number(_) | Value::Bool(_) => Ok(()),
+            _ => Err("a string, a number, a bool or a list of those".into()),
+        }
+    }
+    check_data_name(name)?;
+    let Value::Array(list) = value else {
+        return plain(value).map_err(|why| format!("data.{name}: {why}"));
+    };
+    if list.len() > MAX_DATA_LIST {
+        return Err(format!("data.{name}: a list of at most {MAX_DATA_LIST}"));
+    }
+    list.iter().enumerate().try_for_each(|(i, value)| {
+        if value.is_array() {
+            return Err(format!("data.{name}.{i}: a list holds no list"));
+        }
+        plain(value).map_err(|why| format!("data.{name}.{i}: {why}"))
+    })
+}
+
 /// An item instance (§4.6 of the ARPG design): its uid (0 until a bag
 /// first takes it), its `item_bases` ID, its level, rarity and seed, its
-/// rolled affixes, the words of its own name, how many it stands for and
+/// rolled affixes, the words of its own name, how many it stands for,
 /// when it was made (`made`, a world minute plus one, 0 for none; redo
-/// 8.9's second part, §2.5), written only when not 0.
+/// 8.9's second part, §2.5), written only when not 0, and what a game
+/// keeps on it (`data`), written only when it keeps any.
 ///
 /// ```json
 /// { "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
@@ -147,8 +211,9 @@ impl RolledAffix {
 /// ```
 ///
 /// The parse holds the level to 1–100, the seed to a hex `u64`, at most 12
-/// affixes and 4 words, a unique's values to at most 4 finite numbers, and
-/// the count to 1–9,999; a data item a prefix holds is checked at load
+/// affixes and 4 words, a unique's values to at most 4 finite numbers,
+/// the count to 1–9,999, and its [data](Item::data) to its bounds; a data
+/// item a prefix holds is checked at load
 /// against its base and affixes or its unique
 /// ([`ItemsPlugin`](crate::ItemsPlugin)). A restored item is kept as
 /// saved: what it names that the data lacks builds to nothing, warned once.
@@ -178,10 +243,12 @@ pub struct Item {
     name: Vec<String>,
     count: u32,
     made: u32,
+    own: Option<Box<Own>>,
 }
 
-/// An item as data writes it; `count` written past 1, `made` past 0, and
-/// a unique as `unique` and `values` in place of `affixes`.
+/// An item as data writes it; `count` written past 1, `made` past 0, `data`
+/// when it holds any, and a unique as `unique` and `values` in place of
+/// `affixes`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemFields {
@@ -210,6 +277,8 @@ struct ItemFields {
     count: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     made: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    data: BTreeMap<String, Value>,
 }
 
 fn first_level() -> u32 {
@@ -339,6 +408,12 @@ impl TryFrom<ItemFields> for Item {
         if !(1..=MAX_STACK).contains(&fields.count) {
             return Err(format!("count: 1 to {MAX_STACK} (got {})", fields.count));
         }
+        if fields.data.len() > MAX_DATA {
+            return Err(format!("data: at most {MAX_DATA} names"));
+        }
+        for (name, value) in &fields.data {
+            check_data(name, value)?;
+        }
         Ok(Self {
             uid: fields.uid,
             base: fields.base,
@@ -349,6 +424,7 @@ impl TryFrom<ItemFields> for Item {
             name: fields.name,
             count: fields.count,
             made: fields.made,
+            own: Own { data: fields.data }.boxed(),
         })
     }
 }
@@ -365,6 +441,7 @@ impl From<Item> for ItemFields {
         } else {
             (Some(item.affixes), None, None)
         };
+        let own = item.own.map_or_else(Own::default, |own| *own);
         Self {
             uid: item.uid,
             base: item.base,
@@ -377,13 +454,14 @@ impl From<Item> for ItemFields {
             name: item.name,
             count: item.count,
             made: item.made,
+            data: own.data,
         }
     }
 }
 
 impl Item {
     /// One of base `base`: level 1, `normal`, seed 0, no affixes, its
-    /// base's name, uid 0, made never.
+    /// base's name, uid 0, made never, no data.
     #[must_use]
     pub fn new(base: impl Into<String>) -> Self {
         Self {
@@ -396,6 +474,7 @@ impl Item {
             name: Vec::new(),
             count: 1,
             made: 0,
+            own: None,
         }
     }
 
@@ -531,6 +610,21 @@ impl Item {
         self
     }
 
+    /// Keeping `value` under `name` in its [data](Self::data), in place of
+    /// what it kept there.
+    ///
+    /// # Panics
+    ///
+    /// When the name is not `[a-z][a-z0-9_]*`, the data does not hold such a
+    /// value, or it holds 16 other names.
+    #[must_use]
+    #[track_caller]
+    pub fn with_data(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.set_data(name, Some(value.into()))
+            .unwrap_or_else(|e| panic!("Item::with_data: {e}"));
+        self
+    }
+
     /// Its uid: 0 until a bag first takes it.
     #[must_use]
     pub fn uid(&self) -> u32 {
@@ -596,9 +690,45 @@ impl Item {
         self.made
     }
 
-    /// Whether it stacks with `other`: the same base, level and rarity, and
-    /// neither is a unique or has affixes or a name of its own, whenever
-    /// each was made.
+    /// What a game keeps on it under `name` (Sexton's step 8): the name of
+    /// the donor an arm came from, a seed, a label. At most 16 names
+    /// (`[a-z][a-z0-9_]*`), each a string of at most 200 characters, a
+    /// number, a bool or a list of at most 32 of those. The kit reads none
+    /// of it, and keeps it with the item: in a bag, worn, on the ground,
+    /// carried and through a save. Written there by
+    /// [`with_data`](Self::with_data) and, for an item a bag holds,
+    /// [`set_item_data`](crate::set_item_data).
+    ///
+    /// A whole number or a short decimal comes back from a save as it was
+    /// written; a long fraction may come back one bit off, and its item then
+    /// no longer [stacks](Self::stacks_with) with one that kept it, so keep
+    /// such a one as a string.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::Item;
+    ///
+    /// let arm = Item::new("brass_arm").with_data("donor", "Tobin Reed");
+    /// assert_eq!(arm.data("donor").and_then(|donor| donor.as_str()), Some("Tobin Reed"));
+    /// assert!(!arm.stacks_with(&Item::new("brass_arm")), "an arm with a past");
+    /// ```
+    #[must_use]
+    pub fn data(&self, name: &str) -> Option<&Value> {
+        self.own.as_ref()?.data.get(name)
+    }
+
+    /// What a game keeps on it, each name and value, by name.
+    pub fn data_entries(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.own
+            .iter()
+            .flat_map(|own| &own.data)
+            .map(|(name, value)| (name.as_str(), value))
+    }
+
+    /// Whether it stacks with `other`: the same base, level, rarity and
+    /// data, value for value, and neither is a unique or has affixes or a
+    /// name of its own, whenever each was made.
     #[must_use]
     pub fn stacks_with(&self, other: &Item) -> bool {
         self.unique().is_none()
@@ -610,6 +740,27 @@ impl Item {
             && other.affixes.is_empty()
             && self.name.is_empty()
             && other.name.is_empty()
+            && self.own == other.own
+    }
+
+    /// Writes `value` under `name` in its data, or removes that name for
+    /// `None`; an error, the item as it was, for one the data does not hold.
+    pub(crate) fn set_data(&mut self, name: &str, value: Option<Value>) -> Result<(), String> {
+        if let Some(value) = &value {
+            check_data(name, value)?;
+            if self.data(name).is_none() && self.data_entries().count() == MAX_DATA {
+                return Err(format!("data: at most {MAX_DATA} names"));
+            }
+        } else {
+            check_data_name(name)?;
+        }
+        let mut own = self.own.take().map_or_else(Own::default, |own| *own);
+        match value {
+            Some(value) => own.data.insert(name.to_owned(), value),
+            None => own.data.remove(name),
+        };
+        self.own = own.boxed();
+        Ok(())
     }
 
     pub(crate) fn set_uid(&mut self, uid: u32) {
@@ -627,6 +778,15 @@ impl Item {
             self.made = made;
         }
     }
+}
+
+/// The save options of a component that holds items, `inventory`,
+/// `ground_item` and `hauling`: version 2, whose items may keep data
+/// (Sexton's step 8). A version 1 value holds none, which version 2 reads
+/// as none, so its step passes it on; a build before it refuses the newer
+/// version whole, not a field it does not know.
+pub(crate) fn saved_items<T: Serialize + DeserializeOwned + 'static>() -> SaveOptions<T> {
+    SaveOptions::new().version(2).step(1, Ok)
 }
 
 /// The `made` an item takes now (redo 8.9's second part, §2.5): the

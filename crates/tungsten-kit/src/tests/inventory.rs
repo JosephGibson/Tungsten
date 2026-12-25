@@ -277,6 +277,182 @@ fn take_counts_from_the_bag_alone() {
 }
 
 #[test]
+fn a_stack_laid_over_cells_keeps_its_data_in_each() {
+    let (mut world, _) = rig();
+    let warden = holder(&mut world, bag(5));
+    let night = Item::new("oil_flask").with_data("label", "night");
+    give(&mut world, warden, "oil_flask", 2);
+    give_item(&mut world, warden, night.clone().with_count(12)).unwrap();
+    assert_eq!(
+        cells(&world, warden),
+        [
+            row("oil_flask", 2),
+            row("oil_flask", 5),
+            row("oil_flask", 5),
+            row("oil_flask", 2),
+            empty()
+        ],
+        "past the bare stack, five to a cell"
+    );
+    let labels = |world: &World| -> Vec<Option<Value>> {
+        inventory(world, warden)
+            .unwrap()
+            .cells()
+            .map(|cell| cell?.data("label").cloned())
+            .collect()
+    };
+    let named = Some(json!("night"));
+    assert_eq!(
+        labels(&world),
+        [None, named.clone(), named.clone(), named.clone(), None]
+    );
+    // More of each go to their own stack, and a move merges neither.
+    give(&mut world, warden, "oil_flask", 1);
+    give_item(&mut world, warden, night.with_count(1)).unwrap();
+    move_item(&mut world, warden, ItemPlace::Cell(3), ItemPlace::Cell(0)).unwrap();
+    assert_eq!(
+        cells(&world, warden),
+        [
+            row("oil_flask", 3),
+            row("oil_flask", 5),
+            row("oil_flask", 5),
+            row("oil_flask", 3),
+            empty()
+        ],
+        "three and three swapped"
+    );
+    assert_eq!(
+        labels(&world),
+        [named.clone(), named.clone(), named, None, None]
+    );
+}
+
+#[test]
+fn set_item_data_writes_or_removes_a_held_items_value() {
+    let (mut world, _) = rig();
+    let warden = holder(&mut world, bag(4).with_item(Item::new("ring")));
+    give(&mut world, warden, "oil_flask", 2);
+    let worn = ItemPlace::worn("ring_1");
+    move_item(&mut world, warden, ItemPlace::Cell(0), worn.clone()).unwrap();
+    let flasks = ItemPlace::Cell(1);
+    let status = inventory(&world, warden)
+        .unwrap()
+        .slot("ring_1")
+        .unwrap()
+        .status();
+    assert!(status.is_some());
+
+    assert!(set_item_data(
+        &mut world,
+        warden,
+        &worn,
+        "donor",
+        Some(json!("Ann"))
+    ));
+    assert!(set_item_data(
+        &mut world,
+        warden,
+        &flasks,
+        "label",
+        Some(json!("night"))
+    ));
+    let bag_of = |world: &World| inventory(world, warden).unwrap().clone();
+    let held = bag_of(&world);
+    assert_eq!(
+        held.worn("ring_1").unwrap().data("donor"),
+        Some(&json!("Ann"))
+    );
+    assert_eq!(held.slot("ring_1").unwrap().status(), status, "as it was");
+    let labelled = held.cell(1).unwrap();
+    assert_eq!(
+        (labelled.data("label"), labelled.count()),
+        (Some(&json!("night")), 2),
+        "the stack is one item"
+    );
+
+    // Refused, and nothing changed.
+    let many: Vec<String> = (0..15).map(|i| format!("n{i}")).collect();
+    for name in &many {
+        assert!(set_item_data(
+            &mut world,
+            warden,
+            &flasks,
+            name,
+            Some(json!(1))
+        ));
+    }
+    let full = bag_of(&world);
+    let nobody = world.spawn_with((Tags::default(),));
+    for (who, place, name, value, why) in [
+        (nobody, &flasks, "label", json!(1), "no bag"),
+        (
+            warden,
+            &ItemPlace::Cell(0),
+            "label",
+            json!(1),
+            "an empty cell",
+        ),
+        (
+            warden,
+            &ItemPlace::Cell(9),
+            "label",
+            json!(1),
+            "no such cell",
+        ),
+        (
+            warden,
+            &ItemPlace::worn("ring_2"),
+            "label",
+            json!(1),
+            "an empty slot",
+        ),
+        (
+            warden,
+            &ItemPlace::worn("tail"),
+            "label",
+            json!(1),
+            "no such slot",
+        ),
+        (warden, &flasks, "Label", json!(1), "a bad name"),
+        (warden, &flasks, "label", Value::Null, "a null"),
+        (warden, &flasks, "label", json!({ "a": 1 }), "an object"),
+        (warden, &flasks, "seventeenth", json!(1), "past 16 names"),
+    ] {
+        assert!(
+            !set_item_data(&mut world, who, place, name, Some(value)),
+            "{why}"
+        );
+        assert_eq!(bag_of(&world), full, "{why}");
+    }
+    assert!(
+        !set_item_data(&mut world, warden, &flasks, "Label", None),
+        "a bad name removes nothing"
+    );
+
+    // At 16 names one is still written over, and one removed is gone: the
+    // last leaves the item as it was made.
+    assert!(set_item_data(
+        &mut world,
+        warden,
+        &flasks,
+        "label",
+        Some(json!("day"))
+    ));
+    for name in many.iter().map(String::as_str).chain(["label", "label"]) {
+        assert!(
+            set_item_data(&mut world, warden, &flasks, name, None),
+            "{name}: removed, or never there"
+        );
+    }
+    assert_eq!(give(&mut world, warden, "oil_flask", 3), 3);
+    assert_eq!(
+        cells(&world, warden),
+        [empty(), row("oil_flask", 5), empty(), empty()],
+        "with no data left it stacks again"
+    );
+}
+
+#[test]
 fn moving_merges_swaps_and_wears_by_slot_kind() {
     let (mut world, _) = rig();
     let warden = holder(
@@ -888,6 +1064,171 @@ fn the_inventory_saves_its_slots_empty_or_worn_and_restores() {
         world.resource::<ItemLedger>(),
         "the ledger saved"
     );
+}
+
+#[test]
+fn a_version_1_bag_and_ground_item_load_and_version_3_is_refused() {
+    let bag: Value = serde_json::from_str(BAG).unwrap();
+    let named = || {
+        let (mut world, _) = rig();
+        let warden = holder(
+            &mut world,
+            serde_json::from_value::<InventoryDef>(bag.clone())
+                .unwrap()
+                .into(),
+        );
+        saves::name(&mut world, warden, None, "warden").unwrap();
+        let lying = world.spawn_with((crate::GroundItem::new(Item::new("oil_flask")),));
+        saves::name(&mut world, lying, None, "lying").unwrap();
+        (world, warden, lying)
+    };
+    let (mut world, warden, lying) = named();
+    move_item(
+        &mut world,
+        warden,
+        ItemPlace::Cell(1),
+        ItemPlace::worn("ring_2"),
+    )
+    .unwrap();
+    world.insert(
+        lying,
+        crate::GroundItem::new(Item::new("oil_flask").with_count(3)),
+    );
+    let written = serde_json::to_value(capture_world(&world).unwrap()).unwrap();
+    let names = [INVENTORY, crate::items::ground::GROUND_ITEM];
+    for name in names {
+        assert_eq!(written["versions"]["components"][name], json!(2), "{name}");
+    }
+    let at = |version: u32| -> saves::WorldSave {
+        let mut edited = written.clone();
+        for name in names {
+            edited["versions"]["components"][name] = json!(version);
+        }
+        serde_json::from_value(edited).unwrap()
+    };
+    let (mut loaded, warden_again, lying_again) = named();
+    restore_world(&mut loaded, &at(1), &(Restored,)).unwrap();
+    assert_eq!(
+        inventory(&loaded, warden_again),
+        inventory(&world, warden),
+        "version 1's bag, a ring worn, as it was"
+    );
+    assert_eq!(
+        loaded.get::<crate::GroundItem>(lying_again).unwrap().item(),
+        world.get::<crate::GroundItem>(lying).unwrap().item()
+    );
+    for name in names {
+        let mut newer = written.clone();
+        newer["versions"]["components"][name] = json!(3);
+        let newer: saves::WorldSave = serde_json::from_value(newer).unwrap();
+        let (mut refused, ..) = named();
+        assert!(
+            restore_world(&mut refused, &newer, &(Restored,)).is_err(),
+            "{name}: a newer build's"
+        );
+    }
+}
+
+/// A save the build before an item had data of its own wrote, its
+/// `inventory`, `ground_item` and `hauling` at version 1: the warden wears
+/// [`BAG`]'s bright ring and holds three flasks, three more lie on the
+/// ground, and the hauler holds two logs.
+const BEFORE_ITEM_DATA: &str = r#"{"format":2,"next_id":0,"versions":{"components":{"abilities":1,"aim":1,"became":1,"cap_admitted":1,
+"carried":1,"contact_damage":1,"cooldown":1,"counters":1,"delivery":1,"effects":1,"facing":1,
+"flags":1,"follow":1,"ground_item":1,"hauling":1,"health":1,"hitbox":1,"impact_damage":1,
+"inventory":1,"knockback":1,"level":1,"lifetime":1,"linear_motion":1,"navigator":1,"orbit":1,
+"oscillator":1,"path_follower":1,"pickup":1,"platformer_controller":1,"projectile":1,
+"quests":1,"relations":1,"resist":1,"shield":1,"source":1,"spawned":1,"spawner":1,"stats":1,
+"steering":1,"stockpile":1,"tags":1,"top_down_mover":1,"walker":1},"resources":{"chemistry_queue":1,
+"conductions":1,"counters":1,"damage_requests":1,"effect_requests":1,"flags":1,"item_ledger":1,
+"kit_rng":1,"quests":1,"tile_statuses":2}},"global":{"named":{"hauler":{"components":{"hauling":{"item":{"affixes":[],
+"base":"log","count":2,"level":1,"rarity":"normal","seed":"0x0","uid":0}}}},"lying":{"components":{"ground_item":{"item":{"count":3}}}},
+"warden":{"components":{"effects":{"granted":[{"owners":1,"prior":false,"tag":"status.ringed"}],
+"instances":[{"effect":{"blocked_by":[],"damage":0.0,"duration":null,"grant":["status.ringed"],
+"heal":0.0,"modifiers":[{"modifier":{"add":2.0},"stat":"damage"},{"modifier":{"add":3.0},
+"stat":"damage"}],"on_expire":null,"period":null,"resist":[],"restore":null,"scale":null,
+"stack":{"expire":"clear","limit":1,"refresh":"refresh"},"suppressed_by":[]},"factor":1.0,
+"granted":["status.ringed"],"left":null,"period_left":null,"serial":0,"stacks":1}],"next_serial":1,
+"pending":[]},"inventory":{"cells":[{"affixes":[],"base":"ring","level":1,"rarity":"normal",
+"seed":"0x0","uid":0},null,{"affixes":[],"base":"oil_flask","count":3,"level":1,"rarity":"normal",
+"seed":"0x0","uid":0},null],"slots":{"ring_2":{"item":{"affixes":[{"id":"bright","tier":1,
+"values":[3.0]}],"base":"ring","level":1,"rarity":"normal","seed":"0x0","uid":1},"status":0}}},
+"stats":{"damage":{"modifiers":[["effect#0",{"add":2.0}],["effect#0",{"add":3.0}]]}},
+"tags":["status.ringed","team.player"]}}},"gone":[],"spawns":[]},"areas":{},"resources":{"chemistry_queue":{"cut":0,
+"dropped":0,"entries":[],"ran":0,"run":0},"counters":{},"damage_requests":{"damage":[],
+"heals":[]},"effect_requests":{"expiries":[],"requests":[]},"flags":[],"item_ledger":{"next_uid":2,
+"sold":{}},"kit_rng":{"draws":0,"rng":{"inc":17142672548756564293,"state":4293549164649142860},
+"seed":7739845387903461153},"tile_statuses":{"cells":[],"reverts":[]}}}"#;
+
+#[test]
+fn a_save_from_before_item_data_loads_one_worn_one_laid_and_one_hauled() {
+    use crate::GroundItem;
+    use crate::sim::HaulingPlugin;
+    use tungsten_core::physics::Position;
+
+    // The World as its run starts: the ring in the bag, one flask on the
+    // ground and the hauler's hands empty.
+    let (mut world, mut schedule) = rig();
+    HaulingPlugin.build(&mut schedule, &mut world);
+    let log = json!({ "name": "Log", "icon": "log", "stack": 5, "ground": "log_pile" });
+    let log: ItemBase = serde_json::from_value(log).unwrap();
+    world.resource_mut::<DataRegistry>().insert("log", log);
+    let pile = json!({ "components": { "ground_item": { "item": "log" } } });
+    let mut prefabs = PrefabRegistry::new();
+    prefabs.insert("log_pile".to_owned(), serde_json::from_value(pile).unwrap());
+    world.insert_resource(prefabs);
+    let bag: InventoryDef = serde_json::from_str(BAG).unwrap();
+    let warden = holder(&mut world, bag.into());
+    let lying = world.spawn_with((GroundItem::new(Item::new("oil_flask")),));
+    let hauler = world.spawn_with((Position(Vec2::new(10.0, 20.0)),));
+    for (entity, name) in [(warden, "warden"), (lying, "lying"), (hauler, "hauler")] {
+        saves::name(&mut world, entity, None, name).unwrap();
+    }
+
+    let save: saves::WorldSave = serde_json::from_str(BEFORE_ITEM_DATA).unwrap();
+    let report = restore_world(&mut world, &save, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let bag = inventory(&world, warden).unwrap();
+    let worn = bag.worn("ring_2").expect("the ring still worn");
+    let affixes: Vec<&str> = worn.affixes().iter().map(RolledAffix::id).collect();
+    assert_eq!((worn.base(), affixes), ("ring", vec!["bright"]));
+    assert_eq!(
+        damage_of(&world, warden),
+        15.0,
+        "10 + the ring's 2 + bright's 3"
+    );
+    let held = |item: &Item| (item.base().to_owned(), item.count());
+    let cells: Vec<_> = bag.cells().map(|cell| cell.map(held)).collect();
+    let flasks = ("oil_flask".to_owned(), 3);
+    assert_eq!(
+        cells,
+        [
+            Some(("ring".to_owned(), 1)),
+            None,
+            Some(flasks.clone()),
+            None
+        ]
+    );
+    let mut ground: Vec<_> = world
+        .query::<(Entity, &GroundItem)>()
+        .map(|(entity, lies)| (held(lies.item()), centre_of(&world, entity)))
+        .collect();
+    ground.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        ground,
+        [
+            (("log".to_owned(), 2), Some(Vec2::new(10.0, 20.0))),
+            (flasks, None)
+        ],
+        "the cargo at its hauler's feet, the flasks where they lay"
+    );
+    let lies = world
+        .query::<&GroundItem>()
+        .map(GroundItem::item)
+        .collect::<Vec<_>>();
+    for item in bag.cells().flatten().chain([worn]).chain(lies) {
+        assert_eq!(item.data_entries().count(), 0, "{item:?}");
+    }
 }
 
 #[test]

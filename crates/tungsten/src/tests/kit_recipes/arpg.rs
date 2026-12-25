@@ -36,7 +36,8 @@
 //! no tag of its own, rolled by its donor's; a piston blow whose heat
 //! locks the next, its mana whole, until it has cooled; a brand whose hit
 //! on a dockhand names the arm it struck; and its fire heating a grafted
-//! one's brass arm where it sears the flesh of the rest.
+//! one's brass arm where it sears the flesh of the rest. Its step 8f: a
+//! brass arm that keeps its donor's name, seed and traits.
 
 use std::collections::BTreeMap;
 
@@ -716,6 +717,90 @@ fn the_wand_from_its_json_equips_shows_its_lines_and_saves_round_trip() {
             shown(&loaded, restored),
             (name, lines),
             "dt {dt}: shown the same"
+        );
+    }
+}
+
+/// Sexton's step 8 (SX5): a brass arm keeps its donor, a name, a seed and
+/// its traits: worn by the exile and through a save, then taken off, laid
+/// on the ground and through another.
+#[test]
+fn a_brass_arm_keeps_its_donor_on_the_ground_and_through_a_save() {
+    use crate::kit::{GroundItem, drop_item};
+    use serde_json::{Value, json};
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    // The exile's own bag has no slot for an arm.
+    let level = |dt: f32| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let exile = spawn(&mut harness, "exile", [0.0, 0.0]);
+        let bag = Inventory::new(4).with_slot("arm_left", "graft_arm");
+        harness.world_mut().insert(exile, bag);
+        save::name(harness.world_mut(), exile, None, "exile").unwrap();
+        (harness, exile)
+    };
+    let donor = [
+        ("donor".to_owned(), json!("Tobin Reed")),
+        ("seed".to_owned(), json!(0x9e37_79b9_7f4a_7c15_u64)),
+        ("traits".to_owned(), json!(["monster", "elemental.fire"])),
+    ];
+    let arm = donor.iter().fold(
+        Item::new("brass_arm").with_level(12),
+        |arm, (name, value)| arm.with_data(name, value.clone()),
+    );
+    let kept = |item: Option<&Item>| -> Vec<(String, Value)> {
+        item.expect("the arm")
+            .data_entries()
+            .map(|(name, value)| (name.to_owned(), value.clone()))
+            .collect()
+    };
+    let slot = || ItemPlace::worn("arm_left");
+    for dt in DTS {
+        let (mut first, exile) = level(dt);
+        give_item(first.world_mut(), exile, arm.clone()).unwrap();
+        move_item(first.world_mut(), exile, ItemPlace::Cell(0), slot()).unwrap();
+        first.step(2);
+        let saved = capture_world(first.world()).unwrap();
+
+        let (mut second, exile) = level(dt);
+        restore_world(second.world_mut(), &saved, &(Restored,)).unwrap();
+        second.step(2);
+        let bag = |harness: &Harness, exile: Entity| {
+            harness.world().get::<Inventory>(exile).unwrap().clone()
+        };
+        assert_eq!(
+            kept(bag(&second, exile).worn("arm_left")),
+            donor,
+            "dt {dt}: worn, after a load"
+        );
+        move_item(second.world_mut(), exile, slot(), ItemPlace::Cell(0)).unwrap();
+        let lying = drop_item(second.world_mut(), exile, 0, 1).expect("the arm's `ground`");
+        second.step(2);
+        let on_the_ground = second.world().get::<GroundItem>(lying);
+        assert_eq!(
+            kept(on_the_ground.map(GroundItem::item)),
+            donor,
+            "dt {dt}: laid on the ground"
+        );
+        let saved = capture_world(second.world()).unwrap();
+
+        let (mut third, exile) = level(dt);
+        restore_world(third.world_mut(), &saved, &(Restored,)).unwrap();
+        third.step(2);
+        assert!(bag(&third, exile).is_empty(), "dt {dt}: out of the bag");
+        let lying: Vec<Item> = third
+            .world()
+            .query::<(Entity, &GroundItem)>()
+            .map(|(_, ground)| ground.item().clone())
+            .collect();
+        assert_eq!(lying.len(), 1, "dt {dt}: {lying:?}");
+        assert_eq!(
+            kept(lying.first()),
+            donor,
+            "dt {dt}: on the ground after a load"
         );
     }
 }

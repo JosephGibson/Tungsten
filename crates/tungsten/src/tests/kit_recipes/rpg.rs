@@ -35,7 +35,8 @@
 //! saw it and one, told, for the gossip, each with the theft's world time.
 //! Sexton's step 8, items for a body: a bramble hoarder, whose charms may
 //! be hardy, a monster's affix; thorns whose cut sits at the site their
-//! hit names; and a brass hand the same thorns leave whole.
+//! hit names; and a brass hand the same thorns leave whole. Its step 8f: a
+//! flask that keeps to its own stack while it is labelled.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -50,7 +51,8 @@ use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, UseRefused, built, count_of, damage,
-    give, move_item, reservation_of, reserve, reserved, use_advert, use_item, use_item_at,
+    give, move_item, reservation_of, reserve, reserved, set_item_data, use_advert, use_item,
+    use_item_at,
 };
 use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
@@ -1879,6 +1881,52 @@ fn a_flask_from_the_bag_refuels_the_lantern() {
         );
         harness.step(1);
         assert_eq!(oil(&harness), 10);
+    }
+}
+
+/// Sexton's step 8 (SX5): the satchel warden's flask, labelled, keeps to a
+/// stack of its own until its label is taken off.
+#[test]
+fn a_labelled_flask_keeps_to_its_own_stack() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        harness.step(1);
+        // Each cell of flasks: its index, how many, and whether labelled.
+        let flasks = |harness: &Harness| -> Vec<(usize, u32, bool)> {
+            let bag = harness.world().get::<Inventory>(warden).unwrap();
+            bag.cells()
+                .enumerate()
+                .filter_map(|(i, cell)| Some((i, cell?)))
+                .filter(|(_, item)| item.base() == "oil_flask")
+                .map(|(i, item)| (i, item.count(), item.data("label").is_some()))
+                .collect()
+        };
+        assert_eq!(flasks(&harness), [(0, 1, false)], "dt {dt}: its own");
+        let label = |harness: &mut Harness, label: Option<&str>| {
+            let label = label.map(Into::into);
+            set_item_data(
+                harness.world_mut(),
+                warden,
+                &ItemPlace::Cell(0),
+                "label",
+                label,
+            )
+        };
+        assert!(label(&mut harness, Some("for the night watch")));
+        assert_eq!(give(harness.world_mut(), warden, "oil_flask", 2), 2);
+        assert_eq!(
+            flasks(&harness),
+            [(0, 1, true), (3, 2, false)],
+            "dt {dt}: past the hood and the charm"
+        );
+        assert!(label(&mut harness, None));
+        assert_eq!(give(harness.world_mut(), warden, "oil_flask", 1), 1);
+        assert_eq!(
+            flasks(&harness),
+            [(0, 2, false), (3, 2, false)],
+            "dt {dt}: a plain flask again, the first stack with room"
+        );
     }
 }
 

@@ -25,9 +25,10 @@ use crate::items::item::{Item, ItemWarnings, RolledAffix};
 /// Registers the `item_bases` and `affixes` data kinds with their checks
 /// and descriptions, the record that warns once of each part of a saved
 /// item the data no longer holds, the `inventory` and `ground_item`
-/// components and the [`ItemLedger`](crate::ItemLedger), all saved at
-/// version 1, and the restore hook that rebuilds worn items' statuses
-/// quietly; and two systems, each idle in a World with no ground item:
+/// components, saved at version 2, and the
+/// [`ItemLedger`](crate::ItemLedger), at version 1, and the restore hook
+/// that rebuilds worn items' statuses quietly; and two systems, each idle
+/// in a World with no ground item:
 /// [`GROUND_ITEM_TICK`](crate::GROUND_ITEM_TICK) in the tick phase, which
 /// counts down a drop's refusal of its dropper, and
 /// [`GROUND_ITEM_LABELS`](crate::GROUND_ITEM_LABELS) in the present phase,
@@ -174,6 +175,9 @@ fn item_round_trip(value: serde_json::Value) -> Result<serde_json::Value, String
             .or_insert_with(|| serde_json::Value::Array(Vec::new()));
         object.entry("count").or_insert_with(|| 1.into());
         object.entry("made").or_insert_with(|| 0.into());
+        object
+            .entry("data")
+            .or_insert_with(|| serde_json::Map::new().into());
     }
     Ok(out)
 }
@@ -279,7 +283,7 @@ fn describe_items(world: &mut World) {
             .field(FieldDescription::new("weight", FieldType::F32 { min: Bound::Inclusive(0.0), max: Bound::Open }, "its weight; 0 leaves the affix out of such items"))
             .sample(r#"{ "tag": "item.wand", "weight": 1000 }"#)
             .roundtrip(round_trip::<AffixWeight>),
-        ComponentDescription::new("item", "An item instance: its base, level, rarity, seed, rolled affixes or unique, name and count.")
+        ComponentDescription::new("item", "An item instance: its base, level, rarity, seed, rolled affixes or unique, name, count and what a game keeps on it.")
             .field(FieldDescription::new("uid", FieldType::U32 { min: None, max: None }, "its uid, 0 until a bag first takes it").default("0"))
             .field(FieldDescription::new("base", FieldType::Text, "its `item_bases` ID; the load checks it"))
             .field(FieldDescription::new("level", FieldType::U32 { min: Some(1), max: Some(100) }, "its item level, at or above each affix tier's").default("1"))
@@ -302,6 +306,10 @@ fn describe_items(world: &mut World) {
             .field(
                 FieldDescription::new("made", FieldType::U32 { min: None, max: None }, "the world minute plus one it was made, 0 for never; a spoiling base's item is stamped at its first uid or landing")
                     .default("0"),
+            )
+            .field(
+                FieldDescription::new("data", FieldType::Object("name → value"), "what a game keeps on it, a donor's name or a seed: at most 16 names (`[a-z][a-z0-9_]*`), each a string of at most 200 characters, a number, a bool or a list of at most 32 of those; the kit reads none of it, and items stack only when theirs are equal")
+                    .default("{}"),
             )
             .sample(r#"{ "base": "ashwood_wand" }"#)
             .roundtrip(item_round_trip),

@@ -26,7 +26,7 @@ use crate::foundation::stats::{Modifier, Stats, valid_stat};
 use crate::foundation::tags::{HAULING_STORED, TagFilter, Tags, covers};
 use crate::items::base::ItemBase;
 use crate::items::ground::{GroundItem, lay};
-use crate::items::item::Item;
+use crate::items::item::{Item, saved_items};
 use crate::lifecycle::ended::{KIT_DESPAWN, end, ensure_kit_despawn};
 use crate::motion::drive::{centre_of, prefab_centre};
 use crate::overlap::pickup::Pickup;
@@ -252,7 +252,8 @@ impl Inspectable for Stockpile {
 /// A hauler's cargo (redo 8.9's second part, §2.4): the item its haul's
 /// `pick_up` took, whole, carried apart from any bag until its `drop`
 /// lays it in its cell. An end before the drop, a break among them, lays
-/// it where its holder stands, as a load does. Saved as `hauling`.
+/// it where its holder stands, as a load does. Saved as `hauling`, at
+/// version 2.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hauling {
@@ -883,7 +884,7 @@ impl Plugin for HaulingPlugin {
             world.insert_resource(Hauls::default());
         }
         world.register_saved::<Stockpile>(STOCKPILE);
-        world.register_saved::<Hauling>(CARGO);
+        world.register_saved_with(CARGO, saved_items::<Hauling>());
         world.register_component_with_assets(
             STOCKPILE,
             |def: &Stockpile, world: &World| def.accepts.check(world, "accepts"),

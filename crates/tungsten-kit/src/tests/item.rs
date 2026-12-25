@@ -649,9 +649,126 @@ fn a_lines_text_is_its_own_or_reads_its_stat_number_and_scope() {
 }
 
 #[test]
-fn an_item_is_120_bytes() {
-    // Pinned at 8cd169f1's size: a time stamp lives in its spare bytes.
-    assert_eq!(std::mem::size_of::<Item>(), 120);
+fn an_item_is_128_bytes() {
+    // 8cd169f1's 120, where a time stamp lives in the spare bytes, and a
+    // pointer to what an instance holds of its own (Sexton's step 8).
+    assert_eq!(std::mem::size_of::<Item>(), 128);
+}
+
+/// A brass arm that keeps its donor: every kind of value an item's data
+/// holds.
+fn donors_arm() -> Item {
+    Item::new("brass_arm")
+        .with_data("donor", "Tobin Reed")
+        .with_data("seed", 9_007_199_254_740_993_u64)
+        .with_data("rank", -3)
+        .with_data("weight", 2.5)
+        .with_data("grafted", true)
+        .with_data("traits", json!(["beast.furred", 4, false]))
+}
+
+#[test]
+fn item_data_round_trips_and_is_unwritten_when_empty() {
+    let arm = donors_arm();
+    let written = serde_json::to_value(&arm).unwrap();
+    assert_eq!(
+        written["data"],
+        json!({
+            "donor": "Tobin Reed", "grafted": true, "rank": -3,
+            "seed": 9_007_199_254_740_993_u64, "traits": ["beast.furred", 4, false], "weight": 2.5
+        })
+    );
+    assert_eq!(item(written).unwrap(), arm);
+    let text = serde_json::to_string(&arm).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Item>(&text).unwrap(),
+        arm,
+        "through a save's text, the seed past a float's whole numbers kept"
+    );
+    assert_eq!(arm.data("donor"), Some(&json!("Tobin Reed")));
+    assert_eq!(arm.data("name"), None);
+    assert_eq!(
+        arm.data_entries().map(|(name, _)| name).collect::<Vec<_>>(),
+        ["donor", "grafted", "rank", "seed", "traits", "weight"]
+    );
+    let renamed = arm.with_data("donor", "Ann");
+    assert_eq!(renamed.data("donor"), Some(&json!("Ann")), "in its place");
+
+    let bare = serde_json::to_value(Item::new("brass_arm")).unwrap();
+    assert!(bare.get("data").is_none(), "{bare}");
+    let empty = item(json!({ "base": "brass_arm", "data": {} })).unwrap();
+    assert_eq!(empty, Item::new("brass_arm"));
+    assert_eq!(empty.data_entries().count(), 0);
+}
+
+#[test]
+fn item_data_refuses_a_bad_name_a_null_an_object_and_past_its_bounds() {
+    let data = |data: Value| item(json!({ "base": "brass_arm", "data": data }));
+    let numbered = |count: usize| -> Value {
+        (0..count)
+            .map(|i| (format!("n{i}"), json!(i)))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let kinds = "a string, a number, a bool or a list of those";
+    for (refused, why) in [
+        (json!({ "Donor": 1 }), "data: `Donor` is not a name"),
+        (json!({ "-": ["donor"] }), "data: `-` is not a name"),
+        (json!({ "": 1 }), "data: `` is not a name"),
+        (json!({ "donor": null }), kinds),
+        (json!({ "donor": { "name": "Tobin" } }), kinds),
+        (
+            json!({ "donor": "x".repeat(201) }),
+            "data.donor: at most 200 characters",
+        ),
+        (
+            json!({ "traits": vec![0; 33] }),
+            "data.traits: a list of at most 32",
+        ),
+        (json!({ "traits": [1, null] }), "data.traits.1: "),
+        (json!({ "traits": [[1]] }), "data.traits.0: "),
+        (json!({ "traits": [{}] }), "data.traits.0: "),
+        (
+            json!({ "traits": ["x".repeat(201)] }),
+            "data.traits.0: at most 200 characters",
+        ),
+        (numbered(17), "data: at most 16 names"),
+        (json!(null), "null"),
+        (json!(["donor"]), "sequence"),
+    ] {
+        let error = data(refused.clone()).unwrap_err();
+        assert!(error.contains(why), "{refused}: {error}");
+    }
+    // At each bound it reads, a letter of two bytes counted once.
+    for held in [
+        json!({ "donor": "é".repeat(200) }),
+        json!({ "traits": vec!["x"; 32] }),
+        json!({ "traits": [] }),
+        numbered(16),
+    ] {
+        assert!(data(held.clone()).is_ok(), "{held}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "Item::with_data: data.donor: a string, a number, a bool")]
+fn an_items_data_holds_no_null() {
+    let _ = Item::new("brass_arm").with_data("donor", Value::Null);
+}
+
+#[test]
+fn items_stack_only_with_equal_data() {
+    let flask = Item::new("oil_flask");
+    let labelled = |label: &str| flask.clone().with_data("label", label);
+    assert!(flask.stacks_with(&flask.clone().with_count(3)));
+    assert!(!flask.stacks_with(&labelled("night")));
+    assert!(!labelled("night").stacks_with(&flask));
+    assert!(labelled("night").stacks_with(&labelled("night").with_count(2)));
+    assert!(!labelled("night").stacks_with(&labelled("day")));
+    assert!(
+        !labelled("night").stacks_with(&labelled("night").with_data("sealed", true)),
+        "every name counts"
+    );
 }
 
 /// A started clock at world time `ms`.

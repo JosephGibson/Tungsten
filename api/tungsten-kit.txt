@@ -11230,6 +11230,8 @@ impl tungsten_kit::Item
 pub fn tungsten_kit::Item::affixes(&self) -> &[tungsten_kit::RolledAffix]
 pub fn tungsten_kit::Item::base(&self) -> &str
 pub fn tungsten_kit::Item::count(&self) -> u32
+pub fn tungsten_kit::Item::data(&self, &str) -> core::option::Option<&serde_json::value::Value>
+pub fn tungsten_kit::Item::data_entries(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &serde_json::value::Value)>
 pub fn tungsten_kit::Item::level(&self) -> u32
 pub fn tungsten_kit::Item::made(&self) -> u32
 pub fn tungsten_kit::Item::name_words(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
@@ -11241,6 +11243,7 @@ pub fn tungsten_kit::Item::uid(&self) -> u32
 pub fn tungsten_kit::Item::unique(&self) -> core::option::Option<(&str, &[f32])>
 pub fn tungsten_kit::Item::with_affix(self, tungsten_kit::RolledAffix) -> Self
 pub fn tungsten_kit::Item::with_count(self, u32) -> Self
+pub fn tungsten_kit::Item::with_data(self, &str, impl core::convert::Into<serde_json::value::Value>) -> Self
 pub fn tungsten_kit::Item::with_level(self, u32) -> Self
 pub fn tungsten_kit::Item::with_made(self, u32) -> Self
 pub fn tungsten_kit::Item::with_name<S: core::convert::Into<alloc::string::String>>(self, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
@@ -15740,6 +15743,7 @@ pub fn tungsten_kit::reserved(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::rethink(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
+pub fn tungsten_kit::set_item_data(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_kit::ItemPlace, &str, core::option::Option<serde_json::value::Value>) -> bool
 pub fn tungsten_kit::set_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>
 pub fn tungsten_kit::slot_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::HeldSlot>

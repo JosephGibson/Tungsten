@@ -21,7 +21,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::Phase;
 use crate::items::base::{ItemBase, MAX_STACK};
 use crate::items::inventory::{Inventory, takes_whole};
-use crate::items::item::{Item, built, check_item, stamp};
+use crate::items::item::{Item, built, check_item, saved_items, stamp};
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 
@@ -466,11 +466,11 @@ fn ground_round_trip(value: Value) -> Result<Value, String> {
     Ok(out)
 }
 
-/// Registers the `ground_item` component, saved at version 1, its systems
+/// Registers the `ground_item` component, saved at version 2, its systems
 /// and its description.
 pub(crate) fn build_ground(schedule: &mut Schedule, world: &mut World) {
     register_rows::<GroundItem>(world, "GroundItem");
-    world.register_saved::<GroundItem>(GROUND_ITEM);
+    world.register_saved_with(GROUND_ITEM, saved_items::<GroundItem>());
     world.register_component_with_assets(
         GROUND_ITEM,
         check_ground,

@@ -449,6 +449,39 @@ fn a_restore_lays_every_cargo_at_its_holder() {
 }
 
 #[test]
+fn a_version_1_cargo_loads_and_version_3_is_refused() {
+    let named = || {
+        let (mut world, schedule) = haul_rig();
+        stockpile(&mut world, [100.0, 0.0, 32.0, 32.0], &["item.log"]);
+        let hauler = world.spawn_with((Position(Vec2::new(10.0, 20.0)),));
+        saves::name(&mut world, hauler, None, "hauler").unwrap();
+        (world, schedule, hauler)
+    };
+    let (mut world, _, hauler) = named();
+    let log = lying(&mut world, Vec2::new(0.0, 16.0), "log", 2);
+    assert_eq!(pick_up(&mut world, hauler, log), Ok(()));
+    let written = serde_json::to_value(capture_world(&world).unwrap()).unwrap();
+    assert_eq!(written["versions"]["components"][CARGO], json!(2));
+    let at = |version: u32| -> saves::WorldSave {
+        let mut edited = written.clone();
+        edited["versions"]["components"][CARGO] = json!(version);
+        serde_json::from_value(edited).unwrap()
+    };
+    let (mut loaded, ..) = named();
+    restore_world(&mut loaded, &at(1), &(Restored,)).unwrap();
+    assert_eq!(
+        ground(&loaded),
+        [("log".to_owned(), 2, Vec2::new(10.0, 20.0))],
+        "version 1's cargo, laid at its holder's feet"
+    );
+    let (mut refused, ..) = named();
+    assert!(
+        restore_world(&mut refused, &at(3), &(Restored,)).is_err(),
+        "a newer build's"
+    );
+}
+
+#[test]
 fn a_blueprint_takes_only_what_it_still_needs() {
     use crate::sim::construction::Blueprint;
     let (mut world, _) = haul_rig();

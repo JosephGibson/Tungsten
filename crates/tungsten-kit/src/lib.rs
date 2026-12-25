@@ -344,8 +344,9 @@
 //!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
 //!   status apart from every other, a slot at a site of its wearer's body
 //!   ([`Inventory::with_slot_at`]) keeping its item's grants for the rules
-//!   matched there. [`GroundItem`] and [`drop_item`]: an item lying on a
-//!   pickup, labelled by its rarity. [`Shop`], [`open_shop`], [`buy`],
+//!   matched there. [`Item::data`] and [`set_item_data`]: what a game keeps
+//!   on an item, a donor's name or a seed, kept with it. [`GroundItem`] and
+//!   [`drop_item`]: an item lying on a pickup, labelled by its rarity. [`Shop`], [`open_shop`], [`buy`],
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
@@ -567,7 +568,7 @@ pub use items::base::{BuiltLine, ItemBase, Spoils, WeaponBlock};
 pub use items::ground::{GROUND_ITEM_LABELS, GROUND_ITEM_TICK, GroundItem, drop_item};
 pub use items::inventory::{
     Inventory, ItemLedger, ItemPlace, ItemRefusal, WornSlot, count_of, give, give_item, inventory,
-    move_item, take, use_item, use_item_at, use_item_on,
+    move_item, set_item_data, take, use_item, use_item_at, use_item_on,
 };
 pub use items::item::{BuiltItem, Item, RolledAffix, built, freshness};
 pub use items::shop::{

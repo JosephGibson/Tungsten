@@ -27,7 +27,7 @@ use crate::foundation::tags::{Tags, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::ability::Abilities;
 use crate::items::base::{BuiltKind, ItemBase, MAX_STACK, WeaponBlock};
-use crate::items::item::{Item, built, check_item, fresh, stamp};
+use crate::items::item::{Item, built, check_item, fresh, saved_items, stamp};
 use crate::motion::drive::centre_of;
 use crate::react::cues::{Target, run_list_at};
 use crate::sim::body::{BodyPlan, site_index, site_name};
@@ -304,6 +304,14 @@ impl Inventory {
         self.slots.get(name)?.item.as_ref()
     }
 
+    /// The item at `place`, to change what it holds of its own.
+    fn item_mut(&mut self, place: &ItemPlace) -> Option<&mut Item> {
+        match place {
+            ItemPlace::Cell(cell) => self.cells.get_mut(*cell)?.as_mut(),
+            ItemPlace::Worn(name) => self.slots.get_mut(name)?.item.as_mut(),
+        }
+    }
+
     /// Takes `count` off cell `cell`'s item, emptying it at its last.
     pub(crate) fn spend(&mut self, cell: usize, count: u32) {
         let Some(slot) = self.cells.get_mut(cell) else {
@@ -517,6 +525,10 @@ pub(crate) fn takes_whole(world: &World, holder: Entity, item: &Item) -> bool {
 /// with, each as old as its older part, then into empty cells, given a uid
 /// when it has none; one with none is stamped made then when its base
 /// spoils. Or hands it back, the bag unchanged, when it does not all fit.
+#[allow(
+    clippy::result_large_err,
+    reason = "the error is the item itself, handed back by its move; a box would allocate for each one refused"
+)]
 pub fn give_item(world: &mut World, holder: Entity, item: Item) -> Result<(), Item> {
     let Some((room, stack)) = room_for(world, holder, &item) else {
         return Err(item);
@@ -789,6 +801,42 @@ pub fn move_item(
             Ok(())
         }
     }
+}
+
+/// Writes `value` under `name` in the [data](Item::data) of the item at
+/// `place` in `holder`'s inventory (Sexton's step 8), or removes that name
+/// for `None`, at once; a stack is one item. A worn item stays as it is
+/// worn, since its data changes no line. True, too, for a name removed that
+/// the item never had. False, changing nothing, for a holder with no
+/// inventory, a place that is no cell or slot or is empty, and a name or a
+/// value an item's data does not hold.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::World;
+/// use tungsten_kit::{Inventory, Item, ItemPlace, inventory, set_item_data};
+///
+/// let mut world = World::new();
+/// let flasks = Item::new("oil_flask").with_count(3);
+/// let warden = world.spawn_with((Inventory::new(4).with_item(flasks),));
+/// let place = ItemPlace::Cell(0);
+/// assert!(set_item_data(&mut world, warden, &place, "label", Some("night".into())));
+/// let held = inventory(&world, warden).unwrap().cell(0).unwrap();
+/// assert_eq!(held.data("label").and_then(|label| label.as_str()), Some("night"));
+/// assert!(!set_item_data(&mut world, warden, &ItemPlace::Cell(1), "label", None), "an empty cell");
+/// ```
+pub fn set_item_data(
+    world: &mut World,
+    holder: Entity,
+    place: &ItemPlace,
+    name: &str,
+    value: Option<Value>,
+) -> bool {
+    world
+        .get_mut::<Inventory>(holder)
+        .and_then(|bag| bag.item_mut(place))
+        .is_some_and(|item| item.set_data(name, value).is_ok())
 }
 
 /// Uses the item in `holder`'s cell `cell` on the holder at once: one is
@@ -1331,11 +1379,11 @@ pub(crate) fn check_base_ref(world: &World, field: &str, id: &str) -> Result<(),
     }
 }
 
-/// Registers the `inventory` component and [`ItemLedger`], both saved at
-/// version 1, the restore hook and their descriptions.
+/// Registers the `inventory` component, saved at version 2, and
+/// [`ItemLedger`], at version 1, the restore hook and their descriptions.
 pub(crate) fn build_inventory(world: &mut World) {
     register_rows::<Inventory>(world, "Inventory");
-    world.register_saved::<Inventory>(INVENTORY);
+    world.register_saved_with(INVENTORY, saved_items::<Inventory>());
     world.register_saved_resource::<ItemLedger>(ITEM_LEDGER);
     world.register_component_with_assets(
         INVENTORY,
