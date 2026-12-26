@@ -10,7 +10,10 @@
 //! stamina while it is held and he goes, by either. A press of [`INTERACT`]
 //! uses what stands in his reach, by his prefab's `interactor`: an object's
 //! first advert with room and stock, held while he stays by it; a cot's by
-//! night is his sleep, a skip to the morning ([`sleep`]). The [`PROBE`] probe
+//! night is his sleep, a skip to the morning ([`sleep`]). He aims by the
+//! device last used ([`systems::aim`]): at the ground under the cursor, or
+//! along the pad's right stick; and a use of a skill plays his strike by
+//! that aim and turns him to it ([`systems::strike`]). The [`PROBE`] probe
 //! reads him for scripts.
 
 pub mod components;
@@ -20,7 +23,7 @@ pub mod systems;
 use tungsten::core::save;
 use tungsten::core::{Entity, Schedule, Stage, Vec2, World, system};
 use tungsten::kit::{
-    ACTION_INPUT, NAVIGATE, NavGoal, Navigator, Phase, Stats, ensure_phases, navigate,
+    ACTION_INPUT, AIM, NAVIGATE, NavGoal, Navigator, Phase, Stats, ensure_phases, navigate,
 };
 use tungsten::{Plugin, SceneEntity};
 
@@ -41,9 +44,14 @@ pub const MOVE_TO: &str = "move_to";
 /// The script probe that reads him.
 pub const PROBE: &str = "sexton";
 
-/// [`systems::steer`] and [`systems::click`]'s names in the schedule.
+/// [`systems::steer`], [`systems::aim`] and [`systems::click`]'s names in
+/// the schedule.
 pub const STEER: &str = "sexton_steer";
+pub const POINT: &str = "sexton_aim";
 pub const CLICK: &str = "sexton_click";
+
+/// How far off he points by the pad, whose stick gives a way and no place.
+pub const REACH: f32 = 96.0;
 
 /// [`sleep::sleep`]'s name in the schedule.
 pub const SLEEP: &str = "sexton_sleep";
@@ -63,7 +71,8 @@ pub const fn max_health(difficulty: Difficulty) -> f32 {
 }
 
 /// Adds [`systems::steer`] to the intent phase, between `action_input` and
-/// the navigator, [`systems::click`] and
+/// the navigator, and [`systems::aim`], between it and the kit's `aim`,
+/// [`systems::click`] and
 /// [`sleep::sleep`] to the frame's update, after the fixed steps the kit's
 /// press runs in, and the [`PROBE`] probe.
 pub struct SextonPlugin;
@@ -76,6 +85,12 @@ impl Plugin for SextonPlugin {
             .after(ACTION_INPUT)
             .before(NAVIGATE);
         schedule.add(Phase::Intent.stage(), steer);
+        let mut by_cursor = None;
+        let point = system(POINT, move |world: &mut World| {
+            systems::aim(world, &mut by_cursor);
+        });
+        let point = Phase::Intent.join(point).after(ACTION_INPUT);
+        schedule.add(Phase::Intent.stage(), point.before(AIM));
         schedule.add(Stage::Update, system(CLICK, systems::click));
         schedule.add(Stage::Update, system(SLEEP, sleep::sleep));
         schedule.add(Stage::Update, system("sexton_stride", systems::stride));

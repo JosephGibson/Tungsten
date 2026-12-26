@@ -26,6 +26,7 @@
 //! screen files, `parts` the parts of `tools/ui.md` in one file and `boot`
 //! the boot splash.
 
+mod aim;
 mod annals;
 mod blight;
 mod body;

@@ -6,6 +6,7 @@
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 8 } },
     "action_input": {
       "move": ["move_left", "move_right", "move_up", "move_down"],
+      "aim": ["aim_left", "aim_right", "aim_up", "aim_down"],
       "slots": {
         "interact": "interact",
         "skill_saw": "skill_saw",

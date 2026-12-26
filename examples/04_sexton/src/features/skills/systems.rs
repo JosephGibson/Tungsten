@@ -3,8 +3,8 @@
 
 use serde::Deserialize;
 use tungsten::areas;
-use tungsten::core::{Entity, EventCursor, EventQueue, Time, World};
-use tungsten::kit::{AbilityRefused, AbilityUsed, Health, Intent, Tags, Used};
+use tungsten::core::{DataRegistry, Entity, EventCursor, EventQueue, Time, World};
+use tungsten::kit::{Ability, AbilityRefused, AbilityUsed, Health, Intent, Tags, Used, Weapon};
 
 use super::{AWAY, Chosen, GIVEN, Refusal, chosen, family, slot_of};
 use crate::features::graft::{self, GONE, OPEN, Operation};
@@ -114,13 +114,35 @@ pub fn given(world: &mut World) {
 pub struct Heard {
     used: EventCursor<AbilityUsed>,
     refused: EventCursor<AbilityRefused>,
+    /// The skill he struck with last, and when.
+    struck: Option<(String, f64)>,
+}
+
+impl Heard {
+    /// Whether a use of `skill` told now is a use of its own, and no later
+    /// round of the burst he strikes with: one strike does for them all.
+    fn strikes(&mut self, world: &World, skill: &str) -> bool {
+        let now = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
+        let data = world.get_resource::<DataRegistry>();
+        let ability = data.and_then(|data| data.get::<Ability>(skill));
+        let burst = ability.and_then(Ability::weapon).and_then(Weapon::burst);
+        let lasts = burst.map_or(0.0, |(count, apart)| {
+            (f64::from(count) - 0.5) * f64::from(apart)
+        });
+        let last = self.struck.as_ref().filter(|(what, _)| what == skill);
+        let anew = last.is_none_or(|(_, at)| now - at >= lasts);
+        if anew {
+            self.struck = Some((skill.to_owned(), now));
+        }
+        anew
+    }
 }
 
 /// `skills_told`, each step after the kit's `ability_tick`: what the presses
 /// of his slots did, in the parish's order, whatever his abilities' is. A use
-/// takes its word in the annals, lights its window and clears its own
-/// [`Refusal`]; a refused one is kept as the run's, but for one while he
-/// was [`AWAY`].
+/// takes its word in the annals, lights its window, plays his strike and
+/// clears its own [`Refusal`]; a refused one is kept as the run's, but for
+/// one while he was [`AWAY`].
 pub fn told(world: &mut World, heard: &mut Heard) {
     let used = heard.used.read(world.resource::<EventQueue<AbilityUsed>>());
     let used: Vec<&AbilityUsed> = used.collect();
@@ -154,6 +176,9 @@ pub fn told(world: &mut World, heard: &mut Heard) {
             };
             annals::note(world, sexton, &slot.fuel, &word);
             hud::used(world, &slot.slot);
+            if heard.strikes(world, &what) {
+                sexton::systems::strike(world);
+            }
             let own = world.get_resource::<Refusal>();
             if own.is_some_and(|refusal| refusal.what == what) {
                 world.remove_resource::<Refusal>();
