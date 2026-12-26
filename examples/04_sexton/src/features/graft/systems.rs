@@ -1,19 +1,96 @@
-//! The grafts' systems: [`keep`] and [`heat`].
+//! The grafts' systems: [`claim`], [`keep`] and [`heat`].
 
 use serde::Deserialize;
+use tungsten::core::assets::room::RoomRegistry;
+use tungsten::core::save::{Saved, Value};
 use tungsten::core::{DataRef, Entity, EventCursor, EventQueue, World};
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    AbilityUsed, EffectRequest, Effects, Inventory, Item, ItemPlace, Stats, Tags, give_item,
-    set_item_condition,
+    AbilityUsed, EffectRequest, Effects, Inventory, Item, ItemPlace, Source, Stats, TagFilter,
+    Tags, give_item, keyed_draw, set_item_condition,
 };
 
 use super::{
-    DAY, DONOR, HEAT_GAIN, LEFT, POST, SINCE, SLOTS, State, TRAITS, left, rolled, slab, state,
-    wind, worn,
+    DAY, DONOR, Donor, HEAT_GAIN, LEFT, POST, SINCE, SLOTS, State, TRAITS, left, rolled, slab,
+    state, wind, worn,
 };
-use crate::features::{parish, sexton};
+use crate::features::people::Townsperson;
+use crate::features::trip::YARD;
+use crate::features::{dead, parish, sexton};
+
+/// What a body's graft and a stranger's trait are drawn by, beside its save
+/// ID and the parish's seed or its site's.
+const GRAFT: u64 = 0x4752_4146;
+const TRAIT: u64 = 0x5452_4149;
+
+/// `graft_claim`, each step after the sim's pass: a body with no [`Donor`]
+/// gets who it was, by the one that left it, and in a bag of its own the
+/// graft it would give, rolled at once from a seed of its own. A stranger's
+/// is keyed by its site's seed too, since a site's bodies have the same save
+/// IDs every day.
+pub fn claim(world: &mut World) {
+    let bodies: Vec<Entity> = world
+        .query::<(Entity, &Tags)>()
+        .filter(|(_, tags)| tags.has(dead::REMAINS))
+        .map(|(body, _)| body)
+        .filter(|&body| !world.has::<Donor>(body))
+        .collect();
+    for body in bodies {
+        let from = world.get::<Source>(body).map(|source| source.entity());
+        let town = from
+            .and_then(|from| world.get::<Townsperson>(from))
+            .cloned();
+        let of = from
+            .filter(|&from| world.has::<Saved>(from))
+            .unwrap_or(body);
+        let id = world.get::<Saved>(of).map_or(0, |saved| saved.id().0);
+        let rooms = world.get_resource::<RoomRegistry>();
+        let site = rooms
+            .and_then(|rooms| rooms.generation(YARD))
+            .map_or(0, |made| made.seed);
+        let Some(parish) = parish::data(world) else {
+            return;
+        };
+        let (donor, key) = match town {
+            Some(town) => (
+                Donor {
+                    name: Some(town.name()),
+                    post: town.post,
+                    traits: town.traits,
+                },
+                parish.seed,
+            ),
+            None => {
+                let pool = &parish.traits.pool;
+                let at = keyed_draw(site, id, TRAIT) % pool.len().max(1) as u64;
+                let traits = pool.get(at as usize).cloned().into_iter().collect();
+                (
+                    Donor {
+                        name: None,
+                        post: None,
+                        traits,
+                    },
+                    site,
+                )
+            }
+        };
+        let roll = ItemRoll::new(1)
+            .with_tags(TagFilter::new().all(["graft"]))
+            .with_carried(donor.traits.iter().map(|name| format!("trait.{name}")));
+        let item = rolled(world, keyed_draw(key, id, GRAFT), &roll).map(|item| {
+            let item = item.with_data(TRAITS, Value::from(donor.traits.clone()));
+            let known = [(DONOR, &donor.name), (POST, &donor.post)].into_iter();
+            let known = known.filter_map(|(name, is)| Some((name, is.as_deref()?)));
+            known.fold(item, |item, (name, is)| item.with_data(name, is))
+        });
+        let bag = item
+            .into_iter()
+            .fold(Inventory::new(1), Inventory::with_item);
+        world.insert(body, donor);
+        world.insert(body, bag);
+    }
+}
 
 /// `graft_keep`, each step after the sim's pass and at each stop of a skip:
 /// each worn graft whose [`State`] changed gives that state's share of its

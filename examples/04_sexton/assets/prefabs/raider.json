@@ -9,7 +9,18 @@
     "hurtbox": { "shape": { "circle": 8 } },
     "abilities": ["raider_shot"],
     "cues": {
-      "killed": [{ "prefab": "remains" }, { "roll": { "table": "raider_drops", "offset": [0, 16] } }]
+      "killed": [
+        { "prefab": "remains" },
+        { "roll": { "table": "raider_drops", "offset": [0, 16] } },
+        {
+          "roll_item": {
+            "tags": { "all": ["graft"] },
+            "rarity": "salvaged",
+            "carried": ["past.mill", "past.war", "past.road"],
+            "offset": [10, 8]
+          }
+        }
+      ]
     },
     "navigator": { "goals": [{ "remembered": { "within": 6 } }] },
     "pattern": { "pattern": "search" },

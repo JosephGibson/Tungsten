@@ -173,7 +173,13 @@
       "notebook.because": "because:",
       "notebook.unseen": "he could not see",
       "refused.hot": "too hot",
-      "line:supply_rate": "the grafts"
+      "line:supply_rate": "the grafts",
+      "prompt.slab": "Open the slab",
+      "prompt.lay_slab": "Lay it by the slab",
+      "prompt.lay_engine": "Render it for the engine",
+      "prompt.body": "body",
+      "prompt.bodies": "bodies",
+      "prompt.bench": "on the bench"
     }
   },
   "grafts": {

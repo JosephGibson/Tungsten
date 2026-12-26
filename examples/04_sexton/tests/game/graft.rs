@@ -3,14 +3,20 @@
 //! slab's work and what is left where one came off, the light that is one of
 //! them, and what the town and the HUD make of it.
 
+use std::collections::BTreeSet;
+
+use example_04_sexton::features::dead::{HOLD, Lays, lays};
 use example_04_sexton::features::graft::slab::{self};
-use example_04_sexton::features::graft::{self, SLOTS, State};
-use example_04_sexton::features::{skills, spiral};
+use example_04_sexton::features::graft::{self, Donor, SLOTS, State};
+use example_04_sexton::features::hud::prompt::offer;
+use example_04_sexton::features::trip::SITES_AT;
+use example_04_sexton::features::{parish, site, skills, spiral};
 use tungsten::core::assets::data::StagedLoad;
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::Body;
 use tungsten::kit::{
-    DamagePart, DamageRequest, Effects, Item, ItemPlace, KitRng, built, give_item, inventory, take,
+    DamagePart, DamageRequest, Effects, GroundItem, Hold, Inventory, Item, ItemPlace, KitRng,
+    Source, built, carried_by, carry, give_item, inventory, kill, take,
 };
 
 use super::*;
@@ -101,6 +107,24 @@ fn set(harness: &mut UiHarness, stats: &[(&str, f64)]) {
         set_value(harness, sexton, stat, *to);
     }
     harness.step(1);
+}
+
+fn at_slab(harness: &mut UiHarness) {
+    let slab = slab::slab(harness.world()).expect("the slab");
+    let to = harness.world().get::<Transform>(slab).unwrap().position + Vec2::new(0.0, 20.0);
+    let sexton = player_entity(harness);
+    teleport(harness.world_mut(), sexton, to);
+    harness.step(2);
+    assert!(slab::at(harness.world()));
+}
+
+/// A foe of `prefab` far off that does nothing, with a save ID.
+fn saved_foe(harness: &mut UiHarness, prefab: &str) -> Entity {
+    let world = harness.world_mut();
+    let foe = world.prepare_prefab(prefab, Vec2::ZERO).expect("a foe");
+    let foe = foe.saved(world, Some(TOWN)).spawn(world);
+    world.remove_component::<Mind>(foe);
+    foe
 }
 
 fn started() -> UiHarness {
@@ -579,4 +603,226 @@ fn a_skip_cools_him() {
         drew[0] > 0.09 && (drew[0] - drew[1]).abs() < 1e-3,
         "{drew:?}"
     );
+}
+
+#[test]
+fn each_body_carries_who_it_was_and_the_graft_it_would_give() {
+    let mut harness = started();
+    let all = townspeople(harness.world());
+    let was = |person: Entity| harness.world().get::<Townsperson>(person).unwrap().clone();
+    let who: Vec<Townsperson> = all.iter().map(|&(_, person)| was(person)).collect();
+    let stream = |harness: &UiHarness| format!("{:?}", harness.world().get_resource::<KitRng>());
+    let before = stream(&harness);
+    for (_, person) in &all {
+        kill(harness.world_mut(), *person);
+    }
+    harness.step(40);
+    assert_eq!(stream(&harness), before, "the run's own stream stands");
+    let world = harness.world();
+    let mut bodies = 0;
+    for (donor, bag) in world.query::<(&Donor, &Inventory)>() {
+        bodies += 1;
+        let was = who.iter().find(|who| Some(who.name()) == donor.name);
+        let was = was.expect("one of them");
+        assert_eq!((&was.post, &was.traits), (&donor.post, &donor.traits));
+        let item = bag.cell(0).expect("the graft it would give");
+        let said = |name: &str| item.data(name).and_then(Value::as_str);
+        assert_eq!(
+            (said("donor"), said("post")),
+            (donor.name.as_deref(), was.post.as_deref())
+        );
+        let of: Vec<&str> = affixes(item)
+            .iter()
+            .filter_map(|id| Some(id.rsplit_once('_')?.0))
+            .collect();
+        let theirs = |of: &str| donor.traits.iter().any(|held| held == of);
+        let make = |of: &str| BASES.iter().any(|(part, _)| *part == of);
+        assert!(of.iter().any(|of| theirs(of)), "{of:?} of {donor:?}");
+        assert!(
+            of.iter().all(|of| theirs(of) || make(of)),
+            "{of:?} of {donor:?}"
+        );
+    }
+    assert_eq!(bodies, all.len());
+
+    // A stranger is one trait and no name, the same whenever he is looked at
+    // and another on another day, though the day's site gives him the same
+    // save ID.
+    let raider = saved_foe(&mut harness, "raider");
+    let mut on = |day: u32| {
+        site::prepare(harness.world_mut(), day).expect("the day's site");
+        let body = body_at(&mut harness, Vec2::new(200.0, 200.0));
+        harness.world_mut().insert(body, Source::new(raider));
+        let before = stream(&harness);
+        harness.step(1);
+        assert_eq!(stream(&harness), before, "the run's own stream stands");
+        let donor = harness.world().get::<Donor>(body).expect("who it was");
+        assert_eq!((&donor.name, &donor.post), (&None, &None));
+        let [held] = &donor.traits[..] else {
+            panic!("one trait: {donor:?}");
+        };
+        let bag = harness.world().get::<Inventory>(body).expect("its bag");
+        let item = bag.cell(0).expect("the graft it would give");
+        assert_eq!(item.data("donor"), None);
+        let is = format!("{held} {} {:?}", item.base(), item.affixes());
+        harness.world_mut().despawn(body);
+        is
+    };
+    let first = on(1);
+    assert_eq!(on(1), first);
+    let days: BTreeSet<String> = (1..=6).map(on).collect();
+    assert_eq!(days.len(), 6, "{days:?}");
+}
+
+#[test]
+fn a_body_laid_by_the_slab_waits_and_elsewhere_feeds_the_engine() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    let engine = parish::engine(harness.world()).expect("the engine");
+    let says = |harness: &UiHarness| offer(harness.world(), sexton).map(|offer| offer.deed);
+    at_slab(&mut harness);
+    harness.step(3);
+    assert_eq!(says(&harness).as_deref(), Some("Open the slab"));
+    let (chapel, square) = (
+        town_place(&harness, "chapel"),
+        town_place(&harness, "square"),
+    );
+    let slab = at(&harness);
+    for (to, lies, words) in [
+        (slab, Lays::Slab, "Lay it by the slab"),
+        (chapel, Lays::Engine, "Render it for the engine"),
+        (square, Lays::Down, "Lay it down"),
+    ] {
+        set_value(&mut harness, engine, "tallow", 4.0);
+        teleport(harness.world_mut(), sexton, to);
+        let body = body_at(&mut harness, to + Vec2::new(12.0, 6.0));
+        harness.step(2);
+        assert!(carry(harness.world_mut(), sexton, body, Hold::new(HOLD)));
+        harness.step(2);
+        assert_eq!(lays(harness.world(), sexton), lies);
+        assert_eq!(says(&harness).as_deref(), Some(words));
+        harness.tap_action("interact");
+        harness.step(3);
+        assert_eq!(carried_by(harness.world(), sexton), None, "{words}");
+        let there = harness.world().get::<Donor>(body).is_some();
+        assert_eq!(there, lies != Lays::Engine, "{words}");
+        let waits = slab::waiting(harness.world())
+            .iter()
+            .any(|&(_, it)| it == body);
+        assert_eq!(waits, lies == Lays::Slab, "{words}");
+        let fed = value(&harness, engine, "tallow") - 4.0;
+        assert_eq!(fed > 2.9, lies == Lays::Engine, "{words}: {fed}");
+    }
+    // What waits at the slab can still go to the engine whole.
+    teleport(harness.world_mut(), sexton, slab);
+    harness.step(2);
+    let (id, _) = slab::waiting(harness.world())[0];
+    set_value(&mut harness, engine, "tallow", 4.0);
+    assert!(slab::feed(harness.world_mut(), id));
+    harness.step(1);
+    assert!((value(&harness, engine, "tallow") - 7.0).abs() < 0.01);
+    assert!(slab::waiting(harness.world()).is_empty());
+}
+
+/// The grafts that lie on the ground.
+fn on_the_ground(harness: &UiHarness) -> Vec<(Entity, Item)> {
+    let drops = harness.world().query::<(Entity, &GroundItem)>();
+    drops
+        .map(|(drop, item)| (drop, item.item().clone()))
+        .collect()
+}
+
+/// Kills a raider at the site and has him walk over the one graft it drops.
+fn fell(harness: &mut UiHarness) -> (Entity, Item) {
+    let raider = foe(harness, "raider", Vec2::new(60.0, 0.0));
+    harness.step(1);
+    kill(harness.world_mut(), raider);
+    harness.step(40);
+    let drops = on_the_ground(harness);
+    let [(drop, item)] = &drops[..] else {
+        panic!("one graft a raider: {drops:?}");
+    };
+    let spot = harness.world().get::<Transform>(*drop).unwrap().position;
+    let sexton = player_entity(harness);
+    teleport(harness.world_mut(), sexton, spot);
+    harness.step(4);
+    (*drop, item.clone())
+}
+
+#[test]
+fn a_raiders_graft_brings_its_past() {
+    let mut harness = started();
+    to_site(&mut harness);
+    quiet_site(&mut harness);
+    let sexton = player_entity(&harness);
+    // The first of them that no relic stands for.
+    let mut item = fell(&mut harness).1;
+    for _ in 0..20 {
+        assert_eq!(item.data("donor"), None);
+        if item.unique().is_none() {
+            break;
+        }
+        assert_eq!(item.rarity(), "relic");
+        let base = item.base().to_owned();
+        assert_eq!(take(harness.world_mut(), sexton, &base, 1), 1);
+        item = fell(&mut harness).1;
+    }
+    assert_eq!(item.rarity(), "salvaged");
+    let past = |id: &str| {
+        ["mill_", "war_", "road_"]
+            .iter()
+            .any(|past| id.starts_with(past))
+    };
+    let made = |id: &str| id.ends_with("_make");
+    assert!(affixes(&item).iter().any(|id| past(id)), "{item:?}");
+    assert!(
+        affixes(&item).iter().all(|id| past(id) || made(id)),
+        "{item:?}"
+    );
+    assert_eq!(benched(&harness).len(), 1);
+    assert_eq!(on_the_ground(&harness), []);
+    // With no cell free the next stays where it fell until one is.
+    for _ in 0..11 {
+        bench(&mut harness, "stilt", &["sour"]);
+    }
+    let (drop, _) = fell(&mut harness);
+    assert_eq!(on_the_ground(&harness).first().map(|it| it.0), Some(drop));
+    assert_eq!(take(harness.world_mut(), sexton, "stilt", 1), 1);
+    harness.step(4);
+    assert_eq!(on_the_ground(&harness), []);
+}
+
+#[test]
+fn a_raiders_graft_is_in_his_reach_by_the_walls() {
+    let mut harness = started();
+    to_site(&mut harness);
+    quiet_site(&mut harness);
+    let sexton = player_entity(&harness);
+    // The ground's corner between the south and the east wall. Against the
+    // one he takes it from beside the body, and in the corner from where the
+    // body lay, once he has lifted it.
+    let corner = SITES_AT + Vec2::splat(23.0 * 32.0);
+    for (fell, stands, lifts) in [
+        (Vec2::new(-560.0, -7.1), Vec2::new(-545.0, -8.1), false),
+        (Vec2::new(-7.1, -7.1), Vec2::new(-8.1, -8.1), true),
+    ] {
+        let off = corner + fell - at(&harness);
+        let raider = foe(&mut harness, "raider", off);
+        kill(harness.world_mut(), raider);
+        harness.step(40);
+        assert_eq!(on_the_ground(&harness).len(), 1);
+        if lifts {
+            let lain = |world: &World| {
+                let mut all = world.query::<(Entity, &Donor, &Transform)>();
+                all.find(|it| it.2.position.distance(corner + fell) < 4.0)
+                    .map(|it| it.0)
+            };
+            let body = lain(harness.world()).expect("the raider's body");
+            assert!(carry(harness.world_mut(), sexton, body, Hold::new(HOLD)));
+        }
+        teleport(harness.world_mut(), sexton, corner + stands);
+        harness.step(4);
+        assert_eq!(on_the_ground(&harness), [], "{fell}");
+    }
 }

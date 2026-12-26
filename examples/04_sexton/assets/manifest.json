@@ -2582,7 +2582,8 @@
     "warden": {
       "path": "prefabs/warden.json"
     },
-    "graft_drop": { "path": "prefabs/graft_drop.json" }
+    "graft_drop": { "path": "prefabs/graft_drop.json" },
+    "slab": { "path": "prefabs/slab.json" }
   },
   "tilesets": {
     "skeleton": {

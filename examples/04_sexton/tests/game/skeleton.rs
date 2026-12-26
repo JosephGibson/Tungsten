@@ -107,6 +107,7 @@ fn the_manifest_loads_every_data_file() {
         "remains",
         "salvage",
         "graft_drop",
+        "slab",
         "district",
         "turned",
         "warden",

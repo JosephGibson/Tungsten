@@ -17,6 +17,7 @@ use tungsten::kit::{
     ensure_phases, release,
 };
 
+use crate::features::graft::slab;
 use crate::features::town::TOWN;
 use crate::features::trip::{Trip, inside, live_place, room};
 use crate::features::{parish, sexton};
@@ -95,8 +96,9 @@ pub fn lay_down(world: &mut World, spent: &mut bool) {
 }
 
 /// `dead_press`, each step in the react phase: his press on a `remains`
-/// lifts it. `down` holds his slot as the last step read it, so a press two
-/// steps of one frame both read is one press.
+/// lifts it, but for one that waits at the slab, where it opens the slab.
+/// `down` holds his slot as the last step read it, so a press two steps of
+/// one frame both read is one press.
 pub fn press(world: &mut World, presses: &mut EventCursor<Interacted>, down: &mut bool) {
     let Some(queue) = world.get_resource::<EventQueue<Interacted>>() else {
         return;
@@ -113,34 +115,70 @@ pub fn press(world: &mut World, presses: &mut EventCursor<Interacted>, down: &mu
     if !fresh || away(world) {
         return;
     }
-    let on =
-        |press: &&Interacted| press.interactor == sexton && is_remains(world, press.interactable);
+    let lifts = |on: Entity| is_remains(world, on) && !slab::opens(world, on);
+    let on = |press: &&Interacted| press.interactor == sexton && lifts(press.interactable);
     if let Some(body) = pressed.iter().find(on).map(|press| press.interactable) {
         carry(world, sexton, body, Hold::new(HOLD));
     }
 }
 
-/// Lays down the body `sexton` holds, where he holds it. In town, inside
-/// the [`CHAPEL`], it is rendered: the engine's [`TALLOW`] rises by the
-/// parish's `render` and the body goes; with no engine to take it, the
-/// body lies there.
+/// What laying down the body he holds does with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lays {
+    /// It lies there.
+    Down,
+    /// It waits at the slab.
+    Slab,
+    /// The engine takes it.
+    Engine,
+}
+
+/// What laying down what `sexton` holds would do, from where he holds it.
+#[must_use]
+pub fn lays(world: &World, sexton: Entity) -> Lays {
+    let body = carried_by(world, sexton).filter(|&body| is_remains(world, body));
+    let Some(body) = body.filter(|_| room(world).is_none()) else {
+        return Lays::Down;
+    };
+    if slab::near(world, body) {
+        return Lays::Slab;
+    }
+    let at = world.get::<Position>(body).map(|at| at.0);
+    let chapel = live_place(world, TOWN, CHAPEL);
+    let over = chapel
+        .zip(at)
+        .is_some_and(|(chapel, at)| inside(&chapel, at));
+    if over && parish::engine(world).is_some() {
+        Lays::Engine
+    } else {
+        Lays::Down
+    }
+}
+
+/// Lays down the body `sexton` holds, where he holds it. At the slab it
+/// waits. In town, inside the [`CHAPEL`], it is rendered: the engine's
+/// [`TALLOW`] rises by the parish's `render` and the body goes; with no
+/// engine to take it, the body lies there.
 fn lay(world: &mut World, sexton: Entity) {
+    let to = lays(world, sexton);
     let Some(body) = release(world, sexton, Vec2::ZERO) else {
         return;
     };
-    let in_town = room(world).is_none();
-    let at = world.get::<Position>(body).map(|at| at.0);
-    let chapel = live_place(world, TOWN, CHAPEL).filter(|_| in_town && is_remains(world, body));
-    let (Some(at), Some(chapel)) = (at, chapel) else {
-        return;
-    };
+    if to == Lays::Engine {
+        feed(world, body);
+    }
+}
+
+/// Renders `body` for the engine, whose [`TALLOW`] rises by the parish's
+/// `render`: the body goes. False with no engine to take it.
+pub fn feed(world: &mut World, body: Entity) -> bool {
     let tallow = parish::data(world).map(|parish| parish.render.tallow);
-    let (Some(tallow), Some(engine)) = (tallow, parish::engine(world)) else {
-        return;
-    };
-    if inside(&chapel, at) && add_delta(world, engine, TALLOW, tallow) {
+    let fed = tallow.zip(parish::engine(world));
+    let fed = fed.is_some_and(|(tallow, engine)| add_delta(world, engine, TALLOW, tallow));
+    if fed {
         world.despawn(body);
     }
+    fed
 }
 
 /// Sets down what `sexton` carries, at the gate on his way out: the town's

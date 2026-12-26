@@ -15,6 +15,7 @@ use tungsten::kit::{
 };
 
 use crate::features::dead;
+use crate::features::graft::slab;
 use crate::features::notebook::dated;
 use crate::features::parish::{self, HudWords};
 use crate::features::sexton::sleep::{SLEEP, next_wake};
@@ -62,9 +63,21 @@ pub fn offer(world: &World, sexton: Entity) -> Option<Offer> {
         press: Press::Can,
     };
     if let Some(body) = carried_by(world, sexton) {
-        return Some(plain(body, "lay"));
+        let lay = match dead::lays(world, sexton) {
+            dead::Lays::Slab => "lay_slab",
+            dead::Lays::Engine => "lay_engine",
+            dead::Lays::Down => "lay",
+        };
+        return Some(plain(body, lay));
     }
     let on = world.get::<Interactor>(sexton)?.focus()?;
+    if slab::opens(world, on) {
+        let price = slab::holds(world);
+        return Some(Offer {
+            price,
+            ..plain(on, "slab")
+        });
+    }
     if dead::is_remains(world, on) {
         return Some(plain(on, "lift"));
     }

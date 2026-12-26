@@ -2,8 +2,10 @@
 //! body, each rolled from a donor's traits or a salvaged part's past. A worn
 //! graft gives its lines at its [`State`]'s share, which [`keep`] writes as
 //! the item's condition; its use left is a clock reading in the item's data,
-//! so a skip needs no step to wear it. [`slab`] puts one on him.
+//! so a skip needs no step to wear it. [`slab`] is where the dead wait to be
+//! grafts, and puts one on him.
 
+pub mod components;
 pub mod slab;
 pub mod systems;
 
@@ -17,6 +19,7 @@ use tungsten::kit::{
     set_item_data,
 };
 
+pub use components::Donor;
 pub use systems::{cool, keep};
 
 use crate::features::trip::{Trip, room};
@@ -57,8 +60,14 @@ pub struct GraftPlugin;
 impl Plugin for GraftPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
-        let keep = Phase::Tick.join(system("graft_keep", systems::keep));
-        schedule.add(Phase::Tick.stage(), keep.after(SIM_PASS));
+        world.register_saved::<Donor>("donor");
+        for (name, run) in [
+            ("graft_claim", systems::claim as fn(&mut World)),
+            ("graft_keep", systems::keep),
+        ] {
+            let join = Phase::Tick.join(system(name, run)).after(SIM_PASS);
+            schedule.add(Phase::Tick.stage(), join);
+        }
         let mut uses = EventCursor::<AbilityUsed>::new();
         let heat = system("graft_heat", move |world: &mut World| {
             systems::heat(world, &mut uses);
@@ -66,7 +75,7 @@ impl Plugin for GraftPlugin {
         schedule.add(Phase::React.stage(), Phase::React.join(heat));
         world.add_script_probe(
             PROBE,
-            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench}`, each part null for flesh, or `{base, state, left, donor, traits}` (`sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench.",
+            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench, waiting}`, each part null for flesh, or `{base, state, left, donor, traits}` (`sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench and bodies by the slab.",
             probe,
         );
         world.add_script_action_typed(
@@ -159,6 +168,7 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
     Ok(Value::from_iter([
         ("parts", SLOTS.map(part).into_iter().collect()),
         ("bench", Value::from(bench)),
+        ("waiting", Value::from(slab::waiting(world).len())),
     ]))
 }
 

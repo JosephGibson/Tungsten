@@ -18,7 +18,7 @@ use tungsten::core::assets::{Generate, RoomGenerator};
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, World};
 use tungsten::kit::sim::SimClock;
-use tungsten::kit::{Health, Pickup, Tags, keyed_draw};
+use tungsten::kit::{GroundItem, Health, Pickup, Tags, keyed_draw};
 
 use crate::features::trip::{SITE, SITES_AT, YARD};
 use crate::features::{parish, spiral};
@@ -200,8 +200,11 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         all.filter(|(entity, tags)| tags.has(tag) && own(*entity) && alive(*entity))
             .count()
     };
-    let salvage = world.query::<(Entity, &Pickup)>();
-    let salvage = salvage.filter(|(entity, _)| own(*entity)).count();
+    let pickups = world.query::<(Entity, &Pickup)>();
+    let here = pickups.filter(|(entity, _)| own(*entity));
+    let (grafts, salvage): (Vec<Entity>, Vec<Entity>) = here
+        .map(|(entity, _)| entity)
+        .partition(|&entity| world.has::<GroundItem>(entity));
     Ok([
         ("room", seed.map_or(Value::Null, |_| Value::from(YARD))),
         (
@@ -211,7 +214,8 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         ("state", state.unwrap_or(Value::Null)),
         ("foes", Value::from(tagged("team.foe"))),
         ("remains", Value::from(tagged("remains"))),
-        ("salvage", Value::from(salvage)),
+        ("salvage", Value::from(salvage.len())),
+        ("grafts", Value::from(grafts.len())),
     ]
     .into_iter()
     .collect())
