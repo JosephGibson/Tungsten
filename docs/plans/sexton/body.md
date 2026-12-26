@@ -1,38 +1,39 @@
 # The body is the build (`sexton` step 9) — draft
 
 - **status:** draft
-- **goal:** Make the Sexton's build of his dead neighbours (the roadmap's Step 9). Six parts of him to wear grafts on, and 15 bases, each rolled for its donor's traits or a salvaged part's past. A slab in the chapel, where a body becomes a graft and a graft goes on him in world hours, live or skipped. Supply that powers grafts, heat that locks them, use that runs out. Machine that takes no wound, flesh that keeps its needs, and a town that counts how much of him is which. An eye that lights the dark and shows him to it. The body's page, which says all of it in the game's words before he pays for it.
+- **goal:** Make the Sexton's build of his dead neighbours (the roadmap's Step 9). Six parts of him to wear grafts on, and 15 bases, each rolled for its donor's traits or a salvaged part's past, and four relics, found on raiders alone, that do what no other graft can. A slab in the chapel, where a body becomes a graft, and where a graft goes on him or comes off him in world hours, live or skipped. Supply that powers grafts, heat that locks them, use that runs out. Machine that takes no wound, flesh that keeps its needs, and a part that is gone, which costs him something of its own. A town of three factions, two that mind his machine and one that likes it. An eye that lights the dark in the day's own colour and shows him to it. The body's page, which says all of it in the game's words before he pays for it.
 - **non-goals:**
   - Any art: the figure, the six prints and every locked picture stay as they are, so the figure always wears the machine and a part's print stands for all its bases (Steps 12a, 12d and 13c). `ui_print` gains the nine-slice its size on the page needs, and that is data.
   - An engine or kit change. The four gaps met here are worked around in the game and logged (rows 60 to 63).
-  - Flesh that grows back, a graft taken off with nothing in its place (Q1), modules (Step 23), ten slots (Step 25).
-  - What opinion does beyond a greeting (Step 12), skills on grafts (Step 10), the Skills, Map and Law pages.
+  - Flesh that grows back, modules (Step 23), ten slots (Step 25).
+  - Ammunition and better weapons, the owner's to make later (Q5): no relic touches the gun or his supply.
+  - What opinion does beyond a greeting, or a faction beyond its opinion (Step 12), skills on grafts (Step 10), the Skills, Map and Law pages.
   - A new save schema: it stays 9. A new site generator: its version stays 1, so no seed moves.
 - **files to touch:**
   - Step 1: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/tags.json`, `examples/04_sexton/assets/data/{item_bases,affixes,rarities}/*.json`, `examples/04_sexton/assets/data/stats/grafts.json`, `examples/04_sexton/assets/data/body_plans/humanoid.json`, `examples/04_sexton/assets/data/interactions/{claw,shot}_wounds_flesh.json`, `examples/04_sexton/assets/prefabs/{sexton,graft_drop}.json`, `examples/04_sexton/src/game.rs`, `examples/04_sexton/src/features/mod.rs`, `examples/04_sexton/src/features/graft/{mod,slab}.rs`, `examples/04_sexton/tests/fixtures/graft.json`, `examples/04_sexton/tests/game/{graft,main,skeleton}.rs`, `docs/plans/sexton/roadmap.md` (row 60), this plan.
   - Step 2: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/tags.json`, `examples/04_sexton/assets/data/stats/fuels.json`, `examples/04_sexton/assets/data/effects/{heat,hot}_*.json`, `examples/04_sexton/assets/data/abilities/{gun,litany,saw,sprint,wrack}.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/src/game.rs`, `examples/04_sexton/src/features/graft/{mod,slab,systems}.rs`, `examples/04_sexton/src/features/parish/components.rs`, `examples/04_sexton/src/features/skills/{components,systems}.rs`, `examples/04_sexton/src/features/spiral/mod.rs`, `examples/04_sexton/src/features/trip/systems.rs`, `examples/04_sexton/src/features/hud/systems.rs`, `examples/04_sexton/tests/game/{graft,skeleton}.rs`, this plan.
   - Step 3: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/tags.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/{slab,raider}.json`, `examples/04_sexton/assets/rooms/town.json`, `examples/04_sexton/src/features/graft/{components,mod,slab,systems}.rs`, `examples/04_sexton/src/features/dead/mod.rs`, `examples/04_sexton/src/features/hud/prompt.rs`, `examples/04_sexton/src/features/site/mod.rs`, `examples/04_sexton/tests/game/{graft,skeleton}.rs`, this plan.
-  - Step 4: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/tags.json`, `examples/04_sexton/assets/data/effects/operating.json`, `examples/04_sexton/assets/data/abilities/{gun,litany,saw,sprint,wrack}.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/slab.json`, `examples/04_sexton/src/features/graft/{components,mod,slab}.rs`, `examples/04_sexton/src/features/parish/components.rs`, `examples/04_sexton/src/features/skills/{components,systems}.rs`, `examples/04_sexton/tests/game/{graft,skeleton}.rs`, `docs/plans/sexton/roadmap.md` (row 61), this plan.
-  - Step 5: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/sexton.json`, `examples/04_sexton/src/features/graft/{mod,slab,systems}.rs`, `examples/04_sexton/src/features/parish/{components,light}.rs`, `examples/04_sexton/src/features/sexton/{mod,systems}.rs`, `examples/04_sexton/tests/game/graft.rs`, this plan.
+  - Step 4: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/tags.json`, `examples/04_sexton/assets/data/item_bases/gone_{arm,head,leg,torso}.json`, `examples/04_sexton/assets/data/effects/operating.json`, `examples/04_sexton/assets/data/abilities/{gun,litany,saw,sprint,wrack}.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/slab.json`, `examples/04_sexton/src/features/graft/{components,mod,slab,systems}.rs`, `examples/04_sexton/src/features/parish/components.rs`, `examples/04_sexton/src/features/skills/{components,systems}.rs`, `examples/04_sexton/tests/game/{graft,skeleton}.rs`, `docs/plans/sexton/roadmap.md` (row 61), this plan.
+  - Step 5: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/data/rarities/relic.json`, `examples/04_sexton/assets/data/uniques/{hangmans_arm,martyrs_ribs,pilgrims_leg,widows_eye}.json`, `examples/04_sexton/assets/data/stats/grafts.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/assets/prefabs/{raider,sexton}.json`, `examples/04_sexton/src/features/graft/{mod,slab,systems}.rs`, `examples/04_sexton/src/features/parish/{components,light,mod}.rs`, `examples/04_sexton/src/features/people/mod.rs`, `examples/04_sexton/src/features/sexton/{mod,systems}.rs`, `examples/04_sexton/src/features/trip/systems.rs`, `examples/04_sexton/tests/fixtures/relic.json`, `examples/04_sexton/tests/game/{graft,skeleton}.rs`, this plan.
   - Step 6: `examples/04_sexton/assets/manifest.json`, `examples/04_sexton/assets/ui/game/{body,hud,notebook}.json`, `examples/04_sexton/assets/ui/themes/sexton.json`, `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/input.json`, `examples/04_sexton/tools/families/ui_him.json`, `examples/04_sexton/tools/ui.md`, `examples/04_sexton/src/game.rs`, `examples/04_sexton/src/features/mod.rs`, `examples/04_sexton/src/features/body/{mod,page,card,cords}.rs`, `examples/04_sexton/src/features/rail/mod.rs`, `examples/04_sexton/src/features/graft/{mod,slab}.rs`, `examples/04_sexton/src/features/parish/components.rs`, `examples/04_sexton/src/features/harm/mod.rs`, `examples/04_sexton/src/features/hud/mod.rs`, `examples/04_sexton/src/features/notebook/{mod,page,tracery}.rs`, `examples/04_sexton/tests/game/{body,hud,main}.rs`, `docs/plans/sexton/roadmap.md` (rows 62, 63), this plan.
   - Step 7: `examples/04_sexton/assets/data/parish/parish.json`, `examples/04_sexton/src/features/graft/{marks,mod}.rs`, `examples/04_sexton/src/features/hud/{marks,systems}.rs`, `examples/04_sexton/tests/game/{blight,graft,stages}.rs`, this plan.
   - Step 8: `examples/04_sexton/scripts/graft.json`, `examples/04_sexton/README.md`, this plan.
   - Step 9: this plan (deleted), `docs/plans/sexton/roadmap.md`, `ROADMAP.md` (the Now line), `docs/known-issues.md` (follow-ups only).
-- **ordered steps:** (1) grafts are items; (2) power, wear and heat; (3) the dead by name, the slab and salvage; (4) the slab's work; (5) a light, an opinion and a walk; (6) the body's page; (7) his body's marks; (8) the demo and the readme; (9) close.
-- **done-when:** every step's done-when passes, quoted in the evidence log. `cargo test --locked -p example-04-sexton` exits 0 with the roadmap's tests: a donor's trait draws that trait's affixes on a fixed seed; surgery through a skip equips at its end; an unpowered graft gives nothing, at the level of §2.3; the light graft shows him a foe the dark hid, gives him away to it and goes out with its power; a save round trip holds the body; a 16th base loads from a fixture with no Rust. `CLI check`, `CLI run --script scripts/graft.json` and `CLI render --screen body -o target/tungsten/review/body/screen.png` exit 0, the still linked. The roadmap's evidence row and rows 60 to 63 are written, this plan is deleted with its citations, and `ROADMAP.md`'s Now line is on Step 10.
+- **ordered steps:** (1) grafts are items; (2) power, wear and heat; (3) the dead by name, the slab and salvage; (4) the slab's work; (5) a light, relics, factions and a walk; (6) the body's page; (7) his body's marks; (8) the demo and the readme; (9) close.
+- **done-when:** every step's done-when passes, quoted in the evidence log. `cargo test --locked -p example-04-sexton` exits 0 with the roadmap's tests: a donor's trait draws that trait's affixes on a fixed seed; surgery through a skip equips at its end; an unpowered graft gives nothing, at the level of §2.3; the light graft shows him a foe the dark hid, gives him away to it and goes out with its power; a save round trip holds the body; a 16th base loads from a fixture with no Rust; and with those of the owner's answers (§4): a part taken off is gone and costs him its own until another is put on, each faction takes his machine its own way, a lit eye tints nothing, and a fifth relic loads from a fixture. `CLI check`, `CLI run --script scripts/graft.json` and `CLI render --screen body -o target/tungsten/review/body/screen.png` exit 0, the still linked. The roadmap's evidence row and rows 60 to 63 are written, this plan is deleted with its citations, and `ROADMAP.md`'s Now line is on Step 10.
 
-Item `sexton` in [ROADMAP.md](../../../ROADMAP.md), Step 9 of [its roadmap](roadmap.md) (rows SX3, SX7–SX9, SX11, SX26, SX52, SX56), from [the concept](README.md) and `D-352`. Written 2026-12-25 at `9760487a`. Runs under the [tungsten-plan skill](../../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../../operating-rules.md); this plan records only where it differs.
+Item `sexton` in [ROADMAP.md](../../../ROADMAP.md), Step 9 of [its roadmap](roadmap.md) (rows SX3, SX7–SX9, SX11, SX26, SX52, SX56), from [the concept](README.md) and `D-352`. Written 2026-12-25 at `9760487a`, and revised on 2026-12-26 at `2c692af7` to the owner's answers (§4). Runs under the [tungsten-plan skill](../../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../../operating-rules.md); this plan records only where it differs.
 
 ## Context digest
 
 - Steps 1–8f landed: a town, a site and its foes, four fuels, the dark rule, the annals and the notebook, the screens' look with the body page's art already drawn and locked (8d), an item's own `data` and `condition` (8f, `D-358`). The Sexton still has no items, no slots and no build. This step is the game's premise, and Step 10's skills, Step 12a's figure and Step 13c's prints stand on it.
-- The kit has the parts: slots at body sites, rolled items, adverts with hours, statuses with intensity, a skip. What it lacks is small: a roll from a chosen seed, an item taken by its number, when a mending status ends. The game works each around.
-- One idea carries the rest. What a worn graft gives now is its item's `condition`: whole, half, or nothing. So his speed, his health, the HUD and the page all read one number, and a skip stops wherever that number would change.
-- **Machine-local start.** All of Steps 1–8 was built and tested at plan time in a scratch copy, since deleted. `target/sexton/body-trial/` holds `step-1.patch` to `step-8.patch`, each against the state before it (`patch -p1` from the root, clean at `9760487a`), with stills beside them; the folder is git-ignored. Each state was run on its own: clippy, the whole suite, `tungsten check` and the scripts. Each mechanism §3 marks "Off:" was switched off there, and its test failed. It is a start, not a source: a step takes its patch, reads each hunk against §2 and reviews it. Without it, §2 is enough.
+- The kit has the parts: slots at body sites, rolled items, uniques, adverts with hours, statuses with intensity, a skip. What it lacks is small: a roll from a chosen seed, an item taken by its number, when a mending status ends. The game works each around.
+- One idea carries the rest. What a worn graft gives now is its item's `condition`: whole, half, or nothing. What is left where one was taken off is an item in the slot too, with a cost for its lines. So his speed, his health, the HUD and the page all read one number, and a skip stops wherever that number would change.
+- **Machine-local start.** All of Steps 1–8 was built and tested at plan time in a scratch copy, since deleted. `target/sexton/body-trial/` holds `step-1.patch` to `step-8.patch`, each against the state before it (`patch -p1` from the root, clean at `2c692af7`), with stills beside them; the folder is git-ignored. Each state was run on its own: clippy, the whole suite, `tungsten check` and the scripts. Each mechanism §3 marks "Off:" was switched off there, and its test failed. It is a start, not a source: a step takes its patch, reads each hunk against §2 and reviews it. Without it, §2 is enough.
 
 ## 1. Audit
 
-Read at `9760487a`. `kit/` is `crates/tungsten-kit/src/`, `core/` `crates/tungsten-core/src/`, `04/` `examples/04_sexton/`. "Probe" is a run of the scratch copy on 2026-12-25.
+Read at `9760487a`, and A21 to A23 at `2c692af7`, which changed no code. `kit/` is `crates/tungsten-kit/src/`, `core/` `crates/tungsten-core/src/`, `04/` `examples/04_sexton/`. "Probe" is a run of the scratch copy on 2026-12-25.
 
 | # | Finding | Evidence |
 | --- | --- | --- |
@@ -56,16 +57,19 @@ Read at `9760487a`. `kit/` is `crates/tungsten-kit/src/`, `core/` `crates/tungst
 | A18 | A file's row that holds a mount is built anew at each refresh and loses the focus. A screen file has no include, so the rail stands once a page | `core/ui/screen_build.rs:444-450`; `04/assets/ui/game/notebook.json` |
 | A19 | Headless words are half an em a glyph, wider than the faces. A test opens every screen file with no run | `core/ui/measure.rs:76-79`; `04/tests/game/screens.rs:21-41` |
 | A20 | The theme is an input of the locked `ui_paper` family, whose painter skips a tab's `disabled` look. A name not yet his reads 2.3 to 1 on its paper, where `ui.md` asks 3.7 | `04/tools/families/ui_paper.json:3`; `04/tools/ui_paper.py:195`; `04/assets/ui/themes/sexton.json:209`; `04/tools/ui.md:225` |
+| A21 | A `uniques` entry is one base's: it holds no affixes, its lines come after the base's own, and it shows a name of its own. A rarity that is `unique` draws among those of the base already rolled, and with none goes on under its `fallback` | `kit/build/itemgen.rs:333-349`, `:386-413`; `kit/items/item.rs:565-603` |
+| A22 | The kit's `factions` say who is hostile to whom: a member's stance turns so under −25 of their opinion. Nobody in the town is of one | `kit/ai/relations.rs:58-64`; `04/assets/prefabs/person.json:26` |
+| A23 | Lit by a cyan eye the yard's ground reads 0.44 1.00 0.59 in linear light, and 1.00 0.98 0.58 by day: the tint is the eye's | Stills of the scratch copy, 2026-12-26 |
 
 ## 2. Design
 
 Every number here is a first number and lives in data; Step 11 tunes them with the rest. A day is 24 world hours, five minutes of play.
 
-**Where it lives.** `src/features/graft/`: `mod` (what a graft is and how it stands), `systems` (what moves it), `slab` (the slab's work), `components` (`Donor`, `Deed`, `Operation`, saved), `marks` (the HUD's words). `src/features/body/`: `page` (the state and its keys), `card` (what is said of a part, a graft or a body, in strings and no nodes), `cords` (the meshes). `src/features/rail/`: the names along the top of every page. `GraftPlugin` registers the script probe `body`, `{parts, bench, waiting, open}`, a part `{base, state, left, donor, traits}` or null for flesh, and the action `graft`, `{base, slot, donor, post, traits, left, heat}`, which gives him one with no hours.
+**Where it lives.** `src/features/graft/`: `mod` (what a graft is and how it stands), `systems` (what moves it), `slab` (the slab's work), `components` (`Donor`, `Deed`, `Operation`, saved), `marks` (the HUD's words). `src/features/body/`: `page` (the state and its keys), `card` (what is said of a part, a graft or a body, in strings and no nodes), `cords` (the meshes). `src/features/rail/`: the names along the top of every page. `GraftPlugin` registers the script probe `body`, `{parts, bench, waiting, open}`, a part `{base, relic, state, left, donor, traits}`, `{base, state: "gone"}` where one was taken off, or null for flesh; and the action `graft`, `{base, slot, donor, post, traits, left, heat}`, which gives him one with no hours, a relic by its own ID.
 
 ### 2.1 What he wears (SX3, SX52)
 
-His `inventory` is a bench of 12 cells and six slots, each a kind at a site, in the page's order: `head`, `torso`, `arm_right`, `arm_left`, `leg_right`, `leg_left`, of the kinds `graft_head`, `graft_torso`, `graft_arm`, `graft_leg`. A left and a right take each other's grafts. The body plan's feet go, each leg taking its foot's cover (0.15), so six sites stand for six slots. He gains the stats the lines are on: `damage_dealt` 1, `damage_taken` 1, `crit_chance` 0, `cooldown_rate` 1 and, from the new `stats/grafts.json`, `draw` 0, `glow` 0, `heat_gain` 1.
+His `inventory` is a bench of 12 cells and six slots, each a kind at a site, in the page's order: `head`, `torso`, `arm_right`, `arm_left`, `leg_right`, `leg_left`, of the kinds `graft_head`, `graft_torso`, `graft_arm`, `graft_leg`. A left and a right take each other's grafts. The body plan's feet go, each leg taking its foot's cover (0.15), so six sites stand for six slots. He gains the stats the lines are on: `damage_dealt` 1, `damage_taken` 1, `crit_chance` 0, `cooldown_rate` 1 and, from the new `stats/grafts.json`, `draw` 0, `glow` 0, `heat_gain` 1, with the relics' four: `glow_heat` 1, `kill_health` 0, `kill_use` 0, `road` 1.
 
 **A base** is an item base of the tags `graft` and `graft.<part>`, granting `body.graft`, on the ground as `graft_drop`, with its part's print as its icon, and named as its ID reads (`An iron arm`, `Two lenses`, `The lit eye`). Its `implicit` lines give, take and draw supply, an hour:
 
@@ -105,13 +109,34 @@ His `inventory` is a bench of 12 cells and six slots, each a kind at a site, in 
 
 **Rarities**, by weight and affixes (gifts at most, prices at most): `common` 6, two (1, 1); `fine` 3, three (2, 1); `rare` 1, four (2, 2); `salvaged` 0, two (1, 1), which only its own drop names. A rarer graft holds more of its donor.
 
-An item's `data` says whose it was: `donor`, `post`, `traits`, `day` (when it was rendered), and its use, `left` and `since` (§2.4). None of it is a line. So a 16th base, or a new trait's affixes, is files, a manifest row each and a word of the parish's, with no Rust.
+**Relics** (Q4) are the better grafts that are found and not made: four `uniques`, each on a base the dead give plain, whose own give, price and draw it keeps, with lines no other graft has:
+
+| Relic | On | What no other does | Beside it |
+| --- | --- | --- | --- |
+| The widow's eye | `lit_eye` | `glow_heat` −100 %: its light never heats | `glow` +0.2 to 0.4; `mood_target` −0.1 |
+| The hangman's arm | `hook_arm` | `kill_health` +1: a foe he kills heals him | `damage_dealt` +10 to 25 %; `corruption_rate` +0.003 |
+| The martyr's ribs | `plated_ribs` | `kill_use` +2 to 4 %: a foe he kills mends each graft that runs | `damage_taken` +10 % |
+| The pilgrim's leg | `stilt` | `road` −40 to −60 %: the hours of the road | `food_rate` −0.004 |
+
+They are of a fifth rarity, `relic`, weight 0, `unique`, with `salvaged` for its `fallback`, which a raider's drop names (§2.6). A roll picks its base first, so a raider's graft on one of the four bases is always that relic, 4 in 15, about one a week for who goes out each day; and those four bases are plain from the dead alone (A21).
+
+An item's `data` says whose it was: `donor`, `post`, `traits`, `day` (when it was rendered), and its use, `left` and `since` (§2.4). None of it is a line. So a 16th base, a fifth relic on the stats there are, or a new trait's affixes, is files, a manifest row each and a word of the parish's, with no Rust.
 
 ### 2.2 Machine and flesh (SX9)
 
 - **Machine takes no wound.** Each base grants `body.graft`, which a sited slot gives to the rules that match there alone, and `claw_wounds_flesh` and `shot_wounds_flesh` gain `"none": ["body.graft"]`. The blow still takes health.
 - **What replaces flesh drops its wounds.** `slab::put_on` moves a graft from its cell to the slot, what was there back to the cell, and ends each wound sited there that his `Effects` still run, since a `Body` also names closed ones (A5).
 - **What is left keeps its needs.** Food, rest and mood stay his own, and a graft's price is on them.
+- **A part can be gone (Q1).** Flesh does not grow back, so where a graft was taken off and nothing put on, `slab::take_off` leaves an item in the slot, one of four bases of weight 0 that nothing rolls, whose one line is what that costs him until another is put on:
+
+| Gone | What is there | Costs him |
+| --- | --- | --- |
+| The head's | An empty socket | `mood_target` −0.15 |
+| The torso's | A hollow chest | `max_health` −2 |
+| An arm | An empty sleeve | `max_stamina` −3 |
+| A leg | A peg leg | `move_speed` −20 % |
+
+  It draws, wears and heats nothing, takes no wound, and is no part of him that is machine. `gone.<slot>` is a tag of his while it is there, by which its part's skill is refused as `gone`, a sprint by either leg. It is never on the bench, where the script's `graft` lays none either: what is put on in its place, in a swap's hours, is the end of it.
 
 ### 2.3 Power (SX7)
 
@@ -135,47 +160,58 @@ An item's `data` says whose it was: `donor`, `post`, `traits`, `day` (when it wa
 
 - **Whose it was.** `graft_claim` gives each body with none a `Donor`: name, post and traits, from the townsperson its `Source` names; a stranger has one trait and no name. With it comes the graft that body would give, rolled at once into a bag of one cell, so the page shows what each gives and not a promise. Its seed is drawn from the parish's (a stranger's from the site's) and the save ID of who died, by `graft::rolled`, which puts the run's own random stream back where it was.
 - **The slab**, a prefab on the cot's sprite at tile `[10.75, 14]` of the chapel, holds an advert, `operate`, of 48 hours, open while its counter `job` is over 0. A body laid within 48 px of it **waits** there; elsewhere in the chapel it is the engine's at once, as today. He is **at** the slab within 96 px, so he is with any body that waits in his reach.
-- **A deed** is `Wear { slot, graft }`, `Mend { slot }` or `Render { body }`. An `Operation`, saved on him, is a deed and the hours left of it.
+- **A deed** is `Wear { slot, graft }`, `TakeOff { slot }`, `Mend { slot }` or `Render { body }`. An `Operation`, saved on him, is a deed and the hours left of it.
 
 | Deed | Hours | Supply | Ends in |
 | --- | --- | --- | --- |
 | Put a graft on flesh | `flesh` 48 | | §2.2's `put_on` |
-| Put a graft on in place of another | `swap` 24 | | the same, the old one on the bench |
+| Put a graft on in place of another, or where one is gone | `swap` 24 | | the same, the old one on the bench |
+| Take a graft off, with nothing in its place | `off` 12 | | it on the bench, and the part gone (§2.2) |
 | Mend what he wears | `mend.hours` 4 | takes `mend.supply` 2 | `left` 1 |
 | Render a body | `render.hours` 4 | | its graft on the bench, `render.dregs` 1 of tallow to the engine, the body gone |
 | Scrap a graft on the bench | none | gives `scrap` 1 | the graft gone |
 | Burn a body at the slab | none | | `render.tallow` 3 to the engine, the body gone |
 
-- **`slab::may`** says whether a deed can begin, or the first thing against it, which the page says in the price's place: `Whole`, nothing to mend; `Away`; `Open`, another is not done; `Nothing`, no graft, or no body there; `Full`, no cell for what a rendering gives; `Supply`, under the price and the road's together.
+- **`slab::may`** says whether a deed can begin, or the first thing against it, which the page says in the price's place: `Whole`, nothing to mend, though a mending once begun goes on, however whole his kills have made the graft since; `Away`; `Open`, another is not done; `Nothing`, no graft, or no body there; `Full`, no cell for what a rendering or a taking off gives; `Supply`, under the price and the road's together.
 - **`slab_operate`**, in the frame's update once the page has closed, opens `job`, puts him on the advert, runs `spiral::pass` for the hours watching him, and lets him go. The advert's status `operating` keeps him: his own food falls at a sixth of its rate, with what his grafts take still on it, and rest fills. A pass that reaches the end ends in the deed; a toast says what came of it.
-- **What wakes him** leaves the hours that are left, and no other deed begins while they are. A part a graft was going on lies open: `open.<slot>` is a tag of his, and its skill is refused as `cut open`. A mending or a rendering cuts nothing. Any graft but the one he is opened for (`slab::held`) can still be scrapped, since a full bench may be what stops him. A rendering whose body was taken away holds nothing up.
+- **What wakes him** leaves the hours that are left, and no other deed begins while they are. A part a graft was going on or coming off lies open: `open.<slot>` is a tag of his, and its skill is refused as `cut open`. A mending or a rendering cuts nothing. Any graft but the one he is opened for (`slab::held`) can still be scrapped, since a full bench may be what stops him. A rendering whose body was taken away holds nothing up.
 - **The prompts** say which: `Lay it by the slab`, `Render it for the engine`, `Lay it down`; over the slab and what waits at it, `Open the slab` and `1 body, 2 on the bench`.
-- **Salvage.** A raider's `killed` cue also drops a graft of rarity `salvaged`, carrying the three pasts, at offset `[10, 20]`. Walked over, it is on the bench; with the bench full it stays on the ground. The site's probe counts it as `grafts`, beside its `salvage`.
+- **Salvage.** A raider's `killed` cue also drops a graft at offset `[10, 20]`, carrying the three pasts, of rarity `salvaged`, and from Step 5 `relic`, whose name on the ground is lit by the theme's `rarity.relic` (Step 6). Walked over, it is on the bench; with the bench full it stays on the ground. The site's probe counts it as `grafts`, beside its `salvage`.
 
-### 2.7 The light (Q15), what people make of him, his walk
+### 2.7 The light (Q15), what the relics do, what people make of him, his walk
 
-- **The light** is `lit_eye`, on the head, on power and heat as any other. `graft::shine`, at the end of `parish_light`'s `follow`, writes his light: his lenses' 0.12 within 60 px or, while his `glow` is over 0, the parish's `grafts.eye`: 0.7 within 240 px. By night that lights whatever stands within about 100 px past the rule's 0.16, twice the dark's range, himself too: he sees a raider the dark hid, and it sees him. It is no brighter at his feet than a lamp, and the edges of the view stay near black. It heats his head by 0.07 a second, a little over what the head cools, so it goes dark for five seconds after every hundred; with a cooling frame it never does.
-- **What people make of him.** Each part of flesh given up takes 3 from the opinion of everyone alive in the town. A greeting, which lifts the spirit, then asks for −9 or better: three parts are still greeted, four are not.
+- **The light** is `lit_eye`, on the head, on power and heat as any other. `graft::shine`, at the end of `parish_light`'s `follow`, writes his light: his lenses' 0.12 within 60 px, in their own cyan, or, while his `glow` is over 0, the parish's `grafts.eye`: 0.64 times that `glow` within 240 px, in the day's own colour, which is the parish's `light.day` at its brightest. So it lights and does not tint (Q2): the yard's ground by it reads 1.00 0.97 0.59 (A23). By night that lights whatever stands within 94 px past the rule's 0.16, twice the dark's range, himself too: he sees a raider the dark hid, and it sees him. At his feet it is a lamp's 0.56 and no more, by the widow's eye 0.67 to 0.78, and the edges of the view stay near black. It heats his head by 0.07 a second, a little over what the head cools, so it goes dark for five seconds after every hundred; with a cooling frame, or in the widow's eye, it never does.
+- **What a kill gives.** `graft_feed`, in the react phase, reads the kit's `Damaged`: each kill of his heals him by his `kill_health` and gives each graft that runs his `kill_use` of its use back, never past whole. `trip::depart` skips the road's hours times his `road`. All are stats, so a relic that is dark, hot or seized does nothing, and a failing one half.
+- **What people make of him (Q3).** The parish's `factions`, in order, each with the traits or the posts it takes; a person is of the first that takes them, so none of it is saved. `put_on` moves the opinion of everyone alive by what their faction makes of a part more of him machine, or takes that back for a part less:
+
+| Faction | Who | A part | A greeting |
+| --- | --- | --- | --- |
+| Lychgate | the devout | −6 | to one part |
+| Stokehold | stokers and menders, the engine's hands | +3 | always |
+| Hearth | all others | −2 | to four |
+
+  A swap moves nothing, and a part taken off undoes what it did, so there is nothing to win by fitting and taking off, but where an opinion stands at the kit's −100, falls no further by a graft, and rises by what comes off. A greeting, which lifts the spirit, asks for −9 or better. They are the parish's own and not the kit's `factions` (A22), by which a devout neighbour would turn hostile at the fifth part: what a faction does about him is Step 12's.
 - **His walk** follows his speed: `sexton_stride` plays his clip at his `move_speed` over his prefab's, a sprint's over 1.5 times that, so a wounded or a quickened leg no longer slides.
 
 ### 2.8 The body's page (SX11, SX52)
 
-One page, one file (`assets/ui/game/body.json`), three lists. The figure, the glass, the caption's opinion and supply, and the keys are the same for each:
+One page, one file (`assets/ui/game/body.json`), three lists. The figure, the glass, the caption's town and supply, and the keys are the same for each:
 
 | List | A slip each for | Its cord | The card's deeds | First line under him |
 | --- | --- | --- | --- | --- |
-| His parts | the six slots | each to its part | *Mend*, *Swap*; for flesh *Replace*; one cut open has *Go on*, then its *Swap* or *Replace* | `3 of 6 parts machine` |
-| The bench | the grafts that fit the part he came from | the chosen one's, to that part | *Fit*, *Scrap* | `2 for your left arm` |
+| His parts | the six slots | each to its part | *Mend*, *Swap*, which is *Take off* with no graft on the bench to put there; for flesh and for a part gone *Replace*; one cut open has *Go on*, then its *Swap* or *Replace* | `3 of 6 parts machine` |
+| The bench | the grafts that fit the part he came from, and with one worn there *Nothing*, last | the chosen one's, to that part | *Fit*, *Scrap*; on *Nothing*, *Take off* | `2 for your left arm` |
 | The dead | the bodies that wait at the slab | the chosen one's, to the part its graft fits, flesh first | *Render*, *Burn* | `1 by the slab` |
 
-- **Ways in:** the action `body` (B, a pad's View) and the HUD's heart, over gameplay; the rail; a press on the slab or on what waits there, which opens the dead when any does. His parts open where the slab's work was broken off, else on the first part that is wrong, else on his head. *Swap* and *Replace* open the bench for that part. Back goes from the glass to its slip, from the bench or the dead to his parts, and then closes, as the action does. The page opens anywhere, and the bench from it; away from the slab a deed stands dim, `only at the slab`.
-- **A slip** is 346 × 74, 99 px apart: the part, its state at the right (its use left as `88 %`, `failing`, `too hot`, `no power`, `seized`; for flesh `whole` or `cut`; `cut open` for a part broken off), what it wears without its article, whose it was. Past words of 125 % that last goes on a line of its own and the column scrolls. The looks go `slip`, `slip_b`, `slip_c` in turn, so no two neighbours are one sheet; the chosen one is glass (`_open`).
-- **The card:** print, title, whose it was and `rendered day 3`; two gauges, use left with when it seizes, or `for 7 days` where the dark comes before that, and heat with where it locks; *It gives* and *It takes*, a line each: what, why, how much; the supply it draws. While it is hot, dark or seized those read *It would give* and *It would take*. Flesh has no gauges: `as you were born`, or what its wound costs him. On the bench a stat both have stands once, the sum of its lines, its why what the worn one gives there, `now +8 %`; *You lose* holds what only that one gives. Each counts as its use stands: half for a failing one, nothing for a seized one. *Fit*'s price says what he is without until it holds, `2 days, no gun`; a part cut open says it of itself.
-- **In the game's words (SX11).** A line's what is `stat.<id>`, one in a single skill with that skill's tag after it. Its why is the affix's own: `why.<source>` (`was hardy`, `the mill`), `why.make`, or `why.base` for what every one of its base has; while it is failing, hot, dark or seized, that state instead. The parish's `grafts.tells`, by stat, says how its number reads: percents, or `points`; a rate `daily`; `turned` for one of what he has that reads as what he lacks; `worse` where more is. A stat with no row reads in percents, by its own ID. The numbers come from the kit's `built` item at its state's share; the item's own text would round an hourly rate to `+0`.
-- **A deed's price** (`2 days`, `2 supply, 4 h`, `+1 supply`, `go on, 14 h`) gives way to what is against it: `only at the slab`, `another is not done`, `too little supply`, `no room on the bench`, `nothing on the bench`, `nothing to mend`. *Swap* and *Replace* say how many fit, `2 on the bench`, and the hours when one can be begun now; they open the bench whatever is not done, which is how a full one is cleared. The graft a part is cut open for is no scrap at any bench. X, a pad's west, is the second deed's key. One that takes hours closes the page and `slab_operate` runs it; the toast is `It holds: An iron arm`, `Mended: …`, `On the bench: …`, or `You wake; the slab still wants 14 hours`.
+- **Ways in:** the action `body` (B, a pad's View) and the HUD's heart, over gameplay; the rail; a press on the slab or on what waits there, which opens the dead when any does. His parts open where the slab's work was broken off, else on the first part that is wrong, else on his head. *Swap*, *Take off* and *Replace* open the bench for that part. Back goes from the glass to its slip, from the bench or the dead to his parts, and then closes, as the action does. The page opens anywhere, and the bench from it; away from the slab a deed stands dim, `only at the slab`.
+- **A slip** is 346 × 74, 99 px apart: the part, its state at the right (its use left as `88 %`, `failing`, `too hot`, `no power`, `seized`; `gone`; for flesh `whole` or `cut`; `cut open` for a part broken off), what it wears without its article, and what that gives him (Q4), `+12 % telling`: the first line of its base, a relic's own first, with all else it does to that stat, at its state's share. A part gone says what it costs, `-3 stamina`; flesh, and a graft that is hot, dark or seized, say nothing. On the bench its left is whose the graft was, in the dead a name with the post for its state. Past words of 125 % what it gives goes on a line of its own and the column scrolls. The looks go `slip`, `slip_b`, `slip_c` in turn, so no two neighbours are one sheet; the chosen one is glass (`_open`).
+- **The card:** print, title, whose it was and `rendered day 3`; two gauges, use left with when it seizes, or `for 7 days` where the dark comes before that, and heat with where it locks; *It gives* and *It takes*, a line each: what, why, how much; the supply it draws. While it is hot, dark or seized those read *It would give* and *It would take*, half of it all for one that fails. Flesh has no gauges: `as you were born`, or what its wound costs him. On the bench a stat both have stands once, the sum of its lines, its why what is there now does to it, `now +8 %`, or `was +8 %` of a worn one that is dark or too hot; *You lose* holds what only a worn one gives, *It ends* what only a part gone costs him. Each counts as its use stands: half for a failing one, nothing for a seized one; with his supply out the bench's cards read *It would give* as well. *Fit*'s price says what he is without until it holds, `2 days, no gun`; a part cut open says it of itself. A graft for flesh or for a part gone, and *Nothing*, end in *The town*: each faction, who they are and what their opinion would do, `Lychgate`, `the devout`, `+6`. *Nothing* is titled by what would be there, `An empty sleeve`, `in place of your right arm`, and begins with what he would be without, `right arm gone`, `until replaced`, `no saw`, as the card of a part gone does.
+- **In the game's words (SX11).** A line's what is `stat.<id>`, one in a single skill with that skill's tag after it. Its why is the affix's own: `why.<source>` (`was hardy`, `the mill`), `why.make`, `why.base` for what every one of its base has, `why.relic` for a relic's own, `why.gone` where nothing is there; while it is failing, hot, dark or seized, that state instead. A slip's is `bonus.<id>`, a word or two. The parish's `grafts.tells`, by stat, says how its number reads: percents, or `points`, whose lines are then `add` and no `pct`; a rate `daily`; `turned` for one of what he has that reads as what he lacks; `worse` where more is. A stat with no row reads in percents, by its own ID. The numbers come from the kit's `built` item at its state's share; the item's own text would round an hourly rate to `+0`.
+- **A deed's price** (`2 days`, `2 supply, 4 h`, `+1 supply`, `go on, 14 h`) gives way to what is against it: `only at the slab`, `another is not done`, `too little supply`, `no room on the bench`, `nothing on the bench`, `nothing to mend`. *Swap* and *Replace* say how many fit, `2 on the bench`, and the hours when one can be begun now; they open the bench whatever is not done, which is how a full one is cleared. The graft a part is cut open for is no scrap at any bench. X, a pad's west, is the second deed's key, or that of an only one that opens the bench; *Nothing*'s *Take off* has none. The deeds of each card stand where the last card's did, so for 0.35 s after the list has turned, or lost one, none is taken: neither a key pressed twice nor a double click on *Swap* scraps a graft or takes his own off. One that takes hours closes the page and `slab_operate` runs it; the toast is `It holds: An iron arm`, `Taken off: …`, `Mended: …`, `On the bench: …`, or `You wake; the slab still wants 14 hours`. After a scrap or a burning he stands on what is nearest and never on *Nothing*.
+- **The town, under him** (Q3): the faction that thinks the most of him and the one that thinks the least, each by the mean of its living, `+12 Stokehold, -24 Lychgate`, or one number while all think the same.
 - **Room.** The print gives way from 160 to 104 px, then the lines scroll between the title and the deeds. Words of 50 to 200 % fit; the caption's supply line keeps to its 88 % from 100 % up, since the recess is no wider. A headless word is wider than the face (A19), so a fit in the tests is one in play.
 - **The rail** (`rail::{free, asked, turn, wire}`): Body and Notebook turn to each other by a click, Q and E, or LB and RB, past the ends too. Skills, Map and Law stay faded, their ink `#2e2416`, 3.76 to 1. It stands in both files (A18), held equal by a test.
-- **`tools/ui.md`** changes with its screens, five lines: a card "opens the bench to swap it"; Rendering is laid out as the body's page, the dead as slips; Surgery "begins"; the faded ink; the lines under him keep their width. Rendering leaves the notebook's page since one file and one state then do the work of two, and the cord shows which part of him a body would be.
+- **`tools/ui.md`** changes with its screens, seven lines: a part says what it gives, and the caption which of the town likes him most and least; Rendering is laid out as the body's page, the dead as slips; Surgery begins, goes on, takes off or scraps, with nothing in a graft's place one of its slips; a slip's second line, and a part gone in red ink; the italic's use; the faded ink; the lines under him keep their width. Rendering leaves the notebook's page since one file and one state then do the work of two, and the cord shows which part of him a body would be.
 
 ### 2.9 The HUD's marks (SX9)
 
@@ -184,7 +220,7 @@ One page, one file (`assets/ui/game/body.json`), three lists. The figure, the gl
 | Mark | Sign | Grade | Words |
 | --- | --- | --- | --- |
 | A wound | `bleeding` | At once | `Right leg cut, closes at 08:01 on day 3, and 3 more`: the last to close |
-| Wear | the part's | Failing | `Left arm seizes at 06:08 on day 9, and 1 more`: the first to; `Left arm failing` where the dark comes before that; `Left arm has seized` |
+| Wear | the part's | Failing | `Left arm seizes at 06:08 on day 9, and 1 more`: the first to; `Left arm failing` where the dark comes before that; `Left arm has seized`. A part gone is one of them, named with none worse, `Left arm gone`, at *Mind it* |
 | Heat | `heat` | Failing | `Right arm too hot` |
 | Power | `supply` | Mind it, within six hours; then Failing | `The grafts go dark at 12:14`; `The grafts are dark` |
 
@@ -206,6 +242,7 @@ One page, one file (`assets/ui/game/body.json`), three lists. The figure, the gl
 - The slab is a prefab of the town's, and a body is laid by it; the roadmap names no slab. The body page's files are named by the roadmap as `examples/04_sexton/**`; `tools/ui.md` and one key of `ui_him.json` are in them.
 - A body rendered for a graft gives the engine 1 of tallow, burned whole 3, as today: the follow-up on tallow over the engine's clamp asked this step what a body gives.
 - The site's generator lays nothing new: salvage with a past is a raider's drop.
+- A part taken off, the relics and the factions are the owner's (§4), past the roadmap's Step 9. Its "people's opinion reads the share of the Sexton that is machine" is each faction's own number a part.
 
 ## 3. Steps
 
@@ -218,7 +255,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
   - `a_graft_draws_its_donors_traits_on_a_fixed_seed`: that trait's affixes before a make's; the same seed twice gives one graft and another seed another; the run's own next draw is what it would have been. Off: the stream put back.
   - `every_base_fits_its_part_and_has_its_price`: the 15, worn at each slot of their part and at no other, each with a `draw` over 0.
   - `a_sixteenth_base_loads_from_a_file_and_is_worn`: `tests/fixtures/graft.json` staged beside the game's data; rolled by its name, worn, its line on him. No Rust names what it adds.
-  - `machine_takes_no_wound_and_drops_the_fleshs`: a wounded leg replaced has no wound; claws then wound other sites and never that one. Off: the rules' `none`; the wounds ended.
+  - `machine_takes_no_wound_and_drops_the_fleshs`: a wounded leg replaced has no wound; claws, and shots, then wound every other site and never that one. Off: each rule's `none`; the wounds ended.
   - Row 60, `worked around`: a roll from a chosen seed (A3), its line count.
 - **Done-when:** `GAME` with the four, each after `graft::` → `4 passed`; `CLI check` → exit 0; `SCRIPTS`; `rg -q '^\| 60 \| .worked around' docs/plans/sexton/roadmap.md` → exit 0.
 - **Commit:** `feat(sexton): grafts as items, six parts to wear them on`
@@ -243,7 +280,7 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 - **Change:** §2.6's donor, slab, laying down, prompts and salvage: `Donor`, `graft_claim`, the `slab` prefab in the town, without its advert, `dead::{lays, feed}`, the raider's cue, the site probe's `grafts`. A press on the slab does nothing until Step 6. Tests:
   - `each_body_carries_who_it_was_and_the_graft_it_would_give`: a townsperson's name, post and traits on their body and in its graft; a stranger's one trait, another on another day; the run's own stream unmoved. Off: `claim`'s own seed.
   - `a_body_laid_by_the_slab_waits_and_elsewhere_feeds_the_engine`: the three prompts, and the body kept or gone and the engine's tallow as each said.
-  - `a_raiders_graft_brings_its_past`: it drops one, `salvaged`, of a past's affixes; walked over, it is on the bench; with the bench full it stays.
+  - `a_raiders_graft_brings_its_past`: it drops one, `salvaged`, of a past's affixes, a relic of Step 5's passed over; walked over, it is on the bench; with the bench full it stays.
 - **Done-when:** `GAME` with the three → `3 passed`; `CLI check` → exit 0; `SCRIPTS`; `CLI render --at 344,448 --view 240 --after start_run -o target/tungsten/review/body/slab.png` → exit 0, the slab looked at.
 - **Commit:** `feat(sexton): the dead keep their names, and a slab in the chapel`
 - **Moves:** `skeleton.rs`'s prefabs; the site probe by one field; the town by one object.
@@ -251,35 +288,43 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 ### Step 4: The slab's work
 
 - **Files:** as listed for Step 4.
-- **Change:** the rest of §2.6: `Deed`, `Operation`, `Price`, `Why`, `slab::{open, price, may, begin, scrap, operate}`, the status `operating` and the slab's advert that puts it on him, the `open.<slot>` tags. Tests:
+- **Change:** the rest of §2.6, and §2.2's part that is gone: `Deed`, `Operation`, `Price`, `Why`, `slab::{open, price, may, begin, scrap, take_off, operate}`, the status `operating` and the slab's advert that puts it on him, the four `gone_` bases, which the script's `graft` lays on no bench, the `open.<slot>` and `gone.<slot>` tags. Tests:
   - `surgery_through_a_skip_equips_at_its_end`: 48 hours to the minute on the advert and off it after; worn at the end and not before. Off: the hours.
   - `a_wake_keeps_the_hours_left_and_the_part_open`: a swap broken off by hunger; its part's skill refused as `cut open`, another deed as `Open`, through a save too; taken up again it takes those hours and no more, and ends, the old graft on the bench with the use it had. Off: `open.<slot>`; the hours kept.
   - `a_rendered_body_gives_the_graft_it_carried`: that very graft with its donor's name, one of tallow, the body gone; a full bench refuses it.
   - `a_rendering_broken_off_holds_the_slab_while_its_body_lies_there`: and not once the body is carried away. Off: the body gone reading as none.
-  - `a_mending_makes_it_whole_and_never_takes_the_roads_price`: 3.9 of supply refuses it, 4.1 pays; broken off, it leaves nothing of him open and is not paid for twice. Off: the price; a mending that opens its part.
-  - `a_save_round_trip_holds_the_body`: grafts worn, failing and seized, one on the bench, a body by the slab, a deed broken off: in a new game the probe, his speed and his supply's rate read the same.
+  - `a_mending_makes_it_whole_and_never_takes_the_roads_price`: 3.9 of supply refuses it, 4.1 pays; broken off, it leaves nothing of him open, goes on though the graft is whole by then, and is not paid for twice. Off: the price; a mending that opens its part; what is begun goes on.
+  - `a_part_taken_off_is_gone_until_another_is_put_on`: twelve hours, no flesh and with no cell free no graft comes off; the graft is then on the bench and wears no more, the part costs him its stamina, its skill is refused as `gone`, claws find nothing there and no mending; another goes on in a swap's day, and nothing of what was there is left; a script lays none on the bench. Off: the hours; `gone.<slot>`; the end of what was there; the script's refusal.
+  - `each_part_that_is_gone_costs_him_its_own`: the four of §2.2, each by its stat and its number.
+  - `a_save_round_trip_holds_the_body`: grafts worn, failing and seized, one on the bench, a part gone, a body by the slab, a deed broken off: in a new game the probe, his speed and his supply's rate read the same.
   - `a_save_from_before_his_grafts_loads_as_flesh`: a file without the two component names.
   - Row 61, `worked around`: an item taken by its number (A4), its line count.
-- **Done-when:** `GAME` with the seven → `7 passed`; `CLI check` → exit 0; `SCRIPTS`; `rg -q '^\| 61 \| .worked around' docs/plans/sexton/roadmap.md` → exit 0.
+- **Done-when:** `GAME` with the nine → `9 passed`; `CLI check` → exit 0; `SCRIPTS`; `rg -q '^\| 61 \| .worked around' docs/plans/sexton/roadmap.md` → exit 0.
 - **Commit:** `feat(sexton): surgery in days, mending and rendering at the slab`
-- **Moves:** `skeleton.rs`'s effects; row 61.
+- **Moves:** `skeleton.rs`'s item bases and effects; row 61.
 
-### Step 5: A light, an opinion and a walk
+### Step 5: A light, relics, factions and a walk
 
 - **Files:** as listed for Step 5.
-- **Change:** §2.7: `graft::shine` and `graft_glow`, the opinion in `put_on` and the greeting's `when`, `sexton_stride`. Tests:
+- **Change:** §2.7, and §2.1's relics: `graft::shine` in the day's colour (`HourLight::hue`) and `graft_glow`; the four `uniques`, their rarity, their four stats and the raider's drop of it, `graft_feed`, the road's hours; the parish's `factions` with the load's check of their traits and posts, `people::{faction, factions}`, the opinion in `put_on` and the greeting's `when`; `sexton_stride`. Tests:
   - `the_lit_eye_shows_him_a_foe_and_him_to_it_until_its_power_goes`: at the site at 23:00, 90 px apart: by his lenses neither sees the other, by the eye both do, with the supply out neither. Off: `shine`.
-  - `each_part_given_up_costs_him_and_the_fourth_costs_a_greeting`: 3 of everyone's opinion a part and none for a swap; greeted at three, not at four. Off: the opinion.
+  - `a_lit_eye_tints_nothing`: the plain eye's light and the widow's have the day's colour, part for part, and with the supply out his lenses their own. Off: the day's colour.
+  - `each_faction_takes_his_machine_its_own_way`: everyone is of one, the devout first whatever their post; the opinion of each is their faction's number times his parts, after one fitted, one swapped, two, one taken off and it put on again. Off: the opinion; that a part taken off gives it back; the traits before the posts.
+  - `a_faction_greets_him_by_what_it_makes_of_him`: one of the devout greets him at one part and not at two, one of the engine's hands at four. Off: the greeting's `when`.
+  - `a_relic_is_found_on_raiders_alone_and_a_fifth_loads_from_a_file`: of 300 of a raider's rolls each on one of the four bases is its relic and no other is; of 300 of the dead's none, nor of those the town's own dead carry, one on a relic's base among them; within 20 raiders killed at the site one drops one; `tests/fixtures/relic.json` rolled, worn, its line on him. Off: the drop's rarity; the dead's.
+  - `each_relic_does_what_no_other_graft_can_while_it_has_power`: the widow's eye has no heat where the plain one has; a foe killed by the saw and one by the gun heal him by the hangman's arm, never past whole; one killed mends by the martyr's ribs each graft that runs, one too hot and one that fails, which is sound again until a skip stops at its new hour, and none that has seized; with the supply out, none of it. Off: `glow_heat`; `kill_health`; `kill_use`; which of them it mends.
+  - `the_pilgrims_leg_shortens_the_road_until_its_power_goes`: about an hour of its two less, and none less where the leg is dark. Off: `road`.
   - `his_walk_follows_his_speed`: playback 1 walking and sprinting, under 1 with a wounded leg, over 1 on shins.
-- **Done-when:** `GAME` with the three → `3 passed`; `CLI check` → exit 0; `SCRIPTS`; two stills of the site at 23:00 from one spot, by his lenses and by the eye, from a run script under `target/` (the start's `light.json` is one), named in the evidence row for Q2.
-- **Commit:** `feat(sexton): an eye that lights the dark, and a town that counts his parts`
-- **Moves:** no pin.
+- **Done-when:** `GAME` with the eight → `8 passed`; `CLI check` → exit 0; `SCRIPTS`; three stills of the site from one spot, by day, and at 23:00 by his lenses and by the eye, from a run script under `target/` (the start's `light.json` is one), named in the evidence row for Q2.
+- **Commit:** `feat(sexton): a lit eye, four relics and three factions`
+- **Moves:** `skeleton.rs`'s rarities, and its new kind `uniques`.
 
 ### Step 6: The body's page
 
 - **Files:** as listed for Step 6.
-- **Change:** §2.8, with `harm::wounds`, `slab::{press, feed}`'s page and `ui.md`'s five lines. The locked families stay locked: `ui_him`'s manifest entry gains `nine_slice` in its family file and in the manifest alike, and no picture is built anew. Tests in the new `tests/game/body.rs`:
-  - `every_state_of_a_part_says_what_it_is`: each state's slip, gauges and card, line by line, `ui.md`'s rules held. Off: *It would give*; the dark before the seizing.
+- **Change:** §2.8, with `harm::wounds`, `slab::{press, feed}`'s page and `ui.md`'s seven lines. The locked families stay locked: `ui_him`'s manifest entry gains `nine_slice` in its family file and in the manifest alike, and no picture is built anew. Tests in the new `tests/game/body.rs`:
+  - `every_state_of_a_part_says_what_it_is`: each state's slip with what it gives, gauges and card, line by line, `ui.md`'s rules held. Off: *It would give*; the dark before the seizing; what a slip gives.
+  - `a_relic_says_its_own_and_a_part_that_is_gone_its_cost`: slip and card of three relics, an arm and a leg gone; the page opens on what is gone. Off: a relic's own first.
   - `every_card_fits_from_half_the_words_size_to_twice_it` and `the_bench_and_the_dead_fit_from_half_the_words_size_to_twice_it`: at 50, 100, 125, 150 and 200 %, no word over another and no control out of reach.
   - `a_cord_hangs_from_each_slip_and_the_picked_ones_lies_over_the_rest`.
   - `the_pad_reaches_every_slip_deed_and_line_that_scrolls`: by the focus's own walk, at 100 and 200 %.
@@ -287,17 +332,18 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
   - `the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders`, the two files' rails equal.
   - `a_deed_is_done_at_the_slab_and_says_why_not_elsewhere`: the refusals and prices of §2.8, and a part cut open, with what he is without before and after and its two deeds. Off: `cut open`; the second deed.
   - `the_bench_opens_anywhere_and_makes_room_for_what_is_not_done`: looked at away from the slab; a rendering held up by a full bench goes on, by keys alone; the graft one arm is cut open for is no scrap at the other's. Off: the bench opening whatever is not done; that refusal.
-  - `the_bench_weighs_each_graft_as_its_use_stands`: a failing and a seized one, worn and on the bench, and two lines on one stat. Off: the use; the sum.
+  - `the_bench_weighs_each_graft_as_its_use_stands`: a failing and a seized one, worn and on the bench, two lines on one stat, a worn one with no power, and a part gone. Off: the use; the sum; `was`; *It would give*; *It ends*.
+  - `a_part_comes_off_by_the_last_slip_of_its_bench`: *Nothing* stands last, says what he would be without, what it costs and what each faction makes of it, and is alone on an empty bench; away from the slab a look; at the slab the key that opened it takes nothing off, however often it is pressed, nor does the second click of two, there or on the first graft's *Scrap*, nor the key once the last graft is scrapped; then twelve hours, the part gone, and another put on it, by which what it cost him ends. Off: *Nothing*; where he stands after a scrap; the town; the pause; the key of an only deed.
   - `a_neighbour_becomes_a_part_of_him_by_the_pages_keys`: from a press on the slab to the graft worn, by keys alone.
   - Rows 62, when a mending status ends (A5), and 63, the rail in two files for want of an include (A18): `worked around`, their line counts.
-- **Done-when:** `GAME` with the twelve, each after `body::` → `12 passed`; `CLI check` → exit 0; `SCRIPTS`; `PATH="$PWD/target/py/bin:$PATH" just sexton-check` → exit 0, `no drift`; `git diff --quiet HEAD -- examples/04_sexton/tools/locks.json` → exit 0; `CLI render --screen body -o target/tungsten/review/body/screen.png` → exit 0, linked; `rg -q '^\| 63 \| .worked around' docs/plans/sexton/roadmap.md` → exit 0.
+- **Done-when:** `GAME` with the fourteen, each after `body::` → `14 passed`; `CLI check` → exit 0; `SCRIPTS`; `PATH="$PWD/target/py/bin:$PATH" just sexton-check` → exit 0, `no drift`; `git diff --quiet HEAD -- examples/04_sexton/tools/locks.json` → exit 0; `CLI render --screen body -o target/tungsten/review/body/screen.png` → exit 0, linked; `rg -q '^\| 63 \| .worked around' docs/plans/sexton/roadmap.md` → exit 0.
 - **Commit:** `feat(sexton): the body's page, its bench and its dead`
-- **Moves:** `hud.rs`'s signs that open nothing, four to three; the notebook's hour row, 280 to 240 wide; the theme's `slip` looks and faded ink; rows 62 and 63.
+- **Moves:** `hud.rs`'s signs that open nothing, four to three; the notebook's hour row, 280 to 240 wide; the theme's `slip` looks, faded ink and `rarity.relic`; rows 62 and 63.
 
 ### Step 7: His body's marks
 
 - **Files:** as listed for Step 7.
-- **Change:** §2.9. `graft::his_bodys_marks_hang_over_his_needs`: each of the four kinds with its words, its grade and how many more, the worst of a kind first, over the marks of his needs; no hour for a part the dark will stop first. `blight.rs` and `stages.rs` read `source_word`.
+- **Change:** §2.9. `graft::his_bodys_marks_hang_over_his_needs`: each of the four kinds with its words, its grade and how many more, the worst of a kind first, over the marks of his needs; no hour for a part the dark will stop first; a part gone counted with the worn, and named with none worse. Off: a part gone. `blight.rs` and `stages.rs` read `source_word`.
 - **Done-when:** `GAME graft::his_bodys_marks_hang_over_his_needs` → `1 passed`; `rg -q 'fn line' examples/04_sexton/src/features/hud/systems.rs; test $? -eq 1` → exit 0; `CLI check` → exit 0; `SCRIPTS`.
 - **Commit:** `feat(sexton): what is wrong with his body, on the HUD`
 - **Moves:** the two files' asserts on `line` to `source_word`; three words of the parish's.
@@ -305,31 +351,31 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 ### Step 8: The demo and the readme
 
 - **Files:** as listed for Step 8.
-- **Change:** `scripts/graft.json`, 86 steps over 3,275 frames, 22 asserts and 6 captures: a raider shot at the site and its salvage picked up, its body carried home, laid by the slab and rendered in four hours, his right leg replaced with the stranger's, a wake with 20 hours left, a meal, the rest, and an iron shin that was sleepless on him the third day; its last still reads −3 of opinion, 0 with Step 5 skipped. The readme's bullet on the body, its keys (B, X, the slab) and the script's line.
-- **Done-when:** `CLI run --script scripts/graft.json` → exit 0, its last line quoted; its six stills looked at, one by one, and named; `just repo-check` → exit 0; `rg -q 'scripts/graft.json' examples/04_sexton/README.md` → exit 0.
+- **Change:** `scripts/graft.json`, 108 steps over 3,500 frames, 24 asserts and 8 captures: a raider shot at the site and its salvage picked up, its body carried home, laid by the slab and rendered in four hours, his right leg replaced with the stranger's, a wake with 20 hours left, a meal, the rest, an iron shin that was sleepless on him the third day, and the same leg taken off by the fourth. The readme's bullet on the body, its keys (B, X, the slab) and the script's line.
+- **Done-when:** `CLI run --script scripts/graft.json` → exit 0, its last line quoted; its eight stills looked at, one by one, and named; `just repo-check` → exit 0; `rg -q 'scripts/graft.json' examples/04_sexton/README.md` → exit 0.
 - **Commit:** `feat(sexton): a neighbour becomes a part of him, the demo`
 - **Moves:** nothing.
 
 ### Step 9: Close
 
 - **Files:** this plan (deleted), `docs/plans/sexton/roadmap.md`, `ROADMAP.md`, `docs/known-issues.md` (follow-ups only)
-- **Change:** the roadmap's evidence row for Step 9 and the commit column of rows 60 to 63; its follow-ups settled here taken out, each with the step that settled it (tallow over the clamp, the walk's pace, the rail, `hud::systems::line`), and this plan's own moved in; this plan deleted with its citations. With Steps 1 to 6 and 8 landed, Step 9's `Plan:` line reads landed, Q15 has its answer and `ROADMAP.md`'s Now line goes to Step 10. With one of them skipped Step 9 stays open in both files: they say what landed and what of its done-when is not met, and Now names a plan for the rest. Whatever was a skipped step's to settle stays as it was.
+- **Change:** the roadmap's evidence row for Step 9 and the commit column of rows 60 to 63; its follow-ups settled here taken out, each with the step that settled it (tallow over the clamp, the walk's pace, the rail, `hud::systems::line`), and this plan's own moved in; this plan deleted with its citations. With all eight landed, Step 9's `Plan:` line reads landed, Q15 has its answer and `ROADMAP.md`'s Now line goes to Step 10. With one of them skipped Step 9 stays open in both files: they say what landed and what of its done-when is not met, and Now names a plan for the rest. Whatever was a skipped step's to settle stays as it was.
 - **Done-when:** `just check` → exit 0; `just repo-check` → exit 0; `just ctx` → exit 0; `rg -l 'sexton/body\.md' docs ROADMAP.md; test $? -eq 1` → exit 0; `CLI run --script scripts/graft.json` → exit 0, the demo; with Step 8 skipped, `scripts/sortie.json` in its place, and no demo claimed.
 - **Commit:** `docs: close body, sexton step 9 landed`, or in part `docs: close body, sexton step 9 in part`
-- **Ends with:** the commits, the evidence, what the owner should try (about ten minutes from a release build: B anywhere; a body to the slab, rendered, its graft put on; the eye at the site by night; three parts, then a fourth, and a greeting), and Step 10's prompt, to write its plan, or in part the prompt to plan the rest.
+- **Ends with:** the commits, the evidence, what the owner should try (about ten minutes from a release build: B anywhere; a body to the slab, rendered, its graft put on and one taken off; the eye at the site by night; what each faction makes of two parts, on the page and in who still greets him; a raider's drop, one in four a relic), and Step 10's prompt, to write its plan, or in part the prompt to plan the rest.
 
-## 4. Open questions
+## 4. The owner's answers
 
-Q1 to Q5 are the owner's to turn at any time, each a number or a file. The run takes the defaults and asks nothing.
+The owner answered all six on 2026-12-26, and this plan is revised to them. What each became is a first number or a file, theirs to turn at any time. Nothing is open, and the run asks nothing.
 
-| # | Question | Default |
-| --- | --- | --- |
-| Q1 | Whether a graft comes off with nothing put in its place | No. Flesh does not grow back, and an empty part would need a state of its own on every screen |
-| Q2 | The light graft's look, slot and cost (the roadmap's Q15) | The head; cyan, as his lenses; a pool of 240 px at 0.7, by which he sees to about 100 px; 0.05 of supply an hour, 0.05 of his mood, and five seconds dark after every hundred lit. Five sets of it, in the town and at the site, are in the start's `light-sheet.png` |
-| Q3 | How much a town minds his machine | 3 of everyone's opinion a part, and no greeting past three parts. Step 12 gives opinion more to do |
-| Q4 | Whether he chooses the part a body gives | No: a body gives the part it was rolled with, which the page shows before he spends the hours |
-| Q5 | What keeps the road's price of supply from him in town | Nothing but the gun can take the last 2 |
-| Q6 | What a base's print is until Step 13c draws one each | Its part's, six in all |
+| # | Question | Answer | What it became |
+| --- | --- | --- | --- |
+| Q1 | Whether a graft comes off with nothing put in its place | It can, and brings a debuff of its own | Twelve hours on the slab, and a part gone: −0.15 of spirit, −2 of health, −3 of stamina or −20 % of speed, by the part, until another is put on (§2.2, §2.6) |
+| Q2 | The light graft's look, slot and cost (the roadmap's Q15) | An eye must not change the light's colour | The day's own colour (§2.7). The rest is the default: the head; a pool of 240 px at 0.64, a lamp's brightness at his feet, by which he sees to 94 px; 0.05 of supply an hour, 0.05 of his mood, and five seconds dark after every hundred lit. His own lenses, which are no graft, keep their faint cyan within 60 px |
+| Q3 | How much a town minds his machine | It varies by faction, and some prefer it | Three factions by trait and post, −6, +3 and −2 of opinion a part, and a greeting that follows (§2.7); the page says it before he pays and after (§2.8) |
+| Q4 | Whether he chooses the part a body gives | The default, a body gives the part it was rolled with, shown beforehand; each part shows its bonus, and better grafts are found, unique and strong | What each part gives on its slip (§2.8), and four relics on raiders, about one graft in four (§2.1) |
+| Q5 | What keeps the road's price of supply from him in town | Nothing for now: an ammunition and weapon system of the owner's comes later | As it was: nothing but the gun can take the last 2. A follow-up for Step 10's plan |
+| Q6 | What a base's print is until Step 13c draws one each | The default | Its part's, six in all, for a relic and a part gone too |
 
 ## 5. Invariants
 
@@ -338,7 +384,7 @@ Q1 to Q5 are the owner's to turn at any time, each a number or a file. The run t
 
 ## 6. Stop conditions
 
-- A done-when check fails: restore the step's files from the last commit, delete those it added, mark the step skipped, and go on with the steps that don't depend on it. 2 needs 1; 3 and 5 need 2; 4 needs 3; 6 needs 4, and takes `graft::machine` with it when 5 was skipped; 7 and 8 need 6. With 1 or 2 skipped nothing is left but the close. Step 9 lands only with 1 to 6 and 8, and else closes in part.
+- A done-when check fails: restore the step's files from the last commit, delete those it added, mark the step skipped, and go on with the steps that don't depend on it. Each of 2 to 6 needs the one before it, and 7 and 8 need 6: with one of 1 to 5 skipped nothing is left but the close. Step 9 lands only with all eight, and else closes in part.
 - A step needs a change in the engine, the kit or the template: stop it. The game's fallback and a row of the log come first; the change is a step of its own (the roadmap's §2.2).
 - A test or script of the ten days fails in Steps 1 to 5: stop with its counts. A Sexton with no graft lives ten idle days as he did, and a change there is a system that acts without one.
 - An assert of `harm.rs`, `people.rs`, `fuels.rs` or `fit.rs` fails: the step's data is wrong and not the test.
@@ -363,7 +409,7 @@ Q1 to Q5 are the owner's to turn at any time, each a number or a file. The run t
 | 1.8 | Medium. No card says what he cannot do until it heals, which `ui.md` asks of Surgery | `04/tools/ui.md:49` | Right; and a part broken off read `whole` | `no gun` in the price of putting it on and on the part cut open (§2.8); in a test |
 | 1.9 | Medium. The close asks for the demo after §6 lets it be skipped | §3's Step 9; §6 | Right | The demo and each follow-up go with their own step |
 
-**Round 2,** 2026-12-25, since round 1 changed mechanisms: the same critic at xhigh, `--repo`, on this plan without this section and the log, under a focus file naming round 1's changes. Eight findings, all right, seven applied and one kept with its reason: five faults of the start, one of this text and a test too weak. Each new mechanism was switched off once to see its test fail, and the states run again. There is no third round. Footer: `critique: model gpt-6.3-astra, effort xhigh, context 872000, mode repo (output cap 2000), 199.6 s, tokens in 704035 (cached 653221), out 6884 (reasoning 3111), commands 14, output 81.7 KB (largest 6 KB), usage 5h 11% → 17%, week 2% → 3%`.
+**Round 2,** 2026-12-25, since round 1 changed mechanisms: the same critic at xhigh, `--repo`, on this plan without this section and the log, under a focus file naming round 1's changes. Eight findings, all right, seven applied and one kept with its reason: five faults of the start, one of this text and a test too weak. Each new mechanism was switched off once to see its test fail, and the states run again. Footer: `critique: model gpt-6.3-astra, effort xhigh, context 872000, mode repo (output cap 2000), 199.6 s, tokens in 704035 (cached 653221), out 6884 (reasoning 3111), commands 14, output 81.7 KB (largest 6 KB), usage 5h 11% → 17%, week 2% → 3%`.
 
 | # | Finding | Checked against | Verdict | Change or reason |
 | --- | --- | --- | --- | --- |
@@ -376,6 +422,21 @@ Q1 to Q5 are the owner's to turn at any time, each a number or a file. The run t
 | 2.7 | Medium. A seizing is dated though the dark comes first and stops the wear | `card.rs`, `gauges`; `marks.rs`; `graft_keep` | Right | `graft::seizes` (§2.3), read by the card and the HUD; in two tests |
 | 2.8 | Medium. No test holds a deed taken up again to the hours that were left | `a_wake_keeps_the_hours_left_and_the_part_open` | Right | It does now |
 
+**The amendment's round,** 2026-12-26, the one the owner's answers asked for: the same critic at xhigh, `--repo --force`, on this plan as revised, without this section and the log, and on the start's patches, under a focus file naming a part gone, the factions, the relics, the page's new words, the new tests and the steps. Ten findings, all right, nine applied and one kept with its reason: five faults of the start, three tests too weak, one end of a rule and one of this text. Each new mechanism was switched off once to see its test fail, and Steps 4 to 8's states were run again; those of 1 to 3 did not change. None asks for another round. Footer: `critique: model gpt-6.3-astra, effort xhigh, context 872000, mode repo (output cap 2000), 240.6 s, tokens in 864224 (cached 804430), out 7584 (reasoning 2796), commands 16, output 95 KB (largest 6.3 KB), usage 5h 23% → 29%, week 4% → 5%`.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+| 3.1 | High. X twice takes a graft off: the first opens an empty bench, the second does *Nothing*'s only deed | The start's `page.rs`, `last`, `ask`; `body.json`'s `deeds` | Right, and wider: the deeds stand one under another, so a double click on *Swap* fell on the first graft's *Scrap*, which takes no hours and cannot be undone | No deed for 0.35 s after the list has turned, and no key for *Nothing*'s (§2.8); in a test by key and by click |
+| 3.2 | High. A mending broken off, whose graft his kills then make whole, can neither go on nor let another deed begin | The start's `slab.rs`, `may`, `open`; `graft_feed` | Right, for the two hours until it has worn a hundredth | What is begun goes on (§2.6); in a test |
+| 3.3 | Medium. At −100 a graft put on costs him nothing and one taken off lifts the opinion | `kit/ai/relations.rs:762`, `:774`; `04/assets/data/acts/heresy.json` | Right, kept: ten heresies before the same witness, and six points a part of a hundred, where a greeting asks for −9. To undo it exactly each person would save what was really taken | §2.7 says where its rule ends |
+| 3.4 | Medium. The script's `graft` lays a part that is gone on the bench, where it is scrapped for supply | The start's `systems.rs`, `give`; `kit/build/itemgen.rs:311` | Right, for a script alone | It refuses one without a slot (§2.2, Step 4); in a test |
+| 3.5 | Medium. The card of a graft for a part gone does not weigh what that part costs him now | The start's `card.rs`, `benched` | Right | Both on one line, `now -3`, and *It ends* for the rest (§2.8); in two tests |
+| 3.6 | Medium. The bench says `now +25 %` of a worn graft that is dark or too hot | The start's `card.rs`, `against` | Right; and a failing one in the dark read as whole | `was`, *It would give*, and half for one that fails, in the dark too (§2.8); in a test |
+| 3.7 | Medium. The factions' tests take who is of which from the code they test | The start's `graft.rs`, `each_faction_takes_his_machine_its_own_way` | Right | Five people of its own, a devout stoker first |
+| 3.8 | Medium. The ribs' test mends sound grafts alone | The start's `graft.rs`, `each_relic_does_what_no_other_graft_can_while_it_has_power` | Right | One too hot, one failing with its new hour through a skip, one seized |
+| 3.9 | Medium. The test that the dead give no relic rolls its own and not `graft_claim`'s | The start's `graft.rs`; `systems.rs`, `claim` | Right | The grafts of the town's own dead as well |
+| 3.10 | Medium. The close lands with Step 7 skipped, against the header | §3's Step 9; §6; the header's done-when | Right | It lands with all eight, else in part |
+
 ## Evidence log
 
 | Step | Date | Verdict | Key numbers | Paths |
@@ -386,4 +447,8 @@ Q1 to Q5 are the owner's to turn at any time, each a number or a file. The run t
 - The kit's three gaps are each small and each a second game's too: a roll from a given seed (row 60), an item taken by its number (row 61), when a mending status ends (row 62). A step of their own before Step 23, which rolls modules.
 - An include in a screen file, or the rail as a row of the pages (row 63): Step 10 adds a third copy.
 - The engine can starve while he lies on the slab, and no page says so (§2.10). Step 12's plan decides.
-- Opinion gates a greeting and nothing else (Q3). Step 12.
+- Opinion gates a greeting and nothing else, and a faction is no more than its opinion (Q3). Step 12, with the kit's `factions` (A22) and their stance; Step 15 gives them faces.
+- Ammunition and a better weapon system are the owner's, later (Q5). Step 10's plan asks for it before its twelve skills: today supply is the gun's ammunition, the road's price and the grafts' power at once.
+- An opinion moves when a part does. Nobody comes to the town or takes a dead one's post today; who does, once Step 15 brings them, starts with nothing for or against his machine.
+- Eleven of the 15 bases have no relic. Each is a file on the stats there are, and a line that does something new a stat and its reader.
+- The figure and the prints show no part gone, no relic and no base from another (Q6). Steps 12a, 12d and 13c.
