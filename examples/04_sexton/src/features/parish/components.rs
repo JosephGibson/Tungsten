@@ -198,6 +198,20 @@ pub struct GraftRule {
     pub eye: Eye,
     /// By ability: the slots its use heats, and by how much.
     pub heat: BTreeMap<String, Heat>,
+    /// By stat: how the page tells its lines, one without in percents.
+    pub tells: BTreeMap<String, Tells>,
+}
+
+/// How the page tells a stat's lines: in percents, or in `points`; by the
+/// day, for an hourly rate; `turned`, for a rate of what he has, which reads
+/// as what he lacks; and `worse` where more of it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tells {
+    pub points: bool,
+    pub daily: bool,
+    pub turned: bool,
+    pub worse: bool,
 }
 
 /// The light of his eyes: his lenses' `lens` over `lens_radius` pixels in

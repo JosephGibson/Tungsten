@@ -73,6 +73,17 @@
                 "kind": "label",
                 "style": "sign_name",
                 "text": "Body"
+              },
+              {
+                "key": "key_body",
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 4
+                  }
+                },
+                "style": "news_key",
+                "template": "{action:body}"
               }
             ],
             "kind": "row",

@@ -43,10 +43,10 @@ Pages, over a world that stands still, and talk, over the world's foot:
 | Step | Screen | What it tells | What he does there | Laid out as, and made of |
 | --- | --- | --- | --- | --- |
 | 8c, 17 | Notebook | what he knows, how he knows it and what brought it about, by day, person or place; the other account where two disagree | follows a cause to its entry | the notebook's **page**: **groups** and their **track** over a list of **entries**; on the **glass** the **causes** over a **title**, and the **other account** |
-| 9 | Body | his six parts, what each wears and in what state; how much of him is machine, what people make of it, when his supply runs out | picks a part | the body's **page**: six **slips**, a **cord** from each to the part it names, **him**, the **caption**, the **candles** |
+| 9 | Body | his six parts, what each wears, in what state, and what it gives or costs him; how much of him is machine, which of the town likes that most and least, when his supply runs out | picks a part | the body's **page**: six **slips**, a **cord** from each to the part it names, **him**, the **caption**, the **candles** |
 | 9 | A graft's card | whose it was and where it came from; its use left and when it seizes; its heat; what it gives and takes, each with the trait behind it; the supply it burns | mends it, or opens the bench to swap it or take it off | on the body's **glass**: **print**, **title**, two **gauges**, **bands**, **lines**, two **deeds**. A part still flesh has no gauges and one deed |
-| 9 | Rendering | the dead he has, by name, post and traits, and what each would give | renders one, for hours | the notebook's **page**: an **entry** a body; **print**, **title**, **band**, **lines**, **deed** |
-| 9 | Surgery | the grafts on the bench against what he wears, the days one takes, what he cannot do until it heals | begins, or takes off what he wears | the body's **page**: the bench's grafts as **slips**, the **cord** of the part they are for; the card, each **line** with what it changes; **deed** |
+| 9 | Rendering | the dead he has, by name, post and traits, and what each would give | renders one, for hours, or gives it to the engine | the body's **page**: the dead at the slab as **slips**, the **cord** of the part each would be; the card, each **line** with the trait behind it; two **deeds** |
+| 9 | Surgery | the grafts on the bench against what he wears, and nothing in its place; the days it takes, what he cannot do until it heals, what each faction makes of it | begins, goes on, takes off what he wears, or scraps a graft for its supply | the body's **page**: the bench's grafts as **slips**, the **cord** of the part they are for; the card, each **line** with what it changes; **deed** |
 | 10 | Skills | the 12 skills and 4 forbidden powers by the fuel each burns, what each costs and does | sets his four | the notebook's **page**: **groups** by fuel, an **entry** a skill; **print**, **title**, **lines**, and his four **skills** at the glass's foot |
 | 12 | Law | the eight edicts, which are in force and why; his heresy, his favour | buys a licence | the notebook's **page**: an **entry** an edict; its **causes**, **title**, **lines**, **deed** |
 | 12 | Confession | what he has done that the Prior could hear, and the penance for each | confesses it or holds it back | the notebook's **page** without its rail: an **entry** a sin; **title**, **lines**, two **deeds** |
@@ -118,7 +118,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 
 | Part | What it is | Its states |
 | --- | --- | --- |
-| **Slip** | 346 × 74 px, torn at the left, clipped and eyeleted at the right: the part and its state, the name of what it wears, whose it was | **Under the pointer:** 4 px to the right and 13 % lighter. **Pressed:** back, and 14 % darker. **Chosen:** glass. **Hurt** or **failing:** its state in bold red ink, amber once it is glass |
+| **Slip** | 346 × 74 px, torn at the left, clipped and eyeleted at the right: the part and its state, the name of what it wears, the first of what that gives | **Under the pointer:** 4 px to the right and 13 % lighter. **Pressed:** back, and 14 % darker. **Chosen:** glass. **Hurt**, **failing** or **gone:** its state in bold red ink, amber once it is glass |
 | **Entry** | 572 × 58 px, eyeleted at the left, torn at the right: the hour, what happened, how he knows it | **New:** lit paper. **Read:** dark paper with its words in bone. **Two accounts:** it says so at the right, in red ink, or in amber on dark paper and on glass. **Under the pointer:** 3 px to the right and 13 % lighter, a read one 35 %. **Pressed** and **chosen** as a slip |
 | **Cord** | A slack cord from a slip to a brass pin on the part it names. No two cross | **At rest:** drab. **Hurt** or **failing:** dull red. **Chosen:** brass, its pin lit |
 
@@ -200,7 +200,7 @@ One thing has one sign everywhere, cut in relief: three tones of its colour, lit
 | Grenze Gotisch 500 | names | 22u a menu slip's; 20u a slip's and a difficulty's; 17u a page's and a tab's on the rail, and a deed's; 16u a group's, a sign's and a save's; 15u a row's Delete or Reset; 14u a band's |
 | Grenze 500 | words | 15u on 17u; 16.5u a prompt; 16u news; 14.5u on 14.2u a cause; 14u a slip's small line and the day beside a page's time; 13.5u the caption and the day in the world; 16.5u on 18.5u a question; 15u a notice; 14.5u on 16.5u a tooltip, and a question's count; 14u how long ago a save was and how long he had played |
 | Grenze 600 | what happened, a prompt's deed, numbers, keys | 16u what an entry says; 15u its hour, every number, a choice and a skill's key; 14.5u a bound key; 13.5u a skill's count; 11u a cause's day |
-| Grenze 400 italic | how he knows it, whose it was, where he was, why | 14u an entry's and a menu slip's; 14.5u a slip's and a save's; 15u on the glass |
+| Grenze 400 italic | how he knows it, whose it was, what a part gives, where he was, why | 14u an entry's and a menu slip's; 14.5u a slip's and a save's; 15u on the glass |
 
 - Both Jacquards are pixel faces, even only at whole steps: 43 px and its multiples for Jacquard 24, 21 px and its multiples for Jacquard 12.
 - Grenze's figures are old-style and not all one width, so a column of numbers stands on its right edge.
@@ -214,7 +214,7 @@ Words:
 
 | On | Colours |
 | --- | --- |
-| Paper | every word `#120c06`; an hour, and what is hurt or failing, in red ink, `#4d0d07`; a page not yet his `#4f432c` |
+| Paper | every word `#120c06`; an hour, and what is hurt or failing, in red ink, `#4d0d07`; a page not yet his `#2e2416` |
 | Dark paper | what happened `#cdbd9d`, how he knows it `#9a8a6e`, its hour `#b29a5a`, two accounts `#d9963a`; a menu slip he cannot press `#927f63`, and why not `#ff9a78` |
 | Paper turned to glass | what it says `#dcf2d2`, its small words `#9ccb95`, what is wrong `#ffb84a` |
 | The glass | a title, a number, a deed `#dcf2d2`; words `#9ccb95`; why, whose and a price `#639b69`; what he cannot do `#4d7a55`, and why not `#ff9a78`; what is wrong `#ffb84a`; an empty slot he can save in `#639b69`; a key waited for and a question's count `#d9c070` |
@@ -271,7 +271,7 @@ The four grades of a mark, whose words' ground lets a twentieth of the world thr
 - **A question.** 34 px at each side, 46 px over its words, 32 px under its deeds, whose lines are 5 px apart.
 - **A notice.** Its foot 1 px off the window's, so it lies on the foot's line and over nothing that can be pressed.
 - **Another window.** A page keeps its look: its art and its words grow together by the largest whole multiple of 1280 × 720 that the window holds, so every texel stays whole, and in a smaller window they shrink to fit. It stands in the middle, in 1920 × 1080 the middle two thirds, with its fringe of arches over it alone, and its iron, its rail's line and its foot's run on to the edges. The HUD grows with it and keeps to the window's edges.
-- **The player's scales.** The UI scale and the text scale, 50 to 200 % between them, move the words and leave the art. Under 100 % the words are smaller in the same frames. Over it a slip, an entry and a deed grow by their lines, a list and the menus' glass scroll, the causes take what their title leaves them, and a name in a gothic face shrinks to its line.
+- **The player's scales.** The UI scale and the text scale, 50 to 200 % between them, move the words and leave the art. Under 100 % the words are smaller in the same frames. Over it a slip, an entry and a deed grow by their lines, a list and the menus' glass scroll, the causes take what their title leaves them, the lines under him keep the width of his recess, and a name in a gothic face shrinks to its line.
 - **Tails.** A label is as high as its lines, which may be lower than its words' own size, and the tails of its last line hang under it: a cause's pane, an entry's two lines and a notice leave them room.
 
 ## How it moves

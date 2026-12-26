@@ -7,7 +7,7 @@
       "ui_him_1": { "path": "sprites/ui_him_1.png", "filter": "nearest", "expect": { "size": [200, 416] } },
       "ui_him_2": { "path": "sprites/ui_him_2.png", "filter": "nearest", "expect": { "size": [200, 416] } },
       "ui_him_3": { "path": "sprites/ui_him_3.png", "filter": "nearest", "expect": { "size": [200, 416] } },
-      "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "expect": { "size": [420, 160] } },
+      "ui_print": { "path": "sprites/ui_print.png", "filter": "nearest", "nine_slice": [20, 20, 20, 24], "expect": { "size": [420, 160] } },
       "ui_print_head": { "path": "sprites/ui_print_head.png", "filter": "nearest", "expect": { "size": [420, 160] } },
       "ui_print_head_worn": { "path": "sprites/ui_print_head_worn.png", "filter": "nearest", "expect": { "size": [420, 160] } },
       "ui_print_torso": { "path": "sprites/ui_print_torso.png", "filter": "nearest", "expect": { "size": [420, 160] } },

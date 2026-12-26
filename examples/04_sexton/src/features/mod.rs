@@ -4,6 +4,7 @@
 
 pub mod annals;
 pub mod blight;
+pub mod body;
 pub mod dead;
 pub mod foes;
 pub mod graft;
@@ -14,6 +15,7 @@ pub mod look;
 pub mod notebook;
 pub mod parish;
 pub mod people;
+pub mod rail;
 pub mod session;
 pub mod sexton;
 pub mod site;

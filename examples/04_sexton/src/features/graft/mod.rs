@@ -17,8 +17,8 @@ use tungsten::core::{Entity, EventCursor, Schedule, Stage, World, system};
 use tungsten::kit::build::{ItemRoll, roll_item};
 use tungsten::kit::sim::{SIM_PASS, SimClock, SimState, explain_rate};
 use tungsten::kit::{
-    AbilityUsed, Damaged, Inventory, Item, ItemPlace, KitRng, Modifier, Phase, Tags, built,
-    ensure_phases, set_item_data,
+    AbilityUsed, Damaged, Interacted, Inventory, Item, ItemPlace, KitRng, Modifier, Phase, Tags,
+    built, ensure_phases, set_item_data,
 };
 
 pub use components::{Deed, Donor, Operation};
@@ -112,6 +112,11 @@ impl Plugin for GraftPlugin {
             systems::feed(world, &mut hits);
         });
         schedule.add(Phase::React.stage(), Phase::React.join(feed));
+        let mut presses = EventCursor::<Interacted>::new();
+        let press = system("slab_press", move |world: &mut World| {
+            slab::press(world, &mut presses);
+        });
+        schedule.add(Phase::React.stage(), Phase::React.join(press));
         schedule.add(Stage::Update, system("slab_operate", slab::operate));
         world.add_script_probe(
             PROBE,

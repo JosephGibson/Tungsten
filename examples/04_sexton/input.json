@@ -13,11 +13,13 @@
     "skill_pit": [{ "kind": "key", "code": "KeyF" }],
     "sprint": [{ "kind": "key", "code": "ShiftLeft" }, { "kind": "gamepad_button", "button": "LeftStick" }],
     "notebook": [{ "kind": "key", "code": "KeyN" }, { "kind": "gamepad_button", "button": "North" }],
+    "body": [{ "kind": "key", "code": "KeyB" }, { "kind": "gamepad_button", "button": "Select" }],
     "zoom_in": [{ "kind": "key", "code": "BracketLeft" }],
     "zoom_out": [{ "kind": "key", "code": "BracketRight" }],
     "page_prev": [{ "kind": "key", "code": "KeyQ" }, { "kind": "gamepad_button", "button": "LeftShoulder" }],
     "page_next": [{ "kind": "key", "code": "KeyE" }, { "kind": "gamepad_button", "button": "RightShoulder" }],
     "page_sort": [{ "kind": "key", "code": "KeyT" }, { "kind": "gamepad_button", "button": "North" }],
+    "page_deed": [{ "kind": "key", "code": "KeyX" }, { "kind": "gamepad_button", "button": "West" }],
     "ui_next": [{ "kind": "key", "code": "Tab" }],
     "ui_prev": []
   },
@@ -25,7 +27,7 @@
     ["move_up", "Move up"], ["move_down", "Move down"], ["move_left", "Move left"],
     ["move_right", "Move right"], ["state_pause", "Pause"], ["move_to", "Walk to"],
     ["interact", "Use"], ["skill_saw", "Saw"], ["skill_gun", "Gun"], ["skill_rite", "Litany"],
-    ["skill_pit", "Wrack"], ["sprint", "Sprint"], ["notebook", "Notebook"],
+    ["skill_pit", "Wrack"], ["sprint", "Sprint"], ["body", "Body"], ["notebook", "Notebook"],
     ["zoom_in", "Zoom in"], ["zoom_out", "Zoom out"]
   ]
 }

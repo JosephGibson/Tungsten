@@ -61,9 +61,8 @@ pub const SAID: f64 = 3.6;
 const HELD: f64 = 0.1;
 pub const NEWS: f64 = 5.0;
 
-/// The pages' signs, by their pages' names, and the one that opens today.
+/// The pages' signs, by their pages' names.
 pub const SIGNS: [&str; 5] = ["body", "skills", "notebook", "map", "law"];
-pub const NOTEBOOK: UiKey = UiKey::new("sign_notebook");
 
 /// How high the heart's light is when he is whole, in UI units.
 const HEART: f32 = 38.0;
@@ -211,12 +210,12 @@ pub fn used(world: &mut World, slot: &str) {
     hud.foot.show(now, STAYS);
 }
 
-/// Whether he pressed the notebook's sign at this routing.
+/// Whether he pressed the sign of the page `name` at this routing.
 #[must_use]
-pub fn asked(world: &World) -> bool {
+pub fn asked(world: &World, name: &str) -> bool {
     let root = world.get_resource::<Hud>().map(|hud| hud.root);
     let pressed = root.and_then(|root| shell::activated(world, root));
-    pressed.is_some_and(|(_, key)| key == NOTEBOOK)
+    pressed.is_some_and(|(_, key)| key == UiKey::new(&format!("sign_{name}")))
 }
 
 /// He has the notebook open: its news is no longer that, and its sign is read

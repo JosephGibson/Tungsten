@@ -1821,7 +1821,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print.png"
+      "path": "sprites/ui_print.png",
+      "nine_slice": [20, 20, 20, 24]
     },
     "ui_print_arm_left": {
       "expect": {
@@ -2963,7 +2964,8 @@
     },
     "title": {
       "path": "ui/screens/title.json"
-    }
+    },
+    "body": { "path": "ui/game/body.json" }
   },
   "boot": { "logo": "boot_dot", "hold": 2.0 },
   "animations": {

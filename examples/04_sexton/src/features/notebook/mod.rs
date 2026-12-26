@@ -31,7 +31,7 @@
 pub mod causes;
 pub mod components;
 pub mod page;
-mod tracery;
+pub mod tracery;
 
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::ui::UiBindings;
@@ -48,8 +48,7 @@ pub use page::NotebookState;
 use crate::features::annals::{self, ActRef, Annals, Cause, Event, How, Kind};
 use crate::features::parish::{self, capital, night};
 use crate::features::stages::{self, Stages};
-use crate::features::{dead, hud, law, sexton, site, spiral};
-use crate::game::GAMEPLAY;
+use crate::features::{dead, law, rail, sexton, site, spiral};
 use crate::shell;
 
 /// The name a save holds [`Notebook`] under.
@@ -538,10 +537,7 @@ fn row(world: &World, known: Known) -> Row {
 /// gameplay on top, no screen change running and no cutscene playing opens
 /// the screen.
 pub fn open(world: &mut World) {
-    let open = shell::idle(world) && shell::top(world) == Some(GAMEPLAY);
-    let cutscene = tungsten::kit::cutscene::running(world).is_some();
-    let asked = shell::pressed(world, ACTION, true) || hud::asked(world);
-    if open && !cutscene && asked {
+    if rail::asked(world, NOTEBOOK, ACTION) {
         shell::push(world, NotebookState::default());
     }
 }

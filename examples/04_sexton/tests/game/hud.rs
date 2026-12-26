@@ -324,9 +324,9 @@ fn a_click_goes_through_to_the_ground_but_on_a_sign() {
     }
     assert!(at > 60, "every part of it: {at}");
 
-    // Four of them open nothing yet, and none walks him.
+    // Three of them open nothing yet, and none walks him.
     let sign = |page: &str| signs[SIGNS.iter().position(|own| *own == page).unwrap()];
-    for page in ["body", "skills", "map", "law"] {
+    for page in ["skills", "map", "law"] {
         harness.click(sign(page));
         harness.step(12);
         assert_eq!(top(&harness), Some("gameplay"), "{page}");

@@ -6,11 +6,11 @@
 //! ending in the deed. What wakes him leaves the rest of the hours to be done.
 
 use tungsten::core::save::Saved;
-use tungsten::core::{Entity, Position, Transform, Vec2, World};
+use tungsten::core::{Entity, EventCursor, EventQueue, Position, Transform, Vec2, World};
 use tungsten::kit::sim::{Body, SimClock, add_delta};
 use tungsten::kit::{
-    Counters, Effects, Inventory, Item, ItemPlace, Tags, add_opinion, built, carried_by,
-    end_effect_serial, give_item, move_item, release_place, take, use_advert,
+    Counters, Effects, Interacted, Inventory, Item, ItemPlace, Tags, add_opinion, built,
+    carried_by, end_effect_serial, give_item, move_item, release_place, take, use_advert,
 };
 
 use super::{
@@ -275,12 +275,14 @@ pub fn scrap(world: &mut World, uid: u32) -> bool {
     let Some((cell, item)) = bench(world, sexton, uid) else {
         return false;
     };
-    // `take` empties the first cell of a base, so this one goes first.
+    // `take` empties the first cell of a base, so this one goes first, and what
+    // lay there back to its place after.
     if move_item(world, sexton, ItemPlace::Cell(cell), ItemPlace::Cell(0)).is_err()
         || take(world, sexton, item.base(), 1) != 1
     {
         return false;
     }
+    _ = move_item(world, sexton, ItemPlace::Cell(cell), ItemPlace::Cell(0));
     let scrap = parish::data(world).map_or(0.0, |parish| parish.grafts.scrap);
     annals::delta(world, sexton, SUPPLY, scrap, SCRAPPED)
 }
@@ -490,6 +492,27 @@ pub fn put_on(world: &mut World, sexton: Entity, cell: usize, slot: &str) -> boo
 pub fn feed(world: &mut World, body: u64) -> bool {
     let waits = waiting(world).into_iter().find(|&(id, _)| id == body);
     waits.is_some_and(|(_, body)| at(world) && dead::feed(world, body))
+}
+
+/// He asked for the slab's page, which the update opens.
+pub struct Asked;
+
+/// `slab_press`, each step in the react phase: his press on the slab, or on
+/// a body that waits at it, opens the page of its work.
+pub fn press(world: &mut World, presses: &mut EventCursor<Interacted>) {
+    let Some(queue) = world.get_resource::<EventQueue<Interacted>>() else {
+        return;
+    };
+    let on: Vec<Interacted> = presses.read(queue).copied().collect();
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    if on
+        .iter()
+        .any(|press| press.interactor == sexton && opens(world, press.interactable))
+    {
+        world.insert_resource(Asked);
+    }
 }
 
 /// What the slab has for him, as the prompt over it says: `1 body, 2 on the

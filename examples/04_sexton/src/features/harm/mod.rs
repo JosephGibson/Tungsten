@@ -19,13 +19,16 @@ pub mod components;
 pub mod systems;
 
 use tungsten::Plugin;
-use tungsten::core::{EventCursor, Schedule, Time, World, system};
-use tungsten::kit::sim::{BandCrossed, SIM_PASS};
-use tungsten::kit::{Damaged, Phase, ensure_phases};
+use tungsten::core::{DataRegistry, Entity, EventCursor, Schedule, Time, World, system};
+use tungsten::kit::sim::{BandCrossed, Body, SIM_PASS, SimClock, SimState};
+use tungsten::kit::{Damaged, Effect, Effects, Phase, ensure_phases};
 
 pub use components::{LastHarm, Starving};
 
 use crate::features::parish::{self, capital};
+
+/// The status a wound is.
+pub const WOUND: &str = "wound";
 
 /// The damage type the starving charge deals.
 pub const HUNGER: &str = "hunger";
@@ -48,6 +51,29 @@ pub const MOST: u64 = 8;
 pub const STARVE: &str = "harm_starve";
 pub const SHORTEN: &str = "harm_shorten";
 pub const NOTE: &str = "harm_note";
+
+/// `holder`'s wounds, each its site and the world time it closes: what is left
+/// of it over what the effect mends an hour.
+#[must_use]
+pub fn wounds(world: &World, holder: Entity) -> Vec<(String, u64)> {
+    let read = || {
+        let (body, state) = (world.get::<Body>(holder)?, world.get::<SimState>(holder)?);
+        let effects = world.get::<Effects>(holder)?;
+        let now = world.get_resource::<SimClock>()?.now();
+        let wound = world.get_resource::<DataRegistry>()?.get::<Effect>(WOUND)?;
+        let mends = -f64::from(wound.sim_rate()?) / 3.6e6;
+        let wounds = effects
+            .instances()
+            .filter(|held| held.effect().id() == Some(WOUND));
+        let closes = wounds.filter_map(|held| {
+            let site = body.site_of(held.serial())?.to_owned();
+            let left = state.status_value(held.serial(), now)? / mends;
+            Some((site, now.saturating_add(left.ceil() as u64)))
+        });
+        Some(closes.collect())
+    };
+    read().unwrap_or_default()
+}
 
 /// Registers [`Starving`] as a saved component and adds
 /// [`systems::starve`] and [`systems::shorten`] to the tick phase, after

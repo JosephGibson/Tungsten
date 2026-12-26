@@ -21,9 +21,6 @@
           {
             "children": [
               {
-                "bind": {
-                  "enabled": "page_opens"
-                },
                 "children": [
                   {
                     "kind": "image",
@@ -38,8 +35,7 @@
                       "height": 28,
                       "width": 28
                     },
-                    "sprite": "ui_sign_body_rail",
-                    "tint": "#ffffff6b"
+                    "sprite": "ui_sign_body_rail"
                   }
                 ],
                 "key": "page_body",
@@ -258,6 +254,38 @@
             "look": "rail"
           },
           {
+            "kind": "prompt",
+            "layout": {
+              "anchor": {
+                "corner": "top_end",
+                "offset": [
+                  982,
+                  22
+                ]
+              },
+              "height": 34,
+              "max_width": 34
+            },
+            "style": "foot_key",
+            "template": "{action:page_prev}"
+          },
+          {
+            "kind": "prompt",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  982,
+                  22
+                ]
+              },
+              "height": 34,
+              "max_width": 34
+            },
+            "style": "foot_key",
+            "template": "{action:page_next}"
+          },
+          {
             "children": [
               {
                 "bind": {
@@ -299,7 +327,7 @@
               },
               "gap": 10,
               "height": 42,
-              "width": 280
+              "width": 240
             }
           },
           {

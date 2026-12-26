@@ -330,7 +330,7 @@ fn ogee(from: Vec2, to: Vec2) -> Vec<Vec2> {
 
 /// Triangles over a box, drawn in its units with edges one unit soft.
 #[derive(Debug, Default)]
-pub(super) struct Ink {
+pub struct Ink {
     size: Vec2,
     pub triangles: Vec<UiVertex>,
 }
@@ -378,6 +378,15 @@ impl Ink {
             self.fill([full[side], soft[side], soft[next]], color);
             self.fill([full[side], soft[next], full[next]], color);
         }
+    }
+
+    /// A box from `min` to `max` in `color`, lit as far at its top and at its
+    /// foot as `lit` says.
+    pub fn quad(&mut self, min: Vec2, max: Vec2, color: [u8; 3], [top, foot]: [f32; 2]) {
+        let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
+        let [a, b, c, d] = corners;
+        self.fill([(a, top), (b, top), (c, foot)], color);
+        self.fill([(a, top), (c, foot), (d, foot)], color);
     }
 
     /// One triangle, each corner a point and how far it is lit.

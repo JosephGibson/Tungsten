@@ -27,6 +27,7 @@
 
 mod annals;
 mod blight;
+mod body;
 mod boot;
 mod clock;
 mod dark;

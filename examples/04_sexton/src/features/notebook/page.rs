@@ -22,7 +22,7 @@ use tungsten::{GameState, StateContext, StateId};
 use super::causes::{Glass, Keys, causes};
 use super::{ACTION, DAY, Known, NONE, NOTEBOOK, Notebook};
 use super::{dated, given, known, named, way, what, when};
-use crate::features::{annals, hud, parish};
+use crate::features::{annals, hud, parish, rail};
 use crate::shell;
 
 /// The page's file, by its manifest ID.
@@ -362,12 +362,15 @@ fn back(world: &mut World, root: WidgetId) -> bool {
 /// What the page's keys and its controls did at this routing.
 fn act(world: &mut World, root: WidgetId) {
     let device = world.resource::<UiRouter>().last_device();
-    // The key that opens the notebook closes it, one a player gave the sort
-    // as well too; a pad's north does both, and sorts.
+    // The key that opens the notebook closes it, one a player gave the sort or
+    // the rail as well too; a pad's north does both, and sorts.
     let sorts = on_glass(world).is_some() && shell::pressed(world, SORT, false);
     let closes = shell::pressed(world, ACTION, false);
     if closes && !(sorts && device == InputDevice::Gamepad) {
         return shell::pop(world);
+    }
+    if rail::turn(world, root, NOTEBOOK) {
+        return;
     }
     if sorts {
         return sort(world, root);
@@ -576,6 +579,7 @@ impl GameState for NotebookState {
         let root = shell::Menu::build(world, SCREEN).root;
         self.screen = Some(ModalScreen::adopt(world, root, root));
         come(world.resource_mut::<UiTree>(), root);
+        rail::wire(world.resource_mut::<UiTree>(), root);
         to_list(world, root);
     }
 
