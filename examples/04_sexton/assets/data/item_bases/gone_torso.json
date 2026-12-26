@@ -1,0 +1,8 @@
+{
+  "name": "A hollow chest",
+  "icon": "ui_print_torso",
+  "slot": "graft_torso",
+  "grant": ["body.graft"],
+  "weight": 0,
+  "implicit": [{ "stat": "max_health", "modifier": { "add": -2 } }]
+}

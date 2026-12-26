@@ -1,6 +1,6 @@
 {
   "trigger": { "action": "gun" },
-  "blocked_by": ["state.away", "hot.arm_left"],
+  "blocked_by": ["state.away", "hot.arm_left", "open.arm_left", "gone.arm_left"],
   "target": { "aim": {} },
   "cost": { "stat": "supply", "amount": 1 },
   "cooldown": 0.5,

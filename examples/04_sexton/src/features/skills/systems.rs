@@ -6,6 +6,7 @@ use tungsten::core::{EventCursor, EventQueue, Time, World};
 use tungsten::kit::{AbilityRefused, AbilityUsed, Health, Tags, Used};
 
 use super::{AWAY, GIVEN, Refusal};
+use crate::features::graft::{self, GONE, OPEN, Operation};
 use crate::features::hud::{self, windows};
 use crate::features::parish::{self, Skill};
 use crate::features::{annals, sexton};
@@ -22,7 +23,8 @@ pub const SKILL: &str = "skill.";
 
 /// `skills_given`, each step before the kit's `ability_tick`: keeps [`AWAY`]
 /// on him unless gameplay is on top with no change running and he lives,
-/// and [`GIVEN`] while his forbidden skill's fuel stands at its cap.
+/// [`GIVEN`] while his forbidden skill's fuel stands at its cap, and the tag
+/// of each part that is cut open or gone.
 pub fn given(world: &mut World) {
     let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
         return;
@@ -33,10 +35,17 @@ pub fn given(world: &mut World) {
     let forbidden = skills.find(|skill| skill.ability == parish.forbidden.ability);
     let fuel = forbidden.and_then(|skill| windows::fuel(world, sexton, skill));
     let spent = fuel.is_some_and(|fuel| fuel.spent);
+    let cut = world
+        .get::<Operation>(sexton)
+        .and_then(Operation::slot)
+        .map(str::to_owned);
+    let open = OPEN.map(|(slot, tag)| (tag, cut.as_deref() == Some(slot)));
+    let gone = GONE.map(|(slot, tag)| (tag, graft::gone(world, sexton, slot).is_some()));
+    let own = [(AWAY, !free || dead), (GIVEN, spent)];
     let Some(tags) = world.get_mut::<Tags>(sexton) else {
         return;
     };
-    for (tag, on) in [(AWAY, !free || dead), (GIVEN, spent)] {
+    for (tag, on) in own.into_iter().chain(open).chain(gone) {
         if on != tags.has(tag) {
             _ = if on {
                 tags.insert(tag)

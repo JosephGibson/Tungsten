@@ -166,6 +166,7 @@ fn the_manifest_loads_every_data_file() {
                 "salvaged",
                 "blight",
                 "tainted",
+                "operating",
                 "heat_head",
                 "heat_torso",
                 "heat_arm_right",
@@ -198,6 +199,10 @@ fn the_manifest_loads_every_data_file() {
                 "piston_leg",
                 "braced_leg",
                 "stilt",
+                "gone_head",
+                "gone_torso",
+                "gone_arm",
+                "gone_leg",
             ],
         ),
         (

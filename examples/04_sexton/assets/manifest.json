@@ -2724,7 +2724,8 @@
       "heat_leg_right": { "path": "data/effects/heat_leg_right.json" },
       "hot_leg_right": { "path": "data/effects/hot_leg_right.json" },
       "heat_leg_left": { "path": "data/effects/heat_leg_left.json" },
-      "hot_leg_left": { "path": "data/effects/hot_leg_left.json" }
+      "hot_leg_left": { "path": "data/effects/hot_leg_left.json" },
+      "operating": { "path": "data/effects/operating.json" }
     },
     "schedules": {
       "townsfolk": {
@@ -2881,7 +2882,11 @@
       "iron_shin": { "path": "data/item_bases/iron_shin.json" },
       "piston_leg": { "path": "data/item_bases/piston_leg.json" },
       "braced_leg": { "path": "data/item_bases/braced_leg.json" },
-      "stilt": { "path": "data/item_bases/stilt.json" }
+      "stilt": { "path": "data/item_bases/stilt.json" },
+      "gone_head": { "path": "data/item_bases/gone_head.json" },
+      "gone_torso": { "path": "data/item_bases/gone_torso.json" },
+      "gone_arm": { "path": "data/item_bases/gone_arm.json" },
+      "gone_leg": { "path": "data/item_bases/gone_leg.json" }
     },
     "affixes": {
       "hardy_gift": { "path": "data/affixes/hardy_gift.json" },

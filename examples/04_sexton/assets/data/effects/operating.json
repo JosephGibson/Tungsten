@@ -1,0 +1,7 @@
+{
+  "intensity": { "max": 1, "rate": 0 },
+  "modifiers": [
+    { "stat": "food_rate", "modifier": { "add": 0.05 } },
+    { "stat": "rest_rate", "modifier": { "add": 0.055 } }
+  ]
+}

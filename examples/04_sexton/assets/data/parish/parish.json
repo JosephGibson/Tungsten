@@ -35,7 +35,7 @@
   ],
   "forbidden": { "ability": "wrack", "cap": "corruption_cap" },
   "trip": { "hours": 2, "supply": 2 },
-  "render": { "tallow": 3 },
+  "render": { "tallow": 3, "hours": 4, "dregs": 1 },
   "spiral": { "dawn": 6, "dusk": 19, "silent": 0.04, "turned": 0.03, "dread": 0.2, "spoil": 3 },
   "blight": { "from": 0.15, "cells": 120, "lamp": 160 },
   "stages": {
@@ -173,19 +173,33 @@
       "notebook.because": "because:",
       "notebook.unseen": "he could not see",
       "refused.hot": "too hot",
+      "refused.open": "cut open",
+      "refused.gone": "gone",
+      "mending": "the mending",
+      "scrap": "a graft broken up",
       "line:supply_rate": "the grafts",
       "prompt.slab": "Open the slab",
       "prompt.lay_slab": "Lay it by the slab",
       "prompt.lay_engine": "Render it for the engine",
       "prompt.body": "body",
       "prompt.bodies": "bodies",
-      "prompt.bench": "on the bench"
+      "prompt.bench": "on the bench",
+      "slab.worn": "It holds",
+      "slab.mended": "Mended",
+      "slab.taken": "Taken off",
+      "slab.rendered": "On the bench",
+      "slab.woken": "You wake; the slab still wants"
     }
   },
   "grafts": {
     "hours": 192,
     "failing": 0.25,
     "half": 0.5,
+    "mend": { "hours": 4, "supply": 2 },
+    "swap": 24,
+    "flesh": 48,
+    "off": 12,
+    "scrap": 1,
     "heat": {
       "saw": { "slots": ["arm_right"], "by": 0.2 },
       "gun": { "slots": ["arm_left"], "by": 0.25 },

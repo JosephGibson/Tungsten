@@ -12,8 +12,8 @@ use tungsten::kit::{
 };
 
 use super::{
-    DAY, DONOR, Donor, HEAT_GAIN, LEFT, POST, SINCE, SLOTS, State, TRAITS, left, rolled, slab,
-    state, wind, worn,
+    DAY, DONOR, Donor, HEAT_GAIN, LEFT, POST, SINCE, SLOTS, State, TRAITS, leaves, left, rolled,
+    slab, state, wind, worn,
 };
 use crate::features::people::Townsperson;
 use crate::features::trip::YARD;
@@ -211,6 +211,9 @@ pub fn give(world: &mut World, args: Given) -> Result<(), String> {
         .with_rarity("common");
     let roll = roll.with_carried(traits.iter());
     let item = rolled(world, 1, &roll).ok_or_else(|| format!("no graft {}", args.base))?;
+    if leaves(&item) && args.slot.is_none() {
+        return Err(format!("{} is no graft for a bench", args.base));
+    }
     let mut item = item.with_data(LEFT, left);
     if !args.traits.is_empty() {
         item = item.with_data(TRAITS, args.traits);

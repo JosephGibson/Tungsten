@@ -149,22 +149,33 @@ pub struct TripCost {
     pub supply: f64,
 }
 
-/// What a body laid in the chapel gives: `tallow` of the engine's tallow.
+/// What a body gives: laid in the chapel, `tallow` of the engine's tallow;
+/// rendered on the slab in `hours`, its graft and `dregs` of it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Render {
     pub tallow: f64,
+    pub hours: f64,
+    pub dregs: f64,
 }
 
 /// The grafts' numbers beside their lines: a whole one runs `hours` world
 /// hours, gives `half` of itself from the share `failing` of them down and
-/// nothing at none.
+/// nothing at none. An operation takes `swap` hours on a graft and `flesh`
+/// on what he was born with, `off` hours to take a graft and put nothing in
+/// its place, and a mending its own hours and supply; a graft broken up
+/// gives `scrap` supply.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraftRule {
     pub hours: f64,
     pub failing: f64,
     pub half: f32,
+    pub mend: TripCost,
+    pub swap: f64,
+    pub flesh: f64,
+    pub off: f64,
+    pub scrap: f64,
     /// By ability: the slots its use heats, and by how much.
     pub heat: BTreeMap<String, Heat>,
 }

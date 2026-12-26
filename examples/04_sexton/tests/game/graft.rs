@@ -6,11 +6,13 @@
 use std::collections::BTreeSet;
 
 use example_04_sexton::features::dead::{HOLD, Lays, lays};
-use example_04_sexton::features::graft::slab::{self};
-use example_04_sexton::features::graft::{self, Donor, SLOTS, State};
+use example_04_sexton::features::graft::slab::{self, Why};
+use example_04_sexton::features::graft::{self, Deed, Donor, GONE, OPEN, Operation, SLOTS, State};
 use example_04_sexton::features::hud::prompt::offer;
 use example_04_sexton::features::trip::SITES_AT;
 use example_04_sexton::features::{parish, site, skills, spiral};
+use example_04_sexton::save::{self, SaveGame};
+use tungsten::core::SaveSlots;
 use tungsten::core::assets::data::StagedLoad;
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::Body;
@@ -90,6 +92,18 @@ fn wear(harness: &mut UiHarness, base: &str, traits: &[&str], slot: &str) -> boo
     put_on(harness, uid, slot)
 }
 
+/// Takes the graft at `slot` off him with no hours.
+fn take_off(harness: &mut UiHarness, slot: &str) -> bool {
+    let sexton = player_entity(harness);
+    slab::take_off(harness.world_mut(), sexton, slot)
+}
+
+/// The base of what is left where a graft came off `slot`.
+fn gone(harness: &UiHarness, slot: &str) -> Option<String> {
+    let gone = graft::gone(harness.world(), player_entity(harness), slot);
+    gone.map(|gone| gone.base().to_owned())
+}
+
 fn state(harness: &UiHarness, slot: &str) -> Option<State> {
     graft::state(harness.world(), player_entity(harness), slot)
 }
@@ -125,6 +139,22 @@ fn saved_foe(harness: &mut UiHarness, prefab: &str) -> Entity {
     let foe = foe.saved(world, Some(TOWN)).spawn(world);
     world.remove_component::<Mind>(foe);
     foe
+}
+
+/// One of the town, dead by the slab: the body's save ID, the body, and who
+/// they were.
+fn dead_by_the_slab(harness: &mut UiHarness) -> (u64, Entity, Townsperson) {
+    let (_, person) = townspeople(harness.world())[0];
+    let who = harness.world().get::<Townsperson>(person).unwrap().clone();
+    let slab = slab::slab(harness.world()).expect("the slab");
+    let spot = harness.world().get::<Transform>(slab).unwrap().position;
+    teleport(harness.world_mut(), person, spot + Vec2::new(16.0, 10.0));
+    kill(harness.world_mut(), person);
+    harness.step(40);
+    at_slab(harness);
+    let waiting = slab::waiting(harness.world());
+    assert_eq!(waiting.len(), 1);
+    (waiting[0].0, waiting[0].1, who)
 }
 
 fn started() -> UiHarness {
@@ -825,4 +855,438 @@ fn a_raiders_graft_is_in_his_reach_by_the_walls() {
         harness.step(4);
         assert_eq!(on_the_ground(&harness), [], "{fell}");
     }
+}
+
+#[test]
+fn surgery_through_a_skip_equips_at_its_end() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    let graft = bench(&mut harness, "iron_shin", &["hardy"]);
+    let deed = Deed::Wear {
+        slot: "leg_left".into(),
+        graft,
+    };
+    assert_eq!(slab::may(harness.world(), &deed), Err(Why::Away));
+    at_slab(&mut harness);
+    set(&mut harness, &[("food", 0.95), ("rest", 0.95)]);
+    let from = sim_clock(&harness).now();
+    slab::begin(harness.world_mut(), deed).expect("it begins");
+    assert_eq!(worn(&harness, "leg_left"), None, "not before its end");
+    harness.step(3);
+    let hours = (sim_clock(&harness).now() - from) as f64 / 3.6e6;
+    assert!((48.0..48.05).contains(&hours), "{hours}");
+    assert_eq!(
+        worn(&harness, "leg_left").map(|item| item.uid()),
+        Some(graft)
+    );
+    assert!(harness.world().get::<Operation>(sexton).is_none() && using(&harness).is_none());
+    // On the slab he hungers at a sixth of his rate and tires at none.
+    let (food, rest) = (
+        value(&harness, sexton, "food"),
+        value(&harness, sexton, "rest"),
+    );
+    assert!(
+        (0.45..0.49).contains(&food) && rest >= 0.95,
+        "food {food}, rest {rest}"
+    );
+}
+
+#[test]
+fn a_wake_keeps_the_hours_left_and_the_part_open() {
+    let mut harness = started();
+    keep(&mut harness);
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    let graft = bench(&mut harness, "hook_arm", &["sour"]);
+    let deed = Deed::Wear {
+        slot: "arm_right".into(),
+        graft,
+    };
+    at_slab(&mut harness);
+    set(&mut harness, &[("food", 0.21)]);
+    slab::begin(harness.world_mut(), deed.clone()).expect("it begins");
+    harness.step(3);
+    let open = |harness: &UiHarness| {
+        let open = harness.world().get::<Operation>(player_entity(harness));
+        open.map(|open| open.left)
+    };
+    let hours = open(&harness).expect("hunger wakes him");
+    assert!((10.0..24.0).contains(&hours), "{hours}");
+    let other = Deed::Mend {
+        slot: "arm_right".into(),
+    };
+    assert_eq!(slab::may(harness.world(), &other), Err(Why::Open));
+    // Nor does this one go on before he has eaten: he would starve on it.
+    assert_eq!(slab::may(harness.world(), &deed), Err(Why::Starving));
+    harness.tap_action("skill_saw");
+    harness.step(2);
+    assert_eq!(
+        skills::shown(harness.world()).as_deref(),
+        Some("The saw: cut open")
+    );
+
+    let saved = save::capture(harness.world()).expect("it saves");
+    let mut harness = super::harness();
+    start_with(&mut harness, RunStart::from(saved));
+    harness.step(3);
+    assert_eq!(open(&harness), Some(hours));
+    assert!(tagged(&harness, player_entity(&harness), "open.arm_right"));
+    set(&mut harness, &[("food", 0.95)]);
+    at_slab(&mut harness);
+    // It takes the hours that were left, and no more.
+    let from = sim_clock(&harness).now();
+    slab::begin(harness.world_mut(), deed).expect("it goes on");
+    harness.step(3);
+    let ran = (sim_clock(&harness).now() - from) as f64 / 3.6e6;
+    assert!((hours..hours + 0.05).contains(&ran), "{ran} of {hours}");
+    assert_eq!(
+        (
+            open(&harness),
+            worn(&harness, "arm_right").map(|item| item.uid())
+        ),
+        (None, Some(graft))
+    );
+    assert!(!tagged(&harness, player_entity(&harness), "open.arm_right"));
+    // What he took off wears no more.
+    let lies = |harness: &UiHarness| {
+        let old = benched(harness)
+            .into_iter()
+            .find(|item| item.base() == "iron_arm");
+        graft::left(
+            harness.world(),
+            &old.expect("on the bench"),
+            sim_clock(harness).now(),
+        )
+    };
+    let had = lies(&harness);
+    assert!((0.7..0.95).contains(&had), "{had}");
+    set(&mut harness, &[("food", 0.95)]);
+    skip_hours(&mut harness, 6.0);
+    assert_eq!(lies(&harness), had);
+}
+
+/// Off with nothing in its place: twelve hours, a graft on the bench and a
+/// part gone, with its debuff, its skill and no wounds, until another is on.
+#[test]
+fn a_part_taken_off_is_gone_until_another_is_put_on() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    let may = |harness: &UiHarness, deed: &Deed| slab::may(harness.world(), deed);
+    let own = stat(&harness, "max_stamina");
+    wear(&mut harness, "hook_arm", &["hardy"], "arm_right");
+    let old = worn(&harness, "arm_right").expect("it").uid();
+    let off = Deed::TakeOff {
+        slot: "arm_right".into(),
+    };
+    assert_eq!(may(&harness, &off), Err(Why::Away));
+    at_slab(&mut harness);
+    let flesh = Deed::TakeOff {
+        slot: "head".into(),
+    };
+    assert_eq!(
+        may(&harness, &flesh),
+        Err(Why::Nothing),
+        "no flesh comes off"
+    );
+    for _ in 0..12 {
+        bench(&mut harness, "stilt", &["sour"]);
+    }
+    assert_eq!(may(&harness, &off), Err(Why::Full));
+    assert!(!take_off(&mut harness, "arm_right"));
+    assert_eq!(take(harness.world_mut(), sexton, "stilt", 12), 12);
+    let next = bench(&mut harness, "iron_arm", &["sour"]);
+    // Nor does a script lay what is left of a part on it, to be scrapped.
+    let stump = Value::from_iter([("base", "gone_arm")]);
+    let lays = ScriptHooks::call_action(harness.world_mut(), "graft", &stump);
+    assert!(lays.is_err() && benched(&harness).len() == 1, "{lays:?}");
+
+    set(
+        &mut harness,
+        &[("food", 0.95), ("rest", 0.95), ("supply", 9.0)],
+    );
+    let from = sim_clock(&harness).now();
+    slab::begin(harness.world_mut(), off.clone()).expect("it begins");
+    harness.step(3);
+    let hours = (sim_clock(&harness).now() - from) as f64 / 3.6e6;
+    assert!((12.0..12.05).contains(&hours), "{hours}");
+    assert_eq!(gone(&harness, "arm_right").as_deref(), Some("gone_arm"));
+    assert_eq!(state(&harness, "arm_right"), None);
+    let lies = benched(&harness).into_iter().find(|item| item.uid() == old);
+    let lies = lies.expect("on the bench");
+    assert!(lies.data(graft::SINCE).is_none(), "it wears no more");
+    assert_eq!(stat(&harness, "max_stamina"), own - 3.0);
+    assert_eq!(
+        probe(&harness, "body", Value::Null)["parts"]["arm_right"]["state"],
+        "gone"
+    );
+
+    // Nothing is there to strike with, to cut, to mend or to take off.
+    harness.tap_action("skill_saw");
+    harness.step(2);
+    assert_eq!(
+        skills::shown(harness.world()).as_deref(),
+        Some("The saw: gone")
+    );
+    claws(&mut harness, 200);
+    assert_eq!(wounds(&harness, "arm.right"), 0);
+    let mend = Deed::Mend {
+        slot: "arm_right".into(),
+    };
+    for deed in [&mend, &off] {
+        assert_eq!(may(&harness, deed), Err(Why::Nothing));
+    }
+
+    // Another takes a swap's day, and what was gone is no more.
+    let on = Deed::Wear {
+        slot: "arm_right".into(),
+        graft: next,
+    };
+    assert_eq!(slab::price(harness.world(), &on).hours, 24.0);
+    assert!(put_on(&mut harness, next, "arm_right"));
+    harness.step(2);
+    assert_eq!(
+        (gone(&harness, "arm_right"), benched(&harness).len()),
+        (None, 1)
+    );
+    assert_eq!(state(&harness, "arm_right"), Some(State::Sound));
+    let tags = harness.world().get::<Tags>(sexton).expect("his tags");
+    assert!(GONE.iter().all(|(_, gone)| !tags.has(gone)));
+}
+
+#[test]
+fn each_part_that_is_gone_costs_him_its_own() {
+    let mut harness = started();
+    keep(&mut harness);
+    for (slot, base, name, costs) in [
+        ("head", "two_lenses", "mood_target", -0.15),
+        ("torso", "cooling_frame", "max_health", -2.0),
+        ("arm_left", "quick_hand", "max_stamina", -3.0),
+        ("leg_right", "iron_shin", "move_speed", -33.6),
+    ] {
+        let was = stat(&harness, name);
+        wear(&mut harness, base, &[], slot);
+        assert!(take_off(&mut harness, slot), "{slot}");
+        harness.step(2);
+        let now = stat(&harness, name) - was;
+        assert!((now - costs).abs() < 1e-3, "{slot}: {now} {name}");
+    }
+}
+
+#[test]
+fn a_rendered_body_gives_the_graft_it_carried() {
+    let mut harness = started();
+    keep(&mut harness);
+    let engine = parish::engine(harness.world()).expect("the engine");
+    let (body, it, who) = dead_by_the_slab(&mut harness);
+    let gives = harness
+        .world()
+        .get::<Inventory>(it)
+        .unwrap()
+        .cell(0)
+        .unwrap()
+        .clone();
+    let (from, tallow) = (sim_clock(&harness).now(), value(&harness, engine, "tallow"));
+    slab::begin(harness.world_mut(), Deed::Render { body }).expect("it begins");
+    harness.step(3);
+    let hours = (sim_clock(&harness).now() - from) as f64 / 3.6e6;
+    assert!((4.0..4.05).contains(&hours), "{hours}");
+    let got = benched(&harness).pop().expect("a graft");
+    assert_eq!((got.base(), affixes(&got)), (gives.base(), affixes(&gives)));
+    let said = |name: &str| got.data(name).and_then(Value::as_str);
+    assert_eq!(
+        (said("donor"), said("post")),
+        (Some(who.name().as_str()), who.post.as_deref())
+    );
+    assert_eq!(got.data("day").and_then(Value::as_i64), Some(1));
+    let fed = value(&harness, engine, "tallow") - tallow;
+    assert!(
+        fed > -1.1 && slab::waiting(harness.world()).is_empty(),
+        "{fed}"
+    );
+    // Scrapped, it is a unit of supply.
+    let sexton = player_entity(&harness);
+    let had = value(&harness, sexton, "supply");
+    assert!(slab::scrap(harness.world_mut(), got.uid()));
+    harness.step(1);
+    assert!((value(&harness, sexton, "supply") - had - 1.0).abs() < 1e-3);
+    assert_eq!(benched(&harness), []);
+}
+
+#[test]
+fn a_rendering_broken_off_holds_the_slab_while_its_body_lies_there() {
+    let mut harness = started();
+    keep(&mut harness);
+    let spare = bench(&mut harness, "stilt", &["sour"]);
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    skip_hours(&mut harness, 6.0);
+    let (body, it, _) = dead_by_the_slab(&mut harness);
+    set(&mut harness, &[("supply", 9.0), ("food", 0.11)]);
+    let render = Deed::Render { body };
+    slab::begin(harness.world_mut(), render.clone()).expect("it begins");
+    harness.step(3);
+    let hours = slab::open(harness.world()).map(|open| open.left);
+    assert!(
+        hours.is_some_and(|left| left > 0.0 && left < 4.0),
+        "{hours:?}"
+    );
+    let mend = Deed::Mend {
+        slot: "arm_right".into(),
+    };
+    assert_eq!(slab::may(harness.world(), &mend), Err(Why::Open));
+    set(&mut harness, &[("food", 0.95)]);
+    // A full bench stops it, and one scrapped makes room.
+    for _ in 0..11 {
+        bench(&mut harness, "hook_arm", &["idle"]);
+    }
+    assert_eq!(slab::may(harness.world(), &render), Err(Why::Full));
+    assert!(slab::scrap(harness.world_mut(), spare));
+    assert_eq!(slab::may(harness.world(), &render), Ok(()));
+    let at = harness.world().get::<Transform>(it).unwrap().position;
+    teleport(harness.world_mut(), it, at + Vec2::new(120.0, 0.0));
+    harness.step(1);
+    assert_eq!(slab::may(harness.world(), &render), Err(Why::Nothing));
+    assert_eq!(
+        slab::may(harness.world(), &mend),
+        Ok(()),
+        "its body gone, it holds nothing"
+    );
+}
+
+#[test]
+fn a_mending_makes_it_whole_and_never_takes_the_roads_price() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
+    set(&mut harness, &[("supply", 11.0)]);
+    let mend = Deed::Mend {
+        slot: "leg_left".into(),
+    };
+    assert_eq!(slab::may(harness.world(), &mend), Err(Why::Whole));
+    skip_hours(&mut harness, 12.0);
+    assert!(left(&harness, "leg_left") < 0.95);
+    at_slab(&mut harness);
+    assert_eq!(
+        slab::may(
+            harness.world(),
+            &Deed::Mend {
+                slot: "head".into()
+            }
+        ),
+        Err(Why::Nothing)
+    );
+    set(&mut harness, &[("supply", 3.9), ("food", 0.95)]);
+    assert_eq!(slab::may(harness.world(), &mend), Err(Why::Supply));
+    set(&mut harness, &[("supply", 4.1), ("food", 0.11)]);
+    slab::begin(harness.world_mut(), mend.clone()).expect("it begins");
+    harness.step(3);
+    let supply = value(&harness, sexton, "supply");
+    assert!((2.0..2.1).contains(&supply), "{supply}");
+    // Hunger broke it off: nothing of him lies open, and it is paid for.
+    let open = slab::open(harness.world()).map(|open| open.left);
+    assert!(
+        open.is_some_and(|left| left > 0.0 && left < 4.0),
+        "{open:?}"
+    );
+    assert!(left(&harness, "leg_left") < 0.95);
+    let tags = harness.world().get::<Tags>(sexton).expect("his tags");
+    assert!(OPEN.iter().all(|(_, open)| !tags.has(open)));
+    set(&mut harness, &[("food", 0.95)]);
+    // Mended another way since, it still goes on: nothing else could begin.
+    let (wore, now) = (left(&harness, "leg_left"), sim_clock(&harness).now());
+    let leg = ItemPlace::worn("leg_left");
+    graft::wind(harness.world_mut(), sexton, &leg, 1.0, Some(now));
+    assert_eq!(slab::may(harness.world(), &mend), Ok(()));
+    graft::wind(harness.world_mut(), sexton, &leg, wore, Some(now));
+    set(&mut harness, &[("supply", 9.0)]);
+    slab::begin(harness.world_mut(), mend).expect("it goes on");
+    harness.step(3);
+    assert!(harness.world().get::<Operation>(sexton).is_none());
+    assert!(left(&harness, "leg_left") > 0.999);
+    assert!(value(&harness, sexton, "supply") > 8.5);
+}
+
+#[test]
+fn a_save_round_trip_holds_the_body() {
+    let mut harness = started();
+    keep(&mut harness);
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    wear(&mut harness, "stilt", &["sour"], "leg_left");
+    for _ in 0..25 {
+        set(
+            &mut harness,
+            &[("food", 0.95), ("rest", 0.95), ("supply", 11.0)],
+        );
+        skip_hours(&mut harness, 6.0);
+    }
+    wear(&mut harness, "bellows_lung", &["devout"], "torso");
+    wear(&mut harness, "iron_shin", &["idle"], "leg_right");
+    assert!(take_off(&mut harness, "leg_right"));
+    let shin = player_entity(&harness);
+    assert_eq!(take(harness.world_mut(), shin, "iron_shin", 1), 1);
+    bench(&mut harness, "two_lenses", &["sleepless"]);
+    let (body, ..) = dead_by_the_slab(&mut harness);
+    set(&mut harness, &[("food", 0.11), ("supply", 6.0)]);
+    slab::begin(harness.world_mut(), Deed::Render { body }).expect("it begins");
+    harness.step(5);
+    let saved = save::capture(harness.world()).expect("it saves");
+    let mut again = super::harness();
+    start_with(&mut again, RunStart::from(saved));
+    let reads = |harness: &mut UiHarness| {
+        harness.step(3);
+        let mut body = probe(harness, "body", Value::Null);
+        // Each share runs on with the hour, by a step more or less.
+        let parts = body["parts"].as_object_mut().expect("six parts");
+        let shares = parts
+            .values_mut()
+            .filter_map(|part| part.get_mut("left")?.take().as_f64());
+        let shares: Vec<f64> = shares.collect();
+        let stats = ["move_speed", "max_stamina", "damage_dealt", "draw"];
+        (body, stats.map(|name| stat(harness, name)), shares)
+    };
+    let kept = reads(&mut harness);
+    let parts = &kept.0["parts"];
+    assert_eq!(parts["arm_right"]["state"], "failing");
+    assert_eq!(parts["leg_right"]["state"], "gone");
+    assert_eq!(
+        (&kept.0["bench"], &kept.0["waiting"]),
+        (&Value::from(1), &Value::from(1))
+    );
+    assert!(kept.0["open"].as_f64().is_some_and(|left| left > 0.0));
+    let back = reads(&mut again);
+    assert_eq!((&back.0, back.1), (&kept.0, kept.1));
+    let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-4;
+    assert!(
+        kept.2.len() == 3 && kept.2.iter().zip(&back.2).all(near),
+        "{kept:?} {back:?}"
+    );
+}
+
+/// A save keeps what has changed, so one of before the grafts lacks two names
+/// and nothing else.
+#[test]
+fn a_save_from_before_his_grafts_loads_as_flesh() {
+    let mut harness = started();
+    let saved = save::capture(harness.world()).expect("it saves");
+    let dir = user_folder("old-body");
+    let slots = SaveSlots::new(Some(dir.clone()));
+    slots.save("old", &saved).expect("written");
+    let file = dir.join("old.json");
+    let text = std::fs::read_to_string(&file).expect("its file");
+    let mut old: Value = text.parse().expect("its JSON");
+    let names = &mut old["data"]["world"]["versions"]["components"];
+    let names = names.as_object_mut().expect("its components");
+    assert!(names.remove("donor").is_some() && names.remove("operation").is_some());
+    std::fs::write(&file, old.to_string()).expect("written again");
+    let old: SaveGame = slots.load("old").expect("an old save reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    start_with(&mut harness, RunStart::from(old));
+    harness.step(3);
+    let bag = inventory(harness.world(), player_entity(&harness)).expect("his bag");
+    assert_eq!((bag.len(), bag.slots().count()), (12, 6));
+    assert!(SLOTS.iter().all(|(slot, _)| worn(&harness, slot).is_none()));
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
+    harness.step(2);
+    assert!(stat(&harness, "move_speed") > 168.0);
 }

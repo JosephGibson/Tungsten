@@ -27,6 +27,8 @@ impl Refusal {
         let by = |of: &str| self.tag.as_deref().is_some_and(|tag| tag.starts_with(of));
         match self.why {
             Used::Blocked if by("hot.") => "refused.hot",
+            Used::Blocked if by("open.") => "refused.open",
+            Used::Blocked if by("gone.") => "refused.gone",
             Used::Blocked => "refused.lost",
             Used::NoCost => "refused.no_cost",
             Used::NotReady => "refused.not_ready",

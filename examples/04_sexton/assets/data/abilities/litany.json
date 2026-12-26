@@ -1,6 +1,6 @@
 {
   "trigger": { "action": "rite" },
-  "blocked_by": ["state.away", "hot.torso"],
+  "blocked_by": ["state.away", "hot.torso", "open.torso", "gone.torso"],
   "cost": { "stat": "faith", "amount": 0.25 },
   "cooldown": 2,
   "payload": [{ "effect": "mend" }],

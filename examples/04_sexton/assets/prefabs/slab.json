@@ -3,6 +3,19 @@
   "components": {
     "tags": ["slab"],
     "depth_sort": {},
-    "interactable": { "verb": "Open", "who": { "all": ["team.player"] } }
+    "interactable": { "verb": "Open", "who": { "all": ["team.player"] } },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "operate",
+          "behaviour": "use",
+          "hours": 48,
+          "using": "operating",
+          "spot": [0, 12],
+          "when": { "counter": { "name": "job", "min": 1 } }
+        }
+      ]
+    },
+    "counters": { "job": 0 }
   }
 }

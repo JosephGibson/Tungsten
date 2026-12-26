@@ -1,6 +1,6 @@
 {
   "trigger": { "action": "pit" },
-  "blocked_by": ["state.away", "state.given", "hot.head"],
+  "blocked_by": ["state.away", "state.given", "hot.head", "open.head", "gone.head"],
   "target": { "aim": {} },
   "cooldown": 1.2,
   "payload": [

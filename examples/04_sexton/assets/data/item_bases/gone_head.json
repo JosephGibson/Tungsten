@@ -1,0 +1,8 @@
+{
+  "name": "An empty socket",
+  "icon": "ui_print_head",
+  "slot": "graft_head",
+  "grant": ["body.graft"],
+  "weight": 0,
+  "implicit": [{ "stat": "mood_target", "modifier": { "add": -0.15 } }]
+}

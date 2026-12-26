@@ -1,23 +1,69 @@
-//! The slab (SX26): the chapel's table, where a body laid within [`REACH`]
-//! waits. A press on it, or on one that waits at it, does nothing yet.
+//! The slab (SX8, SX26): the chapel's table, where a body laid within
+//! [`REACH`] waits, and where he renders it, mends a graft, puts one on or
+//! takes one off. A [`Deed`] has its [`Price`] and what stands against it
+//! ([`may`]); [`begin`] pays it and leaves an [`Operation`] on him, and at the
+//! next free frame [`operate`] skips its hours with him on the slab's advert,
+//! ending in the deed. What wakes him leaves the rest of the hours to be done.
 
 use tungsten::core::save::Saved;
 use tungsten::core::{Entity, Position, Transform, Vec2, World};
-use tungsten::kit::sim::{Body, SimClock};
+use tungsten::kit::sim::{Body, SimClock, add_delta};
 use tungsten::kit::{
-    Effects, Inventory, ItemPlace, Tags, carried_by, end_effect_serial, move_item,
+    Counters, Effects, Inventory, Item, ItemPlace, Tags, built, carried_by, end_effect_serial,
+    give_item, move_item, release_place, take, use_advert,
 };
 
-use super::{SLOTS, keep, left, wind};
+use super::{
+    DAY, Deed, Operation, SLOTS, SUPPLY, gone, hour_ms, keep, left, left_at, reserve, wind, worn,
+};
+use crate::features::harm::Starving;
+use crate::features::notebook::dated;
 use crate::features::trip::room;
-use crate::features::{dead, parish, sexton};
+use crate::features::{annals, dead, parish, sexton, spiral};
+use crate::game::GAMEPLAY;
+use crate::shell;
 
-/// The slab's tag.
+/// The slab's tag, its advert and the counter that lets him lie down on it.
 pub const SLAB: &str = "slab";
+pub const OPERATE: &str = "operate";
+pub const JOB: &str = "job";
 /// How near the slab a body waits at it, in pixels, and how near he is at
 /// it: so near that he is with any that waits in his reach.
 pub const REACH: f32 = 48.0;
 pub const BY: f32 = 96.0;
+
+/// The words of the annals for what the slab takes and gives.
+pub const MENDED: &str = "mending";
+pub const SCRAPPED: &str = "scrap";
+/// The share of its use from which a graft has nothing to mend.
+const WHOLE: f64 = 0.99;
+
+/// What a deed takes.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Price {
+    pub hours: f64,
+    pub supply: f64,
+}
+
+/// Why a deed is not to be done now, as the parish's words name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// He is not at the slab.
+    Away,
+    /// Another operation is not done.
+    Open,
+    /// Too little supply.
+    Supply,
+    /// No room on the bench.
+    Full,
+    /// Nothing worn off it to mend.
+    Whole,
+    /// Nothing to do it with, or to it.
+    Nothing,
+    /// He starves. Hunger has woken him once and would not again, so the
+    /// hours could kill him where he lies.
+    Starving,
+}
 
 /// The town's slab, while he is in town.
 #[must_use]
@@ -78,9 +124,319 @@ pub fn waiting(world: &World) -> Vec<(u64, Entity)> {
     bodies
 }
 
-/// Puts the graft in `cell` on at `slot`: what was there goes back to the
-/// cell and wears no more, and flesh drops its wounds.
+/// The bag's cell and the graft of `uid` on the bench.
+fn bench(world: &World, sexton: Entity, uid: u32) -> Option<(usize, Item)> {
+    let bag = world.get::<Inventory>(sexton)?;
+    let of = |(cell, item): (usize, Option<&Item>)| Some((cell, item?.clone()));
+    let mut cells = bag.cells().enumerate().filter_map(of);
+    cells.find(|(_, item)| item.uid() == uid)
+}
+
+/// What `deed` takes: a swap's hours on a graft, more on flesh.
+#[must_use]
+pub fn price(world: &World, deed: &Deed) -> Price {
+    let (Some(parish), Some(sexton)) = (parish::data(world), sexton::entity(world)) else {
+        return Price::default();
+    };
+    let rule = &parish.grafts;
+    match deed {
+        Deed::Wear { slot, .. } => {
+            let bag = world.get::<Inventory>(sexton);
+            let worn = bag.is_some_and(|bag| bag.worn(slot).is_some());
+            Price {
+                hours: if worn { rule.swap } else { rule.flesh },
+                supply: 0.0,
+            }
+        }
+        Deed::TakeOff { .. } => Price {
+            hours: rule.off,
+            supply: 0.0,
+        },
+        Deed::Mend { .. } => Price {
+            hours: rule.mend.hours,
+            supply: rule.mend.supply,
+        },
+        Deed::Render { .. } => Price {
+            hours: parish.render.hours,
+            supply: 0.0,
+        },
+    }
+}
+
+/// The deed begun and not done, with its hours left. A rendering whose body
+/// was taken from the slab is none.
+#[must_use]
+pub fn open(world: &World) -> Option<&Operation> {
+    let open = world.get::<Operation>(sexton::entity(world)?)?;
+    let gone = matches!(&open.deed, Deed::Render { body } if !waits(world, *body));
+    (!gone).then_some(open)
+}
+
+/// Whether the body of save ID `body` waits at the slab.
+fn waits(world: &World, body: u64) -> bool {
+    waiting(world).iter().any(|&(id, _)| id == body)
+}
+
+/// Whether `deed` can begin now, or go on, or the first thing against it.
+/// One that takes supply leaves the road's price, as the grafts do.
+///
+/// # Errors
+///
+/// The [`Why`] the page says in the price's place.
+pub fn may(world: &World, deed: &Deed) -> Result<(), Why> {
+    let sexton = sexton::entity(world).ok_or(Why::Away)?;
+    let bag = world.get::<Inventory>(sexton).ok_or(Why::Nothing)?;
+    let open = open(world);
+    let begun = open.is_some_and(|open| open.deed == *deed);
+    if let Deed::Mend { slot } | Deed::TakeOff { slot } = deed {
+        let worn = worn(world, sexton, slot).ok_or(Why::Nothing)?;
+        let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+        // One begun goes on, however whole the graft is by now.
+        let mends = matches!(deed, Deed::Mend { .. }) && !begun;
+        if mends && left(world, worn, now) > WHOLE {
+            return Err(Why::Whole);
+        }
+    }
+    if !at(world) {
+        return Err(Why::Away);
+    }
+    if open.is_some() && !begun {
+        return Err(Why::Open);
+    }
+    match deed {
+        Deed::Wear { graft, .. } => {
+            bench(world, sexton, *graft).ok_or(Why::Nothing)?;
+        }
+        Deed::Render { body } if !waits(world, *body) => return Err(Why::Nothing),
+        // Each gives the bench a graft.
+        Deed::Render { .. } | Deed::TakeOff { .. } => {
+            if bag.cells().all(|cell| cell.is_some()) {
+                return Err(Why::Full);
+            }
+        }
+        Deed::Mend { .. } => {}
+    }
+    let supply = price(world, deed).supply;
+    let spare = super::supply(world, sexton) - reserve(world);
+    if open.is_none() && supply > 0.0 && spare < supply - 1e-6 {
+        return Err(Why::Supply);
+    }
+    if world.has::<Starving>(sexton) {
+        return Err(Why::Starving);
+    }
+    Ok(())
+}
+
+/// Pays for `deed` and leaves it on him to be done, or takes up the one that
+/// was broken off.
+///
+/// # Errors
+///
+/// [`may`]'s, with nothing paid.
+pub fn begin(world: &mut World, deed: Deed) -> Result<(), Why> {
+    may(world, &deed)?;
+    let sexton = sexton::entity(world).ok_or(Why::Away)?;
+    if open(world).is_some()
+        && let Some(open) = world.get_mut::<Operation>(sexton)
+    {
+        open.on = true;
+        return Ok(());
+    }
+    let price = price(world, &deed);
+    if price.supply > 0.0 {
+        annals::delta(world, sexton, SUPPLY, -price.supply, MENDED);
+    }
+    world.insert(
+        sexton,
+        Operation {
+            deed,
+            left: price.hours,
+            on: true,
+        },
+    );
+    Ok(())
+}
+
+/// Whether the bench's graft of `uid` is the one he is being opened for.
+#[must_use]
+pub fn held(world: &World, uid: u32) -> bool {
+    let wears = |open: &Operation| matches!(&open.deed, Deed::Wear { graft, .. } if *graft == uid);
+    open(world).is_some_and(wears)
+}
+
+/// Breaks the bench's graft of `uid` up into the parish's `scrap` of supply:
+/// any but one that is [`held`].
+pub fn scrap(world: &mut World, uid: u32) -> bool {
+    let Some(sexton) = sexton::entity(world).filter(|_| at(world) && !held(world, uid)) else {
+        return false;
+    };
+    let Some((cell, item)) = bench(world, sexton, uid) else {
+        return false;
+    };
+    // `take` empties the first cell of a base, so this one goes first.
+    if move_item(world, sexton, ItemPlace::Cell(cell), ItemPlace::Cell(0)).is_err()
+        || take(world, sexton, item.base(), 1) != 1
+    {
+        return false;
+    }
+    let scrap = parish::data(world).map_or(0.0, |parish| parish.grafts.scrap);
+    annals::delta(world, sexton, SUPPLY, scrap, SCRAPPED)
+}
+
+/// `slab_operate`, each frame's update, with gameplay on top, the screens
+/// idle and no change running: an [`Operation`] he lies down to runs its
+/// hours, a skip watching him on the slab's advert, and ends in its deed;
+/// one a wake breaks off keeps the hours left.
+pub fn operate(world: &mut World) {
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    let left = world
+        .get::<Operation>(sexton)
+        .filter(|open| open.on)
+        .map(|open| open.left);
+    let free = shell::top(world) == Some(GAMEPLAY)
+        && shell::idle(world)
+        && tungsten::screens::idle(world)
+        && !tungsten::areas::changing(world);
+    let (Some(left), Some(slab), true) = (left, slab(world), free) else {
+        return;
+    };
+    let job = |world: &mut World, on: i64| {
+        if let Some(counters) = world.get_mut::<Counters>(slab) {
+            counters.set(JOB, on);
+        }
+    };
+    job(world, 1);
+    let lies = use_advert(world, slab, OPERATE, sexton);
+    let from = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+    let hour = hour_ms(world);
+    let until = from + (left * hour).round() as u64;
+    let passed = lies.map(|_| spiral::pass(world, until, &[sexton]));
+    release_place(world, sexton);
+    job(world, 0);
+    // A piece of the pass refused leaves him the hours of those before it.
+    let now = world.get_resource::<SimClock>().map_or(from, SimClock::now);
+    let left = left - (now - from) as f64 / hour;
+    let done = left * hour < 1.0;
+    let lay = matches!(passed, Ok(Ok(_)));
+    if !lay {
+        log::warn!("The slab took no one, or not to the end: {passed:?}");
+    }
+    let open = world.get_mut::<Operation>(sexton);
+    let Some(deed) = open.map(|open| {
+        (open.left, open.on) = (left, false);
+        open.deed.clone()
+    }) else {
+        return;
+    };
+    if done || lay {
+        tell(world, sexton, &deed, if done { 0.0 } else { left });
+    }
+    if done {
+        world.remove_component::<Operation>(sexton);
+        finish(world, sexton, deed);
+    }
+    crate::features::hud::refresh(world);
+}
+
+/// Says below the screen what came of `deed`: its graft, or the hours left
+/// where something woke him.
+fn tell(world: &mut World, sexton: Entity, deed: &Deed, left: f64) {
+    let at = |slot: &str| worn(world, sexton, slot).cloned();
+    let body = |of: u64| waiting(world).into_iter().find(|&(id, _)| id == of);
+    let (word, item) = match deed {
+        Deed::Wear { graft, .. } => (
+            "slab.worn",
+            bench(world, sexton, *graft).map(|(_, item)| item),
+        ),
+        Deed::TakeOff { slot } => ("slab.taken", at(slot)),
+        Deed::Mend { slot } => ("slab.mended", at(slot)),
+        Deed::Render { body: of } => {
+            let bag = body(*of).and_then(|(_, body)| world.get::<Inventory>(body));
+            ("slab.rendered", bag.and_then(|bag| bag.cell(0)).cloned())
+        }
+    };
+    let Some(words) = parish::data(world).map(|parish| &parish.hud) else {
+        return;
+    };
+    let says = if left > 0.0 {
+        let hours = left.ceil();
+        let word = if hours > 1.0 {
+            "prompt.hours"
+        } else {
+            "prompt.hour"
+        };
+        format!("{} {hours} {}", words.word("slab.woken"), words.word(word))
+    } else {
+        let name = item.and_then(|item| Some(built(world, &item)?.name().to_owned()));
+        format!("{}: {}", words.word(word), name.unwrap_or_default())
+    };
+    tungsten::screens::toast(world, says);
+}
+
+/// What the last hour of `deed` does.
+fn finish(world: &mut World, sexton: Entity, deed: Deed) {
+    match deed {
+        Deed::Wear { slot, graft } => {
+            if let Some((cell, _)) = bench(world, sexton, graft) {
+                put_on(world, sexton, cell, &slot);
+            }
+        }
+        Deed::TakeOff { slot } => {
+            take_off(world, sexton, &slot);
+        }
+        Deed::Mend { slot } => {
+            let now = world.get_resource::<SimClock>().map(SimClock::now);
+            wind(world, sexton, &ItemPlace::worn(&slot), 1.0, now);
+            keep(world);
+        }
+        Deed::Render { body } => {
+            let mut waiting = waiting(world).into_iter();
+            let Some((_, body)) = waiting.find(|&(id, _)| id == body) else {
+                return;
+            };
+            let graft = world
+                .get::<Inventory>(body)
+                .and_then(|bag| bag.cell(0))
+                .cloned();
+            let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+            let (day, ..) = dated(world, now);
+            if let Some(graft) = graft
+                && give_item(world, sexton, graft.with_data(DAY, i64::from(day))).is_err()
+            {
+                return;
+            }
+            let dregs = parish::data(world).map_or(0.0, |parish| parish.render.dregs);
+            if let Some(engine) = parish::engine(world) {
+                add_delta(world, engine, dead::TALLOW, dregs);
+            }
+            world.despawn(body);
+        }
+    }
+}
+
+/// Takes the graft at `slot` off into a free cell of the bench, and leaves
+/// what is [`gone`] there. False with none worn, or no cell for it.
+pub fn take_off(world: &mut World, sexton: Entity, slot: &str) -> bool {
+    let stump = left_at(slot);
+    let base = stump.base().to_owned();
+    worn(world, sexton, slot).is_some()
+        && give_item(world, sexton, stump).is_ok()
+        && cell_of(world, sexton, &base).is_some_and(|cell| put_on(world, sexton, cell, slot))
+}
+
+/// The bench's first cell that holds a `base`.
+fn cell_of(world: &World, sexton: Entity, base: &str) -> Option<usize> {
+    let mut cells = world.get::<Inventory>(sexton)?.cells();
+    cells.position(|cell| cell.is_some_and(|item| item.base() == base))
+}
+
+/// Puts what is in `cell` on at `slot`: the graft that was there goes back to
+/// the cell and wears no more, flesh drops its wounds, and what was gone is
+/// no more.
 pub fn put_on(world: &mut World, sexton: Entity, cell: usize, slot: &str) -> bool {
+    let stump = gone(world, sexton, slot).map(|gone| gone.base().to_owned());
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
     let old = world
         .get::<Inventory>(sexton)
@@ -108,6 +464,9 @@ pub fn put_on(world: &mut World, sexton: Entity, cell: usize, slot: &str) -> boo
     });
     for wound in wounds {
         end_effect_serial(world, sexton, wound);
+    }
+    if let Some(stump) = stump {
+        take(world, sexton, &stump, 1);
     }
     keep(world);
     true

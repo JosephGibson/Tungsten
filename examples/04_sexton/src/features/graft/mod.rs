@@ -2,8 +2,10 @@
 //! body, each rolled from a donor's traits or a salvaged part's past. A worn
 //! graft gives its lines at its [`State`]'s share, which [`keep`] writes as
 //! the item's condition; its use left is a clock reading in the item's data,
-//! so a skip needs no step to wear it. [`slab`] is where the dead wait to be
-//! grafts, and puts one on him.
+//! so a skip needs no step to wear it. One taken off with nothing in its
+//! place leaves what is [`gone`] there, an item too, whose lines are what
+//! that costs him. [`slab`] renders the dead into grafts and puts them on
+//! him.
 
 pub mod components;
 pub mod slab;
@@ -11,7 +13,7 @@ pub mod systems;
 
 use tungsten::Plugin;
 use tungsten::core::save::Value;
-use tungsten::core::{Entity, EventCursor, Schedule, World, system};
+use tungsten::core::{Entity, EventCursor, Schedule, Stage, World, system};
 use tungsten::kit::build::{ItemRoll, roll_item};
 use tungsten::kit::sim::{SIM_PASS, SimClock, SimState, explain_rate};
 use tungsten::kit::{
@@ -19,7 +21,7 @@ use tungsten::kit::{
     set_item_data,
 };
 
-pub use components::Donor;
+pub use components::{Deed, Donor, Operation};
 pub use systems::{cool, keep};
 
 use crate::features::trip::{Trip, room};
@@ -37,6 +39,30 @@ pub const SLOTS: [(&str, &str); 6] = [
     ("leg_right", "leg.right"),
     ("leg_left", "leg.left"),
 ];
+
+/// Each slot's tag while an [`Operation`] has it open: its part's skill
+/// does nothing.
+pub const OPEN: [(&str, &str); 6] = [
+    ("head", "open.head"),
+    ("torso", "open.torso"),
+    ("arm_right", "open.arm_right"),
+    ("arm_left", "open.arm_left"),
+    ("leg_right", "open.leg_right"),
+    ("leg_left", "open.leg_left"),
+];
+
+/// Each slot's tag while its part is [`gone`]: its skill does nothing.
+pub const GONE: [(&str, &str); 6] = [
+    ("head", "gone.head"),
+    ("torso", "gone.torso"),
+    ("arm_right", "gone.arm_right"),
+    ("arm_left", "gone.arm_left"),
+    ("leg_right", "gone.leg_right"),
+    ("leg_left", "gone.leg_left"),
+];
+
+/// What the bases of what is [`gone`] begin with, their part's name after it.
+const LEAVES: &str = "gone_";
 
 /// The fuel the grafts burn, and how near its [`reserve`] they go dark: past
 /// what a step burns, so the road's price is whole when they do.
@@ -61,6 +87,7 @@ impl Plugin for GraftPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
         world.register_saved::<Donor>("donor");
+        world.register_saved::<Operation>("operation");
         for (name, run) in [
             ("graft_claim", systems::claim as fn(&mut World)),
             ("graft_keep", systems::keep),
@@ -73,9 +100,10 @@ impl Plugin for GraftPlugin {
             systems::heat(world, &mut uses);
         });
         schedule.add(Phase::React.stage(), Phase::React.join(heat));
+        schedule.add(Stage::Update, system("slab_operate", slab::operate));
         world.add_script_probe(
             PROBE,
-            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench, waiting}`, each part null for flesh, or `{base, state, left, donor, traits}` (`sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench and bodies by the slab.",
+            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench, waiting, open}`, each part null for flesh, `{base, state}` for one that is `gone`, or `{base, state, left, donor, traits}` (`sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench and bodies by the slab, and the hours left of the deed that is not done, null with none.",
             probe,
         );
         world.add_script_action_typed(
@@ -96,10 +124,32 @@ pub fn rolled(world: &mut World, seed: u64, roll: &ItemRoll) -> Option<Item> {
     item
 }
 
-/// The graft he wears at `slot`; `None` for flesh.
+/// The graft he wears at `slot`; `None` for flesh and for what is [`gone`].
 #[must_use]
 pub fn worn<'a>(world: &'a World, sexton: Entity, slot: &str) -> Option<&'a Item> {
-    world.get::<Inventory>(sexton)?.worn(slot)
+    let item = world.get::<Inventory>(sexton)?.worn(slot)?;
+    (!leaves(item)).then_some(item)
+}
+
+/// What stands at `slot` where a graft was taken off and nothing put in its
+/// place: an item he wears, its lines what that costs him.
+#[must_use]
+pub fn gone<'a>(world: &'a World, sexton: Entity, slot: &str) -> Option<&'a Item> {
+    let item = world.get::<Inventory>(sexton)?.worn(slot)?;
+    leaves(item).then_some(item)
+}
+
+/// Whether `item` is what is left where a graft came off.
+#[must_use]
+pub fn leaves(item: &Item) -> bool {
+    item.base().starts_with(LEAVES)
+}
+
+/// What a graft taken off `slot` leaves there.
+#[must_use]
+pub fn left_at(slot: &str) -> Item {
+    let part = slot.split('_').next().unwrap_or(slot);
+    Item::new(format!("{LEAVES}{part}"))
 }
 
 /// How a worn graft stands, the worst first to be said.
@@ -152,6 +202,10 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
     let bag = world.get::<Inventory>(sexton);
     let part = |(slot, _): (&'static str, &str)| {
+        if let Some(gone) = gone(world, sexton, slot) {
+            let base = ("base", Value::from(gone.base()));
+            return (slot, Value::from_iter([base, ("state", "gone".into())]));
+        }
         let worn = worn(world, sexton, slot).zip(state(world, sexton, slot));
         let told = worn.map(|(item, state)| {
             Value::from_iter([
@@ -165,10 +219,12 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         (slot, told.unwrap_or(Value::Null))
     };
     let bench = bag.map_or(0, |bag| bag.cells().flatten().count());
+    let open = slab::open(world).map_or(Value::Null, |open| Value::from(open.left));
     Ok(Value::from_iter([
         ("parts", SLOTS.map(part).into_iter().collect()),
         ("bench", Value::from(bench)),
         ("waiting", Value::from(slab::waiting(world).len())),
+        ("open", open),
     ]))
 }
 
@@ -299,7 +355,7 @@ pub fn by_use(world: &World, item: &Item, now: u64) -> State {
     }
 }
 
-/// How the graft at `slot` stands, `None` for flesh.
+/// How the graft at `slot` stands, `None` for flesh and for what is gone.
 #[must_use]
 pub fn state(world: &World, sexton: Entity, slot: &str) -> Option<State> {
     let item = worn(world, sexton, slot)?;

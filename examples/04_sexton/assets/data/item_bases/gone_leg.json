@@ -1,0 +1,8 @@
+{
+  "name": "A peg leg",
+  "icon": "ui_print_leg_left",
+  "slot": "graft_leg",
+  "grant": ["body.graft"],
+  "weight": 0,
+  "implicit": [{ "stat": "move_speed", "modifier": { "pct": -0.2 } }]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "An empty sleeve",
+  "icon": "ui_print_arm_left",
+  "slot": "graft_arm",
+  "grant": ["body.graft"],
+  "weight": 0,
+  "implicit": [{ "stat": "max_stamina", "modifier": { "add": -3 } }]
+}
