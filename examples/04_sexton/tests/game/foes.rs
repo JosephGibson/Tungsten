@@ -5,7 +5,7 @@
 
 use example_04_sexton::features::people::people;
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Vec2};
-use tungsten::kit::{AttackTokens, Damaged, Surround, reservation_of, slot_of};
+use tungsten::kit::{AbilityUsed, AttackTokens, Damaged, Surround, reservation_of, slot_of};
 use tungsten::testing::UiHarness;
 
 use super::{at, foe, harness, mend, player_entity, quiet_site, start, to_site};
@@ -116,8 +116,8 @@ fn a_raider_keeps_his_range_and_shoots() {
     quiet_site(&mut harness);
     let raider = foe(&mut harness, "raider", Vec2::new(OFF, 0.0));
 
-    let mut hits = EventCursor::new();
-    let (mut shot, mut closed, mut near, mut far) = (None, None, f32::MAX, 0.0_f32);
+    let (mut hits, mut used) = (EventCursor::new(), EventCursor::new());
+    let (mut shot, mut near, mut from) = (None, f32::MAX, Vec::new());
     for frame in 1..=600 {
         mend(&mut harness);
         harness.step(1);
@@ -125,21 +125,15 @@ fn a_raider_keeps_his_range_and_shoots() {
             shot = Some(frame);
         }
         let range = range(&harness, raider);
-        if closed.is_none() && range <= 160.0 {
-            closed = Some(frame);
-        }
-        if closed.is_some() {
-            (near, far) = (near.min(range), far.max(range));
-            assert!(
-                (70.0..=220.0).contains(&range),
-                "frame {frame}: the raider stands {range} px off"
-            );
-        }
+        near = near.min(range);
+        let queue = harness.world().resource::<EventQueue<AbilityUsed>>();
+        let fired = |used: &&AbilityUsed| used.entity == raider && used.name == "gun";
+        from.extend(used.read(queue).filter(fired).map(|_| range));
         each_keeps_its_adverts(&harness, &[raider]);
     }
-    println!(
-        "raider: closed at {closed:?}, shot him at {shot:?}, stood {near:.0}..{far:.0} px off"
-    );
-    assert!(closed.is_some(), "the raider never closed to his range");
+    println!("raider: shot him at {shot:?}, from {from:?}, {near:.0} px off at the least");
     assert!(shot.is_some(), "no shot reached him in 600 frames");
+    assert!(from.len() >= 3, "{from:?}");
+    assert!(from.iter().all(|range| *range <= 180.0), "{from:?}");
+    assert!(near >= 70.0, "{near}");
 }

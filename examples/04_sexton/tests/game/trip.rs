@@ -21,6 +21,7 @@ use tungsten::kit::sim::{Storyteller, add_delta};
 use tungsten::kit::{Flags, Hit, Tags, Used, kill};
 use tungsten::testing::UiHarness;
 
+use super::site::first_demon;
 use super::{
     at, centre, district, find_named, harness, home, keep, live, player_entity, quiet_site, room,
     set_value, sim_clock, skip_to, start, start_with, step_until, time_at, to_site, value,
@@ -263,10 +264,11 @@ fn a_save_taken_at_the_site_loads_there() {
     };
     assert!(objects.len() >= 2, "a foe and a body at the least");
     let name = |id: &str| format!("{YARD}.{id}");
-    let starveling = find_named(first.world(), &name("starveling")).expect("the site's starveling");
-    assert_eq!(kill(first.world_mut(), starveling), Hit::Killed);
-    step_until(&mut first, 120, "the starveling's end", |harness| {
-        !harness.world().is_alive(starveling)
+    let dead = first_demon(&first);
+    let demon = find_named(first.world(), &dead).expect("the site's demon");
+    assert_eq!(kill(first.world_mut(), demon), Hit::Killed);
+    step_until(&mut first, 120, "the demon's end", |harness| {
+        !harness.world().is_alive(demon)
     });
     let seed = |harness: &UiHarness| {
         let rooms = harness.world().resource::<RoomRegistry>();
@@ -287,7 +289,7 @@ fn a_save_taken_at_the_site_loads_there() {
     assert_eq!(seed(&second), made, "the save's site");
     for id in &objects {
         let there = find_named(world, &name(id)).is_some();
-        assert_eq!(there, id != "starveling", "`{id}`");
+        assert_eq!(there, name(id) != dead, "`{id}`");
     }
 
     // A save taken back in town names no room and loads in town.
@@ -304,5 +306,5 @@ fn a_save_taken_at_the_site_loads_there() {
     assert_eq!(seed(&third), made);
     to_site(&mut third);
     assert_eq!(seed(&third), made);
-    assert!(find_named(third.world(), &name("starveling")).is_none());
+    assert!(find_named(third.world(), &dead).is_none());
 }

@@ -50,6 +50,7 @@ mod law;
 mod menus;
 mod night;
 mod notebook;
+mod packs;
 mod parts;
 mod people;
 mod probes;

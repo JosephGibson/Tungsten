@@ -6,16 +6,29 @@
     "top_down_mover": { "speed": 80 },
     "depth_sort": {},
     "light": { "kind": "point", "radius": 220, "color": [1.0, 1.0, 1.0], "intensity": 0.6 },
-    "stats": { "move_speed": 80, "max_health": 2, "damage_dealt": 1, "damage_taken": 1, "cooldown_rate": 1, "crit_chance": 0 },
     "health": { "max": 2, "despawn_on_death": 0.4, "disarm": true },
+    "level": { "level": 1 },
+    "stats": {
+      "move_speed": 80,
+      "max_health": { "curve": "raider_life" },
+      "damage_dealt": { "curve": "raider_hit" },
+      "damage_taken": 1,
+      "cooldown_rate": 1,
+      "crit_chance": 0,
+      "supply": 6,
+      "stamina": 10,
+      "max_stamina": 10,
+      "reload": 0
+    },
+    "effects": ["stamina_regen"],
     "hurtbox": { "shape": { "circle": 8 } },
     "knockback": { "seconds": 0.2 },
     "hit_flash": {},
-    "abilities": ["raider_shot"],
+    "abilities": ["bead", "gun", "heft", "saw"],
     "cues": {
       "killed": [
         { "prefab": "remains" },
-        { "roll": { "table": "raider_drops", "offset": [0, 16] } },
+        { "roll": { "table": "raider_drops", "offset": [-10, 8] } },
         {
           "roll_item": {
             "tags": { "all": ["graft"] },
@@ -26,9 +39,18 @@
         }
       ]
     },
+    "looks": [
+      { "when": { "all": ["rarity.old"] }, "look": { "overlay": { "sprite": "rank_old", "offset": [0, -29], "flip": false } } },
+      { "when": { "all": ["rarity.dire"] }, "look": { "overlay": { "sprite": "rank_dire", "offset": [0, -29], "flip": false } } }
+    ],
     "navigator": { "goals": [{ "remembered": { "within": 6 } }] },
     "pattern": { "pattern": "search" },
     "mind": { "mind": "raider" },
+    "squad": {
+      "id": "band",
+      "hostile": { "any": ["team.player", "team.thrall"] },
+      "morale": { "loss": 0.4, "below": 0.5, "effect": "routed" }
+    },
     "relations": {},
     "perception": {
       "sight": { "range": 320, "see": { "any": ["team.player", "team.thrall"], "none": ["state.veiled"] }, "dark": { "below": 0.16, "range": 48 } },

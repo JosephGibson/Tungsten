@@ -2,10 +2,20 @@
   "considerations": [
     { "input": "threat", "curve": [[0.6, 1], [1.2, 0]], "with": { "all": ["advert.fight"] } },
     { "input": "distance", "curve": [[0, 1], [320, 0.7]], "with": { "all": ["advert.fight"] } },
-    { "input": "threat", "curve": [[0.6, 0], [1.2, 0.5], [5.8, 0.5], [6, 0]], "with": { "all": ["advert.hunt"] } }
+    { "input": { "stat": "reload" }, "curve": [[0, 1], [1, 0.3]], "with": { "all": ["advert.fight"] } },
+    { "input": { "stat": "reload" }, "curve": [[0, 0], [1, 0.6]], "with": { "all": ["advert.cover"] } },
+    { "input": "cover", "with": { "all": ["advert.cover"] } },
+    { "input": "distance", "curve": [[0, 1], [160, 0.5]], "with": { "all": ["advert.cover"] } },
+    { "input": "threat", "curve": [[0.6, 0], [1.2, 0.5], [5.8, 0.5], [6, 0]], "with": { "all": ["advert.hunt"] } },
+    { "input": "distance", "curve": [[0, 1], [1600, 1]], "with": { "all": ["advert.rout"] } }
   ],
   "recheck": { "near": 0.5 },
   "search": 1600,
   "hostile": { "any": ["team.player", "team.thrall"] },
-  "hold": { "any": ["state.stilled"] }
+  "hold": { "any": ["state.stilled"] },
+  "cover": {
+    "advert": { "id": "cover", "tags": ["advert.cover"], "behaviour": "take_cover" },
+    "radius": 160,
+    "max": 8
+  }
 }

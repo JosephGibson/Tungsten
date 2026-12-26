@@ -5,9 +5,13 @@
     "tags": ["team.foe", "kind.demon", "style.pilfer"],
     "top_down_mover": { "speed": 130 },
     "health": { "max": 2 },
-    "stats": { "move_speed": 130, "max_health": 2 },
+    "stats": { "move_speed": 130, "max_health": { "curve": "gleaner_life" } },
     "abilities": ["pilfer"],
     "cues": { "killed": [{ "prefab": "salvage" }] },
-    "looks": [{ "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "gleaner_eyes", "offset": [0, -3] } } }]
+    "looks": [
+      { "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "gleaner_eyes", "offset": [0, -3] } } },
+      { "when": { "all": ["rarity.old"] }, "look": { "overlay": { "sprite": "rank_old", "offset": [0, -21], "flip": false } } },
+      { "when": { "all": ["rarity.dire"] }, "look": { "overlay": { "sprite": "rank_dire", "offset": [0, -21], "flip": false } } }
+    ]
   }
 }

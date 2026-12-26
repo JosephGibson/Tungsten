@@ -1,7 +1,8 @@
 {
   "steps": [
-    { "attack": { "ability": "raider_shot", "kind": "ranged", "reach": 150, "pressure": "skirmish", "close": "skirmish", "recover": 0.6, "hold": 3 } },
+    { "attack": { "ability": "bead", "kind": "ranged", "reach": 150, "pressure": "skirmish", "close": "skirmish", "recover": 0.5, "hold": 3 } },
+    { "attack": { "ability": "gun", "kind": "ranged", "reach": 170, "pressure": "skirmish", "close": "skirmish", "recover": 0.1, "hold": 1 } },
     { "pattern": "skirmish" },
-    { "wait": 0.8 }
+    { "wait": 0.3 }
   ]
 }

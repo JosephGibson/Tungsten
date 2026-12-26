@@ -1,0 +1,4 @@
+{
+  "duration": 1.6,
+  "modifiers": [{ "stat": "reload", "modifier": { "add": 1 } }]
+}

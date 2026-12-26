@@ -5,6 +5,10 @@
     "tags": ["team.foe", "kind.demon", "style.maul"],
     "abilities": ["claw"],
     "hitbox": { "shape": { "circle": 14 }, "damage": { "claw": 1 }, "filter": { "any": ["team.player", "team.thrall"] }, "window": 0.1 },
-    "looks": [{ "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "starveling_eyes", "offset": [0, -15] } } }]
+    "looks": [
+      { "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "starveling_eyes", "offset": [0, -15] } } },
+      { "when": { "all": ["rarity.old"] }, "look": { "overlay": { "sprite": "rank_old", "offset": [0, -29], "flip": false } } },
+      { "when": { "all": ["rarity.dire"] }, "look": { "overlay": { "sprite": "rank_dire", "offset": [0, -29], "flip": false } } }
+    ]
   }
 }

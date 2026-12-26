@@ -23,5 +23,6 @@
     "kind": { "any": ["blow"] },
     "do": [{ "shake": { "trauma": 0.4 } }]
   },
-  { "on": "killed", "filter": { "all": ["team.foe"] }, "do": [{ "sound": { "id": "fall" } }] }
+  { "on": "killed", "filter": { "all": ["team.foe"] }, "do": [{ "sound": { "id": "fall" } }] },
+  { "on": "killed", "filter": { "all": ["rarity.dire"] }, "do": [{ "prefab": "salvage" }] }
 ]

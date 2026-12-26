@@ -1,0 +1,8 @@
+{
+  "weight": 5,
+  "lines": [
+    { "stat": "max_health", "modifier": { "mul": 2.5 } },
+    { "stat": "damage_dealt", "modifier": { "mul": 1.5 } }
+  ],
+  "grant": ["rarity.dire"]
+}

@@ -4,10 +4,10 @@
 //! check` sweeps as the raw seeds 0 to 15.
 
 use example_04_sexton::features::site::{
-    BLOCK, CACHE, GENERATOR, KINDS, LOCAL, OBJECTS_FROM, RAIDERS_FROM, day_of, state_of,
+    BLOCK, CACHE, GENERATOR, LOCAL, OBJECTS_FROM, RAIDER, RAIDERS_FROM, REMAINS, day_of, state_of,
 };
 use example_04_sexton::features::trip::YARD;
-use tungsten::core::assets::room::{Room, RoomRegistry};
+use tungsten::core::assets::room::{Room, RoomObject, RoomRegistry};
 use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Hit, kill};
 use tungsten::testing::UiHarness;
@@ -29,12 +29,26 @@ fn seed(harness: &UiHarness) -> u64 {
     rooms.generation(YARD).expect("the site is generated").seed
 }
 
-/// How many objects of each of [`KINDS`] `room` holds, by their prefabs.
+/// Whether `object` is a demon.
+fn is_demon(object: &RoomObject) -> bool {
+    ![RAIDER, REMAINS, CACHE].contains(&object.prefab.as_str())
+}
+
+/// How many demons, raiders and bodies `room` holds, by their prefabs.
 fn counts(room: &Room) -> [usize; 3] {
-    KINDS.map(|kind| {
-        let of = room.objects.iter().filter(|object| object.prefab == kind);
-        of.count()
-    })
+    let of = |is: &dyn Fn(&RoomObject) -> bool| room.objects.iter().filter(|it| is(it)).count();
+    [
+        of(&is_demon),
+        of(&|object| object.prefab == RAIDER),
+        of(&|object| object.prefab == REMAINS),
+    ]
+}
+
+/// The World's name of the first demon of the site.
+pub fn first_demon(harness: &UiHarness) -> String {
+    let room = room_of(harness, YARD);
+    let demon = room.objects.iter().find(|object| is_demon(object));
+    format!("{YARD}.{}", demon.expect("a demon").id)
 }
 
 /// An object as a room lays it: its ID, its prefab and its cell point.
@@ -75,19 +89,16 @@ fn the_site_is_the_days_and_the_seeds() {
     }
 
     // A foe killed, home and out again the same day: the kept site.
-    let starveling = format!("{YARD}.starveling");
-    let foe = find_named(harness.world(), &starveling).expect("the site's starveling");
+    let demon = first_demon(&harness);
+    let foe = find_named(harness.world(), &demon).expect("the site's demon");
     assert_eq!(kill(harness.world_mut(), foe), Hit::Killed);
-    step_until(&mut harness, 120, "the starveling's end", |harness| {
+    step_until(&mut harness, 120, "the demon's end", |harness| {
         !harness.world().is_alive(foe)
     });
     home(&mut harness);
     to_site(&mut harness);
     assert_eq!(seed(&harness), first);
-    assert!(
-        find_named(harness.world(), &starveling).is_none(),
-        "still dead"
-    );
+    assert!(find_named(harness.world(), &demon).is_none(), "still dead");
     home(&mut harness);
 
     // The next day's is another, by its own state, its threat the
@@ -104,10 +115,8 @@ fn the_site_is_the_days_and_the_seeds() {
     assert_eq!(state_of(second).threat, 2);
     assert_ne!(second >> 16, first >> 16, "another draw");
     assert_eq!(counts(room_of(&harness, YARD)), state_of(second).counts());
-    assert!(
-        find_named(harness.world(), &starveling).is_some(),
-        "a new starveling"
-    );
+    let demon = first_demon(&harness);
+    assert!(find_named(harness.world(), &demon).is_some(), "a new demon");
 
     // Another game on the parish's seed lays day 1 alike.
     let mut other = super::harness();
@@ -138,6 +147,28 @@ fn sixteen_states_lay_their_objects_clear_of_the_walls() {
             state.counts().iter().sum::<usize>() + caches,
             "seed {seed}: no exemplar stays"
         );
+        // Each pack is one kind, close together, at the level of the day.
+        for (n, size) in state.packs().into_iter().enumerate() {
+            let squad = |object: &&RoomObject| {
+                object.set.get("squad.id").and_then(|id| id.as_str()) == Some(&format!("pack_{n}"))
+            };
+            let pack: Vec<&RoomObject> = room.objects.iter().filter(squad).collect();
+            assert_eq!(pack.len(), size, "seed {seed}: pack {n}");
+            for one in &pack {
+                assert_eq!(one.prefab, pack[0].prefab, "seed {seed}");
+                let [x, y] = [0, 1].map(|axis| (one.at[axis] - pack[0].at[axis]).abs());
+                assert!(x.max(y) <= 4.0, "seed {seed}: {x}, {y} off its first");
+                let level = one.set.get("level.level").and_then(|level| level.as_u64());
+                assert_eq!(level, Some(u64::from(state.level(0))), "seed {seed}");
+            }
+        }
+        // A raider's loss is its band's share, one demon's nobody's.
+        let [_, band, _] = state.counts();
+        for object in &room.objects {
+            let loss = object.set.get("squad.morale.loss");
+            let want = (object.prefab == RAIDER).then(|| 1.2 / band as f64);
+            assert_eq!(loss.and_then(|loss| loss.as_f64()), want, "seed {seed}");
+        }
         let solid = |layers: &[String]| layers.iter().any(|layer| layer == "solid");
         let walls: Vec<[u32; 4]> = room
             .shapes
@@ -168,4 +199,38 @@ fn sixteen_states_lay_their_objects_clear_of_the_walls() {
     }
     states.dedup();
     assert_eq!(states.len(), 16, "each state its own");
+}
+
+/// Every foe a site lays is of the day's level: one a threat over the first,
+/// and one each three days, 10 at most.
+#[test]
+fn the_day_and_its_threat_set_the_level_of_all_its_foes() {
+    let mut harness = harness();
+    let days = [
+        (1, [1, 3]),
+        (3, [1, 3]),
+        (4, [2, 4]),
+        (7, [3, 5]),
+        (40, [10, 10]),
+    ];
+    for (day, levels) in days {
+        for (threat, level) in [0, 2].into_iter().zip(levels) {
+            // Raiders out.
+            let seed = day << 4 | 4 | threat;
+            let prefix = format!("day{day}_{threat}");
+            harness
+                .world_mut()
+                .generate_rooms(GENERATOR, seed, &prefix)
+                .unwrap_or_else(|err| panic!("day {day}: {err}"));
+            let room = room_of(&harness, &format!("{prefix}_{LOCAL}"));
+            let of = |object: &&RoomObject| object.set.contains_key("squad.id");
+            let foes: Vec<&RoomObject> = room.objects.iter().filter(of).collect();
+            let [demons, raiders, _] = state_of(seed).counts();
+            assert_eq!(foes.len(), demons + raiders);
+            for one in foes {
+                let own = one.set.get("level.level").and_then(|own| own.as_u64());
+                assert_eq!(own, Some(level), "day {day}, threat {threat}: {}", one.id);
+            }
+        }
+    }
 }

@@ -105,7 +105,21 @@
         { "id": "fight_pilfer", "tags": ["advert.fight"], "behaviour": "pilfer", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.pilfer"], "target": "other" } }] } },
         { "id": "fight_hush", "tags": ["advert.fight"], "behaviour": "hush", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.hush"], "target": "other" } }] } },
         { "id": "fight_pounce", "tags": ["advert.fight"], "behaviour": "pounce", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.pounce"], "target": "other" } }] } },
-        { "id": "fight_harry", "tags": ["advert.fight"], "behaviour": "harry", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.harry"], "target": "other" } }] } },
+        {
+          "id": "fight_harry",
+          "tags": ["advert.fight"],
+          "behaviour": "harry",
+          "capacity": 16,
+          "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.harry"], "none": ["state.routed"], "target": "other" } }, { "stat": { "name": "supply", "min": 1, "target": "other" } }] }
+        },
+        {
+          "id": "fight_rush",
+          "tags": ["advert.fight"],
+          "behaviour": "rush",
+          "capacity": 16,
+          "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.harry"], "none": ["state.routed"], "target": "other" } }, { "stat": { "name": "supply", "max": 0.99, "target": "other" } }] }
+        },
+        { "id": "rout", "tags": ["advert.rout"], "behaviour": "rout", "capacity": 16, "when": { "tags": { "all": ["state.routed"], "target": "other" } } },
         {
           "id": "confront",
           "tags": ["advert.law"],

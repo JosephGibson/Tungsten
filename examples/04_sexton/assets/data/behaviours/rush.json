@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "attack": { "ability": "heft", "kind": "melee", "reach": 28, "pressure": "stalk", "close": "lunge", "recover": 0.3, "hold": 3 } },
+    { "attack": { "ability": "saw", "kind": "melee", "reach": 34, "pressure": "stalk", "close": "lunge", "recover": 0.3, "hold": 1 } },
+    { "pattern": "stalk" },
+    { "wait": 0.8 }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "weight": 20,
+  "lines": [{ "stat": "max_health", "modifier": { "mul": 1.5 } }],
+  "grant": ["rarity.old"]
+}

@@ -9,5 +9,6 @@
   { "on": "ability_used", "ability": ["claw", "pilfer"], "do": [{ "effect": "poised" }] },
   { "on": "ability_used", "ability": "pounce", "do": [{ "effect": "coiled" }, { "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
   { "on": "ability_used", "ability": "hush", "do": [{ "effect": "hushing" }, { "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
-  { "on": "ability_used", "ability": "raider_shot", "do": [{ "effect": "levelled" }, { "sound": { "id": "click", "at": "centre", "min_interval": 0.1 } }] }
+  { "on": "ability_used", "ability": ["bead", "heft"], "do": [{ "sound": { "id": "click", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "ability_used", "filter": { "all": ["kind.raider"] }, "ability": "gun", "do": [{ "effect": "reloading" }] }
 ]

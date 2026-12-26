@@ -14,7 +14,7 @@ use tungsten::core::assets::room::PlaceShape;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Saved;
 use tungsten::core::{Entity, Position, Transform, Vec2, World};
-use tungsten::kit::{Hit, Interactor, Pickup, carried_by, kill};
+use tungsten::kit::{Hit, Interactor, Pickup, Tags, carried_by, kill};
 use tungsten::testing::UiHarness;
 
 use super::{
@@ -43,6 +43,14 @@ fn bodies(world: &World) -> Vec<Entity> {
         .collect()
 }
 
+/// Every live foe.
+fn foes(world: &World) -> Vec<Entity> {
+    let all = world.query::<(Entity, &Tags)>();
+    all.filter(|(_, tags)| tags.has("team.foe"))
+        .map(|(foe, _)| foe)
+        .collect()
+}
+
 /// The live pickup within 4 px of `at`.
 fn salvage_at(world: &World, at: Vec2) -> Option<Entity> {
     let mut pickups = world.query::<(Entity, &Pickup)>().map(|(pickup, _)| pickup);
@@ -62,12 +70,14 @@ fn salvage_from_a_kill_fills_his_supply() {
     start(&mut harness);
     to_site(&mut harness);
     let sexton = player_entity(&harness);
-    // The day's own raider, the site's as what it leaves is; its starveling
+    // The day's own raider, the site's as what it leaves is; every other foe
     // put away.
-    let starveling =
-        find_named(harness.world(), &format!("{YARD}.starveling")).expect("a starveling");
-    harness.world_mut().despawn(starveling);
     let raider = find_named(harness.world(), &format!("{YARD}.raider")).expect("a raider");
+    for foe in foes(harness.world()) {
+        if foe != raider {
+            harness.world_mut().despawn(foe);
+        }
+    }
     let fell = point(harness.world(), raider);
     let before = bodies(harness.world());
     assert_eq!(kill(harness.world_mut(), raider), Hit::Killed);
@@ -83,7 +93,7 @@ fn salvage_from_a_kill_fills_his_supply() {
         panic!("one body left by the kill, not {left:?}");
     };
     assert!(point(world, remains).distance(fell) < 1.0, "where it fell");
-    let cache = fell + Vec2::new(0.0, 16.0);
+    let cache = fell + Vec2::new(-10.0, 8.0);
     let salvage = salvage_at(world, cache).expect("salvage beside the body");
     for left in [remains, salvage] {
         assert_eq!(area(world, left).as_deref(), Some(YARD), "the site's");

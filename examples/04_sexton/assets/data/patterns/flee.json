@@ -1,6 +1,6 @@
 {
   "contributors": [
-    { "flee": { "of": { "object": {} } } },
+    { "flee": { "of": { "object": {} }, "range": 640 } },
     { "separation": { "with": { "any": ["team.foe"] }, "radius": 8 } },
     { "walls": {} }
   ]

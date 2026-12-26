@@ -401,8 +401,9 @@ fn a_save_with_a_strain_running_loads() {
 
 #[test]
 fn a_save_from_before_the_fuels_is_refused() {
-    assert_eq!(SaveGame::SCHEMA, 9);
+    assert_eq!(SaveGame::SCHEMA, 10);
     assert!(SaveGame::migrate_step(6, Value::Null).is_err());
     assert!(SaveGame::migrate_step(7, Value::Null).is_err());
     assert!(SaveGame::migrate_step(8, Value::Null).is_err());
+    assert!(SaveGame::migrate_step(9, Value::Null).is_err());
 }

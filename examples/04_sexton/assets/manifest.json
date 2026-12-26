@@ -1,5 +1,33 @@
 {
   "sprites": {
+    "rank_dire": {
+      "anchor": [
+        10,
+        4
+      ],
+      "expect": {
+        "size": [
+          20,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/rank_dire.png"
+    },
+    "rank_old": {
+      "anchor": [
+        6,
+        4
+      ],
+      "expect": {
+        "size": [
+          12,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/rank_old.png"
+    },
     "hush_ring": {
       "anchor": [
         112,
@@ -3163,9 +3191,6 @@
     "raider": {
       "path": "prefabs/raider.json"
     },
-    "raider_slug": {
-      "path": "prefabs/raider_slug.json"
-    },
     "slug": {
       "path": "prefabs/slug.json"
     },
@@ -3226,6 +3251,7 @@
       }
     },
     "stats": {
+      "foes": { "path": "data/stats/foes.json" },
       "needs": {
         "path": "data/stats/needs.json"
       },
@@ -3244,6 +3270,13 @@
       "grafts": { "path": "data/stats/grafts.json" }
     },
     "curves": {
+      "raider_hit": { "path": "data/curves/raider_hit.json" },
+      "demon_hit": { "path": "data/curves/demon_hit.json" },
+      "raider_life": { "path": "data/curves/raider_life.json" },
+      "gloam_life": { "path": "data/curves/gloam_life.json" },
+      "hush_life": { "path": "data/curves/hush_life.json" },
+      "gleaner_life": { "path": "data/curves/gleaner_life.json" },
+      "starveling_life": { "path": "data/curves/starveling_life.json" },
       "hunger": {
         "path": "data/curves/hunger.json"
       },
@@ -3261,6 +3294,9 @@
       }
     },
     "effects": {
+      "routed": { "path": "data/effects/routed.json" },
+      "reloading": { "path": "data/effects/reloading.json" },
+      "hefted": { "path": "data/effects/hefted.json" },
       "gloamed": { "path": "data/effects/gloamed.json" },
       "hushing": { "path": "data/effects/hushing.json" },
       "levelled": { "path": "data/effects/levelled.json" },
@@ -3344,6 +3380,11 @@
         "path": "data/schedules/townsfolk.json"
       }
     },
+    "monster_rarities": {
+      "dire": { "path": "data/monster_rarities/dire.json" },
+      "old": { "path": "data/monster_rarities/old.json" },
+      "common": { "path": "data/monster_rarities/common.json" }
+    },
     "minds": {
       "townsfolk": {
         "path": "data/minds/townsfolk.json"
@@ -3359,6 +3400,9 @@
       }
     },
     "behaviours": {
+      "take_cover": { "path": "data/behaviours/take_cover.json" },
+      "rout": { "path": "data/behaviours/rout.json" },
+      "rush": { "path": "data/behaviours/rush.json" },
       "pounce": { "path": "data/behaviours/pounce.json" },
       "hush": { "path": "data/behaviours/hush.json" },
       "pilfer": { "path": "data/behaviours/pilfer.json" },
@@ -3407,6 +3451,7 @@
       "shot_wounds_flesh": {
         "path": "data/interactions/shot_wounds_flesh.json"
       },
+      "cut_wounds_flesh": { "path": "data/interactions/cut_wounds_flesh.json" },
       "blight_taints": {
         "path": "data/interactions/blight_taints.json"
       }
@@ -3427,6 +3472,8 @@
       }
     },
     "abilities": {
+      "heft": { "path": "data/abilities/heft.json" },
+      "bead": { "path": "data/abilities/bead.json" },
       "pounce": { "path": "data/abilities/pounce.json" },
       "hush": { "path": "data/abilities/hush.json" },
       "pilfer": { "path": "data/abilities/pilfer.json" },
@@ -3445,9 +3492,6 @@
       "grasp": { "path": "data/abilities/grasp.json" },
       "claw": {
         "path": "data/abilities/claw.json"
-      },
-      "raider_shot": {
-        "path": "data/abilities/raider_shot.json"
       },
       "saw": {
         "path": "data/abilities/saw.json"

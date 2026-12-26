@@ -11,6 +11,8 @@
       "gleaner_eyes": { "path": "sprites/gleaner_eyes.png", "filter": "nearest", "anchor": [6, 4], "expect": { "size": [12, 8] } },
       "hush_eyes": { "path": "sprites/hush_eyes.png", "filter": "nearest", "anchor": [6, 4], "expect": { "size": [12, 8] } },
       "gloam_eyes": { "path": "sprites/gloam_eyes.png", "filter": "nearest", "anchor": [16, 4], "expect": { "size": [32, 8] } },
+      "rank_old": { "path": "sprites/rank_old.png", "filter": "nearest", "anchor": [6, 4], "expect": { "size": [12, 8] } },
+      "rank_dire": { "path": "sprites/rank_dire.png", "filter": "nearest", "anchor": [10, 4], "expect": { "size": [20, 8] } },
       "raider_glint": { "path": "sprites/raider_glint.png", "filter": "nearest", "anchor": [4, 4], "expect": { "size": [8, 8] } },
       "hush_ring": { "path": "sprites/hush_ring.png", "filter": "nearest", "anchor": [112, 56], "expect": { "size": [224, 112] } },
       "raider": { "path": "sprites/raider.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 47], "expect": { "size": [32, 48] } },

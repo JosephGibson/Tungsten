@@ -4,5 +4,6 @@
   { "on": "ability_used", "ability": "hallow", "do": [{ "noise": { "radius": 90 } }] },
   { "on": "ability_used", "ability": ["wrack", "maw", "rising", "toll"], "do": [{ "noise": { "radius": 170 } }] },
   { "on": "ability_used", "ability": ["gun", "nails", "scatter", "flare"], "do": [{ "noise": { "radius": 345 } }, { "sound": { "id": "shot" } }] },
-  { "on": "ability_used", "ability": ["litany", "hallow", "toll", "vigil"], "do": [{ "sound": { "id": "bell" } }] }
+  { "on": "ability_used", "ability": ["litany", "hallow", "toll", "vigil"], "do": [{ "sound": { "id": "bell" } }] },
+  { "on": "damaged", "filter": { "all": ["team.town", "trait.devout"] }, "kind": { "none": ["hunger", "corruption"] }, "do": [{ "ability": "litany" }] }
 ]

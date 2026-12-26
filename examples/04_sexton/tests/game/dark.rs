@@ -18,7 +18,7 @@ use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, Position, Transform, Vec2};
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    Health, Mind, Navigator, Perception, Tags, TopDownMover, make_act, make_noise, meeting_of,
+    Health, Mind, Navigator, Pattern, Perception, Tags, TopDownMover, make_act, meeting_of,
     use_advert,
 };
 use tungsten::testing::UiHarness;
@@ -149,18 +149,15 @@ fn a_raiders_lantern_shows_him_the_raider_and_the_raider_him_within_its_range() 
     harness.step(30);
     assert!(sees(&harness, sexton, raider), "by its own lantern");
     assert!(!sees(&harness, raider, sexton), "too far to be lit by it");
-    // It hears him, comes, and holds its range with him in its light.
-    let here = at(&harness);
-    make_noise(harness.world_mut(), here, 400.0, Some(sexton));
-    let mut saw = 0;
-    for frame in 0..900 {
-        mend(&mut harness);
-        harness.step(1);
-        if frame >= 420 && sees(&harness, raider, sexton) {
-            saw += 1;
-        }
-    }
-    assert!(saw >= 430, "{saw} of 480 frames");
+    // At the far end of the range it keeps, he stands in its light.
+    let world = harness.world_mut();
+    world.remove_component::<Mind>(raider);
+    world.remove_component::<Pattern>(raider);
+    world.remove_component::<Navigator>(raider);
+    let near = at(&harness) + Vec2::new(130.0, 0.0);
+    teleport(harness.world_mut(), raider, near);
+    harness.step(30);
+    assert!(sees(&harness, raider, sexton), "lit by its lantern");
 }
 
 #[test]

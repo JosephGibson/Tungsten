@@ -98,19 +98,25 @@ fn head(world: &World, on: Entity) -> Option<(Vec2, f32)> {
     Some((centre_of(world, on)?, corner.y))
 }
 
-/// The bars of the foe he struck last, one a point of its health: lit up to
-/// what it has left.
+/// The most bars over a foe: with more health than that each stands for more
+/// than a point of it.
+const BARS: usize = 10;
+
+/// The bars of the foe he struck last, one a point of its health up to
+/// [`BARS`]: lit up to what it has left.
 pub(super) fn bars(world: &World) -> Vec<UiRow> {
     let foe = world.get_resource::<Hud>().and_then(|hud| hud.foe);
     let Some(health) = foe.and_then(|foe| world.get::<Health>(foe)) else {
         return Vec::new();
     };
-    let left = health.current().ceil() as usize;
+    let whole = health.max().ceil() as usize;
+    let bars = whole.min(BARS);
+    let left = (health.current() / health.max() * bars as f32).ceil() as usize;
     let bar = |at: usize| {
         let bar = ["foe_bar_off", "foe_bar"][usize::from(at < left)];
         UiRow::new(at.to_string()).with("bar", bar)
     };
-    (0..health.max().ceil() as usize).map(bar).collect()
+    (0..bars).map(bar).collect()
 }
 
 /// Pushes the numbers and stands the bars over their foe.

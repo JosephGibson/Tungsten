@@ -2,8 +2,13 @@
 //! listed room [`SITE`], its template, by the generator [`GENERATOR`]. The
 //! template keeps the ground, the walls, the `entry` and the `exit`, and
 //! holds one exemplar of each thing the generator lays, since a room's
-//! entries are copies: a 2 × 2 wall block, a starveling, a raider, a remains
-//! and a salvage cache.
+//! entries are copies: a 2 × 2 wall block, a raider, a remains, a salvage
+//! cache, and one of each kind of demon, so a kind more is an object more.
+//!
+//! Demons stand in packs of a kind and raiders in one band, each a squad
+//! of its own, at the level of the day and its threat ([`State::level`]),
+//! and the first of each may be of an older rank ([`rank`]). The last of a
+//! band breaks: each loss takes its share of what the band has.
 //!
 //! A generator is given its seed and nothing else, and a save keeps the
 //! seed alone, so the region's state reaches it packed in the seed: a gap
@@ -13,7 +18,9 @@
 //! day, the day he reaches it: [`prepare`] keeps that day's and replaces
 //! another's, and the game holds no seed of its own.
 
-use tungsten::core::assets::room::RoomRegistry;
+use std::collections::BTreeMap;
+
+use tungsten::core::assets::room::{RoomObject, RoomRegistry};
 use tungsten::core::assets::{Generate, RoomGenerator};
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, World};
@@ -33,16 +40,16 @@ pub const LOCAL: &str = "yard";
 const SITE_KEY: u64 = 0x5349_5445;
 const STATE_KEY: u64 = 0x5354_4154;
 
-/// The template's exemplars: the wall block, a shape, each kind of object
-/// the state counts, in the order the generator lays them, and the
-/// salvage cache, one or two by the seed's own draw, laid last.
+/// The template's exemplars by their names: the wall block, a shape, and the
+/// objects that are no demon. Every other object is one kind of demon.
 pub const BLOCK: &str = "block";
-pub const KINDS: [&str; 3] = ["starveling", "raider", "remains"];
+pub const RAIDER: &str = "raider";
+pub const REMAINS: &str = "remains";
 pub const CACHE: &str = "salvage";
 
 /// The first column a block's corner takes, east of column 8, and the
 /// first an object stands in: 272 px or more from the `entry`, beyond a
-/// starveling's search. A raider searches 320 px, so its first is further.
+/// demon's sight. A raider sees 320 px, so its first is further.
 const BLOCKS_FROM: u32 = 9;
 pub const OBJECTS_FROM: u32 = 14;
 pub const RAIDERS_FROM: u32 = 16;
@@ -50,6 +57,24 @@ pub const RAIDERS_FROM: u32 = 16;
 /// The rows the `entry`'s line runs between, kept clear of blocks and
 /// bodies: his way in, and a foe's straight way to him.
 const LANE: [u32; 2] = [11, 12];
+
+/// The highest level a site's foes have.
+pub const MOST: u32 = 10;
+
+/// What a band's losses take of its morale together: a share of it each, so
+/// that one with a single raider left breaks, whatever its size.
+const NERVE: f64 = 1.2;
+
+/// The rank of the first of a pack or a band by a draw of twelve: an old one a
+/// quarter of the time, and from a threat of 2 a dire one of the rest.
+#[must_use]
+pub fn rank(draw: usize, threat: u32) -> Option<&'static str> {
+    match draw {
+        0 if threat >= 2 => Some("dire"),
+        1..=3 => Some("old"),
+        _ => None,
+    }
+}
 
 /// The region's state, a seed's low four bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,12 +88,30 @@ pub struct State {
 }
 
 impl State {
-    /// How many of each of [`KINDS`] the site holds.
+    /// How many demons, raiders and bodies the site holds.
     #[must_use]
     pub fn counts(self) -> [usize; 3] {
         let threat = self.threat as usize;
-        let raiders = if self.raiders { 1 + threat / 2 } else { 0 };
-        [1 + threat, raiders, 1 + usize::from(self.second)]
+        let raiders = if self.raiders { 2 + threat / 2 } else { 0 };
+        [2 + threat, raiders, 1 + usize::from(self.second)]
+    }
+
+    /// How many demons stand in each of its packs: one pack, and two from a
+    /// threat of 2.
+    #[must_use]
+    pub fn packs(self) -> Vec<usize> {
+        let [demons, ..] = self.counts();
+        match self.threat {
+            0 | 1 => vec![demons],
+            _ => vec![demons - demons / 2, demons / 2],
+        }
+    }
+
+    /// The level of its foes on `day`: a level a threat over the first and one
+    /// each three days, [`MOST`] at most.
+    #[must_use]
+    pub fn level(self, day: u32) -> u32 {
+        (1 + self.threat + day.saturating_sub(1) / 3).min(MOST)
     }
 }
 
@@ -167,7 +210,7 @@ pub const PROBE: &str = "site";
 pub fn add_probe(world: &mut World) {
     world.add_script_probe(
         PROBE,
-        "The day's site: `{room, day, state: {threat, raiders, second}, foes, remains, salvage}`, the generated room's ID, the day and the region's state its seed carries (each null before a departure has made one), and the live foes, bodies and salvage its area holds.",
+        "The day's site: `{room, day, level, state: {threat, raiders, second}, foes, remains, salvage}`, the generated room's ID, the day, its foes' level and the region's state its seed carries (each null before a departure has made one), and the live foes, bodies and salvage its area holds.",
         probe,
     );
 }
@@ -211,6 +254,12 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
             "day",
             seed.map_or(Value::Null, |seed| Value::from(day_of(seed))),
         ),
+        (
+            "level",
+            seed.map_or(Value::Null, |seed| {
+                Value::from(state_of(seed).level(day_of(seed)))
+            }),
+        ),
         ("state", state.unwrap_or(Value::Null)),
         ("foes", Value::from(tagged("team.foe"))),
         ("remains", Value::from(tagged("remains"))),
@@ -227,28 +276,71 @@ fn take<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool) -> Option<T> {
     Some(list.remove(at))
 }
 
-/// The site's generator, version 1: the template less its exemplars, three
+/// The cells still free, none beside what is laid.
+struct Free(Vec<[u32; 2]>);
+
+impl Free {
+    /// `count` cells from column `from` on, one `pick` draws and the nearest
+    /// to it, taken out with what is beside them.
+    fn take(
+        &mut self,
+        count: usize,
+        from: u32,
+        pick: &mut impl FnMut(usize) -> usize,
+    ) -> Option<Vec<[u32; 2]>> {
+        let open = self.0.iter().copied().filter(|cell| cell[0] >= from);
+        let mut open: Vec<[u32; 2]> = open.collect();
+        if open.len() < count {
+            return None;
+        }
+        let [x, y] = open[pick(open.len())];
+        open.sort_by_key(|&[cx, cy]| cx.abs_diff(x).max(cy.abs_diff(y)));
+        open.truncate(count);
+        let clear = |[cx, cy]: [u32; 2]| {
+            let off = |&[x, y]: &[u32; 2]| cx.abs_diff(x) > 1 || cy.abs_diff(y) > 1;
+            open.iter().all(off)
+        };
+        self.0.retain(|&cell| clear(cell));
+        Some(open)
+    }
+}
+
+/// One group the generator lays: of what, how many, from which column on, and
+/// the squad its foes are of.
+struct Group {
+    of: RoomObject,
+    count: usize,
+    from: u32,
+    squad: Option<String>,
+}
+
+/// The site's generator, version 2: the template less its exemplars, three
 /// to six blocks a cell or more apart and off the walls, then the state's
-/// starvelings, raiders and remains and one or two salvage caches on free
-/// cells, no two beside each other.
+/// packs of demons, its band of raiders, its remains and one or two salvage
+/// caches on free cells, no two groups beside each other.
 pub struct Site;
 
 impl RoomGenerator for Site {
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn generate(&self, generation: &mut Generate<'_>) -> Result<(), String> {
         let mut room = generation.template(SITE)?;
-        let counts = state_of(generation.seed()).counts();
+        let state = state_of(generation.seed());
+        let level = state.level(day_of(generation.seed()));
+        let [_, raiders, bodies] = state.counts();
         let [width, height] = room.size;
         let block = take(&mut room.shapes, |shape| shape.id == BLOCK)
             .ok_or_else(|| format!("template `{SITE}` holds no shape `{BLOCK}`"))?;
-        let mut exemplars = Vec::new();
-        for kind in KINDS.into_iter().chain([CACHE]) {
-            let exemplar = take(&mut room.objects, |object| object.id == kind)
-                .ok_or_else(|| format!("template `{SITE}` holds no object `{kind}`"))?;
-            exemplars.push(exemplar);
+        let mut exemplar = |kind: &str| {
+            take(&mut room.objects, |object| object.id == kind)
+                .ok_or_else(|| format!("template `{SITE}` holds no object `{kind}`"))
+        };
+        let [raider, remains, cache] = [exemplar(RAIDER)?, exemplar(REMAINS)?, exemplar(CACHE)?];
+        let demons = std::mem::take(&mut room.objects);
+        if demons.is_empty() {
+            return Err(format!("template `{SITE}` holds no demon"));
         }
         let rng = generation.rng();
         let mut pick = |from: usize| rng.next_u32() as usize % from.max(1);
@@ -277,34 +369,65 @@ impl RoomGenerator for Site {
                 |&[bx, by]: &[u32; 2]| (bx..bx + 2).contains(&x) && (by..by + 2).contains(&y);
             blocks.iter().any(holds)
         };
-        let mut cells: Vec<[u32; 2]> = (OBJECTS_FROM..width.saturating_sub(1))
-            .flat_map(|x| (1..height.saturating_sub(1)).map(move |y| [x, y]))
-            .filter(|&[x, y]| !LANE.contains(&y) && !walled(x, y))
-            .collect();
-        let kinds = KINDS.into_iter().chain([CACHE]).zip(&exemplars);
-        for (n, (kind, exemplar)) in kinds.enumerate() {
-            let count = counts.get(n).copied().unwrap_or_else(|| 1 + pick(2));
-            let from = if kind == "raider" {
-                RAIDERS_FROM
-            } else {
-                OBJECTS_FROM
-            };
-            for n in 0..count {
-                let open: Vec<[u32; 2]> = cells
-                    .iter()
-                    .copied()
-                    .filter(|cell| cell[0] >= from)
-                    .collect();
-                if open.is_empty() {
-                    return Err(format!("no free cell for `{kind}` {n}"));
-                }
-                let [x, y] = open[pick(open.len())];
-                cells.retain(|&[cx, cy]| cx.abs_diff(x) > 1 || cy.abs_diff(y) > 1);
-                let mut object = exemplar.clone();
-                if n > 0 {
+        let mut free = Free(
+            (OBJECTS_FROM..width.saturating_sub(1))
+                .flat_map(|x| (1..height.saturating_sub(1)).map(move |y| [x, y]))
+                .filter(|&[x, y]| !LANE.contains(&y) && !walled(x, y))
+                .collect(),
+        );
+        let mut groups = Vec::new();
+        for (n, count) in state.packs().into_iter().enumerate() {
+            groups.push(Group {
+                of: demons[pick(demons.len())].clone(),
+                count,
+                from: OBJECTS_FROM,
+                squad: Some(format!("pack_{n}")),
+            });
+        }
+        let one = |of: &RoomObject| Group {
+            of: of.clone(),
+            count: 1,
+            from: OBJECTS_FROM,
+            squad: None,
+        };
+        groups.push(Group {
+            of: raider,
+            count: raiders,
+            from: RAIDERS_FROM,
+            squad: Some("band".to_owned()),
+        });
+        groups.extend((0..bodies).map(|_| one(&remains)));
+        groups.extend((0..1 + pick(2)).map(|_| one(&cache)));
+
+        let mut laid: BTreeMap<String, usize> = BTreeMap::new();
+        for group in groups.into_iter().filter(|group| group.count > 0) {
+            let kind = group.of.id.clone();
+            let cells = free
+                .take(group.count, group.from, &mut pick)
+                .ok_or_else(|| format!("no free cells for {} `{kind}`", group.count))?;
+            for (first, [x, y]) in cells.into_iter().enumerate() {
+                let n = laid.entry(kind.clone()).or_default();
+                let mut object = group.of.clone();
+                if *n > 0 {
                     object.id = format!("{kind}_{n}");
                 }
+                *n += 1;
                 object.at = [x as f32 + 0.5, y as f32 + 0.5];
+                if let Some(squad) = &group.squad {
+                    let mut set = |path: &str, to: Value| object.set.insert(path.to_owned(), to);
+                    set("level.level", Value::from(level));
+                    set("squad.id", Value::from(squad.as_str()));
+                    if kind == RAIDER {
+                        let each = NERVE / group.count as f64;
+                        set("squad.morale.loss", Value::from(each));
+                    }
+                    let rank = (first == 0).then(|| rank(pick(12), state.threat)).flatten();
+                    if let Some(rank) = rank {
+                        let seed = format!("{:#x}", pick(usize::MAX));
+                        set("monster_rarity.rarity", Value::from(rank));
+                        set("monster_rarity.seed", Value::from(seed));
+                    }
+                }
                 room.objects.push(object);
             }
         }

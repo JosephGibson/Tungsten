@@ -1,0 +1,5 @@
+{
+  "duration": 0.4,
+  "modifiers": [{ "stat": "move_speed", "modifier": { "pct": -0.8 } }],
+  "look": { "overlay": { "sprite": "raider_glint", "offset": [-8, -8], "flip": false } }
+}

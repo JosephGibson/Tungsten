@@ -1,0 +1,5 @@
+{
+  "stimulus": "cut",
+  "on": { "all": ["body.flesh"], "none": ["body.graft"] },
+  "outputs": [{ "build": { "status": "wound", "amount": 0.5 } }]
+}
