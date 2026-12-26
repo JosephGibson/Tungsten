@@ -1,4 +1,5 @@
 {
   "duration": 5,
-  "grant": ["hot.head"]
+  "grant": ["hot.head"],
+  "on_end": [{ "remove": "heat_head" }]
 }

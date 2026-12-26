@@ -1,4 +1,5 @@
 {
   "duration": 5,
-  "grant": ["hot.leg_right"]
+  "grant": ["hot.leg_right"],
+  "on_end": [{ "remove": "heat_leg_right" }]
 }

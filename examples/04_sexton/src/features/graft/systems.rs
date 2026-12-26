@@ -130,8 +130,8 @@ fn stat(world: &World, sexton: Entity, stat: &str) -> f32 {
     stats.and_then(|stats| stats.get(stat)).unwrap_or(0.0)
 }
 
-/// `graft_glow`, each step after [`keep`]'s: a lit eye heats its part by the
-/// parish's rate a second, times his `glow_heat`.
+/// `graft_glow`, each step ahead of the sim's pass: a lit eye heats its part
+/// by the parish's rate a second, times his `glow_heat`.
 pub fn glow(world: &mut World) {
     let Some(sexton) = sexton::entity(world) else {
         return;
@@ -200,7 +200,8 @@ pub fn heat(world: &mut World, uses: &mut EventCursor<AbilityUsed>) {
 }
 
 /// Builds the heat at `slot` by `amount` times his `heat_gain`, with a graft
-/// running there; flesh and a dead graft take none.
+/// running there; flesh and a dead graft take none. At its most the part
+/// locks, and comes cold out of that by `hot_<slot>`'s `on_end`.
 pub fn warm(world: &mut World, sexton: Entity, slot: &str, amount: f32) {
     if !matches!(
         state(world, sexton, slot),

@@ -152,7 +152,7 @@ An item's `data` says whose it was: `donor`, `post`, `traits`, `day` (when it wa
 
 ### 2.5 Heat (SX7)
 
-- A status a slot, `heat_<slot>`, `{ "intensity": { "max": 1, "decay": 0.06 } }`, falls by the game second. At 1 it applies `hot_<slot>`, five seconds that grant `hot.<slot>`, which the part's skill holds in its `blocked_by`: the saw the right arm, the gun the left, the litany the torso, the wrack the head, the sprint both legs. A hot graft gives nothing.
+- A status a slot, `heat_<slot>`, `{ "intensity": { "max": 1, "decay": 0.06 } }`, falls by the game second. At 1 it applies `hot_<slot>`, five seconds that grant `hot.<slot>`, which the part's skill holds in its `blocked_by`: the saw the right arm, the gun the left, the litany the torso, the wrack the head, the sprint both legs. A hot graft gives nothing. As it ends it takes its part's heat with it (`on_end`), so every lock is as far off as the first.
 - `graft_heat` reads `AbilityUsed` and adds the parish's `grafts.heat`, times his `heat_gain`: saw 0.2, gun 0.25, litany 0.5, wrack 0.4, sprint 0.0037 a step. Flesh, and a graft that gives nothing, take none. The sixth stroke of the saw in a row locks an iron arm, six seconds of sprint a pair of shins.
 - A skip has no heat, since `decay` stands still in it (A7): `graft::cool` ends his heat and his locks as one starts, and the lit eye gathers none. So a skip draws as cool parts do, where in play a lock spares 0.02 of supply at most, and the eye's a twentieth of its draw.
 

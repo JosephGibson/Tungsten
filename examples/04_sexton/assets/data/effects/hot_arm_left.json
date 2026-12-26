@@ -1,4 +1,5 @@
 {
   "duration": 5,
-  "grant": ["hot.arm_left"]
+  "grant": ["hot.arm_left"],
+  "on_end": [{ "remove": "heat_arm_left" }]
 }

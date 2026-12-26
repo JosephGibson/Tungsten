@@ -1,4 +1,5 @@
 {
   "duration": 5,
-  "grant": ["hot.torso"]
+  "grant": ["hot.torso"],
+  "on_end": [{ "remove": "heat_torso" }]
 }

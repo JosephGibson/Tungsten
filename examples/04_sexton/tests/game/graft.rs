@@ -15,13 +15,13 @@ use example_04_sexton::save::{self, SaveGame};
 use tungsten::core::assets::data::StagedLoad;
 use tungsten::core::components::Light;
 use tungsten::core::lighting::light_level;
-use tungsten::core::{AnimationState, SaveSlots};
+use tungsten::core::{AnimationState, DataRef, SaveSlots};
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::Body;
 use tungsten::kit::{
-    Cues, DamagePart, DamageRequest, Effects, GroundItem, Health, Hold, Inventory, Item, ItemPlace,
-    KitRng, Navigator, Perception, Source, TagFilter, built, carried_by, carry, give_item,
-    inventory, kill, opinion, take,
+    Cues, DamagePart, DamageRequest, EffectRequest, Effects, GroundItem, Health, Hold, Inventory,
+    Item, ItemPlace, KitRng, Navigator, Perception, Source, TagFilter, built, carried_by, carry,
+    give_item, inventory, kill, opinion, take,
 };
 
 use super::*;
@@ -555,6 +555,37 @@ fn a_lit_eye_heats_alike_at_any_frame_rate() {
     assert!(heats[1] > 0.03 && heats.iter().all(alike), "{heats:?}");
 }
 
+/// Each part comes cold out of its lock, so that a lit eye is dark for five
+/// seconds after every hundred, and not after the first hundred alone.
+#[test]
+fn a_locks_end_takes_its_parts_heat() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    set(&mut harness, &[("supply", 9.0)]);
+    wear(&mut harness, "lit_eye", &["hardy"], "head");
+    for (slot, _) in SLOTS {
+        EffectRequest::new(sexton, DataRef::by_id(format!("heat_{slot}")))
+            .with_amount(1.0)
+            .apply(harness.world_mut());
+    }
+    harness.step(2);
+    let hot = |harness: &UiHarness| {
+        let locked = |(slot, _): &&(&str, &str)| tagged(harness, sexton, &format!("hot.{slot}"));
+        SLOTS.iter().filter(locked).count()
+    };
+    let heats = |harness: &UiHarness| {
+        let effects = harness.world().get::<Effects>(sexton).unwrap();
+        SLOTS.map(|(slot, _)| effects.intensity(&format!("heat_{slot}")).unwrap_or(0.0))
+    };
+    assert_eq!((hot(&harness), stat(&harness, "glow")), (6, 0.0));
+    // A second lit again, and a hundredth of the way to the next.
+    harness.step(360);
+    let [head, rest @ ..] = heats(&harness);
+    assert!((0.007..0.013).contains(&head), "{head}");
+    assert_eq!((hot(&harness), rest), (0, [0.0; 5]));
+}
+
 #[test]
 fn the_pilgrims_leg_shortens_the_road_until_its_power_goes() {
     let road = |legs: &[&str], supply: f64| {
@@ -824,6 +855,14 @@ fn heat_locks_a_part_and_refuses_its_skill() {
         state(&harness, "arm_right"),
         Some(State::Sound),
         "five seconds on"
+    );
+    strike(&mut harness, 5);
+    assert_eq!(state(&harness, "arm_right"), Some(State::Sound));
+    strike(&mut harness, 1);
+    assert_eq!(
+        state(&harness, "arm_right"),
+        Some(State::Hot),
+        "at the sixth again: a lock ends its part's heat"
     );
 
     // A sprint heats the leg that makes it, and out of breath he makes none.
