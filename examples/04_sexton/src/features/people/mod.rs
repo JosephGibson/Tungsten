@@ -20,7 +20,7 @@ use tungsten::kit::{EffectRequest, Tags, keyed_draw};
 
 pub use components::Townsperson;
 
-use crate::features::parish::{self, Parish};
+use crate::features::parish::{self, Faction, Parish};
 
 /// The tag every townsperson's prefab carries.
 pub const TEAM: &str = "team.town";
@@ -64,6 +64,38 @@ pub fn people(world: &World) -> Vec<(u64, Entity)> {
         .collect();
     people.sort_unstable_by_key(|&(id, _)| id);
     people
+}
+
+/// The parish's faction `person` is of: the first that takes one of their
+/// traits or their post, or everyone.
+#[must_use]
+pub fn faction<'a>(parish: &'a Parish, person: &Townsperson) -> Option<&'a Faction> {
+    parish.factions.iter().find(|faction| {
+        let all = faction.traits.is_empty() && faction.posts.is_empty();
+        let held = person.traits.iter().any(|it| faction.traits.contains(it));
+        let post = person.post.as_ref();
+        all || held || post.is_some_and(|post| faction.posts.contains(post))
+    })
+}
+
+/// The parish's factions with the living of each, none that has no one left.
+#[must_use]
+pub fn factions(world: &World) -> Vec<(&Faction, Vec<Entity>)> {
+    let Some(parish) = parish::data(world) else {
+        return Vec::new();
+    };
+    let people = people(world);
+    let of = |person: Entity| {
+        let who = world.get::<Townsperson>(person)?;
+        faction(parish, who).map(|faction| &faction.name)
+    };
+    let each = parish.factions.iter().map(|faction| {
+        let own = people.iter().map(|&(_, person)| person);
+        let own = own.filter(|&person| of(person) == Some(&faction.name));
+        (faction, own.collect())
+    });
+    each.filter(|(_, own): &(_, Vec<Entity>)| !own.is_empty())
+        .collect()
 }
 
 /// How many living townspeople hold each post.

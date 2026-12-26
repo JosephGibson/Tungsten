@@ -1,0 +1,12 @@
+{
+  "base": "hook_arm",
+  "name": "The hangman's arm",
+  "level": 1,
+  "weight": 1,
+  "values": [[10, 25]],
+  "lines": [
+    { "stat": "kill_health", "modifier": { "add": 1 } },
+    { "stat": "damage_dealt", "modifier": { "pct": { "value": 0, "times": 0.01 } } },
+    { "stat": "corruption_rate", "modifier": { "add": 0.003 } }
+  ]
+}

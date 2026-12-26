@@ -234,7 +234,11 @@ fn the_manifest_loads_every_data_file() {
                 "leg_make",
             ],
         ),
-        ("rarities", &["common", "fine", "rare", "salvaged"]),
+        ("rarities", &["common", "fine", "rare", "salvaged", "relic"]),
+        (
+            "uniques",
+            &["widows_eye", "martyrs_ribs", "hangmans_arm", "pilgrims_leg"],
+        ),
         ("schedules", &["townsfolk"]),
         ("minds", &["townsfolk", "gaunt", "raider", "warden"]),
         (

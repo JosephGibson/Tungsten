@@ -25,6 +25,11 @@
     "exclusive": [["diligent", "idle"], ["devout", "sour"]]
   },
   "posts": { "stoker": 5, "mender": 4, "cook": 6 },
+  "factions": [
+    { "name": "lychgate", "traits": ["devout"], "machine": -6 },
+    { "name": "stokehold", "posts": ["stoker", "mender"], "machine": 3 },
+    { "name": "hearth", "machine": -2 }
+  ],
   "sleep": { "from": 20, "to": 5, "wake": 6 },
   "starve": { "stat": "food", "band": 1, "hours": 6, "damage": 1 },
   "skills": [
@@ -200,6 +205,7 @@
     "flesh": 48,
     "off": 12,
     "scrap": 1,
+    "eye": { "lens_radius": 60, "lens": 0.12, "lens_color": [0.35, 0.9, 1.0], "radius": 240, "intensity": 0.64, "heat": 0.07 },
     "heat": {
       "saw": { "slots": ["arm_right"], "by": 0.2 },
       "gun": { "slots": ["arm_left"], "by": 0.25 },

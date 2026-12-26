@@ -9,17 +9,19 @@ use tungsten::core::save::Saved;
 use tungsten::core::{Entity, Position, Transform, Vec2, World};
 use tungsten::kit::sim::{Body, SimClock, add_delta};
 use tungsten::kit::{
-    Counters, Effects, Inventory, Item, ItemPlace, Tags, built, carried_by, end_effect_serial,
-    give_item, move_item, release_place, take, use_advert,
+    Counters, Effects, Inventory, Item, ItemPlace, Tags, add_opinion, built, carried_by,
+    end_effect_serial, give_item, move_item, release_place, take, use_advert,
 };
 
 use super::{
-    DAY, Deed, Operation, SLOTS, SUPPLY, gone, hour_ms, keep, left, left_at, reserve, wind, worn,
+    DAY, Deed, Operation, SLOTS, SUPPLY, gone, hour_ms, keep, left, left_at, machine, reserve,
+    wind, worn,
 };
 use crate::features::harm::Starving;
 use crate::features::notebook::dated;
+use crate::features::people::Townsperson;
 use crate::features::trip::room;
-use crate::features::{annals, dead, parish, sexton, spiral};
+use crate::features::{annals, dead, parish, people, sexton, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -434,8 +436,10 @@ fn cell_of(world: &World, sexton: Entity, base: &str) -> Option<usize> {
 
 /// Puts what is in `cell` on at `slot`: the graft that was there goes back to
 /// the cell and wears no more, flesh drops its wounds, and what was gone is
-/// no more.
+/// no more. With a part more of him machine, or one less, each of the living
+/// thinks the more or the less of him, as their faction does.
 pub fn put_on(world: &mut World, sexton: Entity, cell: usize, slot: &str) -> bool {
+    let was = machine(world, sexton);
     let stump = gone(world, sexton, slot).map(|gone| gone.base().to_owned());
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
     let old = world
@@ -467,6 +471,15 @@ pub fn put_on(world: &mut World, sexton: Entity, cell: usize, slot: &str) -> boo
     }
     if let Some(stump) = stump {
         take(world, sexton, &stump, 1);
+    }
+    let turned = machine(world, sexton) as i64 - was as i64;
+    if let Some(parish) = parish::data(world).filter(|_| turned != 0).cloned() {
+        for (_, person) in people::people(world) {
+            let who = world.get::<Townsperson>(person);
+            let faction = who.and_then(|who| people::faction(&parish, who));
+            let by = faction.map_or(0, |faction| faction.machine);
+            add_opinion(world, person, sexton, by * turned);
+        }
     }
     keep(world);
     true

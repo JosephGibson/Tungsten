@@ -1,5 +1,9 @@
 {
   "draw": { "min": 0, "max": 10 },
   "glow": { "min": 0, "max": 2 },
-  "heat_gain": { "min": 0 }
+  "glow_heat": { "min": 0 },
+  "heat_gain": { "min": 0 },
+  "kill_health": { "min": 0 },
+  "kill_use": { "min": 0, "max": 1 },
+  "road": { "min": 0.25 }
 }

@@ -21,6 +21,8 @@ pub struct Parish {
     /// The posts and how many people each takes: a post's name is its
     /// job's, the `job.<name>` tag its adverts carry.
     pub posts: BTreeMap<String, u32>,
+    /// The town's factions: a person is of the first that takes them.
+    pub factions: Vec<Faction>,
     /// The Sexton's night.
     pub sleep: Sleep,
     /// What a starving body pays.
@@ -45,6 +47,23 @@ pub struct Parish {
     pub blight: BlightRule,
     /// The HUD's rules and the game's words.
     pub hud: HudWords,
+}
+
+/// A faction: who has one of its `traits` or holds one of its `posts`, or
+/// with neither named everyone the ones before it left. `machine` is what
+/// each part of the Sexton turned machine adds to its people's opinion of
+/// him, and what each given up takes from it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Faction {
+    /// Its words are `faction.<name>` and, for who is in it,
+    /// `faction.<name>.who`.
+    pub name: String,
+    #[serde(default)]
+    pub traits: Vec<String>,
+    #[serde(default)]
+    pub posts: Vec<String>,
+    pub machine: i64,
 }
 
 /// The HUD's rules and words. A word goes by what it names: `at`, `until`,
@@ -176,8 +195,24 @@ pub struct GraftRule {
     pub flesh: f64,
     pub off: f64,
     pub scrap: f64,
+    pub eye: Eye,
     /// By ability: the slots its use heats, and by how much.
     pub heat: BTreeMap<String, Heat>,
+}
+
+/// The light of his eyes: his lenses' `lens` over `lens_radius` pixels in
+/// `lens_color`, and a lit eye's `intensity` over `radius`, which heats it by
+/// `heat` a second. A lit eye has no colour here: what it lights looks as it
+/// does by day.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Eye {
+    pub lens_radius: f32,
+    pub lens: f32,
+    pub lens_color: [f32; 3],
+    pub radius: f32,
+    pub intensity: f32,
+    pub heat: f32,
 }
 
 /// What one use of an ability heats.
@@ -405,6 +440,14 @@ impl HourLight {
     #[must_use]
     pub fn daylight(&self, hour: f32) -> f32 {
         eased(self.dawn, hour) * (1.0 - eased(self.dusk, hour))
+    }
+
+    /// The day's colour at its brightest: a light so coloured shows what it
+    /// lights as the day does.
+    #[must_use]
+    pub fn hue(&self) -> [f32; 3] {
+        let most = self.day.into_iter().fold(f32::MIN_POSITIVE, f32::max);
+        self.day.map(|part| part / most)
     }
 
     /// The ambient at `daylight`: the night's colour at 0, the day's at 1.

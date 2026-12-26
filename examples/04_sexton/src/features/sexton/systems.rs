@@ -2,10 +2,12 @@
 //! read, [`probe`].
 
 use tungsten::core::save::Value;
-use tungsten::core::{ActionMap, Entity, InputState, Position, RoutedInput, World, floor_of};
+use tungsten::core::{
+    ActionMap, AnimationState, Entity, InputState, Position, RoutedInput, Vec2, World, floor_of,
+};
 use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{
-    Health, Intent, Navigator, Stats, carried_by, cursor_to_world, reservation_of,
+    Health, Intent, Navigator, Stats, Tags, carried_by, cursor_to_world, reservation_of,
 };
 
 use super::{MOVE_TO, entity, stop, walk_to};
@@ -52,6 +54,33 @@ pub fn click(world: &mut World) {
         walk_to(world, at);
     }
 }
+
+/// `sexton_stride`, each frame: his walk and his sprint play as fast as he
+/// goes over the pace they are drawn for, his prefab's speed and that with
+/// the sprint's half again, so a slowed or a quickened leg does not slide.
+pub fn stride(world: &mut World) {
+    let Some(sexton) = entity(world) else {
+        return;
+    };
+    let goes = world
+        .get::<Intent>(sexton)
+        .is_some_and(|slot| slot.movement() != Vec2::ZERO);
+    let sprints = world
+        .get::<Tags>(sexton)
+        .is_some_and(|tags| tags.has(SPRINTING));
+    let pace = world.get::<Stats>(sexton).and_then(|stats| {
+        let drawn = stats.base(Stats::MOVE_SPEED)? * if sprints { SPRINT } else { 1.0 };
+        Some(stats.get(Stats::MOVE_SPEED)? / drawn)
+    });
+    if let Some(shown) = world.get_mut::<AnimationState>(sexton) {
+        shown.set_speed(pace.filter(|_| goes).unwrap_or(1.0));
+    }
+}
+
+/// The tag of his sprint, and what it makes of his speed, as its effect has
+/// it.
+const SPRINTING: &str = "state.sprinting";
+const SPRINT: f32 = 1.5;
 
 /// His fuels, as the probe names them.
 const FUELS: [&str; 4] = ["supply", "stamina", "faith", "corruption"];

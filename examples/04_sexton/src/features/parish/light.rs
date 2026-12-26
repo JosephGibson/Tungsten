@@ -9,6 +9,7 @@ use tungsten::kit::Tags;
 use tungsten::kit::sim::{SimClock, SimState};
 
 use super::{LAMP, data, engine, silent};
+use crate::features::graft;
 use crate::features::sexton;
 
 /// The hour of the day by the run's clock, once its first step has set it
@@ -59,6 +60,7 @@ pub fn follow(world: &mut World) {
             light.intensity = intensity;
         }
     }
+    graft::shine(world);
 }
 
 /// The engine's `{tallow, silent}`, `null` in a town with none.

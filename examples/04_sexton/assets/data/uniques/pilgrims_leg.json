@@ -1,0 +1,11 @@
+{
+  "base": "stilt",
+  "name": "The pilgrim's leg",
+  "level": 1,
+  "weight": 1,
+  "values": [[40, 60]],
+  "lines": [
+    { "stat": "road", "modifier": { "pct": { "value": 0, "times": -0.01 } } },
+    { "stat": "food_rate", "modifier": { "add": -0.004 } }
+  ]
+}

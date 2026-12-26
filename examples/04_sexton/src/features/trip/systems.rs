@@ -3,7 +3,7 @@
 use tungsten::areas::{self, AreaChanged, LeaveError};
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Time, World};
 use tungsten::kit::sim::{SimClock, SimState};
-use tungsten::kit::{Health, TravelError, Used};
+use tungsten::kit::{Health, Stats, TravelError, Used};
 
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place, room};
 use crate::features::skills::Refusal;
@@ -12,7 +12,8 @@ use crate::features::{annals, dead, hud, parish, sexton, site, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
-/// The road, as a [`Refusal`] names it, and the stat its cost is paid in.
+/// The road, as a [`Refusal`] names it and the stat its hours are times, and
+/// the stat its cost is paid in.
 pub const ROAD: &str = "road";
 pub const SUPPLY: &str = "supply";
 
@@ -89,11 +90,11 @@ fn supply(world: &World, holder: Entity) -> f64 {
 /// shows; else the site of the day he reaches it is made
 /// ([`site::prepare`]) and the driver asked for its entry. Back asks the
 /// driver to leave for the gate's return. A leg the driver takes then
-/// costs its hours, skipped, watching no one, and the way out the supply,
-/// the whole trip's; one it has no room for yet waits a frame, nothing
-/// paid, and any other answer is the place's last until he has left it.
-/// The skip runs the sim alone, so what the road's hunger takes of him
-/// lands in the steps after it.
+/// costs its hours times his [`ROAD`], skipped, watching no one, and the
+/// way out the supply, the whole trip's; one it has no room for yet waits
+/// a frame, nothing paid, and any other answer is the place's last until
+/// he has left it. The skip runs the sim alone, so what the road's hunger
+/// takes of him lands in the steps after it.
 pub fn depart(world: &mut World) {
     let Some(leg) = world.get_resource::<Trip>().and_then(|trip| trip.want) else {
         return;
@@ -121,7 +122,9 @@ pub fn depart(world: &mut World) {
     let calendar = clock.calendar_in_use();
     let hour_ms = calendar.day_ms() as f64 / f64::from(calendar.hours_per_day());
     let now = clock.now();
-    let until = now + (cost.hours * hour_ms).round() as u64;
+    let road = world.get::<Stats>(sexton).and_then(|stats| stats.get(ROAD));
+    let hours = cost.hours * f64::from(road.unwrap_or(1.0));
+    let until = now + (hours * hour_ms).round() as u64;
     if leg == Leg::Out {
         if supply(world, sexton) < cost.supply - EDGE {
             let at = world.get_resource::<Time>().map_or(0.0, Time::elapsed);

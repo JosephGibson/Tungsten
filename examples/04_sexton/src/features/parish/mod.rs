@@ -24,8 +24,8 @@ use tungsten::kit::sim::{BandCrossed, SIM_CLOCK, SimClock, Space};
 use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, ensure_phases};
 
 pub use components::{
-    BlightRule, Forbidden, Grade, HourLight, HudWords, MarkRule, Names, Parish, Reckon, Render,
-    Skill, Sleep, StageRule, Starve, Traits, TripCost,
+    BlightRule, Faction, Forbidden, Grade, HourLight, HudWords, MarkRule, Names, Parish, Reckon,
+    Render, Skill, Sleep, StageRule, Starve, Traits, TripCost,
 };
 
 use crate::features::spiral;
@@ -79,8 +79,9 @@ impl Plugin for ParishPlugin {
 }
 
 /// The `parish` kind's load check: each trait of the pool an `effects`
-/// entry, each skill's ability an `abilities` entry and the forbidden one
-/// a skill, so `tungsten check` names one the data lacks.
+/// entry, each skill's ability an `abilities` entry, the forbidden one a
+/// skill, and a faction's traits and posts the parish's own, so `tungsten
+/// check` names one the data lacks.
 fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
     let data = world.get_resource::<DataRegistry>();
     for id in &parish.traits.pool {
@@ -105,6 +106,21 @@ fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
             "skill's ability",
             forbidden,
         ));
+    }
+    for faction in &parish.factions {
+        let trait_of = |id: &&String| !parish.traits.pool.contains(id);
+        if let Some(id) = faction.traits.iter().find(trait_of) {
+            let id = id.as_str();
+            return Err(MissingAsset::new(
+                "factions.traits",
+                "trait of the pool",
+                id,
+            ));
+        }
+        let post_of = |id: &&String| !parish.posts.contains_key(*id);
+        if let Some(id) = faction.posts.iter().find(post_of) {
+            return Err(MissingAsset::new("factions.posts", "post", id.as_str()));
+        }
     }
     Ok(())
 }

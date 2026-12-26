@@ -2918,7 +2918,14 @@
       "common": { "path": "data/rarities/common.json" },
       "fine": { "path": "data/rarities/fine.json" },
       "rare": { "path": "data/rarities/rare.json" },
-      "salvaged": { "path": "data/rarities/salvaged.json" }
+      "salvaged": { "path": "data/rarities/salvaged.json" },
+      "relic": { "path": "data/rarities/relic.json" }
+    },
+    "uniques": {
+      "widows_eye": { "path": "data/uniques/widows_eye.json" },
+      "hangmans_arm": { "path": "data/uniques/hangmans_arm.json" },
+      "martyrs_ribs": { "path": "data/uniques/martyrs_ribs.json" },
+      "pilgrims_leg": { "path": "data/uniques/pilgrims_leg.json" }
     }
   },
   "ui_themes": {

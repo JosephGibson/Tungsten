@@ -66,7 +66,11 @@
       "cooldown_rate": 1,
       "draw": 0,
       "glow": 0,
-      "heat_gain": 1
+      "glow_heat": 1,
+      "heat_gain": 1,
+      "kill_health": 0,
+      "kill_use": 0,
+      "road": 1
     },
     "effects": ["stamina_regen"],
     "sim": {},
@@ -87,7 +91,12 @@
           "tags": ["advert.leisure", "activity.leisure"],
           "behaviour": "greet",
           "meet": { "host": "greet" },
-          "when": { "tags": { "none": ["team.foe"], "target": "other" } }
+          "when": {
+            "all": [
+              { "tags": { "none": ["team.foe"], "target": "other" } },
+              { "opinion": { "min": -9, "from": "other" } }
+            ]
+          }
         },
         {
           "id": "fight_melee",

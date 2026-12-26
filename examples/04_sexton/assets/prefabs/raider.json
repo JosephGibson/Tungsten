@@ -15,7 +15,7 @@
         {
           "roll_item": {
             "tags": { "all": ["graft"] },
-            "rarity": "salvaged",
+            "rarity": "relic",
             "carried": ["past.mill", "past.war", "past.road"],
             "offset": [10, 8]
           }

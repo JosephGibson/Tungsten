@@ -1,0 +1,12 @@
+{
+  "base": "lit_eye",
+  "name": "The widow's eye",
+  "level": 1,
+  "weight": 1,
+  "values": [[20, 40]],
+  "lines": [
+    { "stat": "glow", "modifier": { "add": { "value": 0, "times": 0.01 } } },
+    { "stat": "glow_heat", "modifier": { "pct": -1 } },
+    { "stat": "mood_target", "modifier": { "add": -0.1 } }
+  ]
+}

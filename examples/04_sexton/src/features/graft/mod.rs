@@ -1,11 +1,11 @@
 //! His grafts (SX3, SX7–SX9, SX26): items he wears at six parts of his
-//! body, each rolled from a donor's traits or a salvaged part's past. A worn
-//! graft gives its lines at its [`State`]'s share, which [`keep`] writes as
-//! the item's condition; its use left is a clock reading in the item's data,
-//! so a skip needs no step to wear it. One taken off with nothing in its
-//! place leaves what is [`gone`] there, an item too, whose lines are what
-//! that costs him. [`slab`] renders the dead into grafts and puts them on
-//! him.
+//! body, each rolled from a donor's traits or a salvaged part's past, or a
+//! relic with lines no other has. A worn graft gives its lines at its
+//! [`State`]'s share, which [`keep`] writes as the item's condition; its use
+//! left is a clock reading in the item's data, so a skip needs no step to
+//! wear it. One taken off with nothing in its place leaves what is [`gone`]
+//! there, an item too, whose lines are what that costs him. [`slab`] renders
+//! the dead into grafts and puts them on him.
 
 pub mod components;
 pub mod slab;
@@ -17,12 +17,12 @@ use tungsten::core::{Entity, EventCursor, Schedule, Stage, World, system};
 use tungsten::kit::build::{ItemRoll, roll_item};
 use tungsten::kit::sim::{SIM_PASS, SimClock, SimState, explain_rate};
 use tungsten::kit::{
-    AbilityUsed, Inventory, Item, ItemPlace, KitRng, Modifier, Phase, Tags, built, ensure_phases,
-    set_item_data,
+    AbilityUsed, Damaged, Inventory, Item, ItemPlace, KitRng, Modifier, Phase, Tags, built,
+    ensure_phases, set_item_data,
 };
 
 pub use components::{Deed, Donor, Operation};
-pub use systems::{cool, keep};
+pub use systems::{cool, keep, shine};
 
 use crate::features::trip::{Trip, room};
 use crate::features::{parish, sexton};
@@ -68,6 +68,12 @@ const LEAVES: &str = "gone_";
 /// what a step burns, so the road's price is whole when they do.
 pub const SUPPLY: &str = "supply";
 pub const EDGE: f64 = 0.01;
+/// The stats the grafts' own lines are on: an eye's light and what it heats
+/// by, what a kill of his gives of health and of his grafts' use.
+pub const GLOW: &str = "glow";
+pub const GLOW_HEAT: &str = "glow_heat";
+pub const KILL_HEALTH: &str = "kill_health";
+pub const KILL_USE: &str = "kill_use";
 pub const HEAT_GAIN: &str = "heat_gain";
 pub const DRAW: &str = "draw";
 /// The names of an item's data: its donor's name, post and traits, the day
@@ -91,6 +97,7 @@ impl Plugin for GraftPlugin {
         for (name, run) in [
             ("graft_claim", systems::claim as fn(&mut World)),
             ("graft_keep", systems::keep),
+            ("graft_glow", systems::glow),
         ] {
             let join = Phase::Tick.join(system(name, run)).after(SIM_PASS);
             schedule.add(Phase::Tick.stage(), join);
@@ -100,15 +107,20 @@ impl Plugin for GraftPlugin {
             systems::heat(world, &mut uses);
         });
         schedule.add(Phase::React.stage(), Phase::React.join(heat));
+        let mut hits = EventCursor::<Damaged>::new();
+        let feed = system("graft_feed", move |world: &mut World| {
+            systems::feed(world, &mut hits);
+        });
+        schedule.add(Phase::React.stage(), Phase::React.join(feed));
         schedule.add(Stage::Update, system("slab_operate", slab::operate));
         world.add_script_probe(
             PROBE,
-            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench, waiting, open}`, each part null for flesh, `{base, state}` for one that is `gone`, or `{base, state, left, donor, traits}` (`sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench and bodies by the slab, and the hours left of the deed that is not done, null with none.",
+            "His body: `{parts: {head, torso, arm_right, arm_left, leg_right, leg_left}, bench, waiting, open}`, each part null for flesh, `{base, state}` for one that is `gone`, or `{base, relic, state, left, donor, traits}` (the relic it is, null for none; `sound`, `failing`, `hot`, `dark` or `seized`; the share of its use left; whose it was, null for no one known), how many grafts lie on the bench and bodies by the slab, and the hours left of the deed that is not done, null with none.",
             probe,
         );
         world.add_script_action_typed(
             "graft",
-            "Gives him a graft: `{base, slot, donor, post, traits, left, heat}`, all but the base with a default; worn at `slot`, or without one laid on the bench.",
+            "Gives him a graft: `{base, slot, donor, post, traits, left, heat}`, all but the base, which may name a relic, with a default; worn at `slot`, or without one laid on the bench.",
             systems::give,
         );
     }
@@ -208,8 +220,10 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         }
         let worn = worn(world, sexton, slot).zip(state(world, sexton, slot));
         let told = worn.map(|(item, state)| {
+            let relic = item.unique().map(|(relic, _)| Value::from(relic));
             Value::from_iter([
                 ("base", Value::from(item.base())),
+                ("relic", relic.unwrap_or(Value::Null)),
                 ("state", Value::from(state.name())),
                 ("left", Value::from(left(world, item, now))),
                 ("donor", item.data(DONOR).cloned().unwrap_or(Value::Null)),
@@ -367,6 +381,13 @@ pub fn state(world: &World, sexton: Entity, slot: &str) -> Option<State> {
         _ if tags.has(&format!("hot.{slot}")) => State::Hot,
         used => used,
     })
+}
+
+/// How many of his six parts are machine.
+#[must_use]
+pub fn machine(world: &World, sexton: Entity) -> usize {
+    let worn = |(slot, _): &&(&str, &str)| worn(world, sexton, slot).is_some();
+    SLOTS.iter().filter(worn).count()
 }
 
 /// The world time a running `item` is at the share `to` of its use, a

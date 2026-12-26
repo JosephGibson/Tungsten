@@ -1,19 +1,21 @@
-//! The grafts' systems: [`claim`], [`keep`] and [`heat`].
+//! The grafts' systems: [`claim`], [`keep`], [`glow`], [`heat`], [`feed`],
+//! and the light of his eyes ([`shine`]).
 
 use serde::Deserialize;
 use tungsten::core::assets::room::RoomRegistry;
+use tungsten::core::components::{Light, LightKind};
 use tungsten::core::save::{Saved, Value};
-use tungsten::core::{DataRef, Entity, EventCursor, EventQueue, World};
-use tungsten::kit::build::ItemRoll;
+use tungsten::core::{DataRef, DataRegistry, Entity, EventCursor, EventQueue, Time, World};
+use tungsten::kit::build::{ItemRoll, Unique};
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    AbilityUsed, EffectRequest, Effects, Inventory, Item, ItemPlace, Source, Stats, TagFilter,
-    Tags, give_item, keyed_draw, set_item_condition,
+    AbilityUsed, Damaged, EffectRequest, Effects, Health, Inventory, Item, ItemPlace, Source,
+    Stats, TagFilter, Tags, give_item, keyed_draw, set_item_condition,
 };
 
 use super::{
-    DAY, DONOR, Donor, HEAT_GAIN, LEFT, POST, SINCE, SLOTS, State, TRAITS, leaves, left, rolled,
-    slab, state, wind, worn,
+    DAY, DONOR, Donor, GLOW, GLOW_HEAT, HEAT_GAIN, KILL_HEALTH, KILL_USE, LEFT, POST, SINCE, SLOTS,
+    State, TRAITS, leaves, left, rolled, slab, state, wind, worn,
 };
 use crate::features::people::Townsperson;
 use crate::features::trip::YARD;
@@ -122,6 +124,57 @@ pub fn keep(world: &mut World) {
     }
 }
 
+/// `sexton`'s `stat` now, 0 with none.
+fn stat(world: &World, sexton: Entity, stat: &str) -> f32 {
+    let stats = world.get::<Stats>(sexton);
+    stats.and_then(|stats| stats.get(stat)).unwrap_or(0.0)
+}
+
+/// `graft_glow`, each step after [`keep`]'s: a lit eye heats its part by the
+/// parish's rate a second, times his `glow_heat`.
+pub fn glow(world: &mut World) {
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    let rate = parish::data(world).map_or(0.0, |parish| parish.grafts.eye.heat);
+    let by = rate * stat(world, sexton, GLOW_HEAT) * world.resource::<Time>().delta();
+    if by > 0.0 && stat(world, sexton, GLOW) > 0.0 {
+        warm(world, sexton, "head", by);
+    }
+}
+
+/// `graft_feed`, each step in the react phase: each foe he kills heals him by
+/// his `kill_health` and gives each graft that runs his `kill_use` of its use
+/// back.
+pub fn feed(world: &mut World, hits: &mut EventCursor<Damaged>) {
+    let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
+        return;
+    };
+    let killed = hits.read(queue).filter(|hit| hit.killed);
+    let by: Vec<Option<Entity>> = killed.map(|hit| hit.source).collect();
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    let kills = by.into_iter().filter(|by| *by == Some(sexton)).count() as f32;
+    let health = kills * stat(world, sexton, KILL_HEALTH).max(0.0);
+    let used = f64::from(kills * stat(world, sexton, KILL_USE).max(0.0));
+    if health > 0.0
+        && let Some(his) = world.get_mut::<Health>(sexton)
+        && !his.is_dead()
+    {
+        his.heal(health);
+    }
+    let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+    for (slot, _) in SLOTS {
+        let runs = |item: &&Item| used > 0.0 && item.data(SINCE).is_some();
+        let had = worn(world, sexton, slot).filter(runs);
+        if let Some(had) = had.map(|item| left(world, item, now)) {
+            let place = ItemPlace::worn(slot);
+            wind(world, sexton, &place, (had + used).min(1.0), Some(now));
+        }
+    }
+}
+
 /// `graft_heat`, each step in the react phase: each use of an ability of the
 /// parish's `heat` builds the heat of the graft it is done with.
 pub fn heat(world: &mut World, uses: &mut EventCursor<AbilityUsed>) {
@@ -183,6 +236,27 @@ pub fn cool(world: &mut World) {
     }
 }
 
+/// His own light, written with the hour's: his lenses' as his prefab has
+/// it, or the lit eye's by the parish's `eye` while it glows, in the day's
+/// own colour, so that what it lights is not tinted.
+pub fn shine(world: &mut World) {
+    let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
+        return;
+    };
+    let eye = parish.grafts.eye;
+    let glow = stat(world, sexton, GLOW);
+    let (radius, intensity, color) = if glow > 0.0 {
+        (eye.radius, eye.intensity * glow, parish.light.hue())
+    } else {
+        (eye.lens_radius, eye.lens, eye.lens_color)
+    };
+    if let Some(light) = world.get_mut::<Light>(sexton) {
+        light.kind = LightKind::Point { radius };
+        light.intensity = intensity;
+        light.color = color.into();
+    }
+}
+
 /// The script action `graft`'s: whose it was, what it is drawn for, the share
 /// of its use left and how hot it is.
 #[derive(Debug, Default, Deserialize)]
@@ -198,6 +272,7 @@ pub struct Given {
 }
 
 /// Puts a script's graft on him, or on his bench, with no hours and no price.
+/// A `base` that names a relic is that one's, as its rarity rolls it.
 pub fn give(world: &mut World, args: Given) -> Result<(), String> {
     let sexton = sexton::entity(world).ok_or("no run")?;
     let left = args.left.unwrap_or(1.0);
@@ -206,9 +281,11 @@ pub fn give(world: &mut World, args: Given) -> Result<(), String> {
     }
     let traits = args.traits.iter().map(|name| format!("trait.{name}"));
     let traits = Tags::try_from(traits.collect::<Vec<_>>()).map_err(|error| error.to_string())?;
-    let roll = ItemRoll::new(1)
-        .with_base(&*args.base)
-        .with_rarity("common");
+    let data = world.get_resource::<DataRegistry>();
+    let relic = data.and_then(|data| data.get::<Unique>(&args.base));
+    let base = relic.map_or(&*args.base, Unique::base).to_owned();
+    let rarity = ["common", "relic"][usize::from(relic.is_some())];
+    let roll = ItemRoll::new(1).with_base(base).with_rarity(rarity);
     let roll = roll.with_carried(traits.iter());
     let item = rolled(world, 1, &roll).ok_or_else(|| format!("no graft {}", args.base))?;
     if leaves(&item) && args.slot.is_none() {

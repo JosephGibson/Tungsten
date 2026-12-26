@@ -10,15 +10,18 @@ use example_04_sexton::features::graft::slab::{self, Why};
 use example_04_sexton::features::graft::{self, Deed, Donor, GONE, OPEN, Operation, SLOTS, State};
 use example_04_sexton::features::hud::prompt::offer;
 use example_04_sexton::features::trip::SITES_AT;
-use example_04_sexton::features::{parish, site, skills, spiral};
+use example_04_sexton::features::{parish, people, site, skills, spiral};
 use example_04_sexton::save::{self, SaveGame};
-use tungsten::core::SaveSlots;
 use tungsten::core::assets::data::StagedLoad;
+use tungsten::core::components::Light;
+use tungsten::core::lighting::light_level;
+use tungsten::core::{AnimationState, SaveSlots};
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::Body;
 use tungsten::kit::{
-    DamagePart, DamageRequest, Effects, GroundItem, Hold, Inventory, Item, ItemPlace, KitRng,
-    Source, built, carried_by, carry, give_item, inventory, kill, take,
+    Cues, DamagePart, DamageRequest, Effects, GroundItem, Health, Hold, Inventory, Item, ItemPlace,
+    KitRng, Navigator, Perception, Source, TagFilter, built, carried_by, carry, give_item,
+    inventory, kill, opinion, take,
 };
 
 use super::*;
@@ -38,6 +41,14 @@ const BASES: [(&str, &[&str]); 4] = [
         ],
     ),
     ("leg", &["iron_shin", "piston_leg", "braced_leg", "stilt"]),
+];
+
+/// Each relic with its base and a slot it fits.
+const RELICS: [(&str, &str, &str); 4] = [
+    ("widows_eye", "lit_eye", "head"),
+    ("martyrs_ribs", "plated_ribs", "torso"),
+    ("hangmans_arm", "hook_arm", "arm_left"),
+    ("pilgrims_leg", "stilt", "leg_right"),
 ];
 
 /// A common graft of `base` drawn for `traits` on `seed`.
@@ -90,6 +101,22 @@ fn bench(harness: &mut UiHarness, base: &str, traits: &[&str]) -> u32 {
 fn wear(harness: &mut UiHarness, base: &str, traits: &[&str], slot: &str) -> bool {
     let uid = bench(harness, base, traits);
     put_on(harness, uid, slot)
+}
+
+/// Puts the relic of `name` on him with no hours, at the slot it has in
+/// [`RELICS`].
+fn wear_relic(harness: &mut UiHarness, name: &str) {
+    let (_, _, slot) = RELICS.into_iter().find(|it| it.0 == name).expect("one");
+    wear_relic_at(harness, name, slot);
+}
+
+fn wear_relic_at(harness: &mut UiHarness, name: &str, slot: &str) {
+    let (_, base, _) = RELICS.into_iter().find(|it| it.0 == name).expect("one");
+    let roll = ItemRoll::new(1).with_base(base).with_rarity("relic");
+    let item = graft::rolled(harness.world_mut(), 7, &roll).expect("a graft");
+    assert_eq!(item.unique().map(|(name, _)| name), Some(name));
+    let uid = lay(harness, item);
+    assert!(put_on(harness, uid, slot), "{name} at {slot}");
 }
 
 /// Takes the graft at `slot` off him with no hours.
@@ -296,6 +323,265 @@ fn a_sixteenth_base_loads_from_a_file_and_is_worn() {
     assert!(wear(&mut harness, "tin_ear", &["hardy"], "head"));
     harness.step(2);
     assert!((stat(&harness, "mood_target") - was - 0.05).abs() < 1e-5);
+}
+
+/// A roll as a raider's drop makes it.
+fn salvage() -> ItemRoll {
+    ItemRoll::new(1)
+        .with_tags(TagFilter::new().all(["graft"]))
+        .with_rarity("relic")
+        .with_carried(["past.mill", "past.war", "past.road"])
+}
+
+/// A raider's graft whose base has a relic is that relic, on the ground and
+/// on his bench; the dead of the town give none, and a new one is a file.
+#[test]
+fn a_relic_is_found_on_raiders_alone_and_a_fifth_loads_from_a_file() {
+    let mut harness = started();
+    let roll = |harness: &mut UiHarness, roll: &ItemRoll| -> Vec<Item> {
+        let rolls = 0..300;
+        rolls
+            .map(|seed| graft::rolled(harness.world_mut(), seed, roll).expect("a graft"))
+            .collect()
+    };
+    let relic = |item: &Item| item.unique().map(|(name, _)| name.to_owned());
+    let found = roll(&mut harness, &salvage());
+    for item in &found {
+        let own = RELICS.iter().find(|(_, base, _)| *base == item.base());
+        let own = own.map(|(name, ..)| (*name).to_owned());
+        assert_eq!(relic(item), own, "{item:?}");
+        let (rarity, lines) = if own.is_some() {
+            ("relic", 0)
+        } else {
+            ("salvaged", 2)
+        };
+        assert_eq!((item.rarity(), item.affixes().len()), (rarity, lines));
+    }
+    let count = found.iter().filter(|item| relic(item).is_some()).count();
+    assert!((60..100).contains(&count), "four bases of fifteen: {count}");
+    let dead = ItemRoll::new(1)
+        .with_tags(TagFilter::new().all(["graft"]))
+        .with_carried(["trait.hardy", "trait.sour"]);
+    let dead = roll(&mut harness, &dead);
+    assert!(dead.iter().all(|item| relic(item).is_none()));
+    // Nor does any body of the town's, on a relic's base either.
+    let mut town = started();
+    for (_, person) in townspeople(town.world()) {
+        kill(town.world_mut(), person);
+    }
+    town.step(40);
+    let bodies = town.world().query::<(&Donor, &Inventory)>();
+    let give: Vec<Item> = bodies.filter_map(|(_, bag)| bag.cell(0).cloned()).collect();
+    let on = |item: &Item| RELICS.iter().any(|(_, base, _)| *base == item.base());
+    assert!(give.iter().any(on), "{give:?}");
+    assert!(give.iter().all(|item| relic(item).is_none()), "{give:?}");
+
+    to_site(&mut harness);
+    quiet_site(&mut harness);
+    let sexton = player_entity(&harness);
+    let drops = (0..20).any(|_| {
+        let item = fell(&mut harness).1;
+        assert_eq!(benched(&harness), std::slice::from_ref(&item));
+        assert_eq!(take(harness.world_mut(), sexton, item.base(), 1), 1);
+        relic(&item).is_some()
+    });
+    assert!(drops, "a raider's own drop");
+
+    let was = stat(&harness, "max_stamina");
+    load(&mut harness, "uniques", "ferrymans_shin", "relic.json");
+    let shin = salvage().with_base("iron_shin");
+    let item = graft::rolled(harness.world_mut(), 1, &shin).expect("a graft");
+    assert_eq!(relic(&item).as_deref(), Some("ferrymans_shin"));
+    let uid = lay(&mut harness, item);
+    assert!(put_on(&mut harness, uid, "leg_left"));
+    harness.step(2);
+    assert!((stat(&harness, "max_stamina") - was - 6.0).abs() < 1e-5);
+}
+
+/// Hurts him by `by`, his armour and dodging aside.
+fn hurt(harness: &mut UiHarness, by: f32) {
+    let sexton = player_entity(harness);
+    mend(harness);
+    let health = |harness: &UiHarness| health(harness);
+    let to = health(harness) - by;
+    for _ in 0..40 {
+        let left = health(harness) - to;
+        if left <= 1e-3 {
+            return;
+        }
+        DamageRequest::new(sexton, left).apply(harness.world_mut());
+        harness.step(30);
+    }
+    panic!("he is at {}, not {to}", health(harness));
+}
+
+fn health(harness: &UiHarness) -> f32 {
+    let health = harness.world().get::<Health>(player_entity(harness));
+    health.expect("his health").current()
+}
+
+/// Has him kill a gaunt with his `skill`, as many uses as it takes. It drops
+/// nothing, since salvage would fill his supply.
+fn kills(harness: &mut UiHarness, skill: &str) {
+    let off = Vec2::new(24.0, 0.0);
+    let foe = foe(harness, "gaunt", off);
+    harness.world_mut().remove_component::<Mind>(foe);
+    harness.world_mut().remove_component::<Cues>(foe);
+    for _ in 0..10 {
+        let on = at(harness) + off;
+        let on = Value::from_iter([("at", vec![on.x, on.y])]);
+        let on = probe(harness, "view", on);
+        let axis = |i: usize| on["screen"][i].as_f64().expect("a point") as f32;
+        harness.harness_mut().set_cursor(axis(0), axis(1));
+        harness.step(1);
+        harness.tap_action(skill);
+        harness.step(45);
+        let left = harness.world().get::<Health>(foe);
+        if left.is_none_or(Health::is_dead) {
+            return;
+        }
+    }
+    panic!("the gaunt stands");
+}
+
+/// What each relic does that no other graft can, and that it does not with
+/// its power gone.
+#[test]
+fn each_relic_does_what_no_other_graft_can_while_it_has_power() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    set(&mut harness, &[("supply", 9.0)]);
+    // The widow's eye is lit for a minute and more with no heat, brighter.
+    let heat = |harness: &UiHarness| {
+        let effects = harness.world().get::<Effects>(sexton).unwrap();
+        effects.intensity("heat_head").unwrap_or(0.0)
+    };
+    wear(&mut harness, "lit_eye", &["hardy"], "head");
+    harness.step(300);
+    assert!(heat(&harness) > 0.03, "{}", heat(&harness));
+    graft::cool(harness.world_mut());
+    wear_relic(&mut harness, "widows_eye");
+    harness.step(300);
+    assert_eq!(
+        (heat(&harness), state(&harness, "head")),
+        (0.0, Some(State::Sound))
+    );
+    assert!((1.2..=1.4).contains(&stat(&harness, "glow")));
+
+    // The hangman's arm heals him by each foe he kills, no more than whole.
+    hurt(&mut harness, 2.0);
+    let had = health(&harness);
+    kills(&mut harness, "skill_saw");
+    assert_eq!(health(&harness), had, "a kill alone heals nothing");
+    wear_relic(&mut harness, "hangmans_arm");
+    let by = [("skill_saw", 1.0), ("skill_gun", 2.0), ("skill_saw", 2.0)];
+    for (skill, heals) in by {
+        kills(&mut harness, skill);
+        assert!((health(&harness) - had - heals).abs() < 1e-3, "{skill}");
+    }
+
+    // The martyr's ribs mend all that runs by each: one too hot, and one that
+    // fails, which is sound again; never one that has seized.
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
+    wear(&mut harness, "braced_leg", &["idle"], "leg_right");
+    let wears = |harness: &mut UiHarness| {
+        for (slot, left) in [("head", 0.5), ("leg_left", 0.24), ("leg_right", 0.0)] {
+            let at = ItemPlace::worn(slot);
+            let now = sim_clock(harness).now();
+            graft::wind(harness.world_mut(), sexton, &at, left, Some(now));
+        }
+        harness.step(2);
+        graft::systems::warm(harness.world_mut(), sexton, "head", 3.0);
+        harness.step(2);
+        let states = ["head", "leg_left", "leg_right"].map(|slot| state(harness, slot));
+        let are = [State::Hot, State::Failing, State::Seized].map(Some);
+        assert_eq!(states, are);
+        kills(harness, "skill_saw");
+    };
+    wears(&mut harness);
+    assert!(left(&harness, "leg_left") < 0.24);
+    graft::cool(harness.world_mut());
+    wear_relic(&mut harness, "martyrs_ribs");
+    wears(&mut harness);
+    for (slot, was, is) in [("head", 0.5, State::Hot), ("leg_left", 0.24, State::Sound)] {
+        let left = left(&harness, slot) - was;
+        assert!((0.015..=0.04).contains(&left), "{slot}: {left}");
+        assert_eq!(state(&harness, slot), Some(is), "{slot}");
+    }
+    assert_eq!(left(&harness, "leg_right"), 0.0);
+    // A skip stops for the leg where it fails now, hours later than it had.
+    let leg = |harness: &UiHarness| {
+        let item = worn(harness, "leg_left").expect("the leg");
+        (
+            item.condition(),
+            item.data(graft::SINCE).and_then(Value::as_u64),
+        )
+    };
+    assert_eq!(leg(&harness).0, 1.0);
+    let item = worn(&harness, "leg_left").expect("the leg");
+    let fails = graft::reaches(harness.world(), &item, 0.25).expect("ahead");
+    assert!(fails > sim_clock(&harness).now() + 3_600_000);
+    spiral::pass(harness.world_mut(), fails + 60_000, &[]).expect("it runs");
+    assert_eq!(leg(&harness), (0.5, Some(fails)));
+
+    // With no power they do none of it.
+    set(&mut harness, &[("supply", 2.0)]);
+    harness.step(2);
+    hurt(&mut harness, 2.0);
+    let had = health(&harness);
+    kills(&mut harness, "skill_saw");
+    assert_eq!((health(&harness), stat(&harness, "glow")), (had, 0.0));
+    let wore = left(&harness, "leg_left");
+    kills(&mut harness, "skill_saw");
+    assert_eq!(left(&harness, "leg_left"), wore);
+}
+
+/// A step's heat is the step's own, however many of them a frame has.
+#[test]
+fn a_lit_eye_heats_alike_at_any_frame_rate() {
+    let after = |rate: u16| {
+        let mut harness = started();
+        keep(&mut harness);
+        set(&mut harness, &[("supply", 9.0)]);
+        wear(&mut harness, "lit_eye", &["hardy"], "head");
+        harness.harness_mut().set_dt(1.0 / f32::from(rate));
+        harness.step((5 * rate).into());
+        let effects = harness.world().get::<Effects>(player_entity(&harness));
+        effects.unwrap().intensity("heat_head").unwrap_or(0.0)
+    };
+    let heats = [30, 60, 144].map(after);
+    let alike = |heat: &f32| (heat - heats[1]).abs() < 0.003;
+    assert!(heats[1] > 0.03 && heats.iter().all(alike), "{heats:?}");
+}
+
+#[test]
+fn the_pilgrims_leg_shortens_the_road_until_its_power_goes() {
+    let road = |legs: &[&str], supply: f64| {
+        let mut harness = started();
+        keep(&mut harness);
+        for slot in legs {
+            wear_relic_at(&mut harness, "pilgrims_leg", slot);
+        }
+        set(&mut harness, &[("supply", supply)]);
+        harness.step(2);
+        let from = sim_clock(&harness).now();
+        to_site(&mut harness);
+        (sim_clock(&harness).now() - from) as f64 / 3.6e6
+    };
+    // The third has its price of the road and no more.
+    let one = ["leg_right"];
+    let (own, short) = (road(&[], 6.0), road(&one, 6.0));
+    let (dark, both) = (road(&one, 2.005), road(&["leg_right", "leg_left"], 6.0));
+    assert!(
+        (2.0..2.5).contains(&own),
+        "{own}, with his walk to the gate"
+    );
+    let saves = own - short;
+    assert!((0.8..1.3).contains(&saves), "{short} of {own}");
+    assert!((dark - own).abs() < 0.05, "{dark} in the dark, of {own}");
+    // Two of them are over the whole of it, and a quarter is always left.
+    assert!((1.5..1.6).contains(&(own - both)), "{both} by two of {own}");
 }
 
 #[test]
@@ -1221,6 +1507,7 @@ fn a_save_round_trip_holds_the_body() {
         skip_hours(&mut harness, 6.0);
     }
     wear(&mut harness, "bellows_lung", &["devout"], "torso");
+    wear_relic(&mut harness, "widows_eye");
     wear(&mut harness, "iron_shin", &["idle"], "leg_right");
     assert!(take_off(&mut harness, "leg_right"));
     let shin = player_entity(&harness);
@@ -1242,12 +1529,13 @@ fn a_save_round_trip_holds_the_body() {
             .values_mut()
             .filter_map(|part| part.get_mut("left")?.take().as_f64());
         let shares: Vec<f64> = shares.collect();
-        let stats = ["move_speed", "max_stamina", "damage_dealt", "draw"];
+        let stats = ["move_speed", "max_stamina", "glow", "draw"];
         (body, stats.map(|name| stat(harness, name)), shares)
     };
     let kept = reads(&mut harness);
     let parts = &kept.0["parts"];
     assert_eq!(parts["arm_right"]["state"], "failing");
+    assert_eq!(parts["head"]["relic"], "widows_eye");
     assert_eq!(parts["leg_right"]["state"], "gone");
     assert_eq!(
         (&kept.0["bench"], &kept.0["waiting"]),
@@ -1258,7 +1546,7 @@ fn a_save_round_trip_holds_the_body() {
     assert_eq!((&back.0, back.1), (&kept.0, kept.1));
     let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-4;
     assert!(
-        kept.2.len() == 3 && kept.2.iter().zip(&back.2).all(near),
+        kept.2.len() == 4 && kept.2.iter().zip(&back.2).all(near),
         "{kept:?} {back:?}"
     );
 }
@@ -1289,4 +1577,214 @@ fn a_save_from_before_his_grafts_loads_as_flesh() {
     wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
     harness.step(2);
     assert!(stat(&harness, "move_speed") > 168.0);
+}
+
+/// At 23:00 at the site, 90 px off: what his lenses, the lit eye and the
+/// lit eye with no supply show him, and to the other.
+#[test]
+fn the_lit_eye_shows_him_a_foe_and_him_to_it_until_its_power_goes() {
+    let mut harness = started();
+    to_site(&mut harness);
+    quiet_site(&mut harness);
+    skip_to(&mut harness, 1, 23.0);
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    set(&mut harness, &[("supply", 6.0)]);
+    let looks = |harness: &mut UiHarness| {
+        let foe = foe(harness, "gaunt", Vec2::new(0.0, 90.0));
+        harness.world_mut().remove_component::<Mind>(foe);
+        harness.world_mut().remove_component::<Navigator>(foe);
+        harness.step(30);
+        let level = light_level(harness.world(), at(harness) + Vec2::new(0.0, 90.0));
+        let sees = |a: Entity, b: Entity| harness.world().get::<Perception>(a).unwrap().sees(b);
+        let read = (level >= 0.16, sees(sexton, foe), sees(foe, sexton));
+        harness.world_mut().despawn(foe);
+        read
+    };
+    assert_eq!(looks(&mut harness), (false, false, false), "his lenses");
+    wear(&mut harness, "lit_eye", &["hardy"], "head");
+    assert_eq!(looks(&mut harness), (true, true, true), "the eye");
+    set(&mut harness, &[("supply", 0.005)]);
+    harness.step(30);
+    assert_eq!(
+        looks(&mut harness),
+        (false, false, false),
+        "with its power gone"
+    );
+}
+
+/// What an eye of his lights is lit in the day's own colour: its largest
+/// parts stand to each other as the day's do. His own lenses keep theirs.
+#[test]
+fn a_lit_eye_tints_nothing() {
+    let mut harness = started();
+    keep(&mut harness);
+    set(&mut harness, &[("supply", 9.0)]);
+    let hue = |color: [f32; 3]| {
+        let most = color.into_iter().fold(0.0, f32::max);
+        color.map(|part| part / most)
+    };
+    let shines = |harness: &mut UiHarness| {
+        harness.step(3);
+        let light = harness.world().get::<Light>(player_entity(harness));
+        let light = light.expect("his light");
+        (hue(light.color.to_array()), light.intensity)
+    };
+    let day = parish::data(harness.world()).expect("the parish").light.day;
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|at| (a[at] - b[at]).abs() < 1e-3);
+    let his = shines(&mut harness);
+    assert!(!near(his.0, hue(day)), "his lenses are not the day");
+    wear(&mut harness, "lit_eye", &["hardy"], "head");
+    let lit = shines(&mut harness);
+    wear_relic(&mut harness, "widows_eye");
+    let relic = shines(&mut harness);
+    for (color, _) in [lit, relic] {
+        assert!(near(color, hue(day)), "{color:?} by {day:?}");
+    }
+    assert!(his.1 < lit.1 && lit.1 < relic.1);
+    set(&mut harness, &[("supply", 2.0)]);
+    assert_eq!(shines(&mut harness), his, "with its power gone");
+}
+
+/// Each of the town thinks of him as their faction does of a part more of
+/// him machine, and takes it back with the part.
+#[test]
+fn each_faction_takes_his_machine_its_own_way() {
+    let mut harness = started();
+    let sexton = player_entity(&harness);
+    let world = harness.world();
+    let all = people::factions(world);
+    let names: Vec<&str> = all.iter().map(|(faction, _)| &*faction.name).collect();
+    assert_eq!(names, ["lychgate", "stokehold", "hearth"]);
+    // The devout first, whatever their post, then the engine's hands.
+    let parish = parish::data(world).expect("the parish");
+    for (traits, post, name) in [
+        (vec!["hardy", "devout"], "stoker", "lychgate"),
+        (vec!["devout"], "cook", "lychgate"),
+        (vec!["sour"], "stoker", "stokehold"),
+        (vec!["idle"], "mender", "stokehold"),
+        (vec!["hardy"], "cook", "hearth"),
+    ] {
+        let person = Townsperson {
+            given: "Oswin".into(),
+            family: "Blackwood".into(),
+            traits: traits.into_iter().map(str::to_owned).collect(),
+            post: Some(post.into()),
+        };
+        let of = people::faction(parish, &person).map(|of| &*of.name);
+        assert_eq!(of, Some(name), "{person:?}");
+    }
+    let by: Vec<i64> = all.iter().map(|(faction, _)| faction.machine).collect();
+    assert!(by[0] < by[2] && by[2] < 0 && by[1] > 0, "{by:?}");
+    let own: Vec<(i64, Entity)> = all
+        .iter()
+        .flat_map(|(faction, own)| own.iter().map(|&person| (faction.machine, person)))
+        .collect();
+    assert_eq!(own.len(), townspeople(world).len(), "each is of one");
+    let thinks = |harness: &UiHarness, parts: i64| {
+        for &(by, person) in &own {
+            let held = i64::from(opinion(harness.world(), person, sexton));
+            assert_eq!(held, by * parts, "{parts} parts");
+        }
+    };
+    thinks(&harness, 0);
+    wear(&mut harness, "iron_arm", &["idle"], "arm_right");
+    thinks(&harness, 1);
+    // One in place of another is no more of him.
+    wear(&mut harness, "hook_arm", &["hardy"], "arm_right");
+    thinks(&harness, 1);
+    wear(&mut harness, "two_lenses", &["hardy"], "head");
+    thinks(&harness, 2);
+    assert!(take_off(&mut harness, "head"));
+    thinks(&harness, 1);
+    wear(&mut harness, "two_lenses", &["hardy"], "head");
+    thinks(&harness, 2);
+}
+
+/// Two parts lose him the greeting of the devout, by which they tell him the
+/// news, and four keep him that of the engine's hands.
+#[test]
+fn a_faction_greets_him_by_what_it_makes_of_him() {
+    let parts = [
+        ("two_lenses", "head"),
+        ("plated_ribs", "torso"),
+        ("iron_arm", "arm_right"),
+        ("hook_arm", "arm_left"),
+    ];
+    let greets = |name: &str, machine: usize| {
+        let mut harness = started();
+        let sexton = player_entity(&harness);
+        for (base, slot) in parts.into_iter().take(machine) {
+            wear(&mut harness, base, &["idle"], slot);
+        }
+        let own = people::factions(harness.world())
+            .into_iter()
+            .find(|(faction, _)| faction.name == name)
+            .expect("one with someone left");
+        let person = own.1[0];
+        let until = time_at(&harness, 1, 20.5);
+        tungsten::sim::skip(harness.world_mut(), until, &[]).expect("the skip runs");
+        for need in ["food", "rest"] {
+            assert!(add_delta(harness.world_mut(), person, need, 1.0));
+        }
+        let stood = town_place(&harness, "dormitory");
+        teleport(harness.world_mut(), person, stood);
+        teleport(harness.world_mut(), sexton, stood + Vec2::new(48.0, 0.0));
+        (0..300).any(|_| {
+            harness.step(1);
+            let place = reservation_of(harness.world(), person);
+            place.is_some_and(|place| place.advert() == "greet")
+        })
+    };
+    let read = std::thread::scope(|scope| {
+        let runs = [("lychgate", 1), ("lychgate", 2), ("stokehold", 4)];
+        let runs = runs.map(|(name, parts)| scope.spawn(move || greets(name, parts)));
+        runs.map(|run| run.join().unwrap())
+    });
+    assert_eq!(read, [true, false, true]);
+}
+
+#[test]
+fn his_walk_follows_his_speed() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    let walks = |harness: &mut UiHarness, way: &str| {
+        harness.harness_mut().press_action(way);
+        harness.step(10);
+        let read = harness
+            .world()
+            .get::<AnimationState>(sexton)
+            .unwrap()
+            .speed();
+        harness.harness_mut().press_action("sprint");
+        harness.step(10);
+        let sprint = harness
+            .world()
+            .get::<AnimationState>(sexton)
+            .unwrap()
+            .speed();
+        harness.harness_mut().release_action("sprint");
+        harness.harness_mut().release_action(way);
+        harness.step(10);
+        [read, sprint]
+    };
+    let near = |read: [f32; 2], to: [f32; 2]| (0..2).all(|at| (read[at] - to[at]).abs() < 0.01);
+    let whole = walks(&mut harness, "move_right");
+    assert!(near(whole, [1.0, 1.0]), "{whole:?}");
+    claws_until(&mut harness, "leg.left");
+    harness.step(3);
+    let share = stat(&harness, "move_speed") / 168.0;
+    let limps = walks(&mut harness, "move_left");
+    // A sprint adds its half to what the wound leaves.
+    let runs = (share + 0.5) / 1.5;
+    assert!(
+        share < 0.9 && near(limps, [share, runs]),
+        "{limps:?} at {share}"
+    );
+    wear(&mut harness, "stilt", &[], "leg_left");
+    wear(&mut harness, "iron_shin", &[], "leg_right");
+    harness.step(3);
+    let strides = walks(&mut harness, "move_right");
+    assert!(strides[0] > 1.1, "{strides:?}");
 }
