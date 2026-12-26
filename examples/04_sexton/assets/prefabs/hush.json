@@ -1,0 +1,12 @@
+{
+  "extends": "demon",
+  "sprite": { "asset_id": "hush" },
+  "components": {
+    "tags": ["team.foe", "kind.demon", "style.hush"],
+    "top_down_mover": { "speed": 45 },
+    "health": { "max": 5 },
+    "stats": { "move_speed": 45, "max_health": 5 },
+    "abilities": ["hush"],
+    "looks": [{ "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "hush_eyes", "offset": [0, -16] } } }]
+  }
+}

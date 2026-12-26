@@ -1,1 +1,5 @@
-{ "claw": {}, "shot": {}, "cut": {}, "blow": {}, "toll": {}, "hallow": {}, "pit": {}, "hunger": {}, "corruption": {} }
+{
+  "claw": {}, "pilfer": {}, "hush": {}, "gloam": {}, "shot": {},
+  "cut": {}, "blow": {}, "toll": {}, "hallow": {}, "pit": {},
+  "hunger": {}, "corruption": {}
+}

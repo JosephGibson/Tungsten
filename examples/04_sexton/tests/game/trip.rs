@@ -263,10 +263,10 @@ fn a_save_taken_at_the_site_loads_there() {
     };
     assert!(objects.len() >= 2, "a foe and a body at the least");
     let name = |id: &str| format!("{YARD}.{id}");
-    let gaunt = find_named(first.world(), &name("gaunt")).expect("the site's gaunt");
-    assert_eq!(kill(first.world_mut(), gaunt), Hit::Killed);
-    step_until(&mut first, 120, "the gaunt's end", |harness| {
-        !harness.world().is_alive(gaunt)
+    let starveling = find_named(first.world(), &name("starveling")).expect("the site's starveling");
+    assert_eq!(kill(first.world_mut(), starveling), Hit::Killed);
+    step_until(&mut first, 120, "the starveling's end", |harness| {
+        !harness.world().is_alive(starveling)
     });
     let seed = |harness: &UiHarness| {
         let rooms = harness.world().resource::<RoomRegistry>();
@@ -287,7 +287,7 @@ fn a_save_taken_at_the_site_loads_there() {
     assert_eq!(seed(&second), made, "the save's site");
     for id in &objects {
         let there = find_named(world, &name(id)).is_some();
-        assert_eq!(there, id != "gaunt", "`{id}`");
+        assert_eq!(there, id != "starveling", "`{id}`");
     }
 
     // A save taken back in town names no room and loads in town.
@@ -304,5 +304,5 @@ fn a_save_taken_at_the_site_loads_there() {
     assert_eq!(seed(&third), made);
     to_site(&mut third);
     assert_eq!(seed(&third), made);
-    assert!(find_named(third.world(), &name("gaunt")).is_none());
+    assert!(find_named(third.world(), &name("starveling")).is_none());
 }

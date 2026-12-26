@@ -75,16 +75,19 @@ fn the_site_is_the_days_and_the_seeds() {
     }
 
     // A foe killed, home and out again the same day: the kept site.
-    let gaunt = format!("{YARD}.gaunt");
-    let foe = find_named(harness.world(), &gaunt).expect("the site's gaunt");
+    let starveling = format!("{YARD}.starveling");
+    let foe = find_named(harness.world(), &starveling).expect("the site's starveling");
     assert_eq!(kill(harness.world_mut(), foe), Hit::Killed);
-    step_until(&mut harness, 120, "the gaunt's end", |harness| {
+    step_until(&mut harness, 120, "the starveling's end", |harness| {
         !harness.world().is_alive(foe)
     });
     home(&mut harness);
     to_site(&mut harness);
     assert_eq!(seed(&harness), first);
-    assert!(find_named(harness.world(), &gaunt).is_none(), "still dead");
+    assert!(
+        find_named(harness.world(), &starveling).is_none(),
+        "still dead"
+    );
     home(&mut harness);
 
     // The next day's is another, by its own state, its threat the
@@ -101,7 +104,10 @@ fn the_site_is_the_days_and_the_seeds() {
     assert_eq!(state_of(second).threat, 2);
     assert_ne!(second >> 16, first >> 16, "another draw");
     assert_eq!(counts(room_of(&harness, YARD)), state_of(second).counts());
-    assert!(find_named(harness.world(), &gaunt).is_some(), "a new gaunt");
+    assert!(
+        find_named(harness.world(), &starveling).is_some(),
+        "a new starveling"
+    );
 
     // Another game on the parish's seed lays day 1 alike.
     let mut other = super::harness();

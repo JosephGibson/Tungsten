@@ -1,4 +1,5 @@
 {
   "cooldown": 0.9,
-  "payload": [{ "hitbox": 0.1 }]
+  "payload": [{ "hitbox": 0.1 }],
+  "skill": { "bases": { "damage": { "claw": [1, 1] }, "use_time": 0.4, "windup": 0.75 } }
 }

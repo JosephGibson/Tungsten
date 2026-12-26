@@ -1,0 +1,12 @@
+{
+  "extends": "demon",
+  "sprite": { "asset_id": "gloam" },
+  "components": {
+    "tags": ["team.foe", "kind.demon", "style.pounce"],
+    "top_down_mover": { "speed": 70 },
+    "stats": { "move_speed": 70 },
+    "abilities": ["pounce"],
+    "hitbox": { "shape": { "circle": 14 }, "damage": { "gloam": 1 }, "filter": { "any": ["team.player", "team.thrall"] }, "window": 0.25 },
+    "looks": [{ "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "gloam_eyes", "offset": [0, 2] } } }]
+  }
+}

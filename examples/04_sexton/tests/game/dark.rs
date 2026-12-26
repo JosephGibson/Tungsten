@@ -11,18 +11,20 @@ use example_04_sexton::features::harm::{self, LastHarm};
 use example_04_sexton::features::notebook::{self, Notebook};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, people};
+use tungsten::core::components::Light;
 use tungsten::core::lighting::light_level;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, Position, Transform, Vec2};
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    Health, Mind, Navigator, Perception, Tags, TopDownMover, make_act, meeting_of, use_advert,
+    Health, Mind, Navigator, Perception, Tags, TopDownMover, make_act, make_noise, meeting_of,
+    use_advert,
 };
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, keep, mend, pass_to, player_entity, quiet_site, saved_as, set_value,
+    at, foe, hale, harness, keep, mend, pass_to, player_entity, quiet_site, saved_as, set_value,
     sim_clock, skip_to, start, step_until, time_at, to_site,
 };
 
@@ -83,7 +85,7 @@ fn luma([r, g, b]: [f32; 3]) -> f32 {
 /// The light under which every sight in the game sees near alone: one rule,
 /// the same in each prefab that looks.
 fn below() -> f32 {
-    let rules = ["sexton", "person", "warden", "gaunt", "raider"].map(|id| {
+    let rules = ["sexton", "person", "warden", "demon", "raider"].map(|id| {
         let text = std::fs::read_to_string(format!("assets/prefabs/{id}.json")).expect(id);
         let prefab: Value = text.parse().expect(id);
         prefab["components"]["perception"]["sight"]["dark"].clone()
@@ -111,7 +113,7 @@ fn the_hours_numbers_keep_the_rule() {
 
 #[test]
 fn a_foe_comes_for_him_under_a_lamp_and_not_in_the_dark() {
-    for (kind, near) in [("gaunt", 40.0), ("raider", 160.0)] {
+    for (kind, near) in [("starveling", 40.0), ("raider", 160.0)] {
         let mut harness = night();
         let dark = foe(&mut harness, kind, Vec2::new(OFF, 0.0));
         let came = nearest(&mut harness, dark, 300);
@@ -126,22 +128,44 @@ fn a_foe_comes_for_him_under_a_lamp_and_not_in_the_dark() {
 }
 
 #[test]
-fn he_sees_a_raider_by_the_same_rule() {
+fn he_sees_a_foe_by_the_same_rule() {
+    let mut harness = night();
+    let sexton = player_entity(&harness);
+    let demon = foe(&mut harness, "starveling", Vec2::new(OFF, 0.0));
+    harness.step(30);
+    assert!(!sees(&harness, sexton, demon), "unlit");
+    // The lamp beside it: he sees it, and it does not see him.
+    foe(&mut harness, "lamp", Vec2::new(OFF + 20.0, 0.0));
+    harness.step(30);
+    assert!(sees(&harness, sexton, demon), "lit");
+    assert!(!sees(&harness, demon, sexton), "he stands unlit");
+}
+
+#[test]
+fn a_raiders_lantern_shows_him_the_raider_and_the_raider_him_within_its_range() {
     let mut harness = night();
     let sexton = player_entity(&harness);
     let raider = foe(&mut harness, "raider", Vec2::new(OFF, 0.0));
     harness.step(30);
-    assert!(!sees(&harness, sexton, raider), "unlit");
-    // The lamp beside the raider: he sees it, and it does not see him.
-    foe(&mut harness, "lamp", Vec2::new(OFF + 20.0, 0.0));
-    harness.step(30);
-    assert!(sees(&harness, sexton, raider), "lit");
-    assert!(!sees(&harness, raider, sexton), "he stands unlit");
+    assert!(sees(&harness, sexton, raider), "by its own lantern");
+    assert!(!sees(&harness, raider, sexton), "too far to be lit by it");
+    // It hears him, comes, and holds its range with him in its light.
+    let here = at(&harness);
+    make_noise(harness.world_mut(), here, 400.0, Some(sexton));
+    let mut saw = 0;
+    for frame in 0..900 {
+        mend(&mut harness);
+        harness.step(1);
+        if frame >= 420 && sees(&harness, raider, sexton) {
+            saw += 1;
+        }
+    }
+    assert!(saw >= 430, "{saw} of 480 frames");
 }
 
 #[test]
 fn a_foe_searches_where_it_last_sensed_him_and_forgets() {
-    for (kind, fight) in [("gaunt", "maul"), ("raider", "harry")] {
+    for (kind, fight) in [("starveling", "maul"), ("raider", "harry")] {
         // From three places in the half second between two of its choices.
         for wait in [0, 10, 20] {
             let mut harness = night();
@@ -178,7 +202,7 @@ fn a_foe_searches_where_it_last_sensed_him_and_forgets() {
 
 #[test]
 fn a_hunting_foe_that_sees_him_again_fights() {
-    for (kind, fight) in [("gaunt", "maul"), ("raider", "harry")] {
+    for (kind, fight) in [("starveling", "maul"), ("raider", "harry")] {
         let mut harness = night();
         foe(&mut harness, "lamp", Vec2::new(-20.0, 0.0));
         let foe = foe(&mut harness, kind, Vec2::new(OFF, 0.0));
@@ -225,41 +249,48 @@ fn still(harness: &mut UiHarness, body: Entity) {
 fn a_shot_or_the_rite_in_the_dark_gives_him_away() {
     for (skill, away) in [("skill_gun", OFF), ("skill_pit", OFF / 2.0)] {
         let mut harness = night();
-        let gaunt = foe(&mut harness, "gaunt", Vec2::new(0.0, away));
+        let starveling = foe(&mut harness, "starveling", Vec2::new(0.0, away));
         harness.step(30);
         let stood = at(&harness);
         let sexton = player_entity(&harness);
-        assert_eq!(sense(&harness, gaunt), None, "{skill}");
+        assert_eq!(sense(&harness, starveling), None, "{skill}");
         // Away from it, at nothing.
         aim(&mut harness, stood + Vec2::new(100.0, 0.0));
         harness.tap_action(skill);
         harness.step(1);
-        assert_eq!(sense(&harness, gaunt), Some("heard"), "{skill}");
+        assert_eq!(sense(&harness, starveling), Some("heard"), "{skill}");
         // Off to the side of its way there, so to follow him is to miss it.
         teleport(harness.world_mut(), sexton, stood + Vec2::new(-200.0, 0.0));
         step_until(&mut harness, 400, "where he stood", |harness| {
-            off(harness, gaunt, stood) <= 12.0
+            off(harness, starveling, stood) <= 12.0
         });
-        assert_eq!(mind(&harness, gaunt).as_deref(), Some(HUNT), "{skill}");
+        assert_eq!(mind(&harness, starveling).as_deref(), Some(HUNT), "{skill}");
         harness.step(60);
-        assert!(off(&harness, gaunt, stood) <= 12.0, "{skill}: it stands");
+        assert!(
+            off(&harness, starveling, stood) <= 12.0,
+            "{skill}: it stands"
+        );
     }
     // And one held at the farthest each strikes: struck, it has heard him.
     for (skill, away) in [("skill_gun", 342.0), ("skill_pit", 147.0)] {
         let mut harness = night();
-        let gaunt = foe(&mut harness, "gaunt", Vec2::new(0.0, away));
-        still(&mut harness, gaunt);
-        harness.world_mut().insert(gaunt, Health::new(9.0));
+        let starveling = foe(&mut harness, "starveling", Vec2::new(0.0, away));
+        still(&mut harness, starveling);
+        hale(&mut harness, starveling, 9.0);
         harness.step(30);
         let toward = at(&harness) + Vec2::new(0.0, 100.0);
         aim(&mut harness, toward);
         harness.tap_action(skill);
         step_until(&mut harness, 90, "the blow", |harness| {
-            let health = harness.world().get::<Health>(gaunt);
+            let health = harness.world().get::<Health>(starveling);
             health.expect("its health").current() < 9.0
         });
         harness.step(1);
-        assert_eq!(sense(&harness, gaunt), Some("heard"), "{skill} at {away}");
+        assert_eq!(
+            sense(&harness, starveling),
+            Some("heard"),
+            "{skill} at {away}"
+        );
     }
 }
 
@@ -543,11 +574,11 @@ fn a_shot_out_of_the_dark_names_nobody() {
         let mut harness = night();
         let sexton = player_entity(&harness);
         foe(&mut harness, "lamp", Vec2::new(-20.0, 0.0));
-        if lit {
-            // And one by where a raider stands to shoot.
-            foe(&mut harness, "lamp", Vec2::new(140.0, 20.0));
-        }
         let raider = foe(&mut harness, "raider", Vec2::new(OFF, 0.0));
+        if !lit {
+            // Its lantern is out.
+            harness.world_mut().remove_component::<Light>(raider);
+        }
         step_until(&mut harness, 600, "a hit", |harness| {
             harness.world().get_resource::<LastHarm>().is_some()
         });

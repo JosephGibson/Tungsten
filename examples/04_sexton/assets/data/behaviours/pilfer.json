@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "attack": { "ability": "pilfer", "kind": "melee", "reach": 22, "pressure": "stalk", "close": "lunge", "recover": 0.2, "hold": 3 } },
+    { "pattern": "flee" },
+    { "wait": 1.4 }
+  ]
+}

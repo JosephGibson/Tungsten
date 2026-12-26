@@ -1,0 +1,5 @@
+{
+  "stimulus": "gloam",
+  "on": { "all": ["team.player"] },
+  "outputs": [{ "apply": { "status": "gloamed" } }]
+}

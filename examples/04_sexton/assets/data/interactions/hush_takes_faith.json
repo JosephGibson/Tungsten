@@ -1,0 +1,5 @@
+{
+  "stimulus": "hush",
+  "on": { "all": ["team.player"] },
+  "outputs": [{ "delta": { "stat": "faith", "amount": -0.15 } }]
+}

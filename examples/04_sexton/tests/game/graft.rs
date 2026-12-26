@@ -420,9 +420,9 @@ fn health(harness: &UiHarness) -> f32 {
     health.expect("his health").current()
 }
 
-/// Has him kill a gaunt with his `skill`.
+/// Has him kill a starveling with his `skill`.
 fn kills(harness: &mut UiHarness, skill: &str) {
-    cuts_down(harness, "gaunt", skill);
+    cuts_down(harness, "starveling", skill);
 }
 
 /// Has him kill one of `prefab` with his `skill`, as many uses as it takes. It
@@ -897,9 +897,9 @@ fn heat_locks_a_part_and_refuses_its_skill() {
 /// What one use of his `skill` takes of a foe before him.
 fn blow(harness: &mut UiHarness, skill: &str) -> f32 {
     let off = Vec2::new(24.0, 0.0);
-    let foe = foe(harness, "gaunt", off);
+    let foe = foe(harness, "starveling", off);
     harness.world_mut().remove_component::<Mind>(foe);
-    harness.world_mut().insert(foe, Health::new(20.0));
+    super::hale(harness, foe, 20.0);
     let on = at(harness) + off;
     let on = Value::from_iter([("at", vec![on.x, on.y])]);
     let on = probe(harness, "view", on);
@@ -1641,7 +1641,7 @@ fn the_lit_eye_shows_him_a_foe_and_him_to_it_until_its_power_goes() {
     let sexton = player_entity(&harness);
     set(&mut harness, &[("supply", 6.0)]);
     let looks = |harness: &mut UiHarness| {
-        let foe = foe(harness, "gaunt", Vec2::new(0.0, 90.0));
+        let foe = foe(harness, "starveling", Vec2::new(0.0, 90.0));
         harness.world_mut().remove_component::<Mind>(foe);
         harness.world_mut().remove_component::<Navigator>(foe);
         harness.step(30);

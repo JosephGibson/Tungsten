@@ -2,7 +2,7 @@
 //! listed room [`SITE`], its template, by the generator [`GENERATOR`]. The
 //! template keeps the ground, the walls, the `entry` and the `exit`, and
 //! holds one exemplar of each thing the generator lays, since a room's
-//! entries are copies: a 2 × 2 wall block, a gaunt, a raider, a remains
+//! entries are copies: a 2 × 2 wall block, a starveling, a raider, a remains
 //! and a salvage cache.
 //!
 //! A generator is given its seed and nothing else, and a save keeps the
@@ -37,12 +37,12 @@ const STATE_KEY: u64 = 0x5354_4154;
 /// the state counts, in the order the generator lays them, and the
 /// salvage cache, one or two by the seed's own draw, laid last.
 pub const BLOCK: &str = "block";
-pub const KINDS: [&str; 3] = ["gaunt", "raider", "remains"];
+pub const KINDS: [&str; 3] = ["starveling", "raider", "remains"];
 pub const CACHE: &str = "salvage";
 
 /// The first column a block's corner takes, east of column 8, and the
 /// first an object stands in: 272 px or more from the `entry`, beyond a
-/// gaunt's search. A raider searches 320 px, so its first is further.
+/// starveling's search. A raider searches 320 px, so its first is further.
 const BLOCKS_FROM: u32 = 9;
 pub const OBJECTS_FROM: u32 = 14;
 pub const RAIDERS_FROM: u32 = 16;
@@ -229,7 +229,7 @@ fn take<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool) -> Option<T> {
 
 /// The site's generator, version 1: the template less its exemplars, three
 /// to six blocks a cell or more apart and off the walls, then the state's
-/// gaunts, raiders and remains and one or two salvage caches on free
+/// starvelings, raiders and remains and one or two salvage caches on free
 /// cells, no two beside each other.
 pub struct Site;
 

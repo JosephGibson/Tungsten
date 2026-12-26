@@ -1,0 +1,13 @@
+[
+  { "on": "spotted", "filter": { "all": ["team.foe"] }, "do": [{ "effect": "roused" }] },
+  { "on": "heard", "filter": { "all": ["team.foe"] }, "do": [{ "effect": "roused" }] },
+  { "on": "ability_used", "filter": { "all": ["team.foe"] }, "do": [{ "effect": "roused" }] },
+  { "on": "spotted", "filter": { "all": ["kind.demon"] }, "do": [{ "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "heard", "filter": { "all": ["kind.demon"] }, "min_interval": 2, "do": [{ "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "spotted", "filter": { "all": ["kind.raider"] }, "do": [{ "sound": { "id": "click", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "heard", "filter": { "all": ["kind.raider"] }, "min_interval": 2, "do": [{ "sound": { "id": "click", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "ability_used", "ability": ["claw", "pilfer"], "do": [{ "effect": "poised" }] },
+  { "on": "ability_used", "ability": "pounce", "do": [{ "effect": "coiled" }, { "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "ability_used", "ability": "hush", "do": [{ "effect": "hushing" }, { "sound": { "id": "growl", "at": "centre", "min_interval": 0.1 } }] },
+  { "on": "ability_used", "ability": "raider_shot", "do": [{ "effect": "levelled" }, { "sound": { "id": "click", "at": "centre", "min_interval": 0.1 } }] }
+]

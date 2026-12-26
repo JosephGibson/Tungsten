@@ -1,6 +1,6 @@
 {
   "contributors": [
-    { "keep_range": { "of": { "object": {} }, "near": 110, "far": 160 } },
+    { "keep_range": { "of": { "object": {} }, "near": 90, "far": 130 } },
     { "strafe": { "of": { "object": {} }, "switch": 2, "weight": 0.5 } },
     { "separation": { "with": { "any": ["team.foe"] }, "radius": 8 } },
     { "walls": {} }

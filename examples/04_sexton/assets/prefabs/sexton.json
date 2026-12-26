@@ -37,7 +37,7 @@
     "hurtbox": { "shape": { "circle": 8 } },
     "knockback": { "seconds": 0.2 },
     "hit_flash": {},
-    "attack_tokens": { "kinds": { "melee": 2, "ranged": 1 } },
+    "attack_tokens": { "kinds": { "melee": 2, "ranged": 1, "ring": 1 } },
     "surround": { "rings": [{ "slots": 6, "radius": 36 }] },
     "stats": {
       "move_speed": 168,
@@ -101,20 +101,11 @@
             ]
           }
         },
-        {
-          "id": "fight_melee",
-          "tags": ["advert.fight"],
-          "behaviour": "maul",
-          "capacity": 8,
-          "when": { "tags": { "all": ["kind.demon"], "target": "other" } }
-        },
-        {
-          "id": "fight_ranged",
-          "tags": ["advert.fight"],
-          "behaviour": "harry",
-          "capacity": 8,
-          "when": { "tags": { "all": ["kind.raider"], "target": "other" } }
-        },
+        { "id": "fight_maul", "tags": ["advert.fight"], "behaviour": "maul", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.maul"], "target": "other" } }] } },
+        { "id": "fight_pilfer", "tags": ["advert.fight"], "behaviour": "pilfer", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.pilfer"], "target": "other" } }] } },
+        { "id": "fight_hush", "tags": ["advert.fight"], "behaviour": "hush", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.hush"], "target": "other" } }] } },
+        { "id": "fight_pounce", "tags": ["advert.fight"], "behaviour": "pounce", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.pounce"], "target": "other" } }] } },
+        { "id": "fight_harry", "tags": ["advert.fight"], "behaviour": "harry", "capacity": 16, "when": { "all": [{ "tags": { "none": ["state.veiled"] } }, { "tags": { "all": ["style.harry"], "target": "other" } }] } },
         {
           "id": "confront",
           "tags": ["advert.law"],
@@ -131,7 +122,7 @@
           "id": "hunted",
           "tags": ["advert.hunt"],
           "behaviour": "hunt",
-          "capacity": 16,
+          "capacity": 32,
           "when": { "tags": { "all": ["team.foe"], "target": "other" } }
         }
       ]

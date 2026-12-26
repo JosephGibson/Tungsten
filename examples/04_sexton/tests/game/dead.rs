@@ -62,10 +62,11 @@ fn salvage_from_a_kill_fills_his_supply() {
     start(&mut harness);
     to_site(&mut harness);
     let sexton = player_entity(&harness);
-    // The day's own raider, the site's as what it leaves is; its gaunt
+    // The day's own raider, the site's as what it leaves is; its starveling
     // put away.
-    let gaunt = find_named(harness.world(), &format!("{YARD}.gaunt")).expect("a gaunt");
-    harness.world_mut().despawn(gaunt);
+    let starveling =
+        find_named(harness.world(), &format!("{YARD}.starveling")).expect("a starveling");
+    harness.world_mut().despawn(starveling);
     let raider = find_named(harness.world(), &format!("{YARD}.raider")).expect("a raider");
     let fell = point(harness.world(), raider);
     let before = bodies(harness.world());

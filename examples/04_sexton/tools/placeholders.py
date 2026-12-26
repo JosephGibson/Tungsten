@@ -5,7 +5,7 @@ until the art steps draw them, so a tester can read the screen: the site's
 ground and the town's blighted ground are plain diamonds of a cell with a
 faint rim, the site's wall a block of three flat faces, a townsperson a
 russet tunic over legs, and the town's cot and refectory board each a few
-boxes in their own colours; outside, a gaunt is bone-pale with long
+boxes in their own colours; outside, a starveling is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
 round, a salvage cache a teal crate and the remains a shrouded body, and
 beside them lie what his skills send: a nail, a pellet, a flare, the
@@ -126,7 +126,7 @@ def board():
     ]
 
 
-def gaunt():
+def starveling():
     """A bone-pale thing, thin and stooped, its long arms ending in red
     claws, two red eyes in its head, its feet at row 47."""
     line, hide, red = rgb('#1c1a16'), rgb('#cfc9b4'), rgb('#b02a2a')
@@ -149,9 +149,66 @@ def gaunt():
     ]
 
 
+def gleaner():
+    """A small thing bent double under a sack, its fingers to the ground, its
+    feet at row 31."""
+    line, hide, sack = rgb('#1c1a16'), rgb('#a8966e'), rgb('#4e4230')
+    return 32, 32, [
+        (circle(19, 13, 9.5), line),
+        (circle(19, 13, 8.5), sack),
+        (box(17, 4, 20, 9), rgb('#2f7d78')),
+        (box(10, 20, 22, 32), line),
+        (box(11, 21, 15, 31), hide),
+        (box(17, 21, 21, 31), hide),
+        (box(3, 17, 8, 32), line),
+        (box(4, 18, 7, 31), hide),
+        (circle(9, 14, 5.5), line),
+        (circle(9, 14, 4.5), hide),
+    ]
+
+
+def hush():
+    """A tall one in a bell of rags with no arms and a slit for a face, its
+    hem at row 47."""
+    line, rag = rgb('#16161a'), rgb('#6a6672')
+    return 32, 48, [
+        (polygon((12, 2), (20, 2), (29, 48), (3, 48)), line),
+        (polygon((13, 3), (19, 3), (28, 47), (4, 47)), rag),
+        (polygon((15, 14), (17, 14), (21, 47), (11, 47)), rgb('#4c4954')),
+        (box(12, 6, 20, 10), line),
+    ]
+
+
+def gloam():
+    """A low dark thing on four legs, broad and flat, its feet at row 23."""
+    line, hide = rgb('#0c0a10'), rgb('#2c2734')
+    return 48, 24, [
+        (box(6, 12, 12, 24), line), (box(36, 12, 42, 24), line),
+        (box(17, 14, 22, 24), line), (box(27, 14, 32, 24), line),
+        (box(3, 4, 45, 18, 7), line),
+        (box(4, 5, 44, 17, 6), hide),
+        (box(10, 7, 38, 10, 2), rgb('#3c3546')),
+    ]
+
+
+def eyes(width, *lit):
+    """What of a foe shows in the dark: `lit` boxes, each its corners and its
+    colour, on a clear cell `width` across and 8 high."""
+    return width, 8, [(box(*corners), rgb(ink)) for *corners, ink in lit]
+
+
+def ring(width, height, ink, thick):
+    """A ring lying on the ground, `thick` pixels wide across."""
+    def disc(inset):
+        return lambda x, y: ((x - width / 2) / (width / 2 - inset)) ** 2 + (
+            (y - height / 2) / (height / 2 - inset / 2)) ** 2 < 1
+    whole, hole = disc(0), disc(thick)
+    return width, height, [(lambda x, y: whole(x, y) and not hole(x, y), rgb(ink))]
+
+
 def raider():
     """A rust coat over dark legs, a black mask and a long grey gun held
-    across the body, the feet at row 47."""
+    across the body, a lantern at his hip, the feet at row 47."""
     line, legs = rgb('#1a1210'), rgb('#2c2622')
     head = circle(16, 10.5, 5.5)
     return 32, 48, [
@@ -162,6 +219,8 @@ def raider():
         (polygon((9, 17), (23, 17), (25, 39), (7, 39)), rgb('#8e2f24')),
         (box(2, 24, 30, 29), line),
         (box(3, 25, 29, 28), rgb('#9aa0a6')),
+        (box(22, 31, 28, 39), line),
+        (box(23, 33, 27, 38), rgb('#fff4cc')),
         (circle(16, 10.5, 6.5), line),
         (head, rgb('#d8b08c')),
         (both(head, lambda x, y: y > 10), rgb('#22201e')),
@@ -292,7 +351,17 @@ FAMILIES = {
         'board': (board, False),
     },
     'outside': {
-        'gaunt': (gaunt, True),
+        'starveling': (starveling, True),
+        'gleaner': (gleaner, True),
+        'hush': (hush, True),
+        'gloam': (gloam, True),
+        'starveling_eyes': (lambda: eyes(12, (2, 3, 5, 6, '#ff5a3c'), (7, 3, 10, 6, '#ff5a3c')), False),
+        'gleaner_eyes': (lambda: eyes(12, (0, 3, 2, 5, '#ffb84a'), (4, 3, 6, 5, '#ffb84a')), False),
+        'hush_eyes': (lambda: eyes(12, (2, 3, 10, 5, '#f4ecc8')), False),
+        'gloam_eyes': (lambda: eyes(32, (2, 2, 5, 5, '#e8e070'), (9, 4, 12, 7, '#e8e070'),
+                                    (20, 4, 23, 7, '#e8e070'), (27, 2, 30, 5, '#e8e070')), False),
+        'raider_glint': (lambda: eyes(8, (3, 0, 5, 8, '#fff4cc'), (0, 3, 8, 5, '#fff4cc')), False),
+        'hush_ring': (lambda: ring(224, 112, '#f4ecc8', 4), False),
         'raider': (raider, True),
         'slug': (slug, False),
         'salvage': (salvage, False),

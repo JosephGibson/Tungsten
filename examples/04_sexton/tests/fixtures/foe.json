@@ -1,0 +1,12 @@
+{
+  "extends": "demon",
+  "sprite": { "asset_id": "starveling", "color": [120, 90, 90, 255] },
+  "components": {
+    "tags": ["team.foe", "kind.demon", "style.maul"],
+    "top_down_mover": { "speed": 60 },
+    "health": { "max": 8 },
+    "stats": { "move_speed": 60, "max_health": 8, "damage_dealt": 2 },
+    "abilities": ["claw"],
+    "hitbox": { "shape": { "circle": 16 }, "damage": { "claw": 1 }, "filter": { "any": ["team.player", "team.thrall"] }, "window": 0.1 }
+  }
+}

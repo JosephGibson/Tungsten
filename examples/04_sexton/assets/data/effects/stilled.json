@@ -1,5 +1,8 @@
 {
   "duration": 1.5,
   "grant": ["state.stilled"],
-  "modifiers": [{ "stat": "move_speed", "modifier": { "mul": 0 } }]
+  "modifiers": [
+    { "stat": "move_speed", "modifier": { "mul": 0 } },
+    { "stat": "damage_dealt", "modifier": { "mul": 0 } }
+  ]
 }

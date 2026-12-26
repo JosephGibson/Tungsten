@@ -1,0 +1,5 @@
+{
+  "duration": 0.9,
+  "modifiers": [{ "stat": "move_speed", "modifier": { "pct": -0.8 } }],
+  "look": { "overlay": { "sprite": "hush_ring", "offset": [0, 22], "z": -1 } }
+}

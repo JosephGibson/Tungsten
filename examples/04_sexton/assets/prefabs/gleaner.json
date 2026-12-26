@@ -1,0 +1,13 @@
+{
+  "extends": "demon",
+  "sprite": { "asset_id": "gleaner" },
+  "components": {
+    "tags": ["team.foe", "kind.demon", "style.pilfer"],
+    "top_down_mover": { "speed": 130 },
+    "health": { "max": 2 },
+    "stats": { "move_speed": 130, "max_health": 2 },
+    "abilities": ["pilfer"],
+    "cues": { "killed": [{ "prefab": "salvage" }] },
+    "looks": [{ "when": { "all": ["state.roused"] }, "look": { "overlay": { "sprite": "gleaner_eyes", "offset": [0, -3] } } }]
+  }
+}

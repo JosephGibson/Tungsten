@@ -1,4 +1,4 @@
-//! The outside's foes on the plain site (SX42): gaunts that surround him
+//! The outside's foes on the plain site (SX42): starvelings that surround him
 //! and strike two at a time under his attack tokens, and a raider that
 //! keeps his range and shoots. Each is spawned from its prefab beside him;
 //! no townsperson answers a fight advert and no foe his greeting.
@@ -40,7 +40,8 @@ fn each_keeps_its_adverts(harness: &UiHarness, foes: &[Entity]) {
     for (serial, person) in people(harness.world()) {
         let held = place(harness, person);
         assert!(
-            !matches!(held.as_deref(), Some("fight_melee" | "fight_ranged")),
+            held.as_deref()
+                .is_none_or(|held| !held.starts_with("fight_")),
             "townsperson {serial} holds {held:?}"
         );
     }
@@ -50,7 +51,7 @@ fn each_keeps_its_adverts(harness: &UiHarness, foes: &[Entity]) {
 }
 
 #[test]
-fn gaunts_surround_him_and_two_strike_while_a_third_waits() {
+fn starvelings_surround_him_and_two_strike_while_a_third_waits() {
     let mut harness = harness();
     start(&mut harness);
     to_site(&mut harness);
@@ -62,7 +63,7 @@ fn gaunts_surround_him_and_two_strike_while_a_third_waits() {
         Vec2::from_angle(2.0),
         Vec2::from_angle(-1.6),
     ]
-    .map(|toward| foe(&mut harness, "gaunt", toward * OFF));
+    .map(|toward| foe(&mut harness, "starveling", toward * OFF));
     let radius = harness
         .world()
         .get::<Surround>(sexton)
@@ -99,7 +100,9 @@ fn gaunts_surround_him_and_two_strike_while_a_third_waits() {
         }
         each_keeps_its_adverts(&harness, &foes);
     }
-    println!("gaunts: clawed at {clawed:?}, three on the ring at {ringed:?}, most tokens {most}");
+    println!(
+        "starvelings: clawed at {clawed:?}, three on the ring at {ringed:?}, most tokens {most}"
+    );
     assert!(clawed.is_some(), "no claw reached him in 600 frames");
     assert!(ringed.is_some(), "three never held the ring at once");
     assert_eq!(most, 2, "two strike at a time");
@@ -128,7 +131,7 @@ fn a_raider_keeps_his_range_and_shoots() {
         if closed.is_some() {
             (near, far) = (near.min(range), far.max(range));
             assert!(
-                (90.0..=220.0).contains(&range),
+                (70.0..=220.0).contains(&range),
                 "frame {frame}: the raider stands {range} px off"
             );
         }

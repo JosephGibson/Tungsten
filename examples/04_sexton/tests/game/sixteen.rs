@@ -22,7 +22,7 @@ use tungsten::testing::UiHarness;
 use super::graft::wear;
 use super::skills::{Watch, famish, level, press, refusal, set};
 use super::{
-    at, foe, harness, hud_reads, mend, player_entity, probe, quiet_site, set_value, start,
+    at, foe, hale, harness, hud_reads, mend, player_entity, probe, quiet_site, set_value, start,
     start_with, stat, step_until, tagged, to_site, value,
 };
 
@@ -130,14 +130,14 @@ fn place(harness: &UiHarness, of: Entity) -> Vec2 {
     harness.world().get::<Position>(of).expect("a body").0
 }
 
-/// A gaunt with nothing in its head at `off` from him: it stands.
+/// A starveling with nothing in its head at `off` from him: it stands.
 fn dummy(harness: &mut UiHarness, off: Vec2) -> Entity {
-    let gaunt = foe(harness, "gaunt", off);
+    let starveling = foe(harness, "starveling", off);
     let world = harness.world_mut();
-    world.remove_component::<Mind>(gaunt);
-    world.remove_component::<Pattern>(gaunt);
-    world.remove_component::<Navigator>(gaunt);
-    gaunt
+    world.remove_component::<Mind>(starveling);
+    world.remove_component::<Pattern>(starveling);
+    world.remove_component::<Navigator>(starveling);
+    starveling
 }
 
 #[test]
@@ -181,15 +181,15 @@ fn a_slot_holds_one_of_its_four_and_its_key_fires_that_one() {
         assert!(!skills::choose(harness.world_mut(), name), "{name}");
     }
     let mut harness = out();
-    let gaunt = foe(&mut harness, "gaunt", Vec2::new(60.0, 0.0));
+    let starveling = foe(&mut harness, "starveling", Vec2::new(60.0, 0.0));
     step_until(&mut harness, 30, "his sight of it", |harness| {
         let sight = harness.world().get::<Perception>(player_entity(harness));
-        sight.is_some_and(|sight| sight.sees(gaunt))
+        sight.is_some_and(|sight| sight.sees(starveling))
     });
     assert!(!skills::choose(harness.world_mut(), "scythe"));
-    kill(harness.world_mut(), gaunt);
+    kill(harness.world_mut(), starveling);
     step_until(&mut harness, 120, "it is gone", |harness| {
-        !harness.world().is_alive(gaunt)
+        !harness.world().is_alive(starveling)
     });
     harness.step(30);
     assert!(skills::choose(harness.world_mut(), "scythe"));
@@ -349,10 +349,10 @@ fn one_skill_a_fuel_reads_as_its_hit_explains() {
     ] {
         set_full(&mut harness);
         let ahead = at(&harness) + Vec2::new(60.0, 0.0);
-        let gaunt = dummy(&mut harness, Vec2::new(28.0, 0.0));
+        let starveling = dummy(&mut harness, Vec2::new(28.0, 0.0));
         harness.step(2);
         let health = |harness: &UiHarness| {
-            let health = harness.world().get::<Health>(gaunt);
+            let health = harness.world().get::<Health>(starveling);
             health.map_or(0.0, Health::current)
         };
         let whole = health(&harness);
@@ -361,9 +361,9 @@ fn one_skill_a_fuel_reads_as_its_hit_explains() {
         assert!(!hits.is_empty(), "{name} lands");
         assert!(
             hits.iter()
-                .all(|(on, kinds)| *on == gaunt && *kinds == [kind])
+                .all(|(on, kinds)| *on == starveling && *kinds == [kind])
         );
-        let why = explain_hit(harness.world(), gaunt, hits.len() - 1).expect("its record");
+        let why = explain_hit(harness.world(), starveling, hits.len() - 1).expect("its record");
         assert_eq!(
             (why.source, why.killed),
             (
@@ -383,7 +383,7 @@ fn one_skill_a_fuel_reads_as_its_hit_explains() {
         assert!((sheet * 1.5 - blow).abs() < 1e-5, "{name}: {printed}");
         let left = (whole - amount).max(0.0);
         assert!((health(&harness) - left).abs() < 1e-5, "{name}: {printed}");
-        harness.world_mut().despawn(gaunt);
+        harness.world_mut().despawn(starveling);
         harness.step(2);
     }
 }
@@ -406,12 +406,12 @@ fn the_scythe_goes_round_the_spade_steps_in_and_the_mallet_stills() {
     harness.step(2);
     use_it(&mut harness, &mut watch, "scythe", ahead);
     let on = struck(&mut harness, &mut watch, 30);
-    let once = |gaunt: &Entity| on.iter().filter(|(on, _)| on == gaunt).count() == 1;
+    let once = |starveling: &Entity| on.iter().filter(|(on, _)| on == starveling).count() == 1;
     assert!(on.len() == 4 && round.iter().all(once), "each once: {on:?}");
     let off = place(&harness, round[0]) - here;
     assert!(off.x > 36.0, "and pushed off him: {off}");
-    for gaunt in round {
-        harness.world_mut().despawn(gaunt);
+    for starveling in round {
+        harness.world_mut().despawn(starveling);
     }
 
     set_full(&mut harness);
@@ -426,17 +426,17 @@ fn the_scythe_goes_round_the_spade_steps_in_and_the_mallet_stills() {
     );
     let went = at(&harness) - from;
     assert!(went.x > 12.0 && went.y.abs() < 1.0, "he steps in: {went}");
-    for gaunt in [far, beside] {
-        if harness.world().is_alive(gaunt) {
-            harness.world_mut().despawn(gaunt);
+    for starveling in [far, beside] {
+        if harness.world().is_alive(starveling) {
+            harness.world_mut().despawn(starveling);
         }
     }
 
-    // The mallet: a gaunt it leaves standing claws at nobody for a while.
+    // The mallet: a starveling it leaves standing claws at nobody for a while.
     set_full(&mut harness);
     let from = at(&harness);
-    let gaunt = foe(&mut harness, "gaunt", Vec2::new(30.0, 0.0));
-    harness.world_mut().insert(gaunt, Health::new(9.0));
+    let starveling = foe(&mut harness, "starveling", Vec2::new(30.0, 0.0));
+    hale(&mut harness, starveling, 9.0);
     harness.step(2);
     use_it(
         &mut harness,
@@ -446,18 +446,21 @@ fn the_scythe_goes_round_the_spade_steps_in_and_the_mallet_stills() {
     );
     assert_eq!(watch.hits(), [], "it is still on its way");
     let hits = struck(&mut harness, &mut watch, 40);
-    assert_eq!(hits, [(gaunt, vec!["blow".to_owned()])]);
-    assert!(tagged(&harness, gaunt, "state.stilled"));
+    assert_eq!(hits, [(starveling, vec!["blow".to_owned()])]);
+    assert!(tagged(&harness, starveling, "state.stilled"));
     mend(&mut harness);
-    let stood = place(&harness, gaunt);
+    let stood = place(&harness, starveling);
     let was = harness
         .world()
         .get::<Health>(player_entity(&harness))
         .expect("his")
         .current();
     harness.step(50);
-    assert!(tagged(&harness, gaunt, "state.stilled"));
-    assert!((place(&harness, gaunt) - stood).length() < 6.0, "it stands");
+    assert!(tagged(&harness, starveling, "state.stilled"));
+    assert!(
+        (place(&harness, starveling) - stood).length() < 6.0,
+        "it stands"
+    );
     let now = harness
         .world()
         .get::<Health>(player_entity(&harness))
@@ -528,7 +531,7 @@ fn hallowed_ground_burns_demons_the_bell_stills_and_the_vigil_bears_it() {
     let mut watch = Watch::default();
     let here = at(&harness);
     set_full(&mut harness);
-    let gaunt = dummy(&mut harness, Vec2::new(36.0, 0.0));
+    let starveling = dummy(&mut harness, Vec2::new(36.0, 0.0));
     let raider = foe(&mut harness, "raider", Vec2::new(-36.0, 0.0));
     harness.world_mut().remove_component::<Mind>(raider);
     harness.world_mut().remove_component::<Pattern>(raider);
@@ -538,7 +541,7 @@ fn hallowed_ground_burns_demons_the_bell_stills_and_the_vigil_bears_it() {
     assert!(hits.len() >= 2, "{hits:?}");
     assert!(
         hits.iter()
-            .all(|(on, kinds)| *on == gaunt && *kinds == ["hallow"])
+            .all(|(on, kinds)| *on == starveling && *kinds == ["hallow"])
     );
     assert_eq!(
         (
@@ -550,12 +553,12 @@ fn hallowed_ground_burns_demons_the_bell_stills_and_the_vigil_bears_it() {
     let sexton = player_entity(&harness);
     let his = harness.world().get::<Health>(sexton).expect("his");
     assert_eq!(his.current(), his.max(), "nor him");
-    if harness.world().is_alive(gaunt) {
-        harness.world_mut().despawn(gaunt);
+    if harness.world().is_alive(starveling) {
+        harness.world_mut().despawn(starveling);
     }
 
     set_full(&mut harness);
-    let gaunt = dummy(&mut harness, Vec2::new(0.0, 80.0));
+    let starveling = dummy(&mut harness, Vec2::new(0.0, 80.0));
     harness.step(2);
     let ahead = here + Vec2::new(0.0, 60.0);
     use_it(&mut harness, &mut watch, "toll", ahead);
@@ -565,7 +568,7 @@ fn hallowed_ground_burns_demons_the_bell_stills_and_the_vigil_bears_it() {
         "the near one first"
     );
     struck(&mut harness, &mut watch, 12);
-    for foe in [gaunt, raider] {
+    for foe in [starveling, raider] {
         assert!(tagged(&harness, foe, "state.stilled"));
     }
 
@@ -598,12 +601,17 @@ fn the_maw_holds_him_too_the_rising_ends_and_the_veil_hides() {
     let here = at(&harness);
     let sexton = player_entity(&harness);
     set_full(&mut harness);
-    let gaunt = dummy(&mut harness, Vec2::new(90.0, 0.0));
+    let starveling = dummy(&mut harness, Vec2::new(90.0, 0.0));
     harness.step(2);
     use_it(&mut harness, &mut watch, "maw", here + Vec2::new(60.0, 0.0));
     let hits = struck(&mut harness, &mut watch, 70);
-    let pit = |hit: &(Entity, Vec<String>)| hit.0 == gaunt && hit.1 == ["pit"];
+    let pit = |hit: &(Entity, Vec<String>)| hit.0 == starveling && hit.1 == ["pit"];
     assert!(hits.len() >= 2 && hits.iter().all(pit), "{hits:?}");
+    let speed = |harness: &UiHarness| {
+        let stats = harness.world().get::<Stats>(starveling);
+        stats.and_then(|stats| stats.get(Stats::MOVE_SPEED))
+    };
+    assert_eq!(speed(&harness), Some(47.5), "half of its own");
     let his = |harness: &UiHarness| {
         harness
             .world()
@@ -620,8 +628,8 @@ fn the_maw_holds_him_too_the_rising_ends_and_the_veil_hides() {
     );
     assert_eq!(harm::shown(harness.world()).as_deref(), Some("The maw"));
     tungsten::core::physics::teleport(harness.world_mut(), sexton, here);
-    if harness.world().is_alive(gaunt) {
-        harness.world_mut().despawn(gaunt);
+    if harness.world().is_alive(starveling) {
+        harness.world_mut().despawn(starveling);
     }
     harness.step(240);
     mend(&mut harness);
@@ -646,12 +654,12 @@ fn the_maw_holds_him_too_the_rising_ends_and_the_veil_hides() {
     harness.step(12);
     assert!(!harness.world().is_alive(body) && tagged(&harness, known, "remains"));
     let risen = thrall(&harness).expect("it is up");
-    let gaunt = foe(&mut harness, "gaunt", Vec2::new(110.0, 0.0));
+    let starveling = foe(&mut harness, "starveling", Vec2::new(110.0, 0.0));
     step_until(&mut harness, 600, "the thrall's blow", |harness| {
-        left(harness, gaunt) < 3.0
+        left(harness, starveling) < 3.0
     });
-    if harness.world().is_alive(gaunt) {
-        harness.world_mut().despawn(gaunt);
+    if harness.world().is_alive(starveling) {
+        harness.world_mut().despawn(starveling);
     }
     mend(&mut harness);
     step_until(&mut harness, 21 * 60, "it falls", |harness| {
@@ -659,11 +667,11 @@ fn the_maw_holds_him_too_the_rising_ends_and_the_veil_hides() {
     });
     assert!(tagged(&harness, known, "remains"));
 
-    // The veil: a gaunt that sees him loses him, and finds him again.
+    // The veil: a starveling that sees him loses him, and finds him again.
     set_full(&mut harness);
-    let gaunt = foe(&mut harness, "gaunt", Vec2::new(150.0, 0.0));
+    let starveling = foe(&mut harness, "starveling", Vec2::new(150.0, 0.0));
     let sees = |harness: &UiHarness| {
-        let sight = harness.world().get::<Perception>(gaunt);
+        let sight = harness.world().get::<Perception>(starveling);
         sight.is_some_and(|sight| sight.sees(sexton))
     };
     step_until(&mut harness, 40, "its sight of him", sees);

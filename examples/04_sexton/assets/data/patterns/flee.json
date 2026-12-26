@@ -1,0 +1,7 @@
+{
+  "contributors": [
+    { "flee": { "of": { "object": {} } } },
+    { "separation": { "with": { "any": ["team.foe"] }, "radius": 8 } },
+    { "walls": {} }
+  ]
+}

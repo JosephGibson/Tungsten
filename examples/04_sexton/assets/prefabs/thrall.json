@@ -11,6 +11,17 @@
     "hit_flash": {},
     "abilities": ["grasp"],
     "navigator": { "goals": [{ "target": { "nearest": { "all": ["team.foe"] } } }] },
-    "pattern": { "pattern": "shamble" }
+    "pattern": { "pattern": "shamble" },
+    "attack_tokens": { "kinds": { "melee": 2, "ranged": 1, "ring": 1 } },
+    "surround": { "rings": [{ "slots": 6, "radius": 36 }] },
+    "smart_object": {
+      "adverts": [
+        { "id": "fight_maul", "tags": ["advert.fight"], "behaviour": "maul", "capacity": 8, "when": { "tags": { "all": ["style.maul"], "target": "other" } } },
+        { "id": "fight_pilfer", "tags": ["advert.fight"], "behaviour": "pilfer", "capacity": 8, "when": { "tags": { "all": ["style.pilfer"], "target": "other" } } },
+        { "id": "fight_hush", "tags": ["advert.fight"], "behaviour": "hush", "capacity": 8, "when": { "tags": { "all": ["style.hush"], "target": "other" } } },
+        { "id": "fight_pounce", "tags": ["advert.fight"], "behaviour": "pounce", "capacity": 8, "when": { "tags": { "all": ["style.pounce"], "target": "other" } } },
+        { "id": "fight_harry", "tags": ["advert.fight"], "behaviour": "harry", "capacity": 8, "when": { "tags": { "all": ["style.harry"], "target": "other" } } }
+      ]
+    }
   }
 }

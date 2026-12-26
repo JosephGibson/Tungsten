@@ -27,7 +27,7 @@ const SHARE: f32 = 0.5;
 const LIMP: f32 = -0.4;
 const MAIMED: f32 = -0.5;
 
-/// One claw on him as a gaunt's hitbox asks for it, the kit's public
+/// One claw on him as a starveling's hitbox asks for it, the kit's public
 /// request: a part of the `claw` type, its site his body plan's draw. A
 /// frame on its wound has built, and one more on the sim's pass has read
 /// its site's capacity.
@@ -182,14 +182,14 @@ fn health_alone_kills_him() {
     assert_eq!(top(&harness), Some(GAMEPLAY));
     assert!(save::capture(harness.world()).is_some(), "a live run saves");
 
-    // A gaunt's claws take his health to nothing: game over, and no save.
-    foe(&mut harness, "gaunt", Vec2::new(0.0, 40.0));
+    // A starveling's claws take his health to nothing: game over, and no save.
+    foe(&mut harness, "starveling", Vec2::new(0.0, 40.0));
     let frames = step_until(&mut harness, 1500, "his death", |harness| {
         top(harness) == Some(GAME_OVER)
     });
     assert_eq!(health(&harness), 0.0);
     let last = harness.world().resource::<LastHarm>().clone();
-    println!("dead by a gaunt in {frames} frames: {last:?}");
+    println!("dead by a starveling in {frames} frames: {last:?}");
     assert_eq!(last.kinds, ["claw"]);
     assert_eq!(last.by.as_deref(), Some("kind.demon"));
     assert!(
@@ -211,7 +211,7 @@ fn health_alone_kills_him() {
     assert_eq!(fuels, [6.0, 0.5, 0.0]);
     let flesh = (stat(&harness, "stamina"), stat(&harness, "max_stamina"));
     assert_eq!(flesh, (10.0, 10.0));
-    assert_eq!(foes(&harness), 0, "the gaunt left with its run");
+    assert_eq!(foes(&harness), 0, "the starveling left with its run");
     assert!(harness.world().get_resource::<LastHarm>().is_none());
 }
 

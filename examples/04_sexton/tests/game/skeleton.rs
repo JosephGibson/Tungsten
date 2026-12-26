@@ -100,7 +100,11 @@ fn the_manifest_loads_every_data_file() {
         "board",
         "engine",
         "chapel",
-        "gaunt",
+        "demon",
+        "starveling",
+        "gleaner",
+        "hush",
+        "gloam",
         "raider",
         "raider_slug",
         "slug",
@@ -131,6 +135,9 @@ fn the_manifest_loads_every_data_file() {
                 "claw_wounds_flesh",
                 "shot_wounds_flesh",
                 "blight_taints",
+                "pilfer_takes_supply",
+                "hush_takes_faith",
+                "gloam_taints",
                 "hallow_burns_demons",
                 "maw_holds_all",
                 "blow_stills",
@@ -142,6 +149,9 @@ fn the_manifest_loads_every_data_file() {
             "abilities",
             &[
                 "claw",
+                "pilfer",
+                "hush",
+                "pounce",
                 "raider_shot",
                 "saw",
                 "gun",
@@ -165,11 +175,11 @@ fn the_manifest_loads_every_data_file() {
         ),
         ("acts", &["heresy", "confronted"]),
         ("edicts", &["pit"]),
-        ("cue_rules", &["skills", "hits"]),
-        ("loot_tables", &["raider_drops", "gaunt_drops"]),
+        ("cue_rules", &["skills", "hits", "warnings"]),
+        ("loot_tables", &["raider_drops", "demon_drops"]),
         (
             "patterns",
-            &["stalk", "lunge", "skirmish", "search", "shamble"],
+            &["stalk", "lunge", "skirmish", "search", "shamble", "flee"],
         ),
         (
             "effects",
@@ -195,6 +205,12 @@ fn the_manifest_loads_every_data_file() {
                 "hallowed",
                 "mawed",
                 "raises",
+                "roused",
+                "poised",
+                "coiled",
+                "levelled",
+                "hushing",
+                "gloamed",
                 "salvaged",
                 "blight",
                 "tainted",
@@ -272,11 +288,12 @@ fn the_manifest_loads_every_data_file() {
             &["widows_eye", "martyrs_ribs", "hangmans_arm", "pilgrims_leg"],
         ),
         ("schedules", &["townsfolk"]),
-        ("minds", &["townsfolk", "gaunt", "raider", "warden"]),
+        ("minds", &["townsfolk", "demon", "raider", "warden"]),
         (
             "behaviours",
             &[
-                "use", "sit", "greet", "maul", "harry", "hunt", "confront", "beat",
+                "use", "sit", "greet", "maul", "pilfer", "hush", "pounce", "harry", "hunt",
+                "confront", "beat",
             ],
         ),
         ("storytellers", &["spiral"]),
@@ -469,9 +486,9 @@ fn the_probes_read_the_sortie() {
     };
     let pickups = world.query::<(Entity, &Pickup)>();
     let pickups = pickups.filter(|(entity, _)| own(*entity)).count() as f64;
-    let [gaunts, raiders, bodies] = state.counts();
+    let [starvelings, raiders, bodies] = state.counts();
     assert_eq!(number(&site["foes"]), tagged("team.foe"));
-    assert_eq!(tagged("team.foe"), (gaunts + raiders) as f64);
+    assert_eq!(tagged("team.foe"), (starvelings + raiders) as f64);
     assert_eq!(number(&site["remains"]), tagged("remains"));
     assert_eq!(tagged("remains"), bodies as f64);
     assert_eq!(number(&site["salvage"]), pickups);

@@ -78,9 +78,9 @@
     { "frame": 908, "capture": "target/tungsten/review/ui/pointer.png" },
     { "frame": 909, "press": "ui_cancel" },
     { "frame": 910, "release": "ui_cancel" },
-    { "frame": 933, "spawn": { "prefab": "gaunt", "at": [830, 768] } },
-    { "frame": 933, "spawn": { "prefab": "gaunt", "at": [768, 830] } },
-    { "frame": 933, "spawn": { "prefab": "gaunt", "at": [706, 768] } },
+    { "frame": 933, "spawn": { "prefab": "starveling", "at": [830, 768] } },
+    { "frame": 933, "spawn": { "prefab": "starveling", "at": [768, 830] } },
+    { "frame": 933, "spawn": { "prefab": "starveling", "at": [706, 768] } },
     { "frame": 1373, "assert": { "probe": "states", "path": "/1", "op": "==", "value": "game_over" } },
     { "frame": 1373, "capture": "target/tungsten/review/ui/game_over.png" }
   ]

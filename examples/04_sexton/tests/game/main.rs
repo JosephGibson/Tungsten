@@ -6,7 +6,7 @@
 //! roster and its day, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
-//! gaunts and raiders, `hits` what a blow shows, stops and sounds,
+//! starvelings and raiders, `hits` what a blow shows, stops and sounds,
 //! `harm` his wounds, his death and his hunger,
 //! `skills` his four slots and why one refuses, `sixteen` the skills that
 //! stand in them and what each does, `site` the generated
@@ -35,6 +35,7 @@ mod boot;
 mod clock;
 mod dark;
 mod dead;
+mod demons;
 mod director;
 mod district;
 mod engine;
@@ -569,6 +570,14 @@ pub fn foe(harness: &mut UiHarness, prefab: &str, off: Vec2) -> Entity {
         .unwrap_or_else(|err| panic!("the `{prefab}` prefab: {err}"))
         .with((SceneEntity { state_id },))
         .spawn(world)
+}
+
+/// Gives `foe` `health` in place of its kind's, all of it.
+pub fn hale(harness: &mut UiHarness, foe: Entity, health: f32) {
+    let world = harness.world_mut();
+    let stats = world.get_mut::<Stats>(foe).expect("its stats");
+    stats.set_base(Stats::MAX_HEALTH, health);
+    world.insert(foe, Health::new(health));
 }
 
 /// His health back to its full, so a test's hits have him to land on.

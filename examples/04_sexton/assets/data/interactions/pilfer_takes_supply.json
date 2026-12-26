@@ -1,0 +1,5 @@
+{
+  "stimulus": "pilfer",
+  "on": { "all": ["team.player"] },
+  "outputs": [{ "delta": { "stat": "supply", "amount": -1 } }]
+}

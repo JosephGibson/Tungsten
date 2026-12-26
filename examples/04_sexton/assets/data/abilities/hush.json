@@ -1,0 +1,6 @@
+{
+  "target": { "aim": {} },
+  "cooldown": 3,
+  "payload": [{ "cone": { "reach": 56, "half_angle": 180, "rays": 48, "damage": { "hush": 0.5 }, "filter": { "any": ["team.player", "team.thrall"] } } }],
+  "skill": { "bases": { "damage": { "hush": [0.5, 0.5] }, "use_time": 1.2, "windup": 0.75 } }
+}

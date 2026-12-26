@@ -1,5 +1,140 @@
 {
   "sprites": {
+    "hush_ring": {
+      "anchor": [
+        112,
+        56
+      ],
+      "expect": {
+        "size": [
+          224,
+          112
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/hush_ring.png"
+    },
+    "raider_glint": {
+      "anchor": [
+        4,
+        4
+      ],
+      "expect": {
+        "size": [
+          8,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/raider_glint.png"
+    },
+    "gloam_eyes": {
+      "anchor": [
+        16,
+        4
+      ],
+      "expect": {
+        "size": [
+          32,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/gloam_eyes.png"
+    },
+    "hush_eyes": {
+      "anchor": [
+        6,
+        4
+      ],
+      "expect": {
+        "size": [
+          12,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/hush_eyes.png"
+    },
+    "gleaner_eyes": {
+      "anchor": [
+        6,
+        4
+      ],
+      "expect": {
+        "size": [
+          12,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/gleaner_eyes.png"
+    },
+    "starveling_eyes": {
+      "anchor": [
+        6,
+        4
+      ],
+      "expect": {
+        "size": [
+          12,
+          8
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/starveling_eyes.png"
+    },
+    "gloam": {
+      "anchor": [
+        24,
+        23
+      ],
+      "expect": {
+        "size": [
+          48,
+          24
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/gloam.png"
+    },
+    "hush": {
+      "anchor": [
+        16,
+        47
+      ],
+      "expect": {
+        "size": [
+          32,
+          48
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/hush.png"
+    },
+    "gleaner": {
+      "anchor": [
+        16,
+        31
+      ],
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/gleaner.png"
+    },
     "ui_skill_hot": {
       "expect": {
         "size": [
@@ -110,7 +245,7 @@
       },
       "path": "sprites/cot.png"
     },
-    "gaunt": {
+    "starveling": {
       "anchor": [
         16,
         47
@@ -125,7 +260,7 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/gaunt.png"
+      "path": "sprites/starveling.png"
     },
     "raider": {
       "anchor": [
@@ -2983,6 +3118,10 @@
     }
   },
   "prefabs": {
+    "gloam": { "path": "prefabs/gloam.json" },
+    "hush": { "path": "prefabs/hush.json" },
+    "gleaner": { "path": "prefabs/gleaner.json" },
+    "demon": { "path": "prefabs/demon.json" },
     "nail": { "path": "prefabs/nail.json" },
     "pellet": { "path": "prefabs/pellet.json" },
     "flare": { "path": "prefabs/flare.json" },
@@ -3018,8 +3157,8 @@
     "chapel": {
       "path": "prefabs/chapel.json"
     },
-    "gaunt": {
-      "path": "prefabs/gaunt.json"
+    "starveling": {
+      "path": "prefabs/starveling.json"
     },
     "raider": {
       "path": "prefabs/raider.json"
@@ -3122,6 +3261,12 @@
       }
     },
     "effects": {
+      "gloamed": { "path": "data/effects/gloamed.json" },
+      "hushing": { "path": "data/effects/hushing.json" },
+      "levelled": { "path": "data/effects/levelled.json" },
+      "coiled": { "path": "data/effects/coiled.json" },
+      "poised": { "path": "data/effects/poised.json" },
+      "roused": { "path": "data/effects/roused.json" },
       "vigil": { "path": "data/effects/vigil.json" },
       "veiled": { "path": "data/effects/veiled.json" },
       "stilled": { "path": "data/effects/stilled.json" },
@@ -3203,8 +3348,8 @@
       "townsfolk": {
         "path": "data/minds/townsfolk.json"
       },
-      "gaunt": {
-        "path": "data/minds/gaunt.json"
+      "demon": {
+        "path": "data/minds/demon.json"
       },
       "raider": {
         "path": "data/minds/raider.json"
@@ -3214,6 +3359,9 @@
       }
     },
     "behaviours": {
+      "pounce": { "path": "data/behaviours/pounce.json" },
+      "hush": { "path": "data/behaviours/hush.json" },
+      "pilfer": { "path": "data/behaviours/pilfer.json" },
       "use": {
         "path": "data/behaviours/use.json"
       },
@@ -3245,6 +3393,9 @@
       }
     },
     "interactions": {
+      "gloam_taints": { "path": "data/interactions/gloam_taints.json" },
+      "hush_takes_faith": { "path": "data/interactions/hush_takes_faith.json" },
+      "pilfer_takes_supply": { "path": "data/interactions/pilfer_takes_supply.json" },
       "hallow_burns_demons": { "path": "data/interactions/hallow_burns_demons.json" },
       "maw_holds_all": { "path": "data/interactions/maw_holds_all.json" },
       "blow_stills": { "path": "data/interactions/blow_stills.json" },
@@ -3269,12 +3420,16 @@
       }
     },
     "cue_rules": {
+      "warnings": { "path": "data/cue_rules/warnings.json" },
       "hits": { "path": "data/cue_rules/hits.json" },
       "skills": {
         "path": "data/cue_rules/skills.json"
       }
     },
     "abilities": {
+      "pounce": { "path": "data/abilities/pounce.json" },
+      "hush": { "path": "data/abilities/hush.json" },
+      "pilfer": { "path": "data/abilities/pilfer.json" },
       "scythe": { "path": "data/abilities/scythe.json" },
       "spade": { "path": "data/abilities/spade.json" },
       "mallet": { "path": "data/abilities/mallet.json" },
@@ -3311,6 +3466,7 @@
       }
     },
     "patterns": {
+      "flee": { "path": "data/patterns/flee.json" },
       "shamble": { "path": "data/patterns/shamble.json" },
       "stalk": {
         "path": "data/patterns/stalk.json"
@@ -3329,8 +3485,8 @@
       "raider_drops": {
         "path": "data/loot_tables/raider_drops.json"
       },
-      "gaunt_drops": {
-        "path": "data/loot_tables/gaunt_drops.json"
+      "demon_drops": {
+        "path": "data/loot_tables/demon_drops.json"
       }
     },
     "storytellers": {

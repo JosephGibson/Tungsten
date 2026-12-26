@@ -359,9 +359,9 @@ fn the_saw_cuts_what_he_faces_the_gun_reaches_and_the_litany_mends() {
     let here = at(&harness);
     let mut watch = Watch::default();
 
-    // The saw: a gaunt each side of him, his aim east.
-    let east = foe(&mut harness, "gaunt", Vec2::new(30.0, 0.0));
-    let west = foe(&mut harness, "gaunt", Vec2::new(-30.0, 0.0));
+    // The saw: a starveling each side of him, his aim east.
+    let east = foe(&mut harness, "starveling", Vec2::new(30.0, 0.0));
+    let west = foe(&mut harness, "starveling", Vec2::new(-30.0, 0.0));
     watch.step(&mut harness);
     watch.hits();
     let flesh = level(&harness, "stamina");
@@ -373,14 +373,14 @@ fn the_saw_cuts_what_he_faces_the_gun_reaches_and_the_litany_mends() {
         "the one he faces"
     );
     assert_eq!(level(&harness, "stamina"), flesh - 3.0);
-    for gaunt in [east, west] {
-        kill(harness.world_mut(), gaunt);
+    for starveling in [east, west] {
+        kill(harness.world_mut(), starveling);
     }
     harness.step(60);
     mend(&mut harness);
 
-    // The gun: a gaunt 200 px north, coming straight at him.
-    let far = foe(&mut harness, "gaunt", Vec2::new(0.0, -200.0));
+    // The gun: a starveling 200 px north, coming straight at him.
+    let far = foe(&mut harness, "starveling", Vec2::new(0.0, -200.0));
     watch.step(&mut harness);
     watch.hits();
     let supply = level(&harness, "supply");

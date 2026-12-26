@@ -1,0 +1,6 @@
+{
+  "target": { "aim": {} },
+  "cooldown": 1,
+  "payload": [{ "cone": { "reach": 26, "half_angle": 60, "damage": { "pilfer": 0.5 }, "filter": { "any": ["team.player", "team.thrall"] } } }],
+  "skill": { "bases": { "damage": { "pilfer": [0.5, 0.5] }, "use_time": 0.35, "windup": 0.8 } }
+}

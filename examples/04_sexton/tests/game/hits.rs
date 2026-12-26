@@ -8,14 +8,13 @@ use tungsten::core::physics::teleport;
 use tungsten::core::ui::{UiKey, Visibility};
 use tungsten::core::{CameraController, Entity, Vec2};
 use tungsten::kit::{
-    CueListener, DamagePart, DamageRequest, Health, HitStops, Mind, Navigator, Pattern, Tags,
-    damage,
+    CueListener, DamagePart, DamageRequest, HitStops, Mind, Navigator, Pattern, Tags, damage,
 };
 use tungsten::render::WorldLabelRun;
 use tungsten::testing::UiHarness;
 
 use super::skills::{Watch, famish, press, set};
-use super::{at, foe, harness, player_entity, quiet_site, start, step_until, to_site};
+use super::{at, foe, hale, harness, player_entity, quiet_site, start, step_until, to_site};
 
 /// Him on a site with no foe but the test's, its pictures known.
 fn out() -> UiHarness {
@@ -32,15 +31,15 @@ fn out() -> UiHarness {
     harness
 }
 
-/// A gaunt with nothing in its head at `off` from him, `health` to it.
+/// A starveling with nothing in its head at `off` from him, `health` to it.
 fn dummy(harness: &mut UiHarness, off: Vec2, health: f32) -> Entity {
-    let gaunt = foe(harness, "gaunt", off);
+    let starveling = foe(harness, "starveling", off);
     let world = harness.world_mut();
-    world.remove_component::<Mind>(gaunt);
-    world.remove_component::<Pattern>(gaunt);
-    world.remove_component::<Navigator>(gaunt);
-    world.insert(gaunt, Health::new(health));
-    gaunt
+    world.remove_component::<Mind>(starveling);
+    world.remove_component::<Pattern>(starveling);
+    world.remove_component::<Navigator>(starveling);
+    hale(harness, starveling, health);
+    starveling
 }
 
 /// The numbers drawn this frame.
@@ -71,7 +70,7 @@ fn bars(harness: &UiHarness) -> (usize, usize, f32) {
 fn a_blow_stops_both_and_a_foes_stops_nothing_of_his() {
     let mut harness = out();
     let sexton = player_entity(&harness);
-    let gaunt = dummy(&mut harness, Vec2::new(26.0, 0.0), 9.0);
+    let starveling = dummy(&mut harness, Vec2::new(26.0, 0.0), 9.0);
     harness.step(2);
     let mut watch = Watch::default();
     let ahead = at(&harness) + Vec2::new(60.0, 0.0);
@@ -79,24 +78,24 @@ fn a_blow_stops_both_and_a_foes_stops_nothing_of_his() {
     let stopped = |harness: &UiHarness, entity: Entity| {
         harness.world().resource::<HitStops>().is_stopped(entity)
     };
-    assert!(stopped(&harness, sexton) && stopped(&harness, gaunt));
+    assert!(stopped(&harness, sexton) && stopped(&harness, starveling));
     harness.step(6);
-    assert!(!stopped(&harness, sexton) && !stopped(&harness, gaunt));
+    assert!(!stopped(&harness, sexton) && !stopped(&harness, starveling));
     // His shot stops the foe alone, and a foe's blow nobody.
     assert_eq!(press(&mut harness, &mut watch, "skill_gun", ahead), ["gun"]);
     let mut shot = false;
     for _ in 0..20 {
-        shot |= stopped(&harness, gaunt);
+        shot |= stopped(&harness, starveling);
         assert!(!stopped(&harness, sexton));
         harness.step(1);
     }
     assert!(shot);
     let claw = DamagePart::new(0.5).with_tags(Tags::new(["claw"]));
-    let claw = DamageRequest::from_parts(sexton, [claw]).with_source(gaunt);
+    let claw = DamageRequest::from_parts(sexton, [claw]).with_source(starveling);
     claw.apply(harness.world_mut());
     for _ in 0..4 {
         harness.step(1);
-        assert!(!stopped(&harness, sexton) && !stopped(&harness, gaunt));
+        assert!(!stopped(&harness, sexton) && !stopped(&harness, starveling));
     }
     // What burns or starves him stops nobody, and shakes nothing.
     damage(harness.world_mut(), sexton, 1.0);
@@ -129,7 +128,7 @@ fn a_number_rises_over_whoever_is_struck_while_the_settings_have_it() {
     harness.step(40);
     assert!(numbers(&harness).is_empty());
     // One on him is red; hunger, which nobody dealt, has none.
-    let _ = foe(&mut harness, "gaunt", Vec2::new(20.0, 0.0));
+    let _ = foe(&mut harness, "starveling", Vec2::new(20.0, 0.0));
     let red = (0..240).any(|_| {
         harness.step(1);
         numbers(&harness).iter().any(|number| number.color[2] < 120)
