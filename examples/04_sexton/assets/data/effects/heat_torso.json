@@ -1,0 +1,4 @@
+{
+  "intensity": { "max": 1, "decay": 0.06 },
+  "bands": [{ "at": 1, "enter": [{ "apply": { "status": "hot_torso" } }] }]
+}

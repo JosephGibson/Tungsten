@@ -129,6 +129,7 @@ pub fn depart(world: &mut World) {
                 what: ROAD.to_owned(),
                 fuel: SUPPLY.to_owned(),
                 why: Used::NoCost,
+                tag: None,
                 at,
             });
             answer(world);

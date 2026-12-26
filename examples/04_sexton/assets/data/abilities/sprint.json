@@ -1,6 +1,6 @@
 {
   "trigger": { "held_moving": "sprint" },
-  "blocked_by": ["state.away"],
+  "blocked_by": ["state.away", "state.winded", "hot.leg_right", "hot.leg_left"],
   "target": { "self": {} },
   "payload": [{ "effect": "sprint" }]
 }

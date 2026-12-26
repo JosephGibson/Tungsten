@@ -34,6 +34,8 @@ pub struct Parish {
     pub trip: TripCost,
     /// What a body laid in the chapel gives.
     pub render: Render,
+    /// What a graft lasts, costs and does beside its lines.
+    pub grafts: GraftRule,
     /// What each dawn adds to the district.
     pub spiral: Reckon,
     /// What a body's stages show, and the fuels whose running out is
@@ -152,6 +154,27 @@ pub struct TripCost {
 #[serde(deny_unknown_fields)]
 pub struct Render {
     pub tallow: f64,
+}
+
+/// The grafts' numbers beside their lines: a whole one runs `hours` world
+/// hours, gives `half` of itself from the share `failing` of them down and
+/// nothing at none.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraftRule {
+    pub hours: f64,
+    pub failing: f64,
+    pub half: f32,
+    /// By ability: the slots its use heats, and by how much.
+    pub heat: BTreeMap<String, Heat>,
+}
+
+/// What one use of an ability heats.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Heat {
+    pub slots: Vec<String>,
+    pub by: f32,
 }
 
 /// The dawn reckoning: at each day's `dawn` hour the district's discord

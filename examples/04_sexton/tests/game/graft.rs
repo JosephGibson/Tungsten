@@ -4,12 +4,13 @@
 //! them, and what the town and the HUD make of it.
 
 use example_04_sexton::features::graft::slab::{self};
-use example_04_sexton::features::graft::{self, SLOTS};
+use example_04_sexton::features::graft::{self, SLOTS, State};
+use example_04_sexton::features::{skills, spiral};
 use tungsten::core::assets::data::StagedLoad;
 use tungsten::kit::build::ItemRoll;
 use tungsten::kit::sim::Body;
 use tungsten::kit::{
-    DamagePart, DamageRequest, Effects, Item, KitRng, built, give_item, inventory, take,
+    DamagePart, DamageRequest, Effects, Item, ItemPlace, KitRng, built, give_item, inventory, take,
 };
 
 use super::*;
@@ -81,6 +82,16 @@ fn bench(harness: &mut UiHarness, base: &str, traits: &[&str]) -> u32 {
 fn wear(harness: &mut UiHarness, base: &str, traits: &[&str], slot: &str) -> bool {
     let uid = bench(harness, base, traits);
     put_on(harness, uid, slot)
+}
+
+fn state(harness: &UiHarness, slot: &str) -> Option<State> {
+    graft::state(harness.world(), player_entity(harness), slot)
+}
+
+/// How much of its use the graft at `slot` has left.
+fn left(harness: &UiHarness, slot: &str) -> f64 {
+    let item = worn(harness, slot).expect("a graft");
+    graft::left(harness.world(), &item, sim_clock(harness).now())
 }
 
 /// Sets each of his named stats, and steps once.
@@ -258,4 +269,314 @@ fn machine_takes_no_wound_and_drops_the_fleshs() {
     keep(&mut harness);
     assert!(wear(&mut harness, "iron_shin", &[], "leg_left"));
     flesh_alone(&mut harness, "shot");
+}
+
+#[test]
+fn without_supply_the_grafts_go_dark_at_the_roads_price_and_light_at_the_site() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
+    wear(&mut harness, "bellows_lung", &["idle"], "torso");
+    set(&mut harness, &[("supply", 2.4)]);
+    harness.step(2);
+    let reads =
+        |harness: &UiHarness| ["move_speed", "max_stamina", "draw"].map(|name| stat(harness, name));
+    let lit = reads(&harness);
+    assert!(lit[0] > 168.0 && lit[1] >= 14.0 && lit[2] > 0.0, "{lit:?}");
+    let at = graft::darkens(harness.world(), sexton).expect("a time");
+    skip_hours(&mut harness, 12.0);
+    assert!(at < sim_clock(&harness).now() && graft::dark(harness.world(), sexton));
+    assert_eq!(reads(&harness), [168.0, 10.0, 0.0], "his own numbers");
+    let kept = value(&harness, sexton, "supply");
+    assert!(
+        (2.0..2.02).contains(&kept),
+        "the road's price stays: {kept}"
+    );
+    set(&mut harness, &[("supply", 4.0)]);
+    harness.step(2);
+    assert_eq!(reads(&harness), lit);
+    // The road paid, nothing is kept back, on the way there either.
+    let gate = centre(&harness.world().resource::<Town>().gate);
+    assert!(sexton::walk_to(harness.world_mut(), gate));
+    step_until(&mut harness, 900, "the site", |harness| {
+        assert!(!graft::dark(harness.world(), sexton), "lit all the way");
+        room(harness).is_some() && !areas::changing(harness.world())
+    });
+    quiet_site(&mut harness);
+    harness.step(3);
+    assert!(value(&harness, sexton, "supply") < 2.0);
+    assert_eq!(reads(&harness), lit);
+}
+
+/// Three grafts across the hour one of them fails and the hour they all go
+/// dark, eight hours slept and the same ticked.
+#[test]
+fn hours_slept_leave_his_grafts_as_hours_ticked_do() {
+    let run = |slept: bool| {
+        let mut harness = started();
+        keep(&mut harness);
+        let sexton = player_entity(&harness);
+        for (base, slot) in [
+            ("iron_arm", "arm_right"),
+            ("bellows_lung", "torso"),
+            ("stilt", "leg_left"),
+        ] {
+            assert!(wear(&mut harness, base, &["hardy"], slot));
+        }
+        // The arm fails two hours in, and from there they draw less.
+        let near = 0.25 + 2.0 / 192.0;
+        let arm = ItemPlace::worn("arm_right");
+        graft::wind(harness.world_mut(), sexton, &arm, near, None);
+        set(&mut harness, &[("supply", 2.5)]);
+        harness.step(2);
+        let from = sim_clock(&harness).now();
+        let said = graft::darkens(harness.world(), sexton).expect("a time");
+        let had = left(&harness, "torso");
+        let until = from + 8 * 3_600_000;
+        if slept {
+            spiral::pass(harness.world_mut(), until, &[]).expect("a skip");
+        } else {
+            tick_to(&mut harness, until);
+        }
+        harness.step(2);
+        let states = SLOTS.map(|(slot, _)| state(&harness, slot));
+        let shares = ["arm_right", "torso", "leg_left"].map(|slot| left(&harness, slot));
+        // The lung ran sound until the dark, which came when it was said to.
+        let ran = (had - shares[1]) * 192.0;
+        let said = (said - from) as f64 / 3_600_000.0;
+        assert!((ran - said).abs() < 0.01, "{ran} hours, {said} said");
+        let stats = ["supply", "food", "rest", "mood", "faith", "corruption"];
+        let stats = stats.map(|stat| value(&harness, sexton, stat));
+        (
+            states,
+            stat(&harness, "move_speed"),
+            [&shares[..], &stats[..]].concat(),
+        )
+    };
+    let (ticked, slept) = std::thread::scope(|scope| {
+        let ticked = scope.spawn(|| run(false));
+        let slept = scope.spawn(|| run(true));
+        (ticked.join().unwrap(), slept.join().unwrap())
+    });
+    assert_eq!(ticked.0[1], Some(State::Dark), "it crosses the dark");
+    assert!(ticked.2[0] < 0.25, "and the arm its failing");
+    assert_eq!((ticked.0, ticked.1), (slept.0, slept.1));
+    for (a, b) in ticked.2[..3].iter().zip(&slept.2) {
+        assert!((a - b).abs() < 1e-4, "{:?} and {:?}", ticked.2, slept.2);
+    }
+    for (a, b) in ticked.2.iter().zip(&slept.2) {
+        assert!((a - b).abs() < 1e-3, "{:?} and {:?}", ticked.2, slept.2);
+    }
+}
+
+#[test]
+fn a_graft_wears_to_half_and_then_to_nothing() {
+    let mut harness = started();
+    keep(&mut harness);
+    wear(&mut harness, "iron_shin", &[], "leg_left");
+    harness.step(1);
+    let whole = stat(&harness, "move_speed");
+    let mut turns: Vec<(Option<State>, f32, f64)> = Vec::new();
+    for _ in 0..34 {
+        set(
+            &mut harness,
+            &[("food", 0.95), ("rest", 0.95), ("supply", 11.0)],
+        );
+        skip_hours(&mut harness, 6.0);
+        let hours = (left(&harness, "leg_left") * 192.0).round();
+        let now = (
+            state(&harness, "leg_left"),
+            stat(&harness, "move_speed"),
+            hours,
+        );
+        if turns.last().is_none_or(|(state, ..)| *state != now.0) {
+            turns.push(now);
+        }
+    }
+    let states: Vec<_> = turns.iter().filter_map(|turn| turn.0).collect();
+    assert_eq!(states, [State::Sound, State::Failing, State::Seized]);
+    assert!(
+        (turns[1].1 - (168.0 + (whole - 168.0) / 2.0)).abs() < 0.01,
+        "half of it: {turns:?}"
+    );
+    assert!(
+        (42.0..=48.0).contains(&turns[1].2),
+        "a quarter left: {turns:?}"
+    );
+    assert_eq!((turns[2].1, turns[2].2), (168.0, 0.0));
+
+    // One that seizes before what he has runs out never goes dark.
+    let (sexton, shin) = (player_entity(&harness), ItemPlace::worn("leg_left"));
+    graft::wind(harness.world_mut(), sexton, &shin, 2.0 / 192.0, None);
+    set(&mut harness, &[("supply", 2.11)]);
+    harness.step(2);
+    assert_eq!(state(&harness, "leg_left"), Some(State::Failing));
+    assert_eq!(graft::darkens(harness.world(), sexton), None);
+    set(&mut harness, &[("supply", 2.04)]);
+    harness.step(2);
+    assert!(graft::darkens(harness.world(), sexton).is_some());
+    // Nor does one that starts to fail while its heat locks it: it draws its
+    // half again once it cools.
+    let near = 0.25 + 10.0 * 4.8 / 3600.0 / 192.0;
+    graft::wind(harness.world_mut(), sexton, &shin, near, None);
+    graft::systems::warm(harness.world_mut(), sexton, "leg_left", 1.5);
+    harness.step(20);
+    assert_eq!(state(&harness, "leg_left"), Some(State::Hot));
+    assert!(left(&harness, "leg_left") < 0.25);
+    assert!(graft::darkens(harness.world(), sexton).is_some());
+
+    // Where a skip stops for a change, the change is there: never a rounding
+    // short of it, whatever whole milliseconds it ran before.
+    let world = harness.world();
+    let now = sim_clock(&harness).now();
+    for ran in (1..1000).map(|step| f64::from(step) * 4800.0) {
+        let item = Item::new("iron_shin")
+            .with_data(graft::LEFT, 1.0 - ran / graft::hour_ms(world) / 192.0)
+            .with_data(graft::SINCE, now as f64);
+        for to in [0.25, 0.0] {
+            let at = graft::reaches(world, &item, to).expect("it runs");
+            assert!(graft::left(world, &item, at) <= to, "{to} after {ran} ms");
+        }
+    }
+}
+
+#[test]
+fn heat_locks_a_part_and_refuses_its_skill() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    let fresh = |harness: &mut UiHarness| {
+        let stats = harness.world_mut().get_mut::<Stats>(sexton).unwrap();
+        stats.set_base("stamina", 10.0);
+    };
+    harness.harness_mut().set_cursor(700.0, 300.0);
+    harness.step(1);
+    let strike = |harness: &mut UiHarness, count: usize| {
+        for _ in 0..count {
+            fresh(harness);
+            harness.tap_action("skill_saw");
+            harness.step(24);
+        }
+    };
+    strike(&mut harness, 8);
+    assert!(
+        !tagged(&harness, sexton, "hot.arm_right"),
+        "flesh takes no heat"
+    );
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    strike(&mut harness, 5);
+    assert_eq!(state(&harness, "arm_right"), Some(State::Sound));
+    strike(&mut harness, 1);
+    assert_eq!(
+        state(&harness, "arm_right"),
+        Some(State::Hot),
+        "at the sixth in a row"
+    );
+    harness.tap_action("skill_saw");
+    harness.step(2);
+    assert_eq!(
+        skills::shown(harness.world()).as_deref(),
+        Some("The saw: too hot")
+    );
+    harness.step(310);
+    assert_eq!(
+        state(&harness, "arm_right"),
+        Some(State::Sound),
+        "five seconds on"
+    );
+
+    // A sprint heats the leg that makes it, and out of breath he makes none.
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_left");
+    let heat = |harness: &UiHarness| {
+        let effects = harness.world().get::<Effects>(sexton).unwrap();
+        effects.intensity("heat_leg_left").unwrap_or(0.0)
+    };
+    fresh(&mut harness);
+    for key in ["move_down", "sprint"] {
+        harness.harness_mut().press_action(key);
+    }
+    harness.step(40);
+    let ran = heat(&harness);
+    assert!(ran > 0.05, "{ran}");
+    let stats = harness.world_mut().get_mut::<Stats>(sexton).unwrap();
+    stats.set_base("stamina", 0.0);
+    harness.step(40);
+    assert!(tagged(&harness, sexton, "state.winded"));
+    assert!(heat(&harness) < ran, "{ran} to {}", heat(&harness));
+}
+
+/// What one use of his `skill` takes of a foe before him.
+fn blow(harness: &mut UiHarness, skill: &str) -> f32 {
+    let off = Vec2::new(24.0, 0.0);
+    let foe = foe(harness, "gaunt", off);
+    harness.world_mut().remove_component::<Mind>(foe);
+    harness.world_mut().insert(foe, Health::new(20.0));
+    let on = at(harness) + off;
+    let on = Value::from_iter([("at", vec![on.x, on.y])]);
+    let on = probe(harness, "view", on);
+    let axis = |i: usize| on["screen"][i].as_f64().expect("a point") as f32;
+    harness.harness_mut().set_cursor(axis(0), axis(1));
+    harness.step(1);
+    harness.tap_action(skill);
+    harness.step(45);
+    let left = harness.world().get::<Health>(foe).expect("it stands");
+    let took = 20.0 - left.current();
+    harness.world_mut().despawn(foe);
+    took
+}
+
+/// An iron arm's line is the saw's alone and a breech arm's the gun's: the
+/// hit carries its skill's tag, and with the arm dark it is his own again.
+#[test]
+fn an_arm_strikes_harder_by_its_own_skill_alone_while_it_has_power() {
+    let mut harness = started();
+    keep(&mut harness);
+    set(&mut harness, &[("supply", 11.0)]);
+    let blows =
+        |harness: &mut UiHarness| ["skill_saw", "skill_gun"].map(|skill| blow(harness, skill));
+    assert_eq!(blows(&mut harness), [2.0, 2.0], "by his own arms");
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    assert_eq!(blows(&mut harness), [3.0, 2.0]);
+    wear(&mut harness, "breech_arm", &["hardy"], "arm_left");
+    assert_eq!(blows(&mut harness), [3.0, 3.0]);
+    set(&mut harness, &[("supply", 2.0)]);
+    harness.step(2);
+    assert_eq!(blows(&mut harness), [2.0, 2.0], "with no power");
+}
+
+/// The game's seconds stand still in a skip, so it ends his heat as it starts.
+#[test]
+fn a_skip_cools_him() {
+    let mut harness = started();
+    keep(&mut harness);
+    let sexton = player_entity(&harness);
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_right");
+    let heat = |harness: &UiHarness| {
+        let effects = harness.world().get::<Effects>(sexton).unwrap();
+        let ids = effects.instances().filter_map(|it| it.effect().id());
+        ids.filter(|id| id.starts_with("heat_") || id.starts_with("hot_"))
+            .count()
+    };
+    let mut drew = Vec::new();
+    for (amount, state_then) in [(0.8, State::Sound), (1.0, State::Hot)] {
+        graft::systems::warm(harness.world_mut(), sexton, "arm_right", amount);
+        harness.step(2);
+        assert_eq!(
+            (heat(&harness) > 0, state(&harness, "arm_right")),
+            (true, Some(state_then))
+        );
+        let had = value(&harness, sexton, "supply");
+        skip_hours(&mut harness, 2.0);
+        assert_eq!(
+            (heat(&harness), state(&harness, "arm_right")),
+            (0, Some(State::Sound))
+        );
+        drew.push(had - value(&harness, sexton, "supply"));
+    }
+    // One locked as the hours begin runs through them as one that was not.
+    assert!(
+        drew[0] > 0.09 && (drew[0] - drew[1]).abs() < 1e-3,
+        "{drew:?}"
+    );
 }

@@ -12,6 +12,7 @@ use tungsten::{App, GameState, SceneEntity, StateId};
 use crate::features::annals::AnnalsPlugin;
 use crate::features::blight::BlightPlugin;
 use crate::features::dead::DeadPlugin;
+use crate::features::graft::GraftPlugin;
 use crate::features::harm::HarmPlugin;
 use crate::features::hud::HudPlugin;
 use crate::features::law::LawPlugin;
@@ -72,6 +73,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.register_generator(site::GENERATOR, site::Site);
     app.add_plugin(HarmPlugin);
     app.add_plugin(DeadPlugin);
+    app.add_plugin(GraftPlugin);
     app.add_plugin(SkillsPlugin);
     app.add_plugin(SpiralPlugin);
     app.add_plugin(AnnalsPlugin);

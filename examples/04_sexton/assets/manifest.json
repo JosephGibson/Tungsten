@@ -2711,7 +2711,19 @@
       },
       "tainted": {
         "path": "data/effects/tainted.json"
-      }
+      },
+      "heat_head": { "path": "data/effects/heat_head.json" },
+      "hot_head": { "path": "data/effects/hot_head.json" },
+      "heat_torso": { "path": "data/effects/heat_torso.json" },
+      "hot_torso": { "path": "data/effects/hot_torso.json" },
+      "heat_arm_right": { "path": "data/effects/heat_arm_right.json" },
+      "hot_arm_right": { "path": "data/effects/hot_arm_right.json" },
+      "heat_arm_left": { "path": "data/effects/heat_arm_left.json" },
+      "hot_arm_left": { "path": "data/effects/hot_arm_left.json" },
+      "heat_leg_right": { "path": "data/effects/heat_leg_right.json" },
+      "hot_leg_right": { "path": "data/effects/hot_leg_right.json" },
+      "heat_leg_left": { "path": "data/effects/heat_leg_left.json" },
+      "hot_leg_left": { "path": "data/effects/hot_leg_left.json" }
     },
     "schedules": {
       "townsfolk": {

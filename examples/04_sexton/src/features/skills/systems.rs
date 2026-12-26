@@ -67,20 +67,24 @@ pub fn told(world: &mut World, heard: &mut Heard) {
     let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
         return;
     };
-    let mut answers: Vec<(Skill, Used)> = Vec::new();
+    let mut answers: Vec<(Skill, Used, Option<String>)> = Vec::new();
     for skill in &parish.skills {
         let his = |by, name: &str| by == sexton && name == skill.ability;
         if used.iter().any(|used| his(used.entity, &used.name)) {
-            answers.push((skill.clone(), Used::Used));
+            answers.push((skill.clone(), Used::Used, None));
         }
         let mut refused = refused.iter().rev();
         let last = refused.find(|refused| his(refused.entity, &refused.name));
         if let Some(last) = last.filter(|last| last.tag.as_deref() != Some(AWAY)) {
-            answers.push((skill.clone(), last.reason));
+            answers.push((
+                skill.clone(),
+                last.reason,
+                last.tag.as_deref().map(str::to_owned),
+            ));
         }
     }
     let rite = parish.forbidden.ability.clone();
-    for (skill, why) in answers {
+    for (skill, why, tag) in answers {
         let what = skill.ability;
         if why == Used::Used {
             // The kit makes the use's delta on its fuel, its cost or the
@@ -103,6 +107,7 @@ pub fn told(world: &mut World, heard: &mut Heard) {
                 what,
                 fuel,
                 why,
+                tag,
                 at,
             });
         }

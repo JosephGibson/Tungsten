@@ -1,9 +1,9 @@
 //! What moves a stat of the sim's, in the parish's words: [`line`], which the
 //! annals word an event's causes by.
 
-use tungsten::core::{Entity, World};
+use tungsten::core::{DataRegistry, Entity, World};
 use tungsten::kit::sim::{InputRecord, RateRecord, SimClock, explain_rate};
-use tungsten::kit::{Effects, LineOutcome, LineRecord, Modifier, Stats};
+use tungsten::kit::{Effects, Inventory, ItemBase, LineOutcome, LineRecord, Modifier, Stats};
 
 use crate::features::parish::{self, HudWords};
 
@@ -44,6 +44,17 @@ pub fn source_word(
         let instance = instances.find(|instance| instance.serial() == serial)?;
         instance.effect().id().map(str::to_owned)
     });
+    let worn = serial.and_then(|serial| {
+        let mut slots = world.get::<Inventory>(holder)?.slots();
+        let (_, slot) = slots.find(|(_, slot)| slot.status() == Some(serial))?;
+        let base = world
+            .get_resource::<DataRegistry>()?
+            .get::<ItemBase>(slot.item()?.base())?;
+        Some(base.name().to_lowercase())
+    });
+    if let Some(worn) = worn {
+        return worn;
+    }
     let name = match effect {
         Some(id) => id,
         None if source == "stat" => format!("line:{stat}"),

@@ -1,6 +1,6 @@
 {
   "trigger": { "action": "pit" },
-  "blocked_by": ["state.away", "state.given"],
+  "blocked_by": ["state.away", "state.given", "hot.head"],
   "target": { "aim": {} },
   "cooldown": 1.2,
   "payload": [
@@ -14,5 +14,6 @@
       }
     },
     { "effect": "taint" }
-  ]
+  ],
+  "tags": ["skill.pit"]
 }

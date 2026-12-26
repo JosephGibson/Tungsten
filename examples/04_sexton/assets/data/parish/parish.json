@@ -171,7 +171,21 @@
       "notebook.told": "told by",
       "notebook.heard": "heard said",
       "notebook.because": "because:",
-      "notebook.unseen": "he could not see"
+      "notebook.unseen": "he could not see",
+      "refused.hot": "too hot",
+      "line:supply_rate": "the grafts"
+    }
+  },
+  "grafts": {
+    "hours": 192,
+    "failing": 0.25,
+    "half": 0.5,
+    "heat": {
+      "saw": { "slots": ["arm_right"], "by": 0.2 },
+      "gun": { "slots": ["arm_left"], "by": 0.25 },
+      "litany": { "slots": ["torso"], "by": 0.5 },
+      "wrack": { "slots": ["head"], "by": 0.4 },
+      "sprint": { "slots": ["leg_right", "leg_left"], "by": 0.0037 }
     }
   }
 }

@@ -5,7 +5,11 @@
     "rate": "supply_rate",
     "bands": [{ "below": 0.5, "gap": 0.5 }]
   },
-  "supply_rate": { "min": -100, "max": 100 },
+  "supply_rate": {
+    "min": -100,
+    "max": 100,
+    "lines": [{ "modifier": { "add": { "from": "draw", "curve": [[0, 0], [10, -10]] } } }]
+  },
   "supply_cap": { "min": 0 },
   "faith": {
     "min": 0,

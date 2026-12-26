@@ -40,7 +40,7 @@ use tungsten::kit::{Counters, Flags, Phase, Tags, TileStatuses, ensure_phases};
 
 pub use components::{Reckoning, Spiral};
 
-use crate::features::{annals, blight, notebook, parish, people, sexton, site, stages};
+use crate::features::{annals, blight, graft, notebook, parish, people, sexton, site, stages};
 
 /// The tag the district's space carries, and its stat.
 pub const DISTRICT: &str = "district";
@@ -393,19 +393,26 @@ pub fn enact(world: &mut World) {
 /// and [`reckon`] run at every stop, and on from there while `until` is
 /// ahead. So a firing's consequence and a dawn's reckoning land at their
 /// own time through a night slept or a road walked, and a check that
-/// fires on `until` itself is enacted before this returns. Each stop uses
-/// up its check or its dawn, so it ends. The last piece's answer, a
-/// firing on `until` read as the time reached: the pass ran its length.
+/// fires on `until` itself is enacted before this returns. His heat is gone
+/// before it, and where a worn graft starts to fail, seizes or goes dark the
+/// skip stops too, for [`graft::keep`]. Each stop uses up its check, its
+/// dawn or its change, so it ends. The last piece's answer, a firing on
+/// `until` read as the time reached: the pass ran its length.
 ///
 /// # Errors
 ///
 /// The kit's skip's, of the piece refused.
 pub fn pass(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, SkipError> {
+    graft::cool(world);
+    graft::keep(world);
     loop {
-        let stop = next_dawn(world).map_or(until, |dawn| dawn.min(until));
+        let flips = sexton::entity(world).and_then(|sexton| graft::next(world, sexton));
+        let stops = [next_dawn(world), flips].into_iter().flatten();
+        let stop = stops.fold(until, u64::min);
         let skipped = tungsten::sim::skip(world, stop, watch);
         enact(world);
         reckon(world);
+        graft::keep(world);
         let mut skipped = skipped?;
         if matches!(skipped.reason, SkipReason::Wake(_)) {
             return Ok(skipped);

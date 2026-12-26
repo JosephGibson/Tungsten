@@ -1,10 +1,12 @@
 {
   "trigger": { "action": "saw" },
-  "blocked_by": ["state.away"],
+  "blocked_by": ["state.away", "hot.arm_right"],
   "target": { "aim": {} },
   "cost": { "stat": "stamina", "amount": 3 },
   "cooldown": 0.35,
   "payload": [
     { "cone": { "reach": 34, "half_angle": 50, "damage": { "cut": 2 }, "filter": { "all": ["team.foe"] } } }
-  ]
+  ],
+  "tags": ["skill.saw"],
+  "skill": { "bases": { "damage": { "cut": [2, 2] } } }
 }

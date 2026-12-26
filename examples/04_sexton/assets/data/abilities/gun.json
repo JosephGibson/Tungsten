@@ -1,8 +1,10 @@
 {
   "trigger": { "action": "gun" },
-  "blocked_by": ["state.away"],
+  "blocked_by": ["state.away", "hot.arm_left"],
   "target": { "aim": {} },
   "cost": { "stat": "supply", "amount": 1 },
   "cooldown": 0.5,
-  "payload": [{ "volley": { "prefab": "slug", "speed": 360, "offset": 12 } }]
+  "payload": [{ "volley": { "prefab": "slug", "speed": 360, "offset": 12 } }],
+  "tags": ["skill.gun"],
+  "skill": { "bases": { "damage": { "shot": [2, 2] } } }
 }
