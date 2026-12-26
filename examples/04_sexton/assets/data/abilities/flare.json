@@ -1,0 +1,10 @@
+{
+  "trigger": { "action": "flare" },
+  "blocked_by": ["state.away", "hot.arm_left", "open.arm_left", "gone.arm_left"],
+  "target": { "aim": {} },
+  "cost": { "stat": "supply", "amount": 1 },
+  "cooldown": 2,
+  "payload": [{ "volley": { "prefab": "flare", "speed": 260, "offset": 12 } }],
+  "tags": ["skill.gun"],
+  "skill": { "bases": { "damage": { "shot": [1, 1] } } }
+}

@@ -1,0 +1,11 @@
+{
+  "sprite": { "asset_id": "flare" },
+  "components": {
+    "linear_motion": { "velocity": [400, 0] },
+    "projectile": { "range": 220 },
+    "hitbox": { "shape": { "circle": 3 }, "damage": { "shot": 1 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] } },
+    "depth_sort": {},
+    "light": { "kind": "point", "radius": 70, "color": [1.0, 0.72, 0.38], "intensity": 0.7 },
+    "cues": { "expired": [{ "prefab": "flare_light" }] }
+  }
+}

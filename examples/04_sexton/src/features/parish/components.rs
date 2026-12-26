@@ -27,11 +27,9 @@ pub struct Parish {
     pub sleep: Sleep,
     /// What a starving body pays.
     pub starve: Starve,
-    /// The Sexton's skills, in the order of their windows on the HUD and in
-    /// which a step tries the pressed ones.
-    pub skills: Vec<Skill>,
-    /// The skill his corruption fuels.
-    pub forbidden: Forbidden,
+    /// The Sexton's slots, in the order of their windows on the HUD and in
+    /// which what a step's presses did is told.
+    pub skills: Vec<Slot>,
     /// What the road to the site costs.
     pub trip: TripCost,
     /// What a body laid in the chapel gives.
@@ -134,29 +132,25 @@ impl Grade {
     }
 }
 
-/// One of the Sexton's skills: the intent slot that fires it, his
-/// `abilities` name for it and the stat it spends or raises, whose level is
-/// the light in its window on the HUD.
+/// One of the Sexton's four slots: a window on the HUD, a key,
+/// `skill_<slot>`, and one skill at a time, of the abilities tagged
+/// `skill.<slot>`. All of them burn the one fuel, whose level is the light in
+/// the window.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Skill {
+pub struct Slot {
     pub slot: String,
-    pub ability: String,
     pub fuel: String,
+    /// The skill that stands in it until he sets another.
+    pub first: String,
+    /// For a forbidden slot, whose skills raise the fuel and spend nothing:
+    /// the stat at whose value he has nothing left to give them.
+    #[serde(default)]
+    pub cap: Option<String>,
     /// The stat whose value fills the window, for a fuel that declares no
     /// `max` of its own to fill it at; with neither it is full at 1.
     #[serde(default)]
     pub full: Option<String>,
-}
-
-/// The forbidden skill: the ability a use of which raises its fuel
-/// instead of spending it, refused once the fuel stands at the stat `cap`
-/// names.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Forbidden {
-    pub ability: String,
-    pub cap: String,
 }
 
 /// What the road costs: each leg, out and back, takes `hours` world
@@ -196,7 +190,8 @@ pub struct GraftRule {
     pub off: f64,
     pub scrap: f64,
     pub eye: Eye,
-    /// By ability: the slots its use heats, and by how much.
+    /// By a skill's slot, or by an ability that is in none: the parts its use
+    /// heats, and by how much.
     pub heat: BTreeMap<String, Heat>,
     /// By stat: how the page tells its lines, one without in percents.
     pub tells: BTreeMap<String, Tells>,
@@ -229,7 +224,8 @@ pub struct Eye {
     pub heat: f32,
 }
 
-/// What one use of an ability heats.
+/// What one use heats, by the unit of fuel it burns, or by the use where it
+/// burns none.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Heat {

@@ -1,0 +1,8 @@
+{
+  "trigger": { "action": "vigil" },
+  "blocked_by": ["state.away", "hot.torso", "open.torso", "gone.torso"],
+  "cost": { "stat": "faith", "amount": 0.25 },
+  "cooldown": 8,
+  "payload": [{ "effect": "vigil" }],
+  "tags": ["skill.rite"]
+}

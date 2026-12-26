@@ -1,6 +1,15 @@
-//! The skills' resource.
+//! The skills' component, saved, and their resource.
 
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 use tungsten::kit::Used;
+
+/// The skills he set, by their slots: a component on him from the first he
+/// sets; a slot it does not name holds its first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Chosen(pub BTreeMap<String, String>);
 
 /// The last press of a skill that did nothing: a `World` resource from
 /// the press to the skill's next use or the run's end.
@@ -10,7 +19,7 @@ pub struct Refusal {
     pub what: String,
     /// The skill's fuel, whose window in the HUD shows it.
     pub fuel: String,
-    /// The kit's answer to it. One blocked by no graft's tag is the
+    /// The kit's answer to it. One blocked by no graft's tag is a
     /// forbidden skill's, with his corruption at its cap: he has nothing
     /// left to give it.
     pub why: Used,

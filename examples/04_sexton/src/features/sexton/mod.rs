@@ -81,7 +81,7 @@ impl Plugin for SextonPlugin {
         schedule.add(Stage::Update, system("sexton_stride", systems::stride));
         world.add_script_probe(
             PROBE,
-            "The Sexton: `{position: [x, y], room, floor, using, health, fuels: {supply, stamina, faith, corruption}, carrying, refused}`, his body's ground point, the room the trip has him in (null in town), his floor, the advert whose place he holds (null with none), his health, his four fuels now, whether he carries a body, and the last press that did nothing as `{what, why}` (a skill's ability or `road`; `no_cost`, `not_ready`, `no_target`, `lost` or `other`; null with none).",
+            "The Sexton: `{position: [x, y], room, floor, using, health, fuels: {supply, stamina, faith, corruption}, skills: {gun, saw, rite, pit}, carrying, refused}`, his body's ground point, the room the trip has him in (null in town), his floor, the advert whose place he holds (null with none), his health, his four fuels now, the skill in each slot, whether he carries a body, and the last press that did nothing as `{what, why}` (a skill's ability or `road`; `no_cost`, `not_ready`, `no_target`, `lost` or `other`; null with none).",
             systems::probe,
         );
     }

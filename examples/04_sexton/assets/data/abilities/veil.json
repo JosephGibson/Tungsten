@@ -1,0 +1,7 @@
+{
+  "trigger": { "action": "veil" },
+  "blocked_by": ["state.away", "state.given", "hot.head", "open.head", "gone.head"],
+  "cooldown": 8,
+  "payload": [{ "effect": "veiled" }, { "effect": { "duration": 0, "restore": { "stat": "corruption", "amount": 0.15, "max": "corruption_cap" } } }],
+  "tags": ["skill.pit"]
+}

@@ -21,14 +21,14 @@ use tungsten::core::{
     AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
 };
 use tungsten::kit::sim::{BandCrossed, SIM_CLOCK, SimClock, Space};
-use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, ensure_phases};
+use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, Trigger, ensure_phases};
 
 pub use components::{
-    BlightRule, Faction, Forbidden, Grade, HourLight, HudWords, MarkRule, Names, Parish, Reckon,
-    Render, Skill, Sleep, StageRule, Starve, Traits, TripCost,
+    BlightRule, Faction, Grade, HourLight, HudWords, MarkRule, Names, Parish, Reckon, Render,
+    Sleep, Slot, StageRule, Starve, Traits, TripCost,
 };
 
-use crate::features::spiral;
+use crate::features::{skills, spiral};
 
 /// The game's data kind and its one entry's ID.
 pub const KIND: &str = "parish";
@@ -79,9 +79,9 @@ impl Plugin for ParishPlugin {
 }
 
 /// The `parish` kind's load check: each trait of the pool an `effects`
-/// entry, each skill's ability an `abilities` entry, the forbidden one a
-/// skill, and a faction's traits and posts the parish's own, so `tungsten
-/// check` names one the data lacks.
+/// entry, each slot's first skill an ability of its family, every ability of
+/// a family fired by the action of its own name, and a faction's traits and
+/// posts the parish's own, so `tungsten check` names one the data lacks.
 fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
     let data = world.get_resource::<DataRegistry>();
     for id in &parish.traits.pool {
@@ -93,19 +93,21 @@ fn check(parish: &Parish, world: &World) -> Result<(), MissingAsset> {
             ));
         }
     }
-    for skill in &parish.skills {
-        if data.is_none_or(|data| data.get::<Ability>(&skill.ability).is_none()) {
-            let id = skill.ability.as_str();
-            return Err(MissingAsset::new("skills.ability", "abilities entry", id));
+    for slot in &parish.skills {
+        let family = skills::family(world, &slot.slot);
+        if !family.contains(&slot.first.as_str()) {
+            let kind = "abilities entry tagged for its slot";
+            return Err(MissingAsset::new("skills.first", kind, slot.first.as_str()));
         }
-    }
-    let forbidden = parish.forbidden.ability.as_str();
-    if !parish.skills.iter().any(|skill| skill.ability == forbidden) {
-        return Err(MissingAsset::new(
-            "forbidden.ability",
-            "skill's ability",
-            forbidden,
-        ));
+        let ability = |id: &str| data.and_then(|data| data.get::<Ability>(id));
+        let own = |id: &&&str| {
+            let fired = ability(id).map(Ability::trigger);
+            matches!(fired, Some(Trigger::Action(action)) if action.as_str() == **id)
+        };
+        if let Some(id) = family.iter().find(|id| !own(id)) {
+            let kind = "ability fired by the action of its own name";
+            return Err(MissingAsset::new("skills.slot", kind, *id));
+        }
     }
     for faction in &parish.factions {
         let trait_of = |id: &&String| !parish.traits.pool.contains(id);

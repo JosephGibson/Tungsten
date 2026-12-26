@@ -1,0 +1,11 @@
+{
+  "trigger": { "action": "nails" },
+  "blocked_by": ["state.away", "hot.arm_left", "open.arm_left", "gone.arm_left"],
+  "target": { "aim": {} },
+  "cost": { "stat": "supply", "amount": 2 },
+  "cooldown": 0.9,
+  "payload": [{ "volley": { "prefab": "nail", "speed": 420, "offset": 12, "spread": 5 } }],
+  "weapon": { "burst": { "count": 4, "interval": 0.07 } },
+  "tags": ["skill.gun"],
+  "skill": { "bases": { "damage": { "shot": [1.25, 1.25] } } }
+}

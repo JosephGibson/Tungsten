@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.hallow",
+  "on": { "all": ["kind.demon"] },
+  "outputs": [{ "damage": { "hallow": 0.5 } }]
+}

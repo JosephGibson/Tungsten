@@ -7,9 +7,11 @@ faint rim, the site's wall a block of three flat faces, a townsperson a
 russet tunic over legs, and the town's cot and refectory board each a few
 boxes in their own colours; outside, a gaunt is bone-pale with long
 red-clawed arms, a raider a rust coat behind a long gun, a slug a pale
-round, a salvage cache a teal crate and the remains a shrouded body. They
-are not art: no direction holds them and an art step replaces each one
-whole.
+round, a salvage cache a teal crate and the remains a shrouded body, and
+beside them lie what his skills send: a nail, a pellet, a flare, the
+hallowed ground, a pit and a body up in its shroud. The `ui_skills` family
+is the signs of the skills Step 18 draws, two letters each. They are not
+art: no direction holds them and an art step replaces each one whole.
 
 Every pixel is clear or opaque and no pattern is finer than a face, so
 nothing shimmers as the camera moves, which a checker of 4 px squares did
@@ -24,8 +26,8 @@ drawn, and writes nothing when one fails.
     python3 -B tools/placeholders.py                 # write assets/sprites/
     python3 -B tools/placeholders.py --out DIR town  # one family, to DIR
 
-It is the builder of the three families (`tools/families/skeleton.json`,
-`town.json`, `outside.json`), which `tungsten asset build` runs with the
+It is the builder of the four families (`tools/families/skeleton.json`,
+`town.json`, `outside.json`, `ui_skills.json`), which `tungsten asset build` runs with the
 family's name.
 """
 
@@ -194,6 +196,78 @@ def remains():
     ]
 
 
+def nail():
+    """A dark spike with a bright point."""
+    return 8, 4, [
+        (box(0, 1, 8, 3), rgb('#3a3226')),
+        (box(5, 1, 8, 3), rgb('#f4ecc8')),
+    ]
+
+
+def pellet():
+    """A pale grain of shot."""
+    return 4, 4, [(circle(2, 2, 1.8), rgb('#f4ecc8'))]
+
+
+def flare():
+    """A burning stub: a pale heart in an amber flame."""
+    return 12, 12, [
+        (circle(6, 6, 5.6), rgb('#c8742a')),
+        (circle(6, 6, 3.6), rgb('#ffc868')),
+        (circle(6, 6, 1.8), rgb('#fff4cc')),
+    ]
+
+
+def flat(width, height, rim, fill, heart):
+    """A disc lying on the ground, `width` x `height`: a rim, its fill and a
+    heart half as wide."""
+    def disc(share):
+        return lambda x, y: ((x - width / 2) / (width / 2 * share)) ** 2 + (
+            (y - height / 2) / (height / 2 * share)) ** 2 < 1
+    return width, height, [(disc(1), rgb(rim)), (disc(0.94), rgb(fill)), (disc(0.5), rgb(heart))]
+
+
+def thrall():
+    """A body up in its shroud, its arms hanging, its feet at row 47."""
+    line, shroud = rgb('#2a2620'), rgb('#b9b4a4')
+    return 32, 48, [
+        (polygon((8, 13), (24, 13), (26, 48), (6, 48)), line),
+        (polygon((9, 14), (23, 14), (25, 47), (7, 47)), shroud),
+        (box(8, 28, 24, 31), rgb('#6e6a5e')),
+        (circle(16, 9.5, 6.5), line),
+        (circle(16, 9.5, 5.5), rgb('#dcd6c4')),
+        (box(12, 8, 15, 10), line),
+        (box(17, 8, 20, 10), line),
+    ]
+
+
+# What stands for a skill's sign until Step 18 draws it: letters of three by
+# five cells, two a sign, in the light of the glass and, dim, in what is left
+# of it.
+LETTERS = {
+    'a': '010101111101101', 'c': '011100100100011', 'e': '111100110100111', 'f': '111100110100100',
+    'g': '011100101101011', 'h': '101101111101101', 'i': '111010010010111', 'l': '100100100100111',
+    'm': '101111111101101', 'n': '110101101101101', 'o': '010101101101010', 'p': '110101110100100',
+    'r': '110101110101101', 's': '011100010001110', 't': '111010010010010', 'v': '101101101101010',
+}
+SIGNS = {
+    'nails': 'na', 'scatter': 'sc', 'flare': 'fl', 'scythe': 'sy', 'spade': 'sp', 'mallet': 'ma',
+    'hallow': 'ha', 'toll': 'to', 'vigil': 'vi', 'maw': 'mw', 'rising': 'ri', 'veil': 've',
+}
+LETTERS |= {'y': '101101010010010', 'w': '101101111111101'}
+
+
+def sign(letters, ink):
+    """A skill's two letters, 42 x 42, each cell five texels."""
+    layers = []
+    for n, letter in enumerate(letters):
+        for at, on in enumerate(LETTERS[letter]):
+            if on == '1':
+                x, y = 4 + n * 18 + at % 3 * 5, 8 + at // 3 * 5
+                layers.append((box(x, y, x + 5, y + 5), rgb(ink)))
+    return 42, 42, layers
+
+
 # Each family's sprites: its name, its drawing and whether it stands on its
 # lowest row.
 FAMILIES = {
@@ -213,6 +287,17 @@ FAMILIES = {
         'slug': (slug, False),
         'salvage': (salvage, False),
         'remains': (remains, False),
+        'nail': (nail, False),
+        'pellet': (pellet, False),
+        'flare': (flare, False),
+        'hallow': (lambda: flat(192, 96, '#9ccb95', '#28402c', '#386648'), False),
+        'maw': (lambda: flat(160, 80, '#5a2440', '#1a0a14', '#050305'), False),
+        'thrall': (thrall, True),
+    },
+    'ui_skills': {
+        f'ui_sign_{skill}{dim}': (lambda letters=letters, ink=ink: sign(letters, ink), False)
+        for skill, letters in SIGNS.items()
+        for dim, ink in (('', '#dcf2d2'), ('_dim', '#4d7a55'))
     },
 }
 

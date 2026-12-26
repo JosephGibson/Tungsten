@@ -7,6 +7,7 @@
     "depth_sort": {},
     "health": { "max": 2, "despawn_on_death": 0.4 },
     "hurtbox": { "shape": { "circle": 8 } },
+    "knockback": { "seconds": 0.2 },
     "abilities": ["raider_shot"],
     "cues": {
       "killed": [
@@ -27,8 +28,8 @@
     "mind": { "mind": "raider" },
     "relations": {},
     "perception": {
-      "sight": { "range": 320, "see": { "any": ["team.player"] }, "dark": { "below": 0.16, "range": 48 } },
-      "hearing": { "hear": { "any": ["team.player"] } }
+      "sight": { "range": 320, "see": { "any": ["team.player"], "none": ["state.veiled"] }, "dark": { "below": 0.16, "range": 48 } },
+      "hearing": { "hear": { "any": ["team.player"], "none": ["state.veiled"] } }
     }
   }
 }

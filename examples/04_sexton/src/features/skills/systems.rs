@@ -1,40 +1,93 @@
 //! The skills' systems, on either side of the kit's `ability_tick`:
 //! [`given`] and [`told`].
 
+use serde::Deserialize;
 use tungsten::areas;
-use tungsten::core::{EventCursor, EventQueue, Time, World};
-use tungsten::kit::{AbilityRefused, AbilityUsed, Health, Tags, Used};
+use tungsten::core::{Entity, EventCursor, EventQueue, Time, World};
+use tungsten::kit::{AbilityRefused, AbilityUsed, Health, Intent, Tags, Used};
 
-use super::{AWAY, GIVEN, Refusal};
+use super::{AWAY, Chosen, GIVEN, Refusal, chosen, family, slot_of};
 use crate::features::graft::{self, GONE, OPEN, Operation};
 use crate::features::hud::{self, windows};
-use crate::features::parish::{self, Skill};
+use crate::features::parish::{self, Slot};
 use crate::features::{annals, sexton};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
-/// The word, among the parish's, for the delta the forbidden skill makes
-/// on its fuel.
+/// The word, among the parish's, for the delta a forbidden skill makes on
+/// its fuel.
 pub const RITE: &str = "taint";
 
-/// The prefix of the word for what any other skill's use costs its fuel:
-/// `skill.gun`.
+/// The prefix of a skill's word, `skill.gun`, which any other's use costs its
+/// fuel by, and of its slot's tag and action, `skill.saw` and `skill_saw`.
 pub const SKILL: &str = "skill.";
 
-/// `skills_given`, each step before the kit's `ability_tick`: keeps [`AWAY`]
-/// on him unless gameplay is on top with no change running and he lives,
-/// [`GIVEN`] while his forbidden skill's fuel stands at its cap, and the tag
-/// of each part that is cut open or gone.
+/// The [`SET`](super::SET) action's argument.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Set {
+    pub set: String,
+}
+
+/// Puts the skill `name` in its slot.
+///
+/// # Errors
+///
+/// With no run, or for an ability of no slot of his.
+pub fn put(world: &mut World, name: &str) -> Result<(), String> {
+    let sexton = sexton::entity(world).ok_or("no run")?;
+    let slot = slot_of(world, name).map(|slot| slot.slot.clone());
+    let slot = slot.ok_or_else(|| format!("no skill `{name}`"))?;
+    let mut set = world.get::<Chosen>(sexton).cloned().unwrap_or_default();
+    set.0.insert(slot, name.to_owned());
+    world.insert(sexton, set);
+    hud::refresh(world);
+    Ok(())
+}
+
+/// Hands each slot's press to the skill that stands in it, and none to the
+/// rest of its family.
+fn hand(world: &mut World, sexton: Entity) {
+    let Some(parish) = parish::data(world) else {
+        return;
+    };
+    let slots = parish.skills.iter().map(|slot| {
+        let family = family(world, &slot.slot).into_iter().map(str::to_owned);
+        let action = format!("skill_{}", slot.slot);
+        (action, chosen(world, slot), family.collect::<Vec<_>>())
+    });
+    let slots: Vec<(String, String, Vec<String>)> = slots.collect();
+    let Some(intent) = world.get_mut::<Intent>(sexton) else {
+        return;
+    };
+    for (action, stands, family) in slots {
+        let (held, pressed) = (intent.held(&action), intent.pressed(&action));
+        for skill in family {
+            let own = skill == stands;
+            intent.set_slot(skill, own && held, own && pressed);
+        }
+    }
+}
+
+/// `skills_given`, each step before the kit's `ability_tick`: hands on what
+/// he presses, and keeps [`AWAY`] on him unless gameplay is on top with no
+/// change running and he lives, [`GIVEN`] while his forbidden slot's fuel
+/// stands at its cap, and the tag of each part that is cut open or gone.
 pub fn given(world: &mut World) {
-    let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    hand(world, sexton);
+    let Some(parish) = parish::data(world) else {
         return;
     };
     let free = shell::top(world) == Some(GAMEPLAY) && shell::idle(world) && !areas::changing(world);
     let dead = world.get::<Health>(sexton).is_some_and(Health::is_dead);
-    let mut skills = parish.skills.iter();
-    let forbidden = skills.find(|skill| skill.ability == parish.forbidden.ability);
-    let fuel = forbidden.and_then(|skill| windows::fuel(world, sexton, skill));
-    let spent = fuel.is_some_and(|fuel| fuel.spent);
+    let mut forbidden = parish.skills.iter().filter(|slot| slot.cap.is_some());
+    let spent = forbidden.any(|slot| {
+        let fuel = windows::fuel(world, sexton, slot, &chosen(world, slot));
+        fuel.is_some_and(|fuel| fuel.spent)
+    });
     let cut = world
         .get::<Operation>(sexton)
         .and_then(Operation::slot)
@@ -64,7 +117,7 @@ pub struct Heard {
 }
 
 /// `skills_told`, each step after the kit's `ability_tick`: what the presses
-/// of the parish's skills did, in its order, whatever his prefab's is. A use
+/// of his slots did, in the parish's order, whatever his abilities' is. A use
 /// takes its word in the annals, lights its window and clears its own
 /// [`Refusal`]; a refused one is kept as the run's, but for one while he
 /// was [`AWAY`].
@@ -76,42 +129,38 @@ pub fn told(world: &mut World, heard: &mut Heard) {
     let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
         return;
     };
-    let mut answers: Vec<(Skill, Used, Option<String>)> = Vec::new();
-    for skill in &parish.skills {
-        let his = |by, name: &str| by == sexton && name == skill.ability;
+    let mut answers: Vec<(Slot, String, Used, Option<String>)> = Vec::new();
+    for slot in &parish.skills {
+        let stands = chosen(world, slot);
+        let his = |by, name: &str| by == sexton && name == stands;
         if used.iter().any(|used| his(used.entity, &used.name)) {
-            answers.push((skill.clone(), Used::Used, None));
+            answers.push((slot.clone(), stands.clone(), Used::Used, None));
         }
         let mut refused = refused.iter().rev();
         let last = refused.find(|refused| his(refused.entity, &refused.name));
         if let Some(last) = last.filter(|last| last.tag.as_deref() != Some(AWAY)) {
-            answers.push((
-                skill.clone(),
-                last.reason,
-                last.tag.as_deref().map(str::to_owned),
-            ));
+            let tag = last.tag.as_deref().map(str::to_owned);
+            answers.push((slot.clone(), stands.clone(), last.reason, tag));
         }
     }
-    let rite = parish.forbidden.ability.clone();
-    for (skill, why, tag) in answers {
-        let what = skill.ability;
+    for (slot, what, why, tag) in answers {
         if why == Used::Used {
-            // The kit makes the use's delta on its fuel, its cost or the
+            // The kit makes the use's delta on its fuel, its cost or a
             // rite's effect: the annals word it.
-            let word = if what == rite {
+            let word = if slot.cap.is_some() {
                 RITE.to_owned()
             } else {
                 format!("{SKILL}{what}")
             };
-            annals::note(world, sexton, &skill.fuel, &word);
-            hud::used(world, &skill.slot);
+            annals::note(world, sexton, &slot.fuel, &word);
+            hud::used(world, &slot.slot);
             let own = world.get_resource::<Refusal>();
             if own.is_some_and(|refusal| refusal.what == what) {
                 world.remove_resource::<Refusal>();
             }
         } else {
             let at = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
-            let fuel = skill.fuel;
+            let fuel = slot.fuel;
             world.insert_resource(Refusal {
                 what,
                 fuel,

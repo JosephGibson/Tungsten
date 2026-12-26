@@ -1,0 +1,4 @@
+{
+  "sprite": { "asset_id": "hallow", "z_order": -1 },
+  "components": { "effects": ["hallowed"], "lifetime": { "seconds": 6, "blink": { "last": 1 } } }
+}

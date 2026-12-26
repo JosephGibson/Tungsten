@@ -7,7 +7,8 @@
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
 //! gaunts and raiders, `harm` his wounds, his death and his hunger,
-//! `skills` his four skills and why one refuses, `site` the generated
+//! `skills` his four slots and why one refuses, `sixteen` the skills that
+//! stand in them and what each does, `site` the generated
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
 //! carries home and lays in the chapel, `annals` each bad event recorded
 //! once with its causes, `blight` the ground's blight, drawn and
@@ -51,6 +52,7 @@ mod probes;
 mod screens;
 mod session;
 mod site;
+mod sixteen;
 mod skeleton;
 mod skills;
 mod stages;

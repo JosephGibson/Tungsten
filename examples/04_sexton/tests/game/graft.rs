@@ -98,7 +98,7 @@ fn bench(harness: &mut UiHarness, base: &str, traits: &[&str]) -> u32 {
 }
 
 /// Puts a graft on him with no hours: whether it fits.
-fn wear(harness: &mut UiHarness, base: &str, traits: &[&str], slot: &str) -> bool {
+pub(super) fn wear(harness: &mut UiHarness, base: &str, traits: &[&str], slot: &str) -> bool {
     let uid = bench(harness, base, traits);
     put_on(harness, uid, slot)
 }
@@ -420,11 +420,16 @@ fn health(harness: &UiHarness) -> f32 {
     health.expect("his health").current()
 }
 
-/// Has him kill a gaunt with his `skill`, as many uses as it takes. It drops
-/// nothing, since salvage would fill his supply.
+/// Has him kill a gaunt with his `skill`.
 fn kills(harness: &mut UiHarness, skill: &str) {
+    cuts_down(harness, "gaunt", skill);
+}
+
+/// Has him kill one of `prefab` with his `skill`, as many uses as it takes. It
+/// drops nothing, since salvage would fill his supply.
+fn cuts_down(harness: &mut UiHarness, prefab: &str, skill: &str) {
     let off = Vec2::new(24.0, 0.0);
-    let foe = foe(harness, "gaunt", off);
+    let foe = foe(harness, prefab, off);
     harness.world_mut().remove_component::<Mind>(foe);
     harness.world_mut().remove_component::<Cues>(foe);
     for _ in 0..10 {
@@ -441,7 +446,7 @@ fn kills(harness: &mut UiHarness, skill: &str) {
             return;
         }
     }
-    panic!("the gaunt stands");
+    panic!("the {prefab} stands");
 }
 
 /// What each relic does that no other graft can, and that it does not with
@@ -480,6 +485,10 @@ fn each_relic_does_what_no_other_graft_can_while_it_has_power() {
         kills(&mut harness, skill);
         assert!((health(&harness) - had - heals).abs() < 1e-3, "{skill}");
     }
+    hurt(&mut harness, 2.0);
+    let had = health(&harness);
+    cuts_down(&mut harness, "thrall", "skill_saw");
+    assert_eq!(health(&harness), had, "one he raised is no foe");
 
     // The martyr's ribs mend all that runs by each: one too hot, and one that
     // fails, which is sound again; never one that has seized.
@@ -975,8 +984,9 @@ fn each_body_carries_who_it_was_and_the_graft_it_would_give() {
     assert_eq!(stream(&harness), before, "the run's own stream stands");
     let world = harness.world();
     let mut bodies = 0;
-    for (donor, bag) in world.query::<(&Donor, &Inventory)>() {
+    for (donor, bag, tags) in world.query::<(&Donor, &Inventory, &Tags)>() {
         bodies += 1;
+        assert!(tags.has("remains.known"), "no rite raises {donor:?}");
         let was = who.iter().find(|who| Some(who.name()) == donor.name);
         let was = was.expect("one of them");
         assert_eq!((&was.post, &was.traits), (&donor.post, &donor.traits));
@@ -1013,6 +1023,7 @@ fn each_body_carries_who_it_was_and_the_graft_it_would_give() {
         assert_eq!(stream(&harness), before, "the run's own stream stands");
         let donor = harness.world().get::<Donor>(body).expect("who it was");
         assert_eq!((&donor.name, &donor.post), (&None, &None));
+        assert!(!tagged(&harness, body, "remains.known"));
         let [held] = &donor.traits[..] else {
             panic!("one trait: {donor:?}");
         };

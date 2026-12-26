@@ -2393,6 +2393,339 @@
       },
       "filter": "nearest",
       "path": "sprites/ui_sign_torso_once.png"
+    },
+    "flare": {
+      "anchor": [
+        6,
+        6
+      ],
+      "expect": {
+        "size": [
+          12,
+          12
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/flare.png"
+    },
+    "hallow": {
+      "anchor": [
+        96,
+        48
+      ],
+      "expect": {
+        "size": [
+          192,
+          96
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/hallow.png"
+    },
+    "maw": {
+      "anchor": [
+        80,
+        40
+      ],
+      "expect": {
+        "size": [
+          160,
+          80
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/maw.png"
+    },
+    "nail": {
+      "anchor": [
+        4,
+        2
+      ],
+      "expect": {
+        "size": [
+          8,
+          4
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/nail.png"
+    },
+    "pellet": {
+      "anchor": [
+        2,
+        2
+      ],
+      "expect": {
+        "size": [
+          4,
+          4
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/pellet.png"
+    },
+    "thrall": {
+      "anchor": [
+        16,
+        47
+      ],
+      "expect": {
+        "size": [
+          32,
+          48
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/thrall.png"
+    },
+    "ui_sign_flare": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_flare.png"
+    },
+    "ui_sign_flare_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_flare_dim.png"
+    },
+    "ui_sign_hallow": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_hallow.png"
+    },
+    "ui_sign_hallow_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_hallow_dim.png"
+    },
+    "ui_sign_mallet": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_mallet.png"
+    },
+    "ui_sign_mallet_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_mallet_dim.png"
+    },
+    "ui_sign_maw": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_maw.png"
+    },
+    "ui_sign_maw_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_maw_dim.png"
+    },
+    "ui_sign_nails": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_nails.png"
+    },
+    "ui_sign_nails_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_nails_dim.png"
+    },
+    "ui_sign_rising": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_rising.png"
+    },
+    "ui_sign_rising_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_rising_dim.png"
+    },
+    "ui_sign_scatter": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_scatter.png"
+    },
+    "ui_sign_scatter_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_scatter_dim.png"
+    },
+    "ui_sign_scythe": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_scythe.png"
+    },
+    "ui_sign_scythe_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_scythe_dim.png"
+    },
+    "ui_sign_spade": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_spade.png"
+    },
+    "ui_sign_spade_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_spade_dim.png"
+    },
+    "ui_sign_toll": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_toll.png"
+    },
+    "ui_sign_toll_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_toll_dim.png"
+    },
+    "ui_sign_veil": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_veil.png"
+    },
+    "ui_sign_veil_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_veil_dim.png"
+    },
+    "ui_sign_vigil": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_vigil.png"
+    },
+    "ui_sign_vigil_dim": {
+      "expect": {
+        "size": [
+          42,
+          42
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_sign_vigil_dim.png"
     }
   },
   "fonts": {
@@ -2532,6 +2865,14 @@
     }
   },
   "prefabs": {
+    "nail": { "path": "prefabs/nail.json" },
+    "pellet": { "path": "prefabs/pellet.json" },
+    "flare": { "path": "prefabs/flare.json" },
+    "flare_light": { "path": "prefabs/flare_light.json" },
+    "hallow": { "path": "prefabs/hallow.json" },
+    "maw": { "path": "prefabs/maw.json" },
+    "thrall": { "path": "prefabs/thrall.json" },
+    "raising": { "path": "prefabs/raising.json" },
     "sexton": {
       "path": "prefabs/sexton.json"
     },
@@ -2663,6 +3004,13 @@
       }
     },
     "effects": {
+      "vigil": { "path": "data/effects/vigil.json" },
+      "veiled": { "path": "data/effects/veiled.json" },
+      "stilled": { "path": "data/effects/stilled.json" },
+      "mired": { "path": "data/effects/mired.json" },
+      "hallowed": { "path": "data/effects/hallowed.json" },
+      "mawed": { "path": "data/effects/mawed.json" },
+      "raises": { "path": "data/effects/raises.json" },
       "eating": {
         "path": "data/effects/eating.json"
       },
@@ -2779,6 +3127,11 @@
       }
     },
     "interactions": {
+      "hallow_burns_demons": { "path": "data/interactions/hallow_burns_demons.json" },
+      "maw_holds_all": { "path": "data/interactions/maw_holds_all.json" },
+      "blow_stills": { "path": "data/interactions/blow_stills.json" },
+      "toll_stills": { "path": "data/interactions/toll_stills.json" },
+      "rise_lifts_the_dead": { "path": "data/interactions/rise_lifts_the_dead.json" },
       "claw_wounds_flesh": {
         "path": "data/interactions/claw_wounds_flesh.json"
       },
@@ -2803,6 +3156,19 @@
       }
     },
     "abilities": {
+      "scythe": { "path": "data/abilities/scythe.json" },
+      "spade": { "path": "data/abilities/spade.json" },
+      "mallet": { "path": "data/abilities/mallet.json" },
+      "nails": { "path": "data/abilities/nails.json" },
+      "scatter": { "path": "data/abilities/scatter.json" },
+      "flare": { "path": "data/abilities/flare.json" },
+      "hallow": { "path": "data/abilities/hallow.json" },
+      "toll": { "path": "data/abilities/toll.json" },
+      "vigil": { "path": "data/abilities/vigil.json" },
+      "maw": { "path": "data/abilities/maw.json" },
+      "rising": { "path": "data/abilities/rising.json" },
+      "veil": { "path": "data/abilities/veil.json" },
+      "grasp": { "path": "data/abilities/grasp.json" },
       "claw": {
         "path": "data/abilities/claw.json"
       },
@@ -2826,6 +3192,7 @@
       }
     },
     "patterns": {
+      "shamble": { "path": "data/patterns/shamble.json" },
       "stalk": {
         "path": "data/patterns/stalk.json"
       },

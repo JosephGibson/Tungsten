@@ -1,0 +1,33 @@
+{
+  "builder": ["python3", "-B", "tools/placeholders.py", "--out", "{out}/assets/sprites", "ui_skills"],
+  "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
+  "assets": {
+    "sprites": {
+      "ui_sign_flare": { "path": "sprites/ui_sign_flare.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_flare_dim": { "path": "sprites/ui_sign_flare_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_hallow": { "path": "sprites/ui_sign_hallow.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_hallow_dim": { "path": "sprites/ui_sign_hallow_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_mallet": { "path": "sprites/ui_sign_mallet.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_mallet_dim": { "path": "sprites/ui_sign_mallet_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_maw": { "path": "sprites/ui_sign_maw.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_maw_dim": { "path": "sprites/ui_sign_maw_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_nails": { "path": "sprites/ui_sign_nails.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_nails_dim": { "path": "sprites/ui_sign_nails_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_rising": { "path": "sprites/ui_sign_rising.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_rising_dim": { "path": "sprites/ui_sign_rising_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_scatter": { "path": "sprites/ui_sign_scatter.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_scatter_dim": { "path": "sprites/ui_sign_scatter_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_scythe": { "path": "sprites/ui_sign_scythe.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_scythe_dim": { "path": "sprites/ui_sign_scythe_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_spade": { "path": "sprites/ui_sign_spade.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_spade_dim": { "path": "sprites/ui_sign_spade_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_toll": { "path": "sprites/ui_sign_toll.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_toll_dim": { "path": "sprites/ui_sign_toll_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_veil": { "path": "sprites/ui_sign_veil.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_veil_dim": { "path": "sprites/ui_sign_veil_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_vigil": { "path": "sprites/ui_sign_vigil.png", "filter": "nearest", "expect": { "size": [42, 42] } },
+      "ui_sign_vigil_dim": { "path": "sprites/ui_sign_vigil_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } }
+    }
+  },
+  "notes": "The signs of the skills past his first four, stand-ins until Step 18 draws them into `ui_signs`: two letters of each skill's name, 42 x 42, bright and dim, in the colours the drawn signs have."
+}

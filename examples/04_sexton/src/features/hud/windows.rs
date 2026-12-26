@@ -3,14 +3,14 @@
 //! those the line that says why a skill was refused or what harmed him.
 
 use tungsten::core::ui::{PromptText, UiKey, UiRouter, UiRow, UiTree, WidgetId};
-use tungsten::core::{ActionMap, DataRegistry, Entity, Time, Vec2, World};
+use tungsten::core::{ActionMap, Entity, Time, Vec2, World};
 use tungsten::kit::sim::{SimClock, SimState};
-use tungsten::kit::{Ability, Effect, Health, Stats};
+use tungsten::kit::{Health, Stats};
 
 use super::showing::{blink, shake};
 use super::{Hud, clip};
-use crate::features::parish::{self, Skill};
-use crate::features::skills::{self, systems::RITE};
+use crate::features::parish::{self, Slot};
+use crate::features::skills;
 use crate::features::{harm, sexton};
 
 /// How high the window's light stands over its foot when full, in UI units,
@@ -55,47 +55,41 @@ impl Default for Window {
 pub struct Fuel {
     /// Its level over its full, 0 to 1.
     pub level: f32,
-    /// What one use takes of that, or, for the forbidden skill, adds.
+    /// What one use takes of that, or, for a forbidden skill, adds.
     pub cost: f32,
-    /// How many uses it holds; `None` for the forbidden skill, which spends
+    /// How many uses it holds; `None` for a forbidden skill, which spends
     /// nothing.
     pub uses: Option<u32>,
     /// Whether a use would be refused for it.
     pub spent: bool,
 }
 
-/// `holder`'s fuel of `skill`; `None` for a stat he does not carry, as on a
-/// save from before it.
+/// `holder`'s fuel of `slot` with the skill `ability` in it; `None` for a
+/// stat he does not carry, as on a save from before it.
 #[must_use]
-pub fn fuel(world: &World, holder: Entity, skill: &Skill) -> Option<Fuel> {
-    let parish = parish::data(world)?;
-    let data = world.get_resource::<DataRegistry>()?;
+pub fn fuel(world: &World, holder: Entity, slot: &Slot, ability: &str) -> Option<Fuel> {
     let stats = world.get::<Stats>(holder)?;
     let stat = |name: &str| stats.get(name).map(f64::from);
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
     let state = world.get::<SimState>(holder);
     let level = state
-        .and_then(|state| state.value(&skill.fuel, now))
-        .or_else(|| stat(&skill.fuel))?;
-    let full = match &skill.full {
+        .and_then(|state| state.value(&slot.fuel, now))
+        .or_else(|| stat(&slot.fuel))?;
+    let full = match &slot.full {
         Some(name) => stat(name),
-        None => stats.bounds(&skill.fuel).map(|(_, most)| f64::from(most)),
+        None => stats.bounds(&slot.fuel).map(|(_, most)| f64::from(most)),
     };
     let full = full.filter(|full| full.is_finite()).unwrap_or(1.0);
     let share = |of: f64| (of / full.max(f64::EPSILON)).clamp(0.0, 1.0) as f32;
-    if skill.ability == parish.forbidden.ability {
-        let rite = data.get::<Effect>(RITE).and_then(Effect::restore);
-        let cap = stat(&parish.forbidden.cap).unwrap_or(1.0);
+    let cost = skills::burns(world, holder, slot, ability);
+    if let Some(cap) = &slot.cap {
         return Some(Fuel {
             level: share(level),
-            cost: share(rite.map_or(0.0, |(_, adds, _)| f64::from(adds))),
+            cost: share(cost),
             uses: None,
-            spent: level >= cap - EDGE,
+            spent: level >= stat(cap).unwrap_or(1.0) - EDGE,
         });
     }
-    let ability = data.get::<Ability>(&skill.ability)?;
-    let cost = ability.cost_for(Some(stats));
-    let cost = cost.map_or(0.0, |(_, takes)| f64::from(takes));
     let uses = (cost > 0.0).then(|| ((level + EDGE) / cost).floor() as u32);
     Some(Fuel {
         level: share(level),
@@ -106,7 +100,7 @@ pub fn fuel(world: &World, holder: Entity, skill: &Skill) -> Option<Fuel> {
 }
 
 /// The windows' rows: `look`, `light` and `sign` name its frame, its light
-/// and its sign; `counted` with its `uses`, `notched` for the forbidden
+/// and its sign; `counted` with its `uses`, `notched` for a forbidden
 /// skill, whose light has a notch a stage; `press` is its key.
 pub(super) fn rows(world: &World) -> Vec<UiRow> {
     let parts = (
@@ -119,11 +113,12 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
     };
     let now = world.resource::<Time>().elapsed();
     let device = world.resource::<UiRouter>().last_device();
-    let row = |(skill, window): (&Skill, &Window)| {
-        let forbidden = skill.ability == parish.forbidden.ability;
-        let fuel = fuel(world, sexton, skill);
+    let row = |(slot, window): (&Slot, &Window)| {
+        let forbidden = slot.cap.is_some();
+        let stands = skills::chosen(world, slot);
+        let fuel = fuel(world, sexton, slot, &stands);
         let spent = fuel.is_none_or(|fuel| fuel.spent);
-        let under = hud.over.as_deref() == Some(skill.slot.as_str());
+        let under = hud.over.as_deref() == Some(slot.slot.as_str());
         let look = match () {
             () if now - window.refused < REFUSED => "skill_no",
             () if now - window.used < USED || under => "skill_lit",
@@ -131,14 +126,10 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
             () => "skill",
         };
         let light = ["ui_light_fuel", "ui_light_corruption"][usize::from(forbidden)];
-        let sign = format!(
-            "ui_sign_{}{}",
-            skill.ability,
-            ["", "_dim"][usize::from(spent)]
-        );
+        let sign = format!("ui_sign_{stands}{}", ["", "_dim"][usize::from(spent)]);
         let uses = fuel.and_then(|fuel| fuel.uses);
-        let mut press = PromptText::new(&format!("{{short:skill_{}}}", skill.slot));
-        UiRow::new(skill.slot.as_str())
+        let mut press = PromptText::new(&format!("{{short:skill_{}}}", slot.slot));
+        UiRow::new(slot.slot.as_str())
             .with("look", look)
             .with("light", light)
             .with("sign", sign)
@@ -199,9 +190,9 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
     let fuels: Vec<(String, bool, Option<Fuel>)> = parish
         .skills
         .iter()
-        .map(|skill| {
-            let forbidden = skill.ability == parish.forbidden.ability;
-            (skill.slot.clone(), forbidden, fuel(world, sexton, skill))
+        .map(|slot| {
+            let fuel = fuel(world, sexton, slot, &skills::chosen(world, slot));
+            (slot.slot.clone(), slot.cap.is_some(), fuel)
         })
         .collect();
     let health = world.get::<Health>(sexton);

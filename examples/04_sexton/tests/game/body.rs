@@ -358,7 +358,7 @@ fn every_state_of_a_part_says_what_it_is() {
         [
             "Head / 88 % / Two lenses / +12 % telling",
             "Torso / too hot / Cooling frame",
-            "Right arm / failing / Iron arm / +25 % saw",
+            "Right arm / failing / Iron arm / +25 % tool",
             "Left arm / whole / Flesh",
             "Right leg / seized / Braced leg",
             "Left leg / cut / Flesh",
@@ -399,7 +399,7 @@ fn every_state_of_a_part_says_what_it_is() {
     assert!(
         failing
             .1
-            .contains(&"the saw's damage | worn to 18 % | +25 % !".to_owned())
+            .contains(&"a tool's damage | worn to 18 % | +25 % !".to_owned())
     );
     assert!(failing.0.print.ends_with("_worn") && failing.0.gauges[0].bad);
     assert!(failing.0.gauges[0].why.starts_with("seizes "));
@@ -1091,7 +1091,7 @@ fn a_deed_is_done_at_the_slab_and_says_why_not_elsewhere() {
     set_value(&mut harness, sexton, "food", 0.11);
     open(&mut harness);
     let (_, asks) = to_bench(&mut harness, "torso");
-    assert_eq!(asks, ["Fit | 2 days, no litany", "Scrap | +1 supply"]);
+    assert_eq!(asks, ["Fit | 2 days, no rite", "Scrap | +1 supply"]);
     at_once(&mut harness);
     open(&mut harness);
     assert_eq!(slot_on(&harness), "torso");
@@ -1103,7 +1103,7 @@ fn a_deed_is_done_at_the_slab_and_says_why_not_elsewhere() {
     harness.step(2);
     open(&mut harness);
     let (_, lines, deeds) = told(&mut harness, "torso");
-    assert_eq!(lines, ["It is", "cut open | until it holds | no litany !"]);
+    assert_eq!(lines, ["It is", "cut open | until it holds | no rite !"]);
     assert!(deeds[0].starts_with("Go on | "), "{deeds:?}");
     assert_eq!(deeds[1..], ["Replace | 1 on the bench"]);
     let (_, asks) = to_bench(&mut harness, "torso");
@@ -1301,7 +1301,7 @@ fn a_part_comes_off_by_the_last_slip_of_its_bench() {
         says_so[..4],
         [
             "It is",
-            "right arm gone | until replaced | no saw !",
+            "right arm gone | until replaced | no tool !",
             "It takes",
             "stamina | nothing there | -3",
         ]

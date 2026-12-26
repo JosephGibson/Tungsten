@@ -19,7 +19,7 @@ use super::{
 };
 use crate::features::people::Townsperson;
 use crate::features::trip::YARD;
-use crate::features::{dead, parish, sexton};
+use crate::features::{dead, foes, parish, sexton, skills};
 
 /// What a body's graft and a stranger's trait are drawn by, beside its save
 /// ID and the parish's seed or its site's.
@@ -89,6 +89,10 @@ pub fn claim(world: &mut World) {
         let bag = item
             .into_iter()
             .fold(Inventory::new(1), Inventory::with_item);
+        // One of the town's lies as they were: no rite raises them.
+        if let Some(tags) = world.get_mut::<Tags>(body).filter(|_| donor.name.is_some()) {
+            _ = tags.insert(dead::KNOWN);
+        }
         world.insert(body, donor);
         world.insert(body, bag);
     }
@@ -150,7 +154,8 @@ pub fn feed(world: &mut World, hits: &mut EventCursor<Damaged>) {
     let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
         return;
     };
-    let killed = hits.read(queue).filter(|hit| hit.killed);
+    let foes = |hit: &&Damaged| hit.killed && foes::is_one(world, hit.entity);
+    let killed = hits.read(queue).filter(foes);
     let by: Vec<Option<Entity>> = killed.map(|hit| hit.source).collect();
     let Some(sexton) = sexton::entity(world) else {
         return;
@@ -175,8 +180,10 @@ pub fn feed(world: &mut World, hits: &mut EventCursor<Damaged>) {
     }
 }
 
-/// `graft_heat`, each step in the react phase: each use of an ability of the
-/// parish's `heat` builds the heat of the graft it is done with.
+/// `graft_heat`, each step in the react phase: each use of a skill builds the
+/// heat of the graft it is done with, by what it burned and the parish's
+/// `heat` for its slot, a round of a burst by its share, and of an ability in
+/// no slot by its own.
 pub fn heat(world: &mut World, uses: &mut EventCursor<AbilityUsed>) {
     let Some(queue) = world.get_resource::<EventQueue<AbilityUsed>>() else {
         return;
@@ -190,11 +197,16 @@ pub fn heat(world: &mut World, uses: &mut EventCursor<AbilityUsed>) {
     };
     let rules = parish.grafts.heat.clone();
     for (_, name) in used.iter().filter(|(by, _)| *by == sexton) {
-        let Some(rule) = rules.get(name) else {
+        let slot = skills::slot_of(world, name);
+        let burned = slot.map_or(1.0, |slot| {
+            let rounds = f64::from(skills::rounds(world, name));
+            skills::burns(world, sexton, slot, name) / rounds
+        });
+        let Some(rule) = rules.get(slot.map_or(name.as_str(), |slot| slot.slot.as_str())) else {
             continue;
         };
-        for slot in &rule.slots {
-            warm(world, sexton, slot, rule.by);
+        for part in &rule.slots {
+            warm(world, sexton, part, rule.by * burned as f32);
         }
     }
 }

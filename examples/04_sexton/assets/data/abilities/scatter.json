@@ -1,0 +1,10 @@
+{
+  "trigger": { "action": "scatter" },
+  "blocked_by": ["state.away", "hot.arm_left", "open.arm_left", "gone.arm_left"],
+  "target": { "aim": {} },
+  "cost": { "stat": "supply", "amount": 2 },
+  "cooldown": 1.1,
+  "payload": [{ "volley": { "prefab": "pellet", "speed": 460, "offset": 12, "count": 7, "arc": 42 } }],
+  "tags": ["skill.gun"],
+  "skill": { "bases": { "damage": { "shot": [3, 3] } } }
+}

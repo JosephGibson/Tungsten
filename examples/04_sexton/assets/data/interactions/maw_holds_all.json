@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.maw",
+  "on": { "any": ["team.foe", "team.player", "team.thrall"] },
+  "outputs": [{ "damage": { "pit": 0.5 } }, { "apply": { "status": "mired" } }]
+}

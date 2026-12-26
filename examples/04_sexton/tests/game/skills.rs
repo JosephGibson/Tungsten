@@ -26,17 +26,17 @@ use super::{
 /// frame: the abilities he used and the hits that took something from
 /// another.
 #[derive(Default)]
-struct Watch {
+pub struct Watch {
     used: EventCursor<AbilityUsed>,
     struck: EventCursor<Damaged>,
     /// Each hit on another since [`Watch::hits`] last took them: its
     /// target and its damage types.
-    hits: Vec<(Entity, Vec<String>)>,
+    pub hits: Vec<(Entity, Vec<String>)>,
 }
 
 impl Watch {
     /// Steps a frame and reads it: the abilities he used in it, by name.
-    fn step(&mut self, harness: &mut UiHarness) -> Vec<String> {
+    pub fn step(&mut self, harness: &mut UiHarness) -> Vec<String> {
         harness.step(1);
         let world = harness.world();
         let sexton = player_entity(harness);
@@ -51,13 +51,13 @@ impl Watch {
     }
 
     /// The hits read so far, taken.
-    fn hits(&mut self) -> Vec<(Entity, Vec<String>)> {
+    pub fn hits(&mut self) -> Vec<(Entity, Vec<String>)> {
         std::mem::take(&mut self.hits)
     }
 }
 
 /// Puts the cursor on the ground point `ground`, which he aims at.
-fn aim(harness: &mut UiHarness, ground: Vec2) {
+pub fn aim(harness: &mut UiHarness, ground: Vec2) {
     let args = Value::from_iter([("at", vec![ground.x, ground.y])]);
     let read = probe(harness, "view", args);
     let axis = |i: usize| read["screen"][i].as_f64().expect("a screen point") as f32;
@@ -66,7 +66,7 @@ fn aim(harness: &mut UiHarness, ground: Vec2) {
 
 /// Presses `actions` together, a frame down and a frame up: the abilities he
 /// used in them, by name.
-fn press_all(harness: &mut UiHarness, watch: &mut Watch, actions: &[&str]) -> Vec<String> {
+pub fn press_all(harness: &mut UiHarness, watch: &mut Watch, actions: &[&str]) -> Vec<String> {
     for action in actions {
         harness.harness_mut().press_action(action);
     }
@@ -79,14 +79,19 @@ fn press_all(harness: &mut UiHarness, watch: &mut Watch, actions: &[&str]) -> Ve
 }
 
 /// Presses `action` with the cursor on the ground point `ground`.
-fn press(harness: &mut UiHarness, watch: &mut Watch, action: &str, ground: Vec2) -> Vec<String> {
+pub fn press(
+    harness: &mut UiHarness,
+    watch: &mut Watch,
+    action: &str,
+    ground: Vec2,
+) -> Vec<String> {
     aim(harness, ground);
     press_all(harness, watch, &[action])
 }
 
 /// His `fuel` now: a stat the sim owns by its state, a plain one by his
 /// stats.
-fn level(harness: &UiHarness, fuel: &str) -> f64 {
+pub fn level(harness: &UiHarness, fuel: &str) -> f64 {
     let sexton = player_entity(harness);
     let now = sim_clock(harness).now();
     let state = harness.world().get::<SimState>(sexton);
@@ -97,7 +102,7 @@ fn level(harness: &UiHarness, fuel: &str) -> f64 {
 
 /// Sets his `fuel` to `to`: the sim's delta for a stat it owns, the base
 /// of a plain one.
-fn set(harness: &mut UiHarness, fuel: &str, to: f64) {
+pub fn set(harness: &mut UiHarness, fuel: &str, to: f64) {
     let sexton = player_entity(harness);
     let by = to - level(harness, fuel);
     if !add_delta(harness.world_mut(), sexton, fuel, by) {
@@ -112,7 +117,7 @@ fn set(harness: &mut UiHarness, fuel: &str, to: f64) {
 }
 
 /// Starves him, so his flesh regains nothing and reads exactly.
-fn famish(harness: &mut UiHarness) {
+pub fn famish(harness: &mut UiHarness) {
     let sexton = player_entity(harness);
     assert!(add_delta(harness.world_mut(), sexton, "food", -1.0));
     step_until(harness, 120, "the starving band", |harness| {
@@ -126,7 +131,7 @@ fn line(harness: &UiHarness) -> String {
 }
 
 /// The run's refusal as `(what, fuel, why)`.
-fn refusal(harness: &UiHarness) -> Option<(String, String, Used)> {
+pub fn refusal(harness: &UiHarness) -> Option<(String, String, Used)> {
     let refusal = harness.world().get_resource::<Refusal>()?;
     Some((refusal.what.clone(), refusal.fuel.clone(), refusal.why))
 }

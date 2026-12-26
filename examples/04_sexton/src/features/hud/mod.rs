@@ -27,8 +27,8 @@ use tungsten::core::ui::{
     WidgetId, screen_build,
 };
 use tungsten::core::{Entity, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system};
+use tungsten::kit::Health;
 use tungsten::kit::sim::SimClock;
-use tungsten::kit::{Health, Perception, Tags};
 use tungsten::{Plugin, RootCover, StateStack};
 
 use crate::features::harm::LastHarm;
@@ -338,7 +338,7 @@ fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
         return false;
     }
     hud.over = over;
-    if foe_in_sight(world, sexton) {
+    if foes::in_sight(world, sexton) {
         hud.foot.show(now, STAYS);
     }
     hud.offer = prompt::offer(world, sexton);
@@ -355,15 +355,6 @@ fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
         (hud.marks, hud.since) = (marks, 0.0);
     }
     true
-}
-
-/// Whether his last look holds one of the town's foes.
-fn foe_in_sight(world: &World, sexton: Entity) -> bool {
-    let Some(sight) = world.get::<Perception>(sexton) else {
-        return false;
-    };
-    let mut tagged = world.query::<(Entity, &Tags)>();
-    tagged.any(|(it, tags)| tags.has(foes::TEAM) && sight.sees(it))
 }
 
 /// What of the HUD the pointer is over while he plays, by its name; the keys

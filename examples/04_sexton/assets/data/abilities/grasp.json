@@ -1,0 +1,5 @@
+{
+  "trigger": { "interval": 0.9 },
+  "target": { "nearest": { "all": ["team.foe"], "range": 26 } },
+  "payload": [{ "cone": { "reach": 26, "half_angle": 45, "damage": { "claw": 1 }, "filter": { "all": ["team.foe"] } } }]
+}

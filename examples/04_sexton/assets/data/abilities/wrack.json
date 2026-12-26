@@ -1,5 +1,5 @@
 {
-  "trigger": { "action": "pit" },
+  "trigger": { "action": "wrack" },
   "blocked_by": ["state.away", "state.given", "hot.head", "open.head", "gone.head"],
   "target": { "aim": {} },
   "cooldown": 1.2,
@@ -10,10 +10,11 @@
         "half_angle": 35,
         "rays": 15,
         "damage": { "pit": 4 },
-        "filter": { "all": ["team.foe"] }
+        "filter": { "any": ["team.foe", "team.player", "team.thrall"] }
       }
     },
     { "effect": "taint" }
   ],
-  "tags": ["skill.pit"]
+  "tags": ["skill.pit"],
+  "skill": { "bases": { "damage": { "pit": [4, 4] } } }
 }

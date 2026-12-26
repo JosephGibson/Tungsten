@@ -1064,7 +1064,7 @@ fn supply(by: f64) -> String {
     }
 }
 
-/// The end of the word for a line that holds in one skill alone.
+/// The end of the word for a line that holds in one slot's skills alone.
 fn skill(term: &Term) -> &'static str {
     const SKILLS: [(&str, &str); 2] = [("skill.saw", ".skill.saw"), ("skill.gun", ".skill.gun")];
     let filter = term.context_filter();

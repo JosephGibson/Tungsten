@@ -1,0 +1,9 @@
+{
+  "sprite": { "asset_id": "pellet" },
+  "components": {
+    "linear_motion": { "velocity": [400, 0] },
+    "projectile": { "range": 120 },
+    "hitbox": { "shape": { "circle": 2 }, "damage": { "shot": 3 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] }, "knockback": 60 },
+    "depth_sort": {}
+  }
+}

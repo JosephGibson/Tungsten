@@ -178,11 +178,11 @@ fn each_skills_window_is_full_where_its_fuel_is() {
         ("litany", 1.0),
         ("wrack", 1.0),
     ] {
-        let skill = skills.iter().find(|skill| skill.ability == ability);
-        let skill = skill.expect("one of his four");
+        let slot = skills.iter().find(|slot| slot.first == ability);
+        let slot = slot.expect("one of his four");
         for (share, reads) in [(1.0, 1.0), (0.5, 0.5), (0.0, 0.0)] {
-            set_fuel(&mut harness, &skill.fuel, full * share);
-            let shown = windows::fuel(harness.world(), sexton, skill).expect("his fuel");
+            set_fuel(&mut harness, &slot.fuel, full * share);
+            let shown = windows::fuel(harness.world(), sexton, slot, ability).expect("his fuel");
             assert!(
                 (shown.level - reads).abs() < 1e-5,
                 "{ability}: {} at {} of {full}",
@@ -195,8 +195,8 @@ fn each_skills_window_is_full_where_its_fuel_is() {
     set_fuel(&mut harness, "stamina", 5.0);
     let stats = harness.world_mut().get_mut::<Stats>(sexton);
     stats.expect("his stats").set_base("max_stamina", 5.0);
-    let shown = windows::fuel(harness.world(), sexton, &skills[1]).expect("his flesh");
-    assert_eq!((skills[1].ability.as_str(), shown.level), ("saw", 1.0));
+    let shown = windows::fuel(harness.world(), sexton, &skills[1], "saw").expect("his flesh");
+    assert_eq!((skills[1].first.as_str(), shown.level), ("saw", 1.0));
 }
 
 /// `saved` through its file, whose text `edit` changes, as an older build
@@ -242,8 +242,8 @@ fn a_save_that_holds_a_faith_cap_loads() {
     let sexton = player_entity(&harness);
     assert!((value(&harness, sexton, "faith") - 0.4).abs() < 0.01);
     let skills = parish::data(harness.world()).expect("the parish");
-    let litany = skills.skills.iter().find(|skill| skill.ability == "litany");
-    let shown = windows::fuel(harness.world(), sexton, litany.expect("his rite"));
+    let rite = skills.skills.iter().find(|slot| slot.first == "litany");
+    let shown = windows::fuel(harness.world(), sexton, rite.expect("his rite"), "litany");
     assert!((shown.expect("his faith").level - 0.4).abs() < 0.01);
     assert!(save::capture(harness.world()).is_some(), "and saves again");
 }

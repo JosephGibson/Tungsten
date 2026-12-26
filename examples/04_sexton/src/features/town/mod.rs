@@ -168,6 +168,7 @@ impl GameState for GameplayState {
         if let Some(save) = &start.save {
             continue_run(world, save);
         }
+        skills::learn(world);
         // Every run starts its view on him, a load's too.
         let at = world.get::<Position>(sexton).map_or(town.start, |at| at.0);
         world.resource_mut::<CameraController>().cut_to(at);

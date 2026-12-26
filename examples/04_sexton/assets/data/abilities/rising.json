@@ -1,0 +1,11 @@
+{
+  "trigger": { "action": "rising" },
+  "blocked_by": ["state.away", "state.given", "hot.head", "open.head", "gone.head"],
+  "target": { "aim": {} },
+  "cooldown": 5,
+  "payload": [
+    { "place": { "prefab": "raising", "range": 160 } },
+    { "effect": { "duration": 0, "restore": { "stat": "corruption", "amount": 0.2, "max": "corruption_cap" } } }
+  ],
+  "tags": ["skill.pit"]
+}

@@ -1,0 +1,19 @@
+{
+  "trigger": { "action": "sickle" },
+  "blocked_by": ["state.away", "hot.arm_right", "open.arm_right", "gone.arm_right"],
+  "target": { "aim": {} },
+  "cost": { "stat": "stamina", "amount": 2 },
+  "cooldown": 0.2,
+  "payload": [
+    {
+      "cone": {
+        "reach": 30,
+        "half_angle": 60,
+        "damage": { "cut": 1 },
+        "filter": { "any": ["team.foe", "team.player"] }
+      }
+    }
+  ],
+  "tags": ["skill.saw"],
+  "skill": { "bases": { "damage": { "cut": [1, 1] } } }
+}

@@ -1,0 +1,13 @@
+{
+  "trigger": { "action": "spade" },
+  "blocked_by": ["state.away", "hot.arm_right", "open.arm_right", "gone.arm_right"],
+  "target": { "aim": {} },
+  "cost": { "stat": "stamina", "amount": 4 },
+  "cooldown": 0.7,
+  "payload": [
+    { "impulse": 220 },
+    { "cone": { "reach": 54, "half_angle": 14, "rays": 5, "damage": { "cut": 3 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] } } }
+  ],
+  "tags": ["skill.saw"],
+  "skill": { "bases": { "damage": { "cut": [3, 3] } } }
+}

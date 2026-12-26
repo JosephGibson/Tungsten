@@ -37,18 +37,30 @@
   },
   "outside": {
     "entries": [
+      "sprites.flare",
       "sprites.gaunt",
+      "sprites.hallow",
+      "sprites.maw",
+      "sprites.nail",
+      "sprites.pellet",
       "sprites.raider",
       "sprites.remains",
       "sprites.salvage",
-      "sprites.slug"
+      "sprites.slug",
+      "sprites.thrall"
     ],
     "files": [
+      "assets/sprites/flare.png",
       "assets/sprites/gaunt.png",
+      "assets/sprites/hallow.png",
+      "assets/sprites/maw.png",
+      "assets/sprites/nail.png",
+      "assets/sprites/pellet.png",
       "assets/sprites/raider.png",
       "assets/sprites/remains.png",
       "assets/sprites/salvage.png",
-      "assets/sprites/slug.png"
+      "assets/sprites/slug.png",
+      "assets/sprites/thrall.png"
     ],
     "placeholders": []
   },
@@ -689,6 +701,61 @@
       "assets/sprites/ui_sign_torso_once.png",
       "assets/sprites/ui_sign_wrack.png",
       "assets/sprites/ui_sign_wrack_dim.png"
+    ],
+    "placeholders": []
+  },
+  "ui_skills": {
+    "entries": [
+      "sprites.ui_sign_flare",
+      "sprites.ui_sign_flare_dim",
+      "sprites.ui_sign_hallow",
+      "sprites.ui_sign_hallow_dim",
+      "sprites.ui_sign_mallet",
+      "sprites.ui_sign_mallet_dim",
+      "sprites.ui_sign_maw",
+      "sprites.ui_sign_maw_dim",
+      "sprites.ui_sign_nails",
+      "sprites.ui_sign_nails_dim",
+      "sprites.ui_sign_rising",
+      "sprites.ui_sign_rising_dim",
+      "sprites.ui_sign_scatter",
+      "sprites.ui_sign_scatter_dim",
+      "sprites.ui_sign_scythe",
+      "sprites.ui_sign_scythe_dim",
+      "sprites.ui_sign_spade",
+      "sprites.ui_sign_spade_dim",
+      "sprites.ui_sign_toll",
+      "sprites.ui_sign_toll_dim",
+      "sprites.ui_sign_veil",
+      "sprites.ui_sign_veil_dim",
+      "sprites.ui_sign_vigil",
+      "sprites.ui_sign_vigil_dim"
+    ],
+    "files": [
+      "assets/sprites/ui_sign_flare.png",
+      "assets/sprites/ui_sign_flare_dim.png",
+      "assets/sprites/ui_sign_hallow.png",
+      "assets/sprites/ui_sign_hallow_dim.png",
+      "assets/sprites/ui_sign_mallet.png",
+      "assets/sprites/ui_sign_mallet_dim.png",
+      "assets/sprites/ui_sign_maw.png",
+      "assets/sprites/ui_sign_maw_dim.png",
+      "assets/sprites/ui_sign_nails.png",
+      "assets/sprites/ui_sign_nails_dim.png",
+      "assets/sprites/ui_sign_rising.png",
+      "assets/sprites/ui_sign_rising_dim.png",
+      "assets/sprites/ui_sign_scatter.png",
+      "assets/sprites/ui_sign_scatter_dim.png",
+      "assets/sprites/ui_sign_scythe.png",
+      "assets/sprites/ui_sign_scythe_dim.png",
+      "assets/sprites/ui_sign_spade.png",
+      "assets/sprites/ui_sign_spade_dim.png",
+      "assets/sprites/ui_sign_toll.png",
+      "assets/sprites/ui_sign_toll_dim.png",
+      "assets/sprites/ui_sign_veil.png",
+      "assets/sprites/ui_sign_veil_dim.png",
+      "assets/sprites/ui_sign_vigil.png",
+      "assets/sprites/ui_sign_vigil_dim.png"
     ],
     "placeholders": []
   }

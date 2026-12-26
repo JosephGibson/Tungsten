@@ -1,0 +1,4 @@
+{
+  "sprite": { "asset_id": "maw", "z_order": -1 },
+  "components": { "effects": ["mawed"], "lifetime": { "seconds": 4, "blink": { "last": 0.5 } } }
+}

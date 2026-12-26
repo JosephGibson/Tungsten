@@ -1,10 +1,13 @@
-//! The Sexton's skills (SX12's share): the saw on his flesh, the gun on
-//! his supply, the litany on his faith and the forbidden wrack, which
-//! spends nothing and raises his corruption. Each is an ability in data
-//! that a press of its slot uses, named with its slot and its fuel by the
-//! parish's `skills`. Two tags on him block them, which [`systems::given`]
-//! keeps: [`AWAY`], while a press is not the game's to answer, and
-//! [`GIVEN`], the wrack's alone, while his corruption stands at its cap.
+//! The Sexton's skills (SX2, SX12): sixteen, four a fuel, the four on his
+//! corruption forbidden, which spend nothing and raise it. Each is an
+//! ability in data tagged `skill.<slot>` for the slot it stands in, one of
+//! the parish's four: a [`family`] is a slot's, so a new skill is a file.
+//! He has them all ([`learn`]) and one a slot is [`chosen`], the slot's
+//! first until he sets another ([`choose`]), kept on him in [`Chosen`]; a
+//! press of the slot's key goes to that one. Two tags on him block them,
+//! which [`systems::given`] keeps: [`AWAY`], while a press is not the game's
+//! to answer, and [`GIVEN`], the forbidden ones' alone, while his corruption
+//! stands at its cap.
 //!
 //! [`systems::told`] hears what each press did: [`Refusal`] keeps the last
 //! that did nothing, which its window in the HUD wears and a line over it
@@ -14,12 +17,15 @@ pub mod components;
 pub mod systems;
 
 use tungsten::Plugin;
-use tungsten::core::{Schedule, Time, World, system};
-use tungsten::kit::{ABILITY_TICK, AbilityRefused, Phase, ensure_phases};
+use tungsten::core::{DataRef, DataRegistry, Entity, Schedule, Time, World, system};
+use tungsten::kit::{
+    ABILITY_TICK, Abilities, Ability, AbilityRefused, Payload, Phase, Stats, Weapon, ensure_phases,
+};
 
-pub use components::Refusal;
+pub use components::{Chosen, Refusal};
 
-use crate::features::parish::{self, capital};
+use crate::features::parish::{self, Slot, capital};
+use crate::features::{foes, sexton};
 
 /// The game seconds the HUD shows a refusal for.
 pub const SHOWN: f64 = 2.0;
@@ -33,14 +39,26 @@ pub const GIVEN: &str = "state.given";
 pub const BEFORE: &str = "skills_given";
 pub const AFTER: &str = "skills_told";
 
+/// The name a save holds [`Chosen`] under.
+pub const SAVED: &str = "skills";
+
+/// The script action that sets one of his skills: `{ "set": "scythe" }`.
+pub const SET: &str = "skill";
+
 /// Adds [`systems::given`] and [`systems::told`] to the intent phase, before
-/// and after the kit's `ability_tick`, and registers the refusals it sends.
+/// and after the kit's `ability_tick`, registers [`Chosen`] as a saved
+/// component and the refusals the kit sends, and adds the [`SET`] action.
 pub struct SkillsPlugin;
 
 impl Plugin for SkillsPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
         world.register_event::<AbilityRefused>();
+        world.register_saved::<Chosen>(SAVED);
+        let doc = "Puts a skill in its slot, whatever he sees: `{ \"set\": \"scythe\" }`.";
+        world.add_script_action_typed(SET, doc, |world, args: systems::Set| {
+            systems::put(world, &args.set)
+        });
         let mut heard = systems::Heard::default();
         let told = system(AFTER, move |world: &mut World| {
             systems::told(world, &mut heard);
@@ -50,6 +68,103 @@ impl Plugin for SkillsPlugin {
         let told = Phase::Intent.join(told);
         schedule.add(Phase::Intent.stage(), told.after(ABILITY_TICK));
     }
+}
+
+/// The skills of the slot named `slot`, by their ability's IDs: every ability
+/// the data tags `skill.<slot>`.
+#[must_use]
+pub fn family<'w>(world: &'w World, slot: &str) -> Vec<&'w str> {
+    let tag = format!("{}{slot}", systems::SKILL);
+    let data = world.get_resource::<DataRegistry>();
+    let all = data.into_iter().flat_map(DataRegistry::entries::<Ability>);
+    let of = all.filter(|(_, ability)| ability.tags().contains(&tag));
+    of.map(|(id, _)| id).collect()
+}
+
+/// The parish's slot the skill `name` stands in, or would.
+#[must_use]
+pub fn slot_of<'w>(world: &'w World, name: &str) -> Option<&'w Slot> {
+    let ability = world.get_resource::<DataRegistry>()?.get::<Ability>(name)?;
+    let has = |slot: &str| {
+        ability
+            .tags()
+            .iter()
+            .any(|tag| tag.strip_prefix(systems::SKILL) == Some(slot))
+    };
+    parish::data(world)?
+        .skills
+        .iter()
+        .find(|slot| has(&slot.slot))
+}
+
+/// The skill that stands in `slot`: the one he set, while the data has it,
+/// else the slot's first.
+#[must_use]
+pub fn chosen(world: &World, slot: &Slot) -> String {
+    let set = sexton::entity(world).and_then(|sexton| world.get::<Chosen>(sexton));
+    let set = set.and_then(|chosen| chosen.0.get(&slot.slot));
+    let known = |name: &&String| family(world, &slot.slot).contains(&name.as_str());
+    set.filter(known).unwrap_or(&slot.first).clone()
+}
+
+/// What one use of `ability`, of `slot`, takes of its fuel, or for a
+/// forbidden one adds to it.
+#[must_use]
+pub fn burns(world: &World, holder: Entity, slot: &Slot, ability: &str) -> f64 {
+    let Some(data) = world.get_resource::<DataRegistry>() else {
+        return 0.0;
+    };
+    let Some(ability) = data.get::<Ability>(ability) else {
+        return 0.0;
+    };
+    if slot.cap.is_none() {
+        let cost = ability.cost_for(world.get::<Stats>(holder));
+        return cost.map_or(0.0, |(_, takes)| f64::from(takes));
+    }
+    let adds = ability
+        .payload()
+        .iter()
+        .filter_map(|payload| match payload {
+            Payload::Effect(effect) => effect.resolve(data)?.restore(),
+            _ => None,
+        });
+    let own = adds.filter(|(stat, ..)| *stat == slot.fuel);
+    own.map(|(_, adds, _)| f64::from(adds)).sum()
+}
+
+/// How often one use of `ability` is told as a use: once a round of its
+/// burst, else once.
+#[must_use]
+pub fn rounds(world: &World, ability: &str) -> u32 {
+    let data = world.get_resource::<DataRegistry>();
+    let ability = data.and_then(|data| data.get::<Ability>(ability));
+    let burst = ability.and_then(Ability::weapon).and_then(Weapon::burst);
+    burst.map_or(1, |(count, _)| count)
+}
+
+/// Gives him every skill of his slots he has not: as a run starts, whether
+/// new or from a save made before the data had one.
+pub fn learn(world: &mut World) {
+    let (Some(sexton), Some(parish)) = (sexton::entity(world), parish::data(world)) else {
+        return;
+    };
+    let slots = parish.skills.iter();
+    let all = slots.flat_map(|slot| family(world, &slot.slot));
+    let all: Vec<String> = all.map(str::to_owned).collect();
+    if let Some(his) = world.get_mut::<Abilities>(sexton) {
+        for name in all {
+            if !his.names().any(|had| had == name) {
+                his.add(DataRef::by_id(name));
+            }
+        }
+    }
+}
+
+/// Puts the skill `name` in its slot. False, with nothing changed, for one of
+/// no slot of his, and with a foe in his sight: his hands are full.
+pub fn choose(world: &mut World, name: &str) -> bool {
+    let sees = sexton::entity(world).is_some_and(|sexton| foes::in_sight(world, sexton));
+    !sees && systems::put(world, name).is_ok()
 }
 
 /// Ends a run's skills, in gameplay's exit: the last refusal goes with

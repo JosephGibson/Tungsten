@@ -1,0 +1,5 @@
+{
+  "stimulus": "toll",
+  "on": { "any": ["team.foe", "team.player"] },
+  "outputs": [{ "apply": { "status": "stilled" } }]
+}

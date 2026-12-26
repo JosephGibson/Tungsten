@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.rise",
+  "on": { "all": ["remains"], "none": ["remains.known"] },
+  "outputs": [{ "become": { "prefab": "thrall" } }]
+}

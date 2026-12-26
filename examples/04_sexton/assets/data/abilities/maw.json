@@ -1,0 +1,11 @@
+{
+  "trigger": { "action": "maw" },
+  "blocked_by": ["state.away", "state.given", "hot.head", "open.head", "gone.head"],
+  "target": { "aim": {} },
+  "cooldown": 5,
+  "payload": [
+    { "spawn": { "prefab": "maw", "offset": 90 } },
+    { "effect": { "duration": 0, "restore": { "stat": "corruption", "amount": 0.15, "max": "corruption_cap" } } }
+  ],
+  "tags": ["skill.pit"]
+}

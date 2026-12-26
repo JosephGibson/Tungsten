@@ -1,0 +1,12 @@
+{
+  "trigger": { "action": "mallet" },
+  "blocked_by": ["state.away", "hot.arm_right", "open.arm_right", "gone.arm_right"],
+  "target": { "aim": {} },
+  "cost": { "stat": "stamina", "amount": 6 },
+  "cooldown": 1,
+  "payload": [
+    { "cone": { "reach": 38, "half_angle": 40, "rays": 9, "damage": { "blow": 5 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] }, "knockback": 260 } }
+  ],
+  "tags": ["skill.saw"],
+  "skill": { "bases": { "damage": { "blow": [5, 5] }, "use_time": 0.7, "windup": 0.6 } }
+}

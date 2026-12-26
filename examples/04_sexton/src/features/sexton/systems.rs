@@ -11,8 +11,8 @@ use tungsten::kit::{
 };
 
 use super::{MOVE_TO, entity, stop, walk_to};
-use crate::features::skills::Refusal;
-use crate::features::trip;
+use crate::features::skills::{Refusal, chosen};
+use crate::features::{parish, trip};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -97,7 +97,7 @@ fn level(world: &World, sexton: Entity, fuel: &str) -> f64 {
 }
 
 /// The [`super::PROBE`] probe's value: `{position, room, floor, using,
-/// health, fuels, carrying, refused}`.
+/// health, fuels, skills, carrying, refused}`.
 ///
 /// # Errors
 ///
@@ -120,6 +120,9 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         let why = why.strip_prefix("refused.").unwrap_or(why);
         Value::from_iter([("what", refusal.what.as_str()), ("why", why)])
     });
+    let slots = parish::data(world).map(|parish| parish.skills.iter());
+    let slots = slots.into_iter().flatten();
+    let skills = slots.map(|slot| (slot.slot.as_str(), Value::from(chosen(world, slot))));
     Ok([
         ("position", Value::from(vec![at.x, at.y])),
         ("room", room.map_or(Value::Null, Value::from)),
@@ -127,6 +130,7 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
         ("using", using.map_or(Value::Null, Value::from)),
         ("health", Value::from(health)),
         ("fuels", fuels),
+        ("skills", skills.collect()),
         ("carrying", Value::from(carried_by(world, sexton).is_some())),
         ("refused", refused.unwrap_or(Value::Null)),
     ]

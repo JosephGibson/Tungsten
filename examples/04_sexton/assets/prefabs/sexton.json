@@ -8,10 +8,10 @@
       "move": ["move_left", "move_right", "move_up", "move_down"],
       "slots": {
         "interact": "interact",
-        "saw": "skill_saw",
-        "gun": "skill_gun",
-        "rite": "skill_rite",
-        "pit": "skill_pit",
+        "skill_saw": "skill_saw",
+        "skill_gun": "skill_gun",
+        "skill_rite": "skill_rite",
+        "skill_pit": "skill_pit",
         "sprint": "sprint"
       }
     },
@@ -34,6 +34,7 @@
     "light": { "kind": "point", "radius": 60, "color": [0.35, 0.9, 1.0], "intensity": 0.12 },
     "health": { "max": 5 },
     "hurtbox": { "shape": { "circle": 8 } },
+    "knockback": { "seconds": 0.2 },
     "attack_tokens": { "kinds": { "melee": 2, "ranged": 1 } },
     "surround": { "rings": [{ "slots": 6, "radius": 36 }] },
     "stats": {

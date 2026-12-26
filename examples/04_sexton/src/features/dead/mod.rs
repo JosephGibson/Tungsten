@@ -25,6 +25,8 @@ use crate::features::{parish, sexton};
 /// A body's prefab and its tag, the town's place a body is rendered in,
 /// the engine's stat it feeds and the intent slot his press is.
 pub const REMAINS: &str = "remains";
+/// The tag of a body the town knew, which no rite raises.
+pub const KNOWN: &str = "remains.known";
 pub const CHAPEL: &str = "chapel";
 pub const TALLOW: &str = "tallow";
 pub const SLOT: &str = "interact";

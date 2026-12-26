@@ -1,0 +1,7 @@
+{
+  "contributors": [
+    { "seek": { "of": { "nearest": { "all": ["team.foe"], "range": 400 } }, "arrive": 14 } },
+    { "separation": { "with": { "any": ["team.thrall", "team.player"] }, "radius": 8 } },
+    { "walls": {} }
+  ]
+}
