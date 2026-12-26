@@ -139,7 +139,7 @@ fn bind(bindings: &mut UiBindings) {
             let low = health.is_some_and(|health| windows::low(world, health));
             ["ui_sign_body", "ui_sign_body_low"][usize::from(low)].to_owned()
         })
-        .image("hud_skills", |world| sign(world, "skills", "_shut"))
+        .image("hud_skills", |world| sign(world, "skills", "_rest"))
         .image("hud_notebook", |world| {
             let unread = notebook::unread(world);
             sign(world, "notebook", ["_rest", ""][usize::from(unread)])
@@ -506,7 +506,7 @@ fn dress(tree: &mut UiTree, hud: &Hud, dead: bool) {
             left.extend(tree.children(id));
             let sign = signs.iter().any(|(_, sign)| *sign == Some(id));
             tree.set_hit_testable(id, sign);
-            if sign {
+            if tree.focusable(id) {
                 tree.set_focusable(id, false);
             }
         }

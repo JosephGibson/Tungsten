@@ -3657,6 +3657,8 @@
     "title": {
       "path": "ui/screens/title.json"
     },
+    "skills": { "path": "ui/game/skills.json" },
+    "windows": { "path": "ui/game/windows.json" },
     "body": { "path": "ui/game/body.json" }
   },
   "boot": { "logo": "boot_dot", "hold": 2.0 },

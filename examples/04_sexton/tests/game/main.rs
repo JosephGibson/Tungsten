@@ -59,6 +59,7 @@ mod session;
 mod site;
 mod sixteen;
 mod skeleton;
+mod skill_page;
 mod skills;
 mod stages;
 mod ten_days;

@@ -21,7 +21,7 @@ use tungsten::testing::UiHarness;
 
 use super::{
     at, foe, harness, hud_part, hud_reads, offers, player_entity, press_at, set_value, settle,
-    skip_to, start, step_until, top, using, value,
+    skip_to, start, step_until, tap, top, using, value,
 };
 
 /// The name of the picture in the HUD's part `key`: its own or its first.
@@ -117,10 +117,10 @@ fn each_fuel_has_a_light_and_a_count_of_its_uses() {
     let mut harness = run();
     // Half his supply and his faith, his flesh whole, no corruption.
     let skills = [
-        ("gun", 0.5, vec!["6", "Q"]),
-        ("saw", 1.0, vec!["3", "RMB"]),
-        ("rite", 0.5, vec!["2", "R"]),
-        ("pit", 0.0, vec!["F"]),
+        ("gun", 0.5, vec!["the gun", "6", "Q"]),
+        ("saw", 1.0, vec!["the saw", "3", "RMB"]),
+        ("rite", 0.5, vec!["the litany", "2", "R"]),
+        ("pit", 0.0, vec!["the wrack", "F"]),
     ];
     for (slot, high, says) in &skills {
         assert_eq!(hud_reads(&harness, &format!("skills/{slot}")), *says);
@@ -142,14 +142,14 @@ fn each_fuel_has_a_light_and_a_count_of_its_uses() {
     assert_eq!(look(&harness, "skills/gun/window"), "skill_lit");
     harness.step(40);
     assert_eq!(look(&harness, "skills/gun/window"), "skill");
-    assert_eq!(hud_reads(&harness, "skills/gun"), ["5", "Q"]);
+    assert_eq!(hud_reads(&harness, "skills/gun"), ["the gun", "5", "Q"]);
     assert!((light(&harness, "gun") - 5.0 / 12.0).abs() < 0.01);
 
     // Not enough: its count red on a dim sign, and no hairline.
     let sexton = player_entity(&harness);
     assert!(add_delta(harness.world_mut(), sexton, "supply", -4.5));
     harness.step(10);
-    assert_eq!(hud_reads(&harness, "skills/gun"), ["0", "Q"]);
+    assert_eq!(hud_reads(&harness, "skills/gun"), ["the gun", "0", "Q"]);
     assert_eq!(look(&harness, "skills/gun/window"), "skill_none");
     let line = hud_part(&harness, "skills/gun/next").expect("a hairline");
     assert_eq!(harness.tree().opacity(line), Some(0.0));
@@ -366,19 +366,23 @@ fn a_click_goes_through_to_the_ground_but_on_a_sign() {
     }
     assert!(at > 60, "every part of it: {at}");
 
-    // Three of them open nothing yet, and none walks him.
+    // Two of them open nothing yet, and none walks him.
     let sign = |page: &str| signs[SIGNS.iter().position(|own| *own == page).unwrap()];
-    for page in ["skills", "map", "law"] {
+    for page in ["map", "law"] {
         harness.click(sign(page));
         harness.step(12);
         assert_eq!(top(&harness), Some("gameplay"), "{page}");
         assert_eq!(shown(&harness, &format!("name_{page}")), 1.0);
     }
-    harness.click(sign("notebook"));
-    harness.step(2);
-    settle(&mut harness);
-    assert_eq!(top(&harness), Some(NOTEBOOK));
-    assert!(!walks(&harness));
+    for (page, state) in [("skills", "skills"), ("notebook", NOTEBOOK)] {
+        harness.click(sign(page));
+        harness.step(2);
+        settle(&mut harness);
+        assert_eq!(top(&harness), Some(state));
+        assert!(!walks(&harness));
+        tap(&mut harness, "ui_cancel");
+        settle(&mut harness);
+    }
 }
 
 /// What the prompt reads, nothing while it does not show.

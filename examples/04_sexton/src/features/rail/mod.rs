@@ -1,8 +1,10 @@
 //! The rail of a page (`tools/ui.md`): the strip that names his five pages,
-//! two of which stand yet. `rail.json` holds it, with the keys at its ends and
+//! three of which stand yet. `rail.json` holds it, with the keys at its ends and
 //! the hour, and each page's file includes it. A page opens over gameplay by
 //! its own key or its sign on the HUD ([`asked`]), and turns to another by a
 //! name on the strip or by the keys at its ends ([`turn`]).
+
+pub mod list;
 
 use tungsten::core::ui::{UiBindings, UiKey, UiTree, WidgetId};
 use tungsten::core::{Schedule, World};
@@ -11,6 +13,7 @@ use tungsten::{GameState, Plugin};
 use crate::features::body::{self, BodyState};
 use crate::features::hud;
 use crate::features::notebook::{self, NotebookState};
+use crate::features::skills::page::{SKILLS, SkillsState};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -22,8 +25,9 @@ pub const NEXT: &str = "page_next";
 type Turn = fn(&mut World);
 
 /// The pages that stand, in the rail's order, with what turns to each.
-const PAGES: [(&str, Turn); 2] = [
+const PAGES: [(&str, Turn); 3] = [
     (body::BODY, turn_to::<BodyState>),
+    (SKILLS, turn_to::<SkillsState>),
     (notebook::NOTEBOOK, turn_to::<NotebookState>),
 ];
 
@@ -39,12 +43,12 @@ impl Plugin for RailPlugin {
         let bindings = UiBindings::of(world);
         bindings
             .look("rail_body", |world| look(world, body::BODY))
-            .look("rail_skills", |world| look(world, "skills"))
+            .look("rail_skills", |world| look(world, SKILLS))
             .look("rail_notebook", |world| look(world, notebook::NOTEBOOK))
             .look("rail_map", |world| look(world, "map"))
             .look("rail_law", |world| look(world, "law"))
             .image("rail_body_sign", |world| sign(world, body::BODY))
-            .image("rail_skills_sign", |world| sign(world, "skills"))
+            .image("rail_skills_sign", |world| sign(world, SKILLS))
             .image("rail_notebook_sign", |world| {
                 sign(world, notebook::NOTEBOOK)
             })

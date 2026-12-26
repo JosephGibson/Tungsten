@@ -9,6 +9,7 @@ use example_04_sexton::features::body::page::Page;
 use example_04_sexton::features::body::{self, BODY};
 use example_04_sexton::features::graft::{self, Operation, SLOTS, State, slab};
 use example_04_sexton::features::notebook::{self, NOTEBOOK};
+use example_04_sexton::features::skills::page::{self, SKILLS};
 use example_04_sexton::features::{harm, rail, spiral};
 use example_04_sexton::game::GAMEPLAY;
 use tungsten::core::input::ActionMap;
@@ -893,26 +894,61 @@ fn the_page_opens_over_the_title_with_no_run() {
 fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
     let mut harness = begun();
     open(&mut harness);
-    let turns: [(&str, Press); 9] = [
-        ("Notebook's name", |harness| click(harness, "page_notebook")),
-        ("Body's name", |harness| click(harness, "page_body")),
-        ("E", |harness| {
-            harness.tap_key(KeyCode::KeyE);
-        }),
-        ("E again", |harness| {
-            harness.tap_key(KeyCode::KeyE);
-        }),
-        ("Q", |harness| {
-            harness.tap_key(KeyCode::KeyQ);
-        }),
-        ("Q again", |harness| {
-            harness.tap_key(KeyCode::KeyQ);
-        }),
-        ("RB", |harness| pad(harness, GamepadButton::RightShoulder)),
-        ("LB", |harness| pad(harness, GamepadButton::LeftShoulder)),
-        ("LB again", |harness| {
-            pad(harness, GamepadButton::LeftShoulder)
-        }),
+    let turns: [(&str, Press, &str); 10] = [
+        (
+            "Notebook's name",
+            |harness| click(harness, "page_notebook"),
+            NOTEBOOK,
+        ),
+        ("Body's name", |harness| click(harness, "page_body"), BODY),
+        (
+            "Skills' name",
+            |harness| click(harness, "page_skills"),
+            SKILLS,
+        ),
+        (
+            "E",
+            |harness| {
+                harness.tap_key(KeyCode::KeyE);
+            },
+            NOTEBOOK,
+        ),
+        (
+            "E past the end",
+            |harness| {
+                harness.tap_key(KeyCode::KeyE);
+            },
+            BODY,
+        ),
+        (
+            "Q past the end",
+            |harness| {
+                harness.tap_key(KeyCode::KeyQ);
+            },
+            NOTEBOOK,
+        ),
+        (
+            "Q",
+            |harness| {
+                harness.tap_key(KeyCode::KeyQ);
+            },
+            SKILLS,
+        ),
+        (
+            "RB",
+            |harness| pad(harness, GamepadButton::RightShoulder),
+            NOTEBOOK,
+        ),
+        (
+            "LB",
+            |harness| pad(harness, GamepadButton::LeftShoulder),
+            SKILLS,
+        ),
+        (
+            "LB again",
+            |harness| pad(harness, GamepadButton::LeftShoulder),
+            BODY,
+        ),
     ];
     const STRIP: [&str; 6] = [
         "rail",
@@ -925,13 +961,10 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
     let stands =
         |harness: &UiHarness| STRIP.map(|of| harness.rect(key(harness, of)).expect("a name"));
     let stood = stands(&harness);
-    let mut at = BODY;
-    for (way, turn) in turns {
+    for (way, turn, to) in turns {
         turn(&mut harness);
         settle(&mut harness);
-        let to = if at == BODY { NOTEBOOK } else { BODY };
         assert_eq!(top(&harness), Some(to), "{way}");
-        at = to;
         // Each page's file has the strip of its own, in the one place.
         assert_eq!(stands(&harness), stood, "{way}: the rail moved");
         // The name of the page that stands is lit, and the keys stand at the
@@ -939,7 +972,8 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
         harness.step(10);
         let rail = harness.rect(key(&harness, "rail")).expect("the rail");
         let root = harness.front_modal().expect("the page");
-        let texts = texts(&harness);
+        let mut texts = texts(&harness);
+        texts.retain(|(_, rect, ..)| rect.min.y < rail.max.y);
         assert!(!reads(&harness, root).is_empty());
         for (name, side) in [
             ("Q", rail.min.x - 20.0),
@@ -957,8 +991,8 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
             .iter()
             .filter(|(words, ..)| ["Q", "E", "LB", "RB"].contains(&words.as_str()));
         assert_eq!(ends.count(), 2, "{way}: a key at each end");
-        // The three that are not built take no press.
-        for name in ["skills", "map", "law"] {
+        // The two that are not built take no press.
+        for name in ["map", "law"] {
             let tab = key(&harness, &format!("page_{name}"));
             assert!(!harness.tree().can_focus(tab));
             harness.click(tab);
@@ -967,7 +1001,6 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
             assert_eq!(top(&harness), Some(to), "{name}");
         }
     }
-    assert_eq!(at, NOTEBOOK);
     tap(&mut harness, "ui_cancel");
     assert_eq!(
         top(&harness),
@@ -976,7 +1009,7 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
     );
 
     // A page's own key closes it, one a player gave the turning as well too.
-    for action in [body::ACTION, notebook::ACTION] {
+    for action in [body::ACTION, page::ACTION, notebook::ACTION] {
         let map = harness.world_mut().resource_mut::<ActionMap>();
         let (own, turns) = (map.bindings(action)[0], map.bindings(rail::PREV)[0]);
         map.set_binding_at(action, turns.device(), 0, turns);

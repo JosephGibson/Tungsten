@@ -14,10 +14,12 @@
 //! says for [`SHOWN`] game seconds ([`shown`]).
 
 pub mod components;
+pub mod page;
 pub mod systems;
 
 use tungsten::Plugin;
 use tungsten::core::{DataRef, DataRegistry, Entity, Schedule, Time, World, system};
+use tungsten::kit::build::explain_stat;
 use tungsten::kit::{
     ABILITY_TICK, Abilities, Ability, AbilityRefused, Payload, Phase, Stats, Tags, Weapon,
     ensure_phases,
@@ -64,6 +66,7 @@ impl Plugin for SkillsPlugin {
         world.add_script_action_typed(SET, doc, |world, args: systems::Set| {
             systems::put(world, &args.set)
         });
+        page::register(schedule, world);
         let mut heard = systems::Heard::default();
         let told = system(AFTER, move |world: &mut World| {
             systems::told(world, &mut heard);
@@ -152,6 +155,27 @@ pub fn locked(world: &World, holder: Entity, ability: &str) -> bool {
         .iter()
         .filter(part)
         .any(|tag| tags.has(tag))
+}
+
+/// The part `ability` is done with, by its name in his body's plan: the one
+/// whose heat blocks it.
+#[must_use]
+pub fn part<'w>(world: &'w World, ability: &str) -> Option<&'w str> {
+    let ability = world
+        .get_resource::<DataRegistry>()?
+        .get::<Ability>(ability)?;
+    let mut tags = ability.blocked_by().iter();
+    tags.find_map(|tag| tag.strip_prefix(LOCKS[0]))
+}
+
+/// The seconds `ability` waits after a use of `holder`'s, at a rate of 1: its
+/// sheet's in their hands, or its own with none.
+#[must_use]
+pub fn cooldown(world: &World, holder: Entity, ability: &str) -> f32 {
+    let sheet = explain_stat(world, holder, "cooldown", Some(ability), None);
+    let data = world.get_resource::<DataRegistry>();
+    let own = data.and_then(|data| data.get::<Ability>(ability));
+    sheet.map_or(own.map_or(0.0, Ability::cooldown), |sheet| sheet.stat.value)
 }
 
 /// How often one use of `ability` is told as a use: once a round of its

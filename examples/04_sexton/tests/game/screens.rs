@@ -17,7 +17,7 @@ use super::{
 
 /// Each file a data screen opens, alone over the title, fits at the page's
 /// own window and at a 1920 × 1080 one, at words of 100 and 200 %. The
-/// HUD's three are none, and `fit.rs` holds them in play.
+/// HUD's four are none, and `fit.rs` holds them in play.
 #[test]
 fn every_screen_file_fits() {
     let title = harness();
@@ -25,7 +25,7 @@ fn every_screen_file_fits() {
     let (screens, others): (Vec<&str>, Vec<&str>) = files
         .into_iter()
         .partition(|id| tungsten::screens::refusal(title.world(), id).is_none());
-    assert_eq!(others, ["foe", "hud", "prompt"]);
+    assert_eq!(others, ["foe", "hud", "prompt", "windows"]);
     assert!(!screens.is_empty());
     for id in screens {
         let mut harness = harness();

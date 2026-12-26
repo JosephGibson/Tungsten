@@ -5,6 +5,8 @@
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
 use example_04_sexton::features::hud::{Hud, SIGNS};
+use example_04_sexton::features::parish;
+use example_04_sexton::features::skills::page::listed;
 use example_04_sexton::shell::capturing;
 use tungsten::core::physics::teleport;
 use tungsten::core::ui::{UiKey, Visibility};
@@ -322,6 +324,43 @@ fn the_notebook_fits_with_its_causes_standing() {
                 tap(&mut harness, "page_sort");
             }
             tap(&mut harness, "notebook");
+        }
+    }
+}
+
+#[test]
+fn the_skills_page_fits_with_each_skill_on_its_glass() {
+    for (window, scales, ..) in MATRIX {
+        let mut harness = harness();
+        set_scales(&mut harness, window, scales);
+        start(&mut harness);
+        super::to_site(&mut harness);
+        super::quiet_site(&mut harness);
+        // Its longest: a foe in his sight, which adds why nothing is set.
+        super::foe(&mut harness, "starveling", Vec2::new(150.0, 0.0));
+        harness.step(30);
+        tap(&mut harness, "skills");
+        settle(&mut harness);
+        harness.step(40);
+        for slot in ["gun", "saw", "rite", "pit"] {
+            let group = harness.front_modal().and_then(|page| {
+                let tree = harness.tree();
+                tree.find_key(page, UiKey::new(&format!("groups/{slot}")))
+            });
+            harness.click(group.expect("a group"));
+            harness.step(20);
+            let slots = parish::data(harness.world()).expect("it").skills.clone();
+            let slot = slots.iter().find(|own| own.slot == slot).expect("a slot");
+            for skill in listed(harness.world(), slot) {
+                let page = harness.front_modal().expect("the page");
+                let entry = UiKey::new(&format!("entries/{skill}"));
+                let entry = harness.tree().find_key(page, entry).expect("an entry");
+                harness.click(entry);
+                harness.step(20);
+                let what = format!("{skill}, {window:?} at {scales:?}");
+                harness.assert_fits(&what);
+                assert_lines_fit(&harness, &what);
+            }
         }
     }
 }

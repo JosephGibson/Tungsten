@@ -1,0 +1,322 @@
+{
+  "root": {
+    "children": [
+      {
+        "key": "skills",
+        "kind": "repeat",
+        "layout": {
+          "direction": "row",
+          "gap": 8
+        },
+        "row": {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "field": "light",
+                      "kind": "image",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        }
+                      }
+                    }
+                  ],
+                  "key": "light",
+                  "kind": "group",
+                  "layout": {
+                    "anchor": {
+                      "corner": "top_start",
+                      "offset": [
+                        0,
+                        0
+                      ]
+                    },
+                    "height": 74,
+                    "width": 62
+                  }
+                },
+                {
+                  "key": "next",
+                  "kind": "panel",
+                  "layout": {
+                    "anchor": {
+                      "corner": "bottom_start",
+                      "offset": [
+                        4,
+                        3
+                      ]
+                    },
+                    "height": 1,
+                    "width": 54
+                  },
+                  "look": "hairline"
+                },
+                {
+                  "children": [
+                    {
+                      "kind": "panel",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        },
+                        "height": 1,
+                        "width": 8
+                      },
+                      "look": "hairline"
+                    }
+                  ],
+                  "kind": "panel",
+                  "layout": {
+                    "anchor": {
+                      "corner": "bottom_end",
+                      "offset": [
+                        3,
+                        18
+                      ]
+                    },
+                    "height": 2,
+                    "width": 8
+                  },
+                  "look": "dark",
+                  "visible_field": "notched"
+                },
+                {
+                  "children": [
+                    {
+                      "kind": "panel",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        },
+                        "height": 1,
+                        "width": 8
+                      },
+                      "look": "hairline"
+                    }
+                  ],
+                  "kind": "panel",
+                  "layout": {
+                    "anchor": {
+                      "corner": "bottom_end",
+                      "offset": [
+                        3,
+                        35
+                      ]
+                    },
+                    "height": 2,
+                    "width": 8
+                  },
+                  "look": "dark",
+                  "visible_field": "notched"
+                },
+                {
+                  "children": [
+                    {
+                      "kind": "panel",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        },
+                        "height": 1,
+                        "width": 8
+                      },
+                      "look": "hairline"
+                    }
+                  ],
+                  "kind": "panel",
+                  "layout": {
+                    "anchor": {
+                      "corner": "bottom_end",
+                      "offset": [
+                        3,
+                        52
+                      ]
+                    },
+                    "height": 2,
+                    "width": 8
+                  },
+                  "look": "dark",
+                  "visible_field": "notched"
+                },
+                {
+                  "field": "sign",
+                  "kind": "image",
+                  "layout": {
+                    "anchor": {
+                      "corner": "top_start",
+                      "offset": [
+                        10,
+                        15
+                      ]
+                    }
+                  }
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "field": "lit",
+                          "kind": "image",
+                          "layout": {
+                            "anchor": {
+                              "corner": "top_start",
+                              "offset": [
+                                0,
+                                0
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "key": "lit",
+                      "kind": "group",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            0
+                          ]
+                        },
+                        "height": 42,
+                        "width": 42
+                      }
+                    }
+                  ],
+                  "key": "cools",
+                  "kind": "group",
+                  "layout": {
+                    "anchor": {
+                      "corner": "top_start",
+                      "offset": [
+                        10,
+                        15
+                      ]
+                    },
+                    "height": 42,
+                    "width": 42
+                  }
+                },
+                {
+                  "children": [
+                    {
+                      "kind": "panel",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            0,
+                            4
+                          ]
+                        },
+                        "height": 21,
+                        "width": "100%"
+                      },
+                      "look": "uses"
+                    },
+                    {
+                      "field": "uses",
+                      "kind": "label",
+                      "layout": {
+                        "height": 24
+                      },
+                      "style": "uses"
+                    }
+                  ],
+                  "kind": "row",
+                  "layout": {
+                    "align_items": "start",
+                    "anchor": {
+                      "corner": "bottom_end",
+                      "offset": [
+                        2,
+                        2
+                      ]
+                    },
+                    "height": 25,
+                    "justify_content": "center",
+                    "min_width": 21,
+                    "padding": {
+                      "bottom": 0,
+                      "left": 5,
+                      "right": 5,
+                      "top": 0
+                    }
+                  },
+                  "visible_field": "counted"
+                }
+              ],
+              "field": "name",
+              "key": "window",
+              "kind": "button",
+              "layout": {
+                "anchor": {
+                  "corner": "top_start",
+                  "offset": [
+                    0,
+                    0
+                  ]
+                },
+                "height": 74,
+                "padding": 0,
+                "width": 62
+              },
+              "look_field": "look",
+              "style": "uses"
+            },
+            {
+              "field": "press",
+              "kind": "label",
+              "layout": {
+                "anchor": {
+                  "corner": "top_start",
+                  "offset": [
+                    0,
+                    74
+                  ]
+                },
+                "height": 30,
+                "width": 62
+              },
+              "style": "skill_key"
+            }
+          ],
+          "kind": "group",
+          "layout": {
+            "height": 104,
+            "width": 62
+          }
+        },
+        "rows": "hud_skills"
+      }
+    ],
+    "kind": "root",
+    "layer": "game",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear"
+  },
+  "version": 1
+}

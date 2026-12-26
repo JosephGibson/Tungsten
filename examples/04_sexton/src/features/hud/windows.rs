@@ -1,8 +1,9 @@
-//! The foot of the HUD: a window a skill, whose light stands as high as its
-//! fuel, with the uses it holds, the beads of his health over them, and over
-//! those the line that says why a skill was refused or what harmed him.
+//! The foot of the HUD: a window a skill (`windows.json`, which the Skills
+//! page includes too), whose light stands as high as its fuel, with the uses
+//! it holds, the beads of his health over them, and over those the line that
+//! says why a skill was refused or what harmed him.
 
-use tungsten::core::ui::{PromptText, UiKey, UiRouter, UiRow, UiTree, WidgetId};
+use tungsten::core::ui::{PromptText, UiKey, UiRouter, UiRow, UiTree, Visibility, WidgetId};
 use tungsten::core::{ActionMap, Entity, Time, Vec2, World};
 use tungsten::kit::sim::{SimClock, SimState};
 use tungsten::kit::{Abilities, Health, Stats};
@@ -10,8 +11,9 @@ use tungsten::kit::{Abilities, Health, Stats};
 use super::showing::{blink, shake};
 use super::{Hud, clip};
 use crate::features::parish::{self, Slot};
-use crate::features::skills;
+use crate::features::skills::{self, page::SKILLS};
 use crate::features::{harm, sexton};
+use crate::shell;
 
 /// How high the window's light stands over its foot when full, in UI units,
 /// and how far under the window's top that is.
@@ -40,8 +42,6 @@ pub struct Window {
     /// When the skill last ran and last refused, by the game clock.
     pub used: f64,
     pub refused: f64,
-    /// The most it was seen to wait since it was last ready, in game seconds.
-    pub waits: f32,
 }
 
 impl Default for Window {
@@ -50,7 +50,6 @@ impl Default for Window {
             light: None,
             used: f64::NEG_INFINITY,
             refused: f64::NEG_INFINITY,
-            waits: 0.0,
         }
     }
 }
@@ -119,6 +118,8 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
     };
     let now = world.resource::<Time>().elapsed();
     let device = world.resource::<UiRouter>().last_device();
+    // On the page, which holds the clock, a flash would stay.
+    let plays = shell::top(world) != Some(SKILLS);
     let row = |(slot, window): (&Slot, &Window)| {
         let forbidden = slot.cap.is_some();
         let stands = skills::chosen(world, slot);
@@ -126,9 +127,9 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
         let spent = fuel.is_none_or(|fuel| fuel.spent);
         let under = hud.over.as_deref() == Some(slot.slot.as_str());
         let look = match () {
-            () if now - window.refused < REFUSED => "skill_no",
+            () if plays && now - window.refused < REFUSED => "skill_no",
             () if skills::locked(world, sexton, &stands) => "skill_hot",
-            () if now - window.used < USED || under => "skill_lit",
+            () if plays && now - window.used < USED || under => "skill_lit",
             () if spent => "skill_none",
             () => "skill",
         };
@@ -136,6 +137,7 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
         let uses = fuel.and_then(|fuel| fuel.uses);
         let mut press = PromptText::new(&format!("{{short:skill_{}}}", slot.slot));
         UiRow::new(slot.slot.as_str())
+            .with("name", parish.hud.word(&format!("skill.{stands}")))
             .with("look", look)
             .with("light", light)
             .with("sign", format!("ui_sign_{stands}_dim"))
@@ -184,36 +186,44 @@ pub(super) fn line_style(world: &World) -> String {
     ["line", "line_no"][usize::from(skills::shown(world).is_some())].to_owned()
 }
 
-/// Moves the windows and the beads for `step` game seconds to `now`: a light
-/// stands at its fuel, the hairline where the next use leaves it, a refusal
-/// shakes its window, a blow the beads, and near death they blink. `struck`
-/// is when the last blow landed.
-pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64) {
-    let time = world.resource::<Time>();
-    let (now, step) = (time.elapsed(), time.game_delta());
-    let Some(parish) = parish::data(world) else {
-        return;
-    };
+/// A slot by its name, whether it is the forbidden one, its fuel with the skill
+/// that stands in it and how much of that one's wait is left, 0 to 1.
+pub type Stands = (String, bool, Option<Fuel>, f32);
+
+/// How the skill in each of `sexton`'s slots stands, in the parish's order.
+#[must_use]
+pub fn stands(world: &World, sexton: Entity) -> Vec<Stands> {
     let abilities = world.get::<Abilities>(sexton);
-    let fuels: Vec<(String, bool, Option<Fuel>, f32)> = parish
-        .skills
-        .iter()
-        .map(|slot| {
-            let stands = skills::chosen(world, slot);
-            let fuel = fuel(world, sexton, slot, &stands);
-            let waits = abilities.and_then(|his| his.cooldown_left(&stands));
-            let waits = waits.unwrap_or_default();
-            (slot.slot.clone(), slot.cap.is_some(), fuel, waits)
-        })
-        .collect();
-    let health = world.get::<Health>(sexton);
-    let left = health.map_or(0, |health| health.current().ceil() as usize);
-    let beads = health.map_or(0, |health| health.max().ceil() as usize);
-    let dying = health.is_some_and(|health| low(world, health));
-    let tree = world.resource_mut::<UiTree>();
-    let find = |tree: &UiTree, key: &str| tree.find_key(hud.root, UiKey::new(key));
-    for ((slot, forbidden, fuel, waits), window) in fuels.iter().zip(&mut hud.windows) {
-        let node = |tree: &UiTree, key: &str| find(tree, &format!("skills/{slot}/{key}"));
+    let of = |slot: &Slot| {
+        let stands = skills::chosen(world, slot);
+        let fuel = fuel(world, sexton, slot, &stands);
+        let left = abilities.and_then(|his| his.cooldown_left(&stands));
+        let left = left.filter(|left| *left > 0.0).map_or(0.0, |left| {
+            (left / skills::cooldown(world, sexton, &stands)).min(1.0)
+        });
+        (slot.slot.clone(), slot.cap.is_some(), fuel, left)
+    };
+    parish::data(world).map_or_else(Vec::new, |parish| parish.skills.iter().map(of).collect())
+}
+
+/// Sets the lights, the hairlines and the signs of the windows under `root`
+/// as their skills stand, each light on its way there for `step` game seconds.
+pub fn stand(
+    tree: &mut UiTree,
+    root: WidgetId,
+    fuels: &[Stands],
+    windows: &mut [Window],
+    step: f32,
+) {
+    for ((slot, forbidden, fuel, left), window) in fuels.iter().zip(windows) {
+        let node = |tree: &UiTree, key: &str| {
+            tree.find_key(root, UiKey::new(&format!("skills/{slot}/{key}")))
+        };
+        // Its caption only names it.
+        let caption = node(tree, "window").and_then(|it| tree.children(it).first().copied());
+        if let Some(caption) = caption {
+            tree.set_visibility(caption, Visibility::Hidden);
+        }
         let fuel = fuel.unwrap_or(Fuel {
             level: 0.0,
             cost: 0.0,
@@ -226,19 +236,9 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
         if let Some(cut) = node(tree, "light") {
             clip(tree, cut, UNDER + (1.0 - light) * HIGH);
         }
-        // It cools from the most it was seen to wait, lit from the foot up.
-        window.waits = if *waits > 0.0 {
-            window.waits.max(*waits)
-        } else {
-            0.0
-        };
+        // It cools from the foot up.
         if let Some(cut) = node(tree, "lit") {
-            let share = if *waits > 0.0 {
-                waits / window.waits
-            } else {
-                0.0
-            };
-            clip(tree, cut, share * SIGN);
+            clip(tree, cut, left * SIGN);
             tree.set_opacity(cut, f32::from(u8::from(!fuel.spent)));
         }
         if let Some(whole) = node(tree, "cools") {
@@ -250,6 +250,25 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
             tree.set_translation(next, Vec2::new(0.0, -high));
             tree.set_opacity(next, f32::from(u8::from(!fuel.spent)));
         }
+    }
+}
+
+/// Moves the windows and the beads for `step` game seconds to `now`: a light
+/// stands at its fuel, the hairline where the next use leaves it, a refusal
+/// shakes its window, a blow the beads, and near death they blink. `struck`
+/// is when the last blow landed.
+pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64) {
+    let time = world.resource::<Time>();
+    let (now, step) = (time.elapsed(), time.game_delta());
+    let fuels = stands(world, sexton);
+    let health = world.get::<Health>(sexton);
+    let left = health.map_or(0, |health| health.current().ceil() as usize);
+    let beads = health.map_or(0, |health| health.max().ceil() as usize);
+    let dying = health.is_some_and(|health| low(world, health));
+    let tree = world.resource_mut::<UiTree>();
+    let find = |tree: &UiTree, key: &str| tree.find_key(hud.root, UiKey::new(key));
+    stand(tree, hud.root, &fuels, &mut hud.windows, step);
+    for ((slot, ..), window) in fuels.iter().zip(&hud.windows) {
         if let Some(whole) = find(tree, &format!("skills/{slot}")) {
             let to = shake(now - window.refused, SHAKES, 3.0);
             tree.set_translation(whole, Vec2::new(to, 0.0));
