@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use example_04_sexton::features::dead::{HOLD, Lays, lays};
 use example_04_sexton::features::graft::slab::{self, Why};
 use example_04_sexton::features::graft::{self, Deed, Donor, GONE, OPEN, Operation, SLOTS, State};
-use example_04_sexton::features::hud::prompt::offer;
+use example_04_sexton::features::hud::{marks, prompt::offer};
 use example_04_sexton::features::trip::SITES_AT;
-use example_04_sexton::features::{parish, people, site, skills, spiral};
+use example_04_sexton::features::{harm, parish, people, site, skills, spiral};
 use example_04_sexton::save::{self, SaveGame};
 use tungsten::core::assets::data::StagedLoad;
 use tungsten::core::components::Light;
@@ -1787,4 +1787,110 @@ fn his_walk_follows_his_speed() {
     harness.step(3);
     let strides = walks(&mut harness, "move_right");
     assert!(strides[0] > 1.1, "{strides:?}");
+}
+
+#[test]
+fn his_bodys_marks_hang_over_his_needs() {
+    let mut harness = started();
+    keep(&mut harness);
+    let hangs = |harness: &UiHarness| {
+        let read = marks::read(harness.world(), player_entity(harness)).unwrap_or_default();
+        let of = |mark: marks::Mark| format!("{} {:?}: {}", mark.sign, mark.grade, mark.words);
+        read.into_iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(hangs(&harness), [""; 0], "what is well has none");
+    claws_until(&mut harness, "leg.left");
+    claws_until(&mut harness, "arm.right");
+    harness.step(3);
+    let hurt = hangs(&harness);
+    let sexton = player_entity(&harness);
+    let wounds = harm::wounds(harness.world(), sexton);
+    let last = wounds.iter().map(|&(_, at)| at).max().expect("a wound");
+    let words = &parish::data(harness.world()).expect("the parish").hud;
+    let closes = marks::when(harness.world(), words, "closes", last);
+    let more = format!(" cut, {closes}, and {} more", wounds.len() - 1);
+    assert!(hurt[0].starts_with("bleeding Once: "), "{hurt:?}");
+    assert!(hurt[0].ends_with(&more), "{hurt:?}, not {more}");
+    // The leg, after the arm in his order, is the nearer its end.
+    wear(&mut harness, "iron_arm", &["hardy"], "arm_left");
+    wear(&mut harness, "iron_shin", &["hardy"], "leg_right");
+    let use_left = |harness: &mut UiHarness, slot: &str, left: f64| {
+        let place = ItemPlace::worn(slot);
+        graft::wind(harness.world_mut(), sexton, &place, left, None);
+        harness.step(2);
+    };
+    use_left(&mut harness, "leg_right", 0.95);
+    for _ in 0..29 {
+        set(
+            &mut harness,
+            &[
+                ("food", 0.95),
+                ("rest", 0.95),
+                ("supply", 11.0),
+                ("corruption", 0.0),
+            ],
+        );
+        skip_hours(&mut harness, 5.0);
+    }
+    let settled = |harness: &mut UiHarness| {
+        step_until(harness, 30, "a settled sim", |harness| {
+            marks::read(harness.world(), sexton).is_some()
+        });
+        hangs(harness)
+    };
+    let fails = settled(&mut harness);
+    assert!(
+        fails[0].starts_with("leg_right Failing: Right leg seizes at "),
+        "{fails:?}"
+    );
+    assert!(fails[0].ends_with(", and 1 more"), "{fails:?}");
+    // Too hot they fail as they did.
+    for slot in ["arm_left", "leg_right"] {
+        graft::systems::warm(harness.world_mut(), sexton, slot, 3.0);
+    }
+    harness.step(2);
+    let hot = settled(&mut harness);
+    assert_eq!(hot[0], fails[0]);
+    assert_eq!(hot[1], "heat Failing: Left arm too hot, and 1 more");
+    graft::systems::cool(harness.world_mut());
+    // They go dark before it does.
+    set(&mut harness, &[("supply", 2.2)]);
+    let fails = settled(&mut harness);
+    assert_eq!(fails[0], "leg_right Failing: Right leg failing, and 1 more");
+    assert!(
+        fails[1].starts_with("supply Mind: The grafts go dark at "),
+        "{fails:?}"
+    );
+    set(&mut harness, &[("supply", 2.0)]);
+    let dark = settled(&mut harness);
+    assert_eq!(dark[0], fails[0]);
+    assert_eq!(dark[1], "supply Failing: The grafts are dark");
+    // One that has seized is the worst, and asks for no power.
+    use_left(&mut harness, "arm_left", 0.0);
+    let seized = settled(&mut harness);
+    assert_eq!(
+        seized[0],
+        "arm_left Failing: Left arm has seized, and 1 more"
+    );
+    assert_eq!(seized[1], dark[1]);
+    use_left(&mut harness, "leg_right", 0.0);
+    let seized = settled(&mut harness);
+    let power = |mark: &String| mark.starts_with("supply ");
+    assert!(!seized.iter().any(power), "{seized:?}");
+    // A part that is gone is one of them, and named with none worse.
+    assert!(take_off(&mut harness, "arm_left"));
+    let gone = settled(&mut harness);
+    assert_eq!(
+        gone[0],
+        "leg_right Failing: Right leg has seized, and 1 more"
+    );
+    assert!(take_off(&mut harness, "leg_right"));
+    let gone = settled(&mut harness);
+    assert_eq!(gone[0], "arm_left Mind: Left arm gone, and 1 more");
+    // The heat of a lit eye, more at each step, holds none of them up.
+    set(&mut harness, &[("supply", 11.0)]);
+    assert!(wear(&mut harness, "lit_eye", &["hardy"], "head"));
+    harness.step(30);
+    assert_eq!(state(&harness, "head"), Some(State::Sound));
+    assert_eq!(settled(&mut harness)[0], gone[0]);
 }

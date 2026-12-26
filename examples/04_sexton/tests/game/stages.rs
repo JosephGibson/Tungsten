@@ -6,7 +6,7 @@
 
 use example_04_sexton::features::annals::{Annals, Event, Kind};
 use example_04_sexton::features::harm::LastHarm;
-use example_04_sexton::features::hud::systems::line;
+use example_04_sexton::features::hud::systems::source_word;
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, vacancies};
 use example_04_sexton::features::spiral;
@@ -46,6 +46,12 @@ fn sources(harness: &UiHarness, body: Entity) -> Vec<(String, f32)> {
     lines
 }
 
+/// The parish's word for a `source` of `body`'s corruption rate.
+fn worded(harness: &UiHarness, body: Entity, source: &str) -> String {
+    let words = &parish::data(harness.world()).expect("the parish").hud;
+    source_word(harness.world(), body, "corruption_rate", source, words)
+}
+
 /// What `hours` world hours, skipped, add to `body`'s corruption.
 fn gained(harness: &mut UiHarness, body: Entity, hours: f64) -> f64 {
     let before = value(harness, body, "corruption");
@@ -79,13 +85,13 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].0, "stat");
     assert!((lines[0].1 - 0.0044).abs() < 0.0001, "{lines:?}");
-    let shown = line(harness.world(), body, "corruption").expect("its line");
-    assert!(
-        shown.text.starts_with("+0.004/h  the dark"),
-        "{}",
-        shown.text
-    );
-    assert!(shown.text.contains("whispers at"), "{}", shown.text);
+    assert_eq!(worded(&harness, body, "stat"), "the dark");
+    let record = explain_rate(harness.world(), body, "corruption").expect("its rate");
+    let ahead = record.bands.iter().find(|band| band.at.is_some());
+    let stat = &record.stat;
+    let words = &parish::data(harness.world()).expect("the parish").hud;
+    let next = ahead.map(|band| words.word(&format!("{stat}.{}", band.band)).to_owned());
+    assert_eq!(next.as_deref(), Some("whispers"));
 
     // At prayer by the singing engine no dark reaches it, and the hymn
     // takes 0.008 an hour.
@@ -96,8 +102,7 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     });
     let lines = sources(&harness, body);
     assert_eq!(lines, [("band:heard:above".to_owned(), -0.008)]);
-    let shown = line(harness.world(), body, "corruption").expect("its line");
-    assert!(shown.text.contains("the hymn"), "{}", shown.text);
+    assert_eq!(worded(&harness, body, "band:heard:above"), "the hymn");
     let mended = gained(&mut harness, body, 1.0);
     assert!(
         (mended + 0.008).abs() < 0.001,

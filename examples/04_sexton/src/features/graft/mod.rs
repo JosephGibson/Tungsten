@@ -8,6 +8,7 @@
 //! the dead into grafts and puts them on him.
 
 pub mod components;
+pub mod marks;
 pub mod slab;
 pub mod systems;
 
@@ -97,11 +98,14 @@ impl Plugin for GraftPlugin {
         for (name, run) in [
             ("graft_claim", systems::claim as fn(&mut World)),
             ("graft_keep", systems::keep),
-            ("graft_glow", systems::glow),
         ] {
             let join = Phase::Tick.join(system(name, run)).after(SIM_PASS);
             schedule.add(Phase::Tick.stage(), join);
         }
+        // Ahead of the next pass, which reads the eye's heat in its own step:
+        // left for the one after, it has the HUD's marks wait at every frame.
+        let glow = Phase::Tick.join(system("graft_glow", systems::glow));
+        schedule.add(Phase::Tick.stage(), glow.before(SIM_PASS));
         let mut uses = EventCursor::<AbilityUsed>::new();
         let heat = system("graft_heat", move |world: &mut World| {
             systems::heat(world, &mut uses);

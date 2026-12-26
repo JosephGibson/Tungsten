@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use example_04_sexton::features::blight;
-use example_04_sexton::features::hud::systems::line;
+use example_04_sexton::features::hud::systems::source_word;
 use example_04_sexton::features::parish;
 use example_04_sexton::features::town::TOWN;
 use example_04_sexton::save;
@@ -89,17 +89,15 @@ fn a_blighted_cell_is_drawn_and_taints_who_stands_there() {
     println!("tainted after {frames} frames");
     harness.step(2);
     let record = explain_rate(harness.world(), sexton, "corruption").expect("its rate");
-    let lines = &record.inputs.first().expect("its rate").lines;
-    assert!(
-        lines.iter().any(|line| line.source.starts_with("effect#")),
-        "{lines:?}"
-    );
-    let shown = line(harness.world(), sexton, "corruption").expect("its line");
-    assert!(
-        shown.text.contains("the blight underfoot"),
-        "{}",
-        shown.text
-    );
+    let input = record.inputs.first().expect("its rate");
+    let effect = input
+        .lines
+        .iter()
+        .find(|line| line.source.starts_with("effect#"));
+    let source = &effect.expect("the taint's line").source;
+    let words = &parish::data(harness.world()).expect("the parish").hud;
+    let word = source_word(harness.world(), sexton, &input.stat, source, words);
+    assert_eq!(word, "the blight underfoot");
     assert!(!carries(&harness, off, "tainted"));
 
     // Its end writes the ground back.

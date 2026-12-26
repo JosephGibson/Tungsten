@@ -5,6 +5,7 @@
 use tungsten::core::{Entity, World};
 use tungsten::kit::sim::{RateRecord, SimClock, explain_rate};
 
+use crate::features::graft;
 use crate::features::notebook::dated;
 use crate::features::parish::{self, Grade, HudWords, MarkRule, capital};
 
@@ -25,7 +26,7 @@ pub struct Mark {
 #[must_use]
 pub fn read(world: &World, holder: Entity) -> Option<Vec<Mark>> {
     let words = &parish::data(world)?.hud;
-    let mut marks = Vec::new();
+    let mut marks = graft::marks::read(world, holder);
     for rule in &words.marks {
         // None for a stat a save from before it does not hold.
         let Some(record) = explain_rate(world, holder, &rule.stat) else {
@@ -86,7 +87,8 @@ fn hang(world: &World, words: &HudWords, rule: &MarkRule, record: &RateRecord) -
 
 /// The world time `at` after the word `by`, as `at 02:00 tomorrow` or `until
 /// 09:30 on day 5`; the day's own hours are the time alone.
-fn when(world: &World, words: &HudWords, by: &str, at: u64) -> String {
+#[must_use]
+pub fn when(world: &World, words: &HudWords, by: &str, at: u64) -> String {
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
     let ((today, ..), (day, hour, minute)) = (dated(world, now), dated(world, at));
     let time = format!("{} {hour:02}:{minute:02}", words.word(by));
