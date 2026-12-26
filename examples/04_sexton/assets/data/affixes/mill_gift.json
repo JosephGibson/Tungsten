@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "mill",
+  "weights": [{ "tag": "past.mill", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[8, 14]] }],
+  "lines": [{ "stat": "cooldown_rate", "modifier": { "pct": { "value": 0, "times": 0.01 } } }]
+}

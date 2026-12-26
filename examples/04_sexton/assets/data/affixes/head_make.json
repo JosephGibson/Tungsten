@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "head",
+  "weights": [{ "tag": "graft.head", "weight": 200 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[2, 4]] }],
+  "lines": [{ "stat": "crit_chance", "modifier": { "add": { "value": 0, "times": 0.01 } } }]
+}

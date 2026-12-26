@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "war",
+  "weights": [{ "tag": "past.war", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[10, 16]] }],
+  "lines": [{ "stat": "damage_dealt", "modifier": { "pct": { "value": 0, "times": 0.01 } } }]
+}

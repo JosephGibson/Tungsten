@@ -1,0 +1,14 @@
+{
+  "name": "A quick hand",
+  "icon": "ui_print_arm_left",
+  "slot": "graft_arm",
+  "tags": ["graft", "graft.arm"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "cooldown_rate", "modifier": { "pct": 0.25 } },
+    { "stat": "mood_target", "modifier": { "add": -0.05 } },
+    { "stat": "draw", "modifier": { "add": 0.05 } }
+  ]
+}

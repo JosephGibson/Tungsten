@@ -1,0 +1,7 @@
+{
+  "kind": "suffix",
+  "group": "idle_cost",
+  "weights": [{ "tag": "trait.idle", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[6, 10]] }],
+  "lines": [{ "stat": "cooldown_rate", "modifier": { "pct": { "value": 0, "times": -0.01 } } }]
+}

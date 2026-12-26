@@ -2581,7 +2581,8 @@
     },
     "warden": {
       "path": "prefabs/warden.json"
-    }
+    },
+    "graft_drop": { "path": "prefabs/graft_drop.json" }
   },
   "tilesets": {
     "skeleton": {
@@ -2639,7 +2640,8 @@
       },
       "district": {
         "path": "data/stats/district.json"
-      }
+      },
+      "grafts": { "path": "data/stats/grafts.json" }
     },
     "curves": {
       "hunger": {
@@ -2850,6 +2852,55 @@
       "pit": {
         "path": "data/edicts/pit.json"
       }
+    },
+    "item_bases": {
+      "two_lenses": { "path": "data/item_bases/two_lenses.json" },
+      "lit_eye": { "path": "data/item_bases/lit_eye.json" },
+      "choir_ear": { "path": "data/item_bases/choir_ear.json" },
+      "bellows_lung": { "path": "data/item_bases/bellows_lung.json" },
+      "plated_ribs": { "path": "data/item_bases/plated_ribs.json" },
+      "cooling_frame": { "path": "data/item_bases/cooling_frame.json" },
+      "iron_arm": { "path": "data/item_bases/iron_arm.json" },
+      "breech_arm": { "path": "data/item_bases/breech_arm.json" },
+      "quick_hand": { "path": "data/item_bases/quick_hand.json" },
+      "grave_hand": { "path": "data/item_bases/grave_hand.json" },
+      "hook_arm": { "path": "data/item_bases/hook_arm.json" },
+      "iron_shin": { "path": "data/item_bases/iron_shin.json" },
+      "piston_leg": { "path": "data/item_bases/piston_leg.json" },
+      "braced_leg": { "path": "data/item_bases/braced_leg.json" },
+      "stilt": { "path": "data/item_bases/stilt.json" }
+    },
+    "affixes": {
+      "hardy_gift": { "path": "data/affixes/hardy_gift.json" },
+      "hardy_price": { "path": "data/affixes/hardy_price.json" },
+      "glutton_gift": { "path": "data/affixes/glutton_gift.json" },
+      "glutton_price": { "path": "data/affixes/glutton_price.json" },
+      "sleepless_gift": { "path": "data/affixes/sleepless_gift.json" },
+      "sleepless_price": { "path": "data/affixes/sleepless_price.json" },
+      "devout_gift": { "path": "data/affixes/devout_gift.json" },
+      "devout_price": { "path": "data/affixes/devout_price.json" },
+      "sour_gift": { "path": "data/affixes/sour_gift.json" },
+      "sour_price": { "path": "data/affixes/sour_price.json" },
+      "diligent_gift": { "path": "data/affixes/diligent_gift.json" },
+      "diligent_price": { "path": "data/affixes/diligent_price.json" },
+      "idle_gift": { "path": "data/affixes/idle_gift.json" },
+      "idle_price": { "path": "data/affixes/idle_price.json" },
+      "arm_make": { "path": "data/affixes/arm_make.json" },
+      "leg_make": { "path": "data/affixes/leg_make.json" },
+      "torso_make": { "path": "data/affixes/torso_make.json" },
+      "head_make": { "path": "data/affixes/head_make.json" },
+      "mill_gift": { "path": "data/affixes/mill_gift.json" },
+      "mill_price": { "path": "data/affixes/mill_price.json" },
+      "war_gift": { "path": "data/affixes/war_gift.json" },
+      "war_price": { "path": "data/affixes/war_price.json" },
+      "road_gift": { "path": "data/affixes/road_gift.json" },
+      "road_price": { "path": "data/affixes/road_price.json" }
+    },
+    "rarities": {
+      "common": { "path": "data/rarities/common.json" },
+      "fine": { "path": "data/rarities/fine.json" },
+      "rare": { "path": "data/rarities/rare.json" },
+      "salvaged": { "path": "data/rarities/salvaged.json" }
     }
   },
   "ui_themes": {

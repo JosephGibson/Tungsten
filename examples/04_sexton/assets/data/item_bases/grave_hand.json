@@ -1,0 +1,14 @@
+{
+  "name": "A grave hand",
+  "icon": "ui_print_arm_left",
+  "slot": "graft_arm",
+  "tags": ["graft", "graft.arm"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "corruption_rate", "modifier": { "add": -0.003 } },
+    { "stat": "damage_dealt", "modifier": { "pct": -0.1 } },
+    { "stat": "draw", "modifier": { "add": 0.03 } }
+  ]
+}

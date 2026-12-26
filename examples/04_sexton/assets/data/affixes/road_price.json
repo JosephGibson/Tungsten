@@ -1,0 +1,7 @@
+{
+  "kind": "suffix",
+  "group": "road_cost",
+  "weights": [{ "tag": "past.road", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[3, 6]] }],
+  "lines": [{ "stat": "food_rate", "modifier": { "add": { "value": 0, "times": -0.001 } } }]
+}

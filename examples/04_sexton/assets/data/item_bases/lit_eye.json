@@ -1,0 +1,14 @@
+{
+  "name": "The lit eye",
+  "icon": "ui_print_head",
+  "slot": "graft_head",
+  "tags": ["graft", "graft.head"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "glow", "modifier": { "add": 1 } },
+    { "stat": "mood_target", "modifier": { "add": -0.05 } },
+    { "stat": "draw", "modifier": { "add": 0.05 } }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "draw": { "min": 0, "max": 10 },
+  "glow": { "min": 0, "max": 2 },
+  "heat_gain": { "min": 0 }
+}

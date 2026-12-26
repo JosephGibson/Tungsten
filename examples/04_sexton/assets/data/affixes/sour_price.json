@@ -1,0 +1,7 @@
+{
+  "kind": "suffix",
+  "group": "sour_cost",
+  "weights": [{ "tag": "trait.sour", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[5, 10]] }],
+  "lines": [{ "stat": "mood_target", "modifier": { "add": { "value": 0, "times": -0.01 } } }]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "A stilt",
+  "icon": "ui_print_leg_left",
+  "slot": "graft_leg",
+  "tags": ["graft", "graft.leg"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "move_speed", "modifier": { "pct": 0.12 } },
+    { "stat": "damage_taken", "modifier": { "pct": 0.1 } },
+    { "stat": "draw", "modifier": { "add": 0.05 } }
+  ]
+}

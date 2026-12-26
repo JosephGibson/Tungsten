@@ -1,0 +1,7 @@
+{
+  "kind": "suffix",
+  "group": "sleepless_cost",
+  "weights": [{ "tag": "trait.sleepless", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[4, 7]] }],
+  "lines": [{ "stat": "rest_rate", "modifier": { "add": { "value": 0, "times": -0.001 } } }]
+}

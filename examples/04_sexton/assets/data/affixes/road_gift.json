@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "road",
+  "weights": [{ "tag": "past.road", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[4, 7]] }],
+  "lines": [{ "stat": "move_speed", "modifier": { "pct": { "value": 0, "times": 0.01 } } }]
+}

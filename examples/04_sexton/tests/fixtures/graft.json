@@ -1,0 +1,12 @@
+{
+  "name": "A tin ear",
+  "icon": "ui_print_head",
+  "slot": "graft_head",
+  "tags": ["graft", "graft.head"],
+  "grant": ["body.graft"],
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "mood_target", "modifier": { "add": 0.05 } },
+    { "stat": "draw", "modifier": { "add": 0.01 } }
+  ]
+}

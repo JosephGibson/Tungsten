@@ -5,6 +5,7 @@
 
 use tungsten::areas::AreasPlugin;
 use tungsten::kit::KitPlugins;
+use tungsten::kit::build::ItemGenPlugin;
 use tungsten::kit::sim::SimPlugins;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
@@ -59,6 +60,7 @@ pub fn difficulty_note(difficulty: Difficulty) -> String {
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(KitPlugins::set());
     app.add_plugins(SimPlugins::set());
+    app.add_plugin(ItemGenPlugin);
     app.add_plugin(ShellPlugin::new(info));
     let scene = (SceneEntity { state_id: GAMEPLAY },);
     app.add_plugin(AreasPlugin::new(scene).origin(SITES_AT));

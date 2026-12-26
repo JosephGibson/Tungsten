@@ -1,6 +1,6 @@
-# The body is the build (`sexton` step 9) — draft
+# The body is the build (`sexton` step 9) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Make the Sexton's build of his dead neighbours (the roadmap's Step 9). Six parts of him to wear grafts on, and 15 bases, each rolled for its donor's traits or a salvaged part's past, and four relics, found on raiders alone, that do what no other graft can. A slab in the chapel, where a body becomes a graft, and where a graft goes on him or comes off him in world hours, live or skipped. Supply that powers grafts, heat that locks them, use that runs out. Machine that takes no wound, flesh that keeps its needs, and a part that is gone, which costs him something of its own. A town of three factions, two that mind his machine and one that likes it. An eye that lights the dark in the day's own colour and shows him to it. The body's page, which says all of it in the game's words before he pays for it.
 - **non-goals:**
   - Any art: the figure, the six prints and every locked picture stay as they are, so the figure always wears the machine and a part's print stands for all its bases (Steps 12a, 12d and 13c). `ui_print` gains the nine-slice its size on the page needs, and that is data.
@@ -441,6 +441,7 @@ The owner answered all six on 2026-12-26, and this plan is revised to them. What
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-26 | done | The start's `step-1.patch`, its data compared with §2.1's tables: equal. `cargo test --locked -p example-04-sexton` → exit 0, `141 passed; 0 failed`, among them `GAME`'s four, each `ok`: `graft::a_graft_draws_its_donors_traits_on_a_fixed_seed`, `graft::every_base_fits_its_part_and_has_its_price`, `graft::a_sixteenth_base_loads_from_a_file_and_is_worn`, `graft::machine_takes_no_wound_and_drops_the_fleshs`. `CLI check` → exit 0, `tungsten check: no errors`. `SCRIPTS` → exit 0 each (`day` 920 frames and 12 asserts, `walk` 660 and 4, `notebook` 760 and 2, `sortie` 1,150 and 32, `menus`, `ten-days` 4,678 and 32), the scripts unchanged → exit 0. `rg` for row 60 → exit 0. `cargo fmt` → exit 0, `just check` → exit 0 (234 s), `just repo-check` → exit 0, `0 error(s)`. Off, each exit 101 for its own reason: the stream put back (`the run's own stream stands`); the claw's `none` and the shot's (`leg.left by a claw`, `leg.left by a shot`); the wounds ended (`the flesh went, its wound with it`, 1 left for 0). Review at medium: no findings. Preflight: one pin on `Effects`' size, which nothing here moves | `target/sexton/body/step-1/`, `target/sexton/body/off-1.log`, `target/capped/20261226-040535-1269694-cargo-test-locked-p-example-04-sexton.log` |
 
 ## Follow-ups
 

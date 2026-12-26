@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "devout",
+  "weights": [{ "tag": "trait.devout", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[5, 10]] }],
+  "lines": [{ "stat": "faith_rate", "modifier": { "add": { "value": 0, "times": 0.001 } } }]
+}

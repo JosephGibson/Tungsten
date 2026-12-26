@@ -59,7 +59,14 @@
       "exposure": 0,
       "stamina": 10,
       "max_stamina": 10,
-      "wind": 10
+      "wind": 10,
+      "damage_dealt": 1,
+      "damage_taken": 1,
+      "crit_chance": 0,
+      "cooldown_rate": 1,
+      "draw": 0,
+      "glow": 0,
+      "heat_gain": 1
     },
     "effects": ["stamina_regen"],
     "sim": {},
@@ -116,6 +123,17 @@
           "when": { "tags": { "all": ["team.foe"], "target": "other" } }
         }
       ]
+    },
+    "inventory": {
+      "cells": 12,
+      "slots": {
+        "head": { "kind": "graft_head", "site": "head" },
+        "torso": { "kind": "graft_torso", "site": "torso" },
+        "arm_right": { "kind": "graft_arm", "site": "arm.right" },
+        "arm_left": { "kind": "graft_arm", "site": "arm.left" },
+        "leg_right": { "kind": "graft_leg", "site": "leg.right" },
+        "leg_left": { "kind": "graft_leg", "site": "leg.left" }
+      }
     }
   }
 }

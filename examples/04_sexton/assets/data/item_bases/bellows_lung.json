@@ -1,0 +1,14 @@
+{
+  "name": "A bellows lung",
+  "icon": "ui_print_torso",
+  "slot": "graft_torso",
+  "tags": ["graft", "graft.torso"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "max_stamina", "modifier": { "add": 4 } },
+    { "stat": "food_rate", "modifier": { "add": -0.006 } },
+    { "stat": "draw", "modifier": { "add": 0.04 } }
+  ]
+}

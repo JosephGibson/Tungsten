@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "glutton",
+  "weights": [{ "tag": "trait.glutton", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[1, 2]] }],
+  "lines": [{ "stat": "max_stamina", "modifier": { "add": { "value": 0, "times": 1 } } }]
+}

@@ -1,0 +1,8 @@
+{
+  "sprite": { "asset_id": "salvage", "color": [190, 210, 160, 255] },
+  "components": {
+    "ground_item": { "item": "iron_arm" },
+    "pickup": { "shape": { "circle": 8 }, "filter": { "all": ["team.player"] } },
+    "depth_sort": {}
+  }
+}

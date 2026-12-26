@@ -1,0 +1,14 @@
+{
+  "name": "Two lenses",
+  "icon": "ui_print_head",
+  "slot": "graft_head",
+  "tags": ["graft", "graft.head"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "crit_chance", "modifier": { "add": 0.12 } },
+    { "stat": "rest_rate", "modifier": { "add": -0.0035 } },
+    { "stat": "draw", "modifier": { "add": 0.02 } }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "kind": "suffix",
+  "group": "devout_cost",
+  "weights": [{ "tag": "trait.devout", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[3, 6]] }],
+  "lines": [{ "stat": "cooldown_rate", "modifier": { "pct": { "value": 0, "times": -0.01 } } }]
+}

@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "idle",
+  "weights": [{ "tag": "trait.idle", "weight": 1000 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[2, 4]] }],
+  "lines": [{ "stat": "rest_rate", "modifier": { "add": { "value": 0, "times": 0.001 } } }]
+}

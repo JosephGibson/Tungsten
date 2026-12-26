@@ -1,0 +1,7 @@
+{
+  "kind": "prefix",
+  "group": "arm",
+  "weights": [{ "tag": "graft.arm", "weight": 200 }],
+  "tiers": [{ "level": 1, "weight": 1, "values": [[4, 8]] }],
+  "lines": [{ "stat": "damage_dealt", "modifier": { "pct": { "value": 0, "times": 0.01 } } }]
+}

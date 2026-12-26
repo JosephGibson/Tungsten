@@ -1,0 +1,14 @@
+{
+  "name": "A piston leg",
+  "icon": "ui_print_leg_left",
+  "slot": "graft_leg",
+  "tags": ["graft", "graft.leg"],
+  "grant": ["body.graft"],
+  "weight": 1,
+  "ground": "graft_drop",
+  "implicit": [
+    { "stat": "max_stamina", "modifier": { "add": 3 } },
+    { "stat": "food_rate", "modifier": { "add": -0.004 } },
+    { "stat": "draw", "modifier": { "add": 0.05 } }
+  ]
+}

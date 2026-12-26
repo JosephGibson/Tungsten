@@ -4,9 +4,7 @@
     "torso": { "cover": 0.4 },
     "arm.left": { "cover": 0.1, "capacity": { "working": 0.5 } },
     "arm.right": { "cover": 0.1, "capacity": { "working": 0.5 } },
-    "leg.left": { "cover": 0.1, "capacity": { "moving": 0.5 } },
-    "leg.right": { "cover": 0.1, "capacity": { "moving": 0.5 } },
-    "foot.left": { "cover": 0.05 },
-    "foot.right": { "cover": 0.05 }
+    "leg.left": { "cover": 0.15, "capacity": { "moving": 0.5 } },
+    "leg.right": { "cover": 0.15, "capacity": { "moving": 0.5 } }
   }
 }
