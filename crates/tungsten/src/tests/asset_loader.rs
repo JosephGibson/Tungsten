@@ -2388,6 +2388,125 @@ fn a_screen_file_that_fails_keeps_the_previous_screen() {
     );
 }
 
+/// A bare root for another file to take in, holding a label `key`.
+fn strip(key: &str, text: &str) -> String {
+    format!(
+        r#"{{"version": 1, "root": {{"kind": "root", "layer": "game_popup",
+            "children": [{{"kind": "label", "key": "{key}", "text": "{text}"}}]}}}}"#
+    )
+}
+
+/// A screen that includes `rail`, then holds a label `key`.
+fn page(key: &str) -> String {
+    format!(
+        r#"{{"version": 1, "root": {{"kind": "screen", "width": 260, "children": [
+            {{"kind": "include", "screen": "rail"}}, {{"kind": "label", "key": "{key}", "text": "own"}}]}}}}"#
+    )
+}
+
+#[test]
+fn a_screen_that_does_not_link_fails_the_load() {
+    let dir = tempdir();
+    let mut manifest = ResolvedManifest::default();
+    add_screens(&mut manifest, &dir, &[("body", &page("list"))]);
+    let mut world = World::new();
+    let error = load_ui_screens(&manifest, &mut world).expect_err("no rail");
+    assert_eq!(
+        error.to_string(),
+        "Failed to load ui screen 'body': root.children[0].screen: no ui screen 'rail' to include"
+    );
+    add_screens(&mut manifest, &dir, &[("rail", &strip("tab", "Body"))]);
+    load_ui_screens(&manifest, &mut world).unwrap();
+    let body = world.resource::<UiScreenRegistry>().get("body").unwrap();
+    assert_eq!(body.keys(), ["tab", "list"]);
+}
+
+#[test]
+fn an_included_files_reload_rebuilds_the_screens_that_include_it() {
+    let dir = tempdir();
+    let mut manifest = ResolvedManifest::default();
+    let files = [
+        ("body", page("list")),
+        ("rail", strip("tab", "Body")),
+        ("pause", PAUSE.into()),
+    ];
+    for (id, text) in &files {
+        add_screens(&mut manifest, &dir, &[(id, text)]);
+    }
+    let mut world = World::new();
+    world.insert_resource(UiTree::new());
+    load_ui_screens(&manifest, &mut world).unwrap();
+    let [body, pause] =
+        ["body", "pause"].map(|id| screen_build::build(&mut world, id).expect("built").root);
+    let path = |id: &str| manifest.ui_screens[id].path.clone();
+    let text = |world: &World, key: &str| {
+        let node = screen_build::node(world, body, key).expect("built");
+        world.resource::<UiTree>().plain_text(node).clone()
+    };
+
+    write(&path("rail"), &strip("tab", "Skills"));
+    assert_eq!(
+        reload_json_files(&[path("rail")], &mut world, false),
+        [""; 0]
+    );
+    assert_eq!(text(&world, "tab"), "Skills");
+    assert_eq!(screen_build::revision(&world, pause), Some(0), "it alone");
+
+    // A key that goes from one file to another in one save is in both for
+    // no reload.
+    write(&path("rail"), &strip("list", "List"));
+    write(&path("body"), &page("tab"));
+    let both = [path("body"), path("rail")];
+    assert_eq!(reload_json_files(&both, &mut world, false), [""; 0]);
+    assert_eq!(
+        (text(&world, "list"), text(&world, "tab")),
+        ("List".into(), "own".into())
+    );
+
+    // One that does not load holds back the others of its save, or the key
+    // that went to it would be in neither.
+    write(&path("body"), &page("law"));
+    write(&path("rail"), "{");
+    let errors = reload_json_files(&both, &mut world, false);
+    let kept = "; keeping the previous screens until they are saved together again";
+    assert!(errors.len() == 1 && errors[0].ends_with(kept), "{errors:?}");
+    assert_eq!(text(&world, "tab"), "own");
+
+    // Files that do not link keep the last ones that did.
+    write(&path("rail"), &strip("tab", "Law"));
+    let errors = reload_json_files(&[path("rail")], &mut world, false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("key 'tab' is used twice"), "{errors:?}");
+    assert!(errors[0].ends_with("until it is saved again"), "{errors:?}");
+    assert_eq!(text(&world, "list"), "List");
+    let kept = world.resource::<UiScreenRegistry>().get("body").unwrap();
+    assert_eq!(kept.keys(), ["list", "tab"]);
+}
+
+#[test]
+fn a_manifest_reload_drops_a_new_screen_that_does_not_link() {
+    let dir = tempdir();
+    let mut manifest = ResolvedManifest::default();
+    add_screens(&mut manifest, &dir, &[("pause", PAUSE)]);
+    let mut world = World::new();
+    load_ui_screens(&manifest, &mut world).unwrap();
+    add_screens(
+        &mut manifest,
+        &dir,
+        &[("body", &page("list")), ("law", PAUSE)],
+    );
+    reload_ui_screens_from_manifest(&manifest, &mut world);
+    let ids = |world: &World| world.resource::<UiScreenRegistry>().ids().join(" ");
+    assert_eq!(ids(&world), "law pause");
+    add_screens(&mut manifest, &dir, &[("rail", &strip("tab", "Body"))]);
+    reload_ui_screens_from_manifest(&manifest, &mut world);
+    assert_eq!(
+        ids(&world),
+        "body law pause rail",
+        "once what it takes in is there"
+    );
+}
+
 #[test]
 fn a_manifest_reload_loads_a_new_screen() {
     let dir = tempdir();

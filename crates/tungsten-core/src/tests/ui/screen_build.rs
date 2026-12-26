@@ -1435,6 +1435,28 @@ fn enter_plays_again_what_lies_under_a_node() {
     assert_eq!(came(&world, out), (Vec2::new(4.0, 0.0), 1.0), "itself");
 }
 
+#[test]
+fn an_include_builds_what_it_took_in_under_a_group() {
+    let rail = r#"{"version": 1, "root": {"kind": "root", "layer": "game_popup", "children": [
+        {"kind": "button", "key": "tab", "text": "Body", "on": {"action": "turn"}},
+        {"kind": "label", "key": "hour", "bind": {"text": "text"}}]}}"#;
+    let page = screen(
+        r#"{"kind": "include", "key": "strip", "screen": "rail", "layout": {"height": 60}},
+           {"kind": "label", "key": "list", "text": "List"}"#,
+    );
+    let mut world = world(&[("rail", rail), ("page", &page)]);
+    assert_eq!(world.resource_mut::<UiScreenRegistry>().link(), []);
+    world.resource_mut::<Values>().text = "21:00".into();
+    let built = build(&mut world, "page").expect("built");
+    layout(&mut world);
+    let [strip, tab, hour] = ["strip", "tab", "hour"].map(|key| keyed(&world, built.root, key));
+    let view = tree(&world);
+    assert_eq!(view.children(strip), [tab, hour]);
+    assert_eq!(view.plain_text(hour), "21:00", "its bindings are read");
+    assert_eq!(view.rect(strip).map(|rect| rect.height()), Some(60.0));
+    assert!(warned(&world).is_empty());
+}
+
 /// Replaces `id`'s file in the world's registry, as a reload's load does.
 fn replace(world: &mut World, id: &str, json: &str) {
     let file = ScreenFile::from_json(json).unwrap_or_else(|e| panic!("{json}: {e}"));

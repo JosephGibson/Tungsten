@@ -790,6 +790,7 @@ impl GameState for BodyState {
         });
         shell::stack(world).own_resource::<Page>();
         choose(world, worst.unwrap_or(0));
+        rail::over(world, BODY);
         let root = shell::Menu::build(world, SCREEN).root;
         self.screen = Some(ModalScreen::adopt(world, root, root));
         say(world, root);

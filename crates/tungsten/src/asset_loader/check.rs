@@ -302,8 +302,8 @@ pub(crate) fn check_files(
     errors.finish(game_dir)
 }
 
-/// Parses each `ui_screens` file, then holds every name it uses to the
-/// World's ([`screen_names`]), each image's literal `sprite` to the
+/// Parses each `ui_screens` file and links them, then holds every name each
+/// uses to the World's ([`screen_names`]), each image's literal `sprite` to the
 /// manifest's sprites or a reserved one (`D-317`), each error naming its
 /// field, and the file questions are asked on ([`QUESTION`]) to the parts
 /// it needs; inserts the registry and paths when the manifests list
@@ -326,6 +326,10 @@ fn check_screens(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
             }
             Err(e) => errors.push(path, format!("Failed to load ui screen '{id}': {e}")),
         }
+    }
+    for (id, issue) in registry.link() {
+        let path = &manifest.ui_screens[&id].path;
+        errors.push(path, format!("ui screen '{id}': {issue}"));
     }
     let names = screen_names(world, &registry);
     for id in registry.ids() {

@@ -17240,11 +17240,14 @@ impl tungsten_core::ui::screen_file::UiScreenRegistry
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::contains(&self, &str) -> bool
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::get(&self, &str) -> core::option::Option<&tungsten_core::ui::screen_file::ScreenFile>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::ids(&self) -> alloc::vec::Vec<&str>
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::includers(&self, &str) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::insert(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::ui::screen_file::ScreenFile) -> core::option::Option<tungsten_core::ui::screen_file::ScreenFile>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::intern(&mut self, &str) -> core::option::Option<&'static str>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::is_empty(&self) -> bool
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::len(&self) -> usize
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::link(&mut self) -> alloc::vec::Vec<(alloc::string::String, tungsten_core::ui::screen_file::ScreenError)>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::new() -> Self
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::remove(&mut self, &str) -> core::option::Option<tungsten_core::ui::screen_file::ScreenFile>
 impl core::default::Default for tungsten_core::ui::screen_file::UiScreenRegistry
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::default() -> tungsten_core::ui::screen_file::UiScreenRegistry
 impl core::fmt::Debug for tungsten_core::ui::screen_file::UiScreenRegistry
@@ -20146,11 +20149,14 @@ impl tungsten_core::ui::screen_file::UiScreenRegistry
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::contains(&self, &str) -> bool
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::get(&self, &str) -> core::option::Option<&tungsten_core::ui::screen_file::ScreenFile>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::ids(&self) -> alloc::vec::Vec<&str>
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::includers(&self, &str) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::insert(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::ui::screen_file::ScreenFile) -> core::option::Option<tungsten_core::ui::screen_file::ScreenFile>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::intern(&mut self, &str) -> core::option::Option<&'static str>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::is_empty(&self) -> bool
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::len(&self) -> usize
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::link(&mut self) -> alloc::vec::Vec<(alloc::string::String, tungsten_core::ui::screen_file::ScreenError)>
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::new() -> Self
+pub fn tungsten_core::ui::screen_file::UiScreenRegistry::remove(&mut self, &str) -> core::option::Option<tungsten_core::ui::screen_file::ScreenFile>
 impl core::default::Default for tungsten_core::ui::screen_file::UiScreenRegistry
 pub fn tungsten_core::ui::screen_file::UiScreenRegistry::default() -> tungsten_core::ui::screen_file::UiScreenRegistry
 impl core::fmt::Debug for tungsten_core::ui::screen_file::UiScreenRegistry

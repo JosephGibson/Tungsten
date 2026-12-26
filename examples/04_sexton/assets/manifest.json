@@ -2956,6 +2956,9 @@
     "question": {
       "path": "ui/game/question.json"
     },
+    "rail": {
+      "path": "ui/game/rail.json"
+    },
     "saves": {
       "path": "ui/screens/saves.json"
     },

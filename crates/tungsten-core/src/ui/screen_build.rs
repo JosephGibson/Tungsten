@@ -1372,9 +1372,12 @@ impl<'a> Builder<'a> {
                 }
                 meter.track
             }
-            Kind::Group | Kind::Mount | Kind::Repeat | Kind::Screen | Kind::Root => {
-                widgets::group(tree, parent, LayoutStyle::default(), Align::Stretch)
-            }
+            Kind::Group
+            | Kind::Mount
+            | Kind::Repeat
+            | Kind::Include
+            | Kind::Screen
+            | Kind::Root => widgets::group(tree, parent, LayoutStyle::default(), Align::Stretch),
             Kind::Image => {
                 let image = tree.image(
                     parent,
@@ -1398,7 +1401,7 @@ impl<'a> Builder<'a> {
         };
         self.common(tree, id, node, place);
         let within = if node.cells { Place::Cell } else { Place::Any };
-        for child in &node.children {
+        for child in node.children.iter().chain(&node.included) {
             self.node(tree, id, child, within);
         }
         match node.kind {

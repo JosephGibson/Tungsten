@@ -25,6 +25,7 @@ use thiserror::Error;
 
 use super::theme::ColorTokens;
 use super::theme_file::{Color, OverridesFile, TextFile, shared_schema_defs};
+use crate::assets::data::{did_you_mean, nearest};
 use crate::canonical;
 
 /// The screen file format's version.
@@ -165,8 +166,8 @@ impl ScreenSetting {
 }
 
 /// A node's kind: a root (`screen`, `root`), a layout node, a list that
-/// scrolls, text, a control, a meter, a mount the game fills or a repeat of
-/// rows from a provider.
+/// scrolls, text, a control, a meter, a mount the game fills, a repeat of
+/// rows from a provider or what another file's root holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
@@ -193,6 +194,7 @@ pub(crate) enum Kind {
     Repeat,
     TextField,
     Image,
+    Include,
 }
 
 /// The fields every kind takes, a root all but `enter` ([`Kind::takes`]).
@@ -217,7 +219,7 @@ const COMMON: [&str; 17] = [
 ];
 
 impl Kind {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 24] = [
         Self::Screen,
         Self::Root,
         Self::Group,
@@ -241,6 +243,7 @@ impl Kind {
         Self::Repeat,
         Self::TextField,
         Self::Image,
+        Self::Include,
     ];
 
     const fn name(self) -> &'static str {
@@ -268,6 +271,7 @@ impl Kind {
             Self::Repeat => "repeat",
             Self::TextField => "text_field",
             Self::Image => "image",
+            Self::Include => "include",
         }
     }
 
@@ -297,6 +301,7 @@ impl Kind {
             Self::Repeat => &["rows", "row", "children", "cells"],
             Self::TextField => &["text", "placeholder", "max", "on"],
             Self::Image => &["sprite", "field", "tint"],
+            Self::Include => &["screen"],
         }
     }
 
@@ -325,6 +330,7 @@ impl Kind {
             Self::TabRail => &["tabs"],
             Self::Mount => &["mount"],
             Self::Repeat => &["key", "rows", "row"],
+            Self::Include => &["screen"],
             _ => &[],
         }
     }
@@ -342,9 +348,13 @@ impl Kind {
         )
     }
 
-    /// The kind's article: `an` before `image`, else `a`.
+    /// The kind's article: `an` before `image` and `include`, else `a`.
     fn article(self) -> &'static str {
-        if self == Self::Image { "an" } else { "a" }
+        if matches!(self, Self::Image | Self::Include) {
+            "an"
+        } else {
+            "a"
+        }
     }
 
     /// Whether `bind.<binding>` writes to it; `visible` and `enabled` write
@@ -471,6 +481,13 @@ pub(crate) struct Node {
     /// How the node comes in as its screen is built.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) enter: Option<EnterFile>,
+    /// The `ui_screens` file an include takes in, a bare `root`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) screen: Option<String>,
+    /// What that file's root holds, which [`UiScreenRegistry::link`] fills in
+    /// and no file writes.
+    #[serde(skip)]
+    pub(crate) included: Vec<Node>,
 }
 
 /// A node's `enter`: how far from its place it starts, in UI units, whether
@@ -1189,11 +1206,12 @@ impl ScreenFile {
     /// Each name the file uses that `known` lacks, with its field's path:
     /// bindings, providers, mounts and actions the game has not registered,
     /// text styles, looks and sizes no theme names, and screens a `push`
-    /// cannot open. Empty when every name is known.
+    /// cannot open. Empty when every name is known. What it includes is
+    /// another file's to answer for.
     #[must_use]
     pub fn check(&self, known: &ScreenNames) -> Vec<ScreenError> {
         let mut issues = Vec::new();
-        self.walk(&mut |path, name, use_| {
+        self.walk(false, &mut |path, name, use_| {
             let (set, what) = match use_ {
                 Use::Binding("text") => (&known.text, "text binding"),
                 Use::Binding("value") => (&known.value, "value binding"),
@@ -1237,6 +1255,8 @@ impl ScreenFile {
                     }
                     (fits, "screen file")
                 }
+                // The registry's link answers for it.
+                Use::Include => return,
             };
             if !set.contains(name) {
                 issues.push(ScreenError::new(path, format!("no {what} '{name}'")));
@@ -1245,11 +1265,12 @@ impl ScreenFile {
         issues
     }
 
-    /// The names the file uses, by kind; `refused` stays empty.
+    /// The names the file uses, by kind, those of what it includes among them;
+    /// `refused` stays empty.
     #[must_use]
     pub fn uses(&self) -> ScreenNames {
         let mut names = ScreenNames::default();
-        self.walk(&mut |_, name, use_| {
+        self.walk(true, &mut |_, name, use_| {
             let set = match use_ {
                 Use::Binding("text") => &mut names.text,
                 Use::Binding("value") => &mut names.value,
@@ -1265,7 +1286,7 @@ impl ScreenFile {
                 Use::Style => &mut names.styles,
                 Use::Look => &mut names.looks,
                 Use::Size => &mut names.sizes,
-                Use::Push => &mut names.screens,
+                Use::Push | Use::Include => &mut names.screens,
                 Use::Popup => {
                     names.screens.insert(name.to_owned());
                     &mut names.popups
@@ -1280,12 +1301,13 @@ impl ScreenFile {
         names
     }
 
-    /// Each image's literal `sprite`, with its path, in file order: what
-    /// `tungsten check` holds to the manifest's sprites (`D-317`).
+    /// Each image's literal `sprite` but those of what it includes, with its
+    /// path, in file order: what `tungsten check` holds to the manifest's
+    /// sprites (`D-317`).
     #[must_use]
     pub fn sprites(&self) -> Vec<(String, String)> {
         let mut sprites = Vec::new();
-        visit(&self.root, "root", false, &mut |node, path, _| {
+        visit(&self.root, "root", false, false, &mut |node, path, _| {
             if let Some(sprite) = &node.sprite {
                 sprites.push((format!("{path}.sprite"), sprite.clone()));
             }
@@ -1293,12 +1315,13 @@ impl ScreenFile {
         sprites
     }
 
-    /// The file's keys in file order, tab keys included; the keys inside a
-    /// repeat's row, which its rows qualify, are left out.
+    /// The file's keys in file order, tab keys and those of what it includes
+    /// among them; the keys inside a repeat's row, which its rows qualify,
+    /// are left out.
     #[must_use]
     pub fn keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
-        visit(&self.root, "root", false, &mut |node, _, in_row| {
+        visit(&self.root, "root", false, true, &mut |node, _, in_row| {
             if in_row {
                 return;
             }
@@ -1350,7 +1373,7 @@ impl ScreenFile {
         ];
         let short = parts.into_iter().find_map(|(key, what)| {
             let mut found = false;
-            visit(&self.root, "root", false, &mut |node, _, in_row| {
+            visit(&self.root, "root", false, true, &mut |node, _, in_row| {
                 let button = node.kind == Kind::Button;
                 let fits = node.kind.holds_text() && button == (what == "button");
                 found |= fits && !in_row && node.key.as_deref() == Some(key);
@@ -1359,7 +1382,7 @@ impl ScreenFile {
         });
         short.or_else(|| {
             let mut acts = None;
-            visit(&self.root, "root", false, &mut |node, path, _| {
+            visit(&self.root, "root", false, true, &mut |node, path, _| {
                 if node.on.is_some() && acts.is_none() {
                     acts = Some(format!("{path}.on: a question runs its two answers alone"));
                 }
@@ -1372,8 +1395,19 @@ impl ScreenFile {
     /// closes by it alone.
     pub(crate) fn has_enter(&self) -> bool {
         let mut found = false;
-        visit(&self.root, "root", false, &mut |node, _, _| {
+        visit(&self.root, "root", false, true, &mut |node, _, _| {
             found |= node.enter.is_some();
+        });
+        found
+    }
+
+    /// Whether it includes `id`, itself or through a file it includes; any
+    /// file at all with `None`.
+    fn includes(&self, id: Option<&str>) -> bool {
+        let mut found = false;
+        visit(&self.root, "root", false, true, &mut |node, _, _| {
+            let named = node.screen.as_deref();
+            found |= named.is_some() && (id.is_none() || named == id);
         });
         found
     }
@@ -1391,13 +1425,14 @@ impl ScreenFile {
     }
 
     /// Calls `each` with every name the file uses, its field's path and its
-    /// use, in file order.
-    fn walk(&self, each: &mut dyn FnMut(String, &str, Use)) {
-        visit(&self.root, "root", false, &mut |node, path, _| {
+    /// use, in file order; those of what it includes too when `included`.
+    fn walk(&self, included: bool, each: &mut dyn FnMut(String, &str, Use)) {
+        visit(&self.root, "root", false, included, &mut |node, path, _| {
             for (field, name, use_) in [
                 ("style", &node.style, Use::Style),
                 ("look", &node.look, Use::Look),
                 ("chosen", &node.chosen, Use::Look),
+                ("screen", &node.screen, Use::Include),
             ] {
                 if let Some(name) = name {
                     each(format!("{path}.{field}"), name, use_);
@@ -1460,19 +1495,113 @@ enum Use {
     Push,
     Popup,
     Tooltip,
+    Include,
 }
 
 /// Calls `each` with every node under `node`, `node` included, its path and
-/// whether it sits inside a repeat's row, in file order.
-fn visit<'a>(node: &'a Node, path: &str, in_row: bool, each: &mut dyn FnMut(&'a Node, &str, bool)) {
+/// whether it sits inside a repeat's row, in file order; with what the
+/// includes among them took in when `included`.
+fn visit<'a>(
+    node: &'a Node,
+    path: &str,
+    in_row: bool,
+    included: bool,
+    each: &mut dyn FnMut(&'a Node, &str, bool),
+) {
     each(node, path, in_row);
-    for (list, nodes) in [("children", &node.children), ("over", &node.over)] {
+    let taken: &[Node] = if included { &node.included } else { &[] };
+    for (list, nodes) in [
+        ("children", node.children.as_slice()),
+        ("over", &node.over),
+        ("included", taken),
+    ] {
         for (at, child) in nodes.iter().enumerate() {
-            visit(child, &format!("{path}.{list}[{at}]"), in_row, each);
+            let path = format!("{path}.{list}[{at}]");
+            visit(child, &path, in_row, included, each);
         }
     }
     if let Some(row) = &node.row {
-        visit(row, &format!("{path}.row"), true, each);
+        visit(row, &format!("{path}.row"), true, included, each);
+    }
+}
+
+/// How many files deep includes go, and how many nodes one file's take in, at
+/// the most: a few small files, each with the next one twice, would else fill
+/// the memory.
+const DEEPEST: usize = 16;
+const MOST: usize = 4096;
+
+/// Fills each include under `node`, at `path`, with what the root of the file
+/// it names holds, that file's own includes filled first. `trail` names the
+/// files it stands in, outermost first, and `left` counts down the nodes its
+/// file may still take in.
+fn fill<'a>(
+    screens: &'a BTreeMap<String, ScreenFile>,
+    node: &mut Node,
+    path: &str,
+    trail: &mut Vec<&'a str>,
+    left: &mut usize,
+) -> Result<(), ScreenError> {
+    let mut within = false;
+    if let Some(named) = &node.screen {
+        let fail = |message: String| Err(ScreenError::new(format!("{path}.screen"), message));
+        let Some((id, file)) = screens.get_key_value(named) else {
+            let near = nearest(named, screens.keys().map(String::as_str));
+            return fail(format!(
+                "no ui screen '{named}' to include{}",
+                did_you_mean(near)
+            ));
+        };
+        if trail.contains(&id.as_str()) {
+            return fail(format!(
+                "'{id}' is included in itself: {} > {id}",
+                trail.join(" > ")
+            ));
+        }
+        if file.root.kind != Kind::Root {
+            return fail(format!("screen '{id}' is no bare `root` to include"));
+        }
+        if trail.len() > DEEPEST {
+            return fail(format!("'{id}' is over {DEEPEST} files deep"));
+        }
+        let mut takes = 0;
+        for child in &file.root.children {
+            visit(child, "", false, false, &mut |_, _, _| takes += 1);
+        }
+        let Some(rest) = left.checked_sub(takes) else {
+            return fail(format!("its includes take in over {MOST} nodes"));
+        };
+        *left = rest;
+        node.included.clone_from(&file.root.children);
+        trail.push(id);
+        within = true;
+    }
+    for (list, nodes) in [
+        ("children", &mut node.children),
+        ("over", &mut node.over),
+        ("included", &mut node.included),
+    ] {
+        for (at, child) in nodes.iter_mut().enumerate() {
+            fill(screens, child, &format!("{path}.{list}[{at}]"), trail, left)?;
+        }
+    }
+    if let Some(row) = &mut node.row {
+        fill(screens, row, &format!("{path}.row"), trail, left)?;
+    }
+    if within {
+        trail.pop();
+    }
+    Ok(())
+}
+
+/// Empties each include under `node`.
+fn empty(node: &mut Node) {
+    node.included.clear();
+    for child in node.children.iter_mut().chain(&mut node.over) {
+        empty(child);
+    }
+    if let Some(row) = &mut node.row {
+        empty(row);
     }
 }
 
@@ -1692,6 +1821,7 @@ impl Checker {
             ("mount", &node.mount),
             ("rows", &node.rows),
             ("sprite", &node.sprite),
+            ("screen", &node.screen),
         ] {
             if let Some(name) = name {
                 not_empty(name, &format!("{path}.{field}"))?;
@@ -1726,7 +1856,11 @@ impl Checker {
         } else {
             place
         };
-        for (list, nodes) in [("children", &node.children), ("over", &node.over)] {
+        for (list, nodes) in [
+            ("children", &node.children),
+            ("over", &node.over),
+            ("included", &node.included),
+        ] {
             for (at, each) in nodes.iter().enumerate() {
                 self.node(each, &format!("{path}.{list}[{at}]"), child)?;
             }
@@ -1870,6 +2004,7 @@ impl Node {
             "key" => self.key.is_some(),
             "rows" => self.rows.is_some(),
             "row" => self.row.is_some(),
+            "screen" => self.screen.is_some(),
             _ => true,
         }
     }
@@ -1993,8 +2128,8 @@ pub struct ScreenNames {
     pub looks: BTreeSet<String>,
     /// Size names: a loaded theme's `sizes` or the widgets' defaults.
     pub sizes: BTreeSet<String>,
-    /// Screens a `push` or a `popup` opens, or a `tooltip` shows:
-    /// `ui_screens` IDs and registered screens.
+    /// Screens a `push` or a `popup` opens, a `tooltip` shows or an
+    /// `include` takes in: `ui_screens` IDs and registered screens.
     pub screens: BTreeSet<String>,
     /// `ui_screens` IDs a data screen refuses to open, which no `push` may
     /// name; [`ScreenFile::uses`] leaves it empty.
@@ -2024,6 +2159,51 @@ impl UiScreenRegistry {
     /// Stores `file` under `id`, returning the file it replaced.
     pub fn insert(&mut self, id: impl Into<String>, file: ScreenFile) -> Option<ScreenFile> {
         self.screens.insert(id.into(), file)
+    }
+
+    /// Takes out the file loaded as `id`.
+    pub fn remove(&mut self, id: &str) -> Option<ScreenFile> {
+        self.screens.remove(id)
+    }
+
+    /// Fills every `include` with what the root of the file it names holds,
+    /// and returns each file that does not link, with why: a name no file is
+    /// loaded as, a file whose root is a `screen`, one inside itself or over
+    /// sixteen files deep, over 4096 nodes taken in, or a key used twice in
+    /// what it comes to. Its includes stay empty. The loader calls it once
+    /// its files are in, and again after a change.
+    pub fn link(&mut self) -> Vec<(String, ScreenError)> {
+        let mut roots = Vec::new();
+        let mut issues = Vec::new();
+        for (id, file) in &self.screens {
+            if !file.includes(None) {
+                continue;
+            }
+            let mut root = file.root.clone();
+            let (mut trail, mut left) = (vec![id.as_str()], MOST);
+            let linked = fill(&self.screens, &mut root, "root", &mut trail, &mut left)
+                .and_then(|()| Checker::default().node(&root, "root", Place::Root));
+            if let Err(issue) = linked {
+                empty(&mut root);
+                issues.push((id.clone(), issue));
+            }
+            roots.push((id.clone(), root));
+        }
+        for (id, root) in roots {
+            if let Some(file) = self.screens.get_mut(&id) {
+                file.root = root;
+            }
+        }
+        issues
+    }
+
+    /// The files that include `id`, themselves or through a file they
+    /// include, sorted.
+    #[must_use]
+    pub fn includers(&self, id: &str) -> Vec<String> {
+        let holds = |file: &ScreenFile| file.includes(Some(id));
+        let holders = self.screens.iter().filter(|(_, file)| holds(file));
+        holders.map(|(id, _)| id.clone()).collect()
     }
 
     /// The file loaded as `id`.
@@ -2288,7 +2468,7 @@ fn field_schema(field: &str) -> Value {
         "key" => json!({ "type": "string", "pattern": "^[^/]+$" }),
         "style" | "look" | "chosen" | "field" | "template" | "readout" | "mount" | "rows"
         | "sprite" | "style_field" | "enabled_field" | "visible_field" | "name_field"
-        | "look_field" => {
+        | "look_field" | "screen" => {
             json!({ "type": "string", "minLength": 1 })
         }
         "tooltip" => json!({ "anyOf": [

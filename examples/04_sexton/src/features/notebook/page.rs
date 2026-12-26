@@ -177,9 +177,7 @@ pub(super) fn bind(bindings: &mut UiBindings) {
             opens && matches!(held(world), Some(Control::Entry(_) | Control::Cause(_)))
         })
         .visible("notebook_goes_back", goes_back)
-        .visible("notebook_closes", |world| !goes_back(world))
-        // No other page is there to turn to yet.
-        .enabled("page_opens", |_| false);
+        .visible("notebook_closes", |world| !goes_back(world));
 }
 
 /// The groups' rows: `name`, `look`, and `open` for the one whose entry
@@ -576,6 +574,7 @@ impl GameState for NotebookState {
         if let Some(event) = newest.map(|entry| entry.event) {
             choose(world, event, Keys::Stay);
         }
+        rail::over(world, NOTEBOOK);
         let root = shell::Menu::build(world, SCREEN).root;
         self.screen = Some(ModalScreen::adopt(world, root, root));
         come(world.resource_mut::<UiTree>(), root);

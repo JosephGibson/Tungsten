@@ -1,11 +1,12 @@
 //! The rail of a page (`tools/ui.md`): the strip that names his five pages,
-//! two of which stand yet. A page opens over gameplay by its own key or its
-//! sign on the HUD ([`asked`]), and turns to another by a name on the strip or
-//! by the keys at its ends ([`turn`]).
+//! two of which stand yet. `rail.json` holds it, with the keys at its ends and
+//! the hour, and each page's file includes it. A page opens over gameplay by
+//! its own key or its sign on the HUD ([`asked`]), and turns to another by a
+//! name on the strip or by the keys at its ends ([`turn`]).
 
-use tungsten::GameState;
-use tungsten::core::World;
-use tungsten::core::ui::{UiKey, UiTree, WidgetId};
+use tungsten::core::ui::{UiBindings, UiKey, UiTree, WidgetId};
+use tungsten::core::{Schedule, World};
+use tungsten::{GameState, Plugin};
 
 use crate::features::body::{self, BodyState};
 use crate::features::hud;
@@ -25,6 +26,57 @@ const PAGES: [(&str, Turn); 2] = [
     (body::BODY, turn_to::<BodyState>),
     (notebook::NOTEBOOK, turn_to::<NotebookState>),
 ];
+
+/// The page the rail stands over: a resource its state owns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Here(&'static str);
+
+/// Binds what `rail.json` reads.
+pub struct RailPlugin;
+
+impl Plugin for RailPlugin {
+    fn build(&self, _schedule: &mut Schedule, world: &mut World) {
+        let bindings = UiBindings::of(world);
+        bindings
+            .look("rail_body", |world| look(world, body::BODY))
+            .look("rail_skills", |world| look(world, "skills"))
+            .look("rail_notebook", |world| look(world, notebook::NOTEBOOK))
+            .look("rail_map", |world| look(world, "map"))
+            .look("rail_law", |world| look(world, "law"))
+            .image("rail_body_sign", |world| sign(world, body::BODY))
+            .image("rail_skills_sign", |world| sign(world, "skills"))
+            .image("rail_notebook_sign", |world| {
+                sign(world, notebook::NOTEBOOK)
+            })
+            .image("rail_map_sign", |world| sign(world, "map"))
+            .image("rail_law_sign", |world| sign(world, "law"))
+            // No such page is there to turn to yet.
+            .enabled("rail_shut", |_| false);
+    }
+}
+
+/// Whether the page `name` is the one that stands.
+fn stands(world: &World, name: &str) -> bool {
+    world
+        .get_resource::<Here>()
+        .is_some_and(|here| here.0 == name)
+}
+
+/// The look of the tab of the page `name`, and its sign's picture.
+fn look(world: &World, name: &str) -> String {
+    ["tab", "tab_open"][usize::from(stands(world, name))].to_owned()
+}
+fn sign(world: &World, name: &str) -> String {
+    let on = ["", "_on"][usize::from(stands(world, name))];
+    format!("ui_sign_{name}_rail{on}")
+}
+
+/// Has the rail stand over the page `here`, whose state enters: before its
+/// file is built.
+pub fn over(world: &mut World, here: &'static str) {
+    world.insert_resource(Here(here));
+    shell::stack(world).own_resource::<Here>();
+}
 
 /// Puts a page in the place of the one on top.
 fn turn_to<S: GameState + Default>(world: &mut World) {

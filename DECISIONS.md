@@ -3814,6 +3814,7 @@ Steps 7.10, 8.1 and 8.2 build the systems those would sit on. Scoping them befor
 **Amended by D-315:** the node kinds only; `text_field` (`text` or `bind.text`, read at build, `placeholder`, `max`, its `on` run at its Enter commit) joins them at version 1; the rest stands.
 **Amended by D-317:** the node kinds, fields and actions only; the `image` kind, `bind.image`, `bind.style`, `style_field`, `tooltip`, `drag`, `drop`, `layout.columns` and `layout.rows` and the `popup` action join them at version 1; the rest stands.
 **Amended by D-356:** the node kinds and fields and the template's files only; `scroll`, a repeat's head and `cells`, a row's fields for its state, `look`, `chosen` and `enter` join them at version 1, and a game may write its own of each file, which holds the keys the shell reads; the rest stand.
+**Amended by D-359:** the node kinds and a reload only; `include` joins them at version 1, a file's reload rebuilds the screens that include it, and files saved together come in together or not at all; the rest stands.
 **Date:** 2026-11-02
 **Decision:** Redo 7.20 (phase 7's Step 8) makes a screen a file. No part adds a system or a load unit.
 
@@ -5880,3 +5881,18 @@ Out, not landed: a saved `data` map on an item and its `condition` (SX5, SX7's w
 - An older build refuses a save made since with an item in it, by its version; this one loads theirs.
 - A prefab whose navigator or walker is sent off in code, under a behaviour with no `go`, now stops as that behaviour starts.
 - The game's Rust under `src/features` goes from 6,666 lines to 6,505. Left for a later need: an ability's cost, the platformer's air jump and an advert's stock mark no sim (`ROADMAP.md`'s Later), and an abort still leaves its walk on until the next choice (`docs/known-issues.md`).
+
+## D-359 — A screen file takes in another (Sexton's step 10): the `include` kind at version 1, linked once every file is in, bounded in depth and in nodes; a save of several files comes in whole or not at all
+**Date:** 2026-12-26
+**Decision:** Sexton's (`D-352`) third page would have been the third copy of one rail, 297 lines of a screen file, so a file takes in what another's root holds (amends `D-236`).
+- **The node.** `{ "kind": "include", "screen": "<id>" }` stands as a group with the common fields, and builds under itself what the root of that `ui_screens` file holds. The file is an ordinary one with a bare `root`, whose `layer` and `modal` are not read. An include has no `children`. The format stays at version 1, since every file of it still reads, and `to_canonical` writes an include as it was written, never what it took in.
+- **The link.** `UiScreenRegistry::link` fills every include once the files are in, and again after a change, and returns each file that does not link with its path: a name no file has, with the nearest one that is; a file inside itself, with the trail; a root that is no bare `root`; over 16 files deep; over 4,096 nodes taken in; a key used twice in what it all comes to. Such a file's includes stay empty. A load fails on the first, and `tungsten check` reports each at the including file. A name inside an included file is that file's own to answer for, so it is reported once.
+- **A reload.** One file's rebuilds the open screens that include it, at any depth (`includers`). Files saved together are linked together, and when one of them does not load or link, all keep what stood, as data files do. A manifest reload drops a new file that does not link (`remove`).
+
+**Why:** Two copies held equal by a test cost a second edit each time, and a third page more. An include that a binding or a parameter could change would be a template language: what differs from page to page is bound by name, as everywhere in a screen file. The two bounds are for a few small files that each take in the next twice, which would fill the memory.
+
+**Consequences:**
+- A World with no include links nothing, and no guard, golden or file outside Sexton moves. `api/tungsten-core.txt` gains `link`, `includers` and `remove`.
+- A game that puts files into the registry itself calls `link` after, or its includes build empty.
+- A screen file that fails its reload is among the errors a reload returns, where only the log had it.
+- An older build refuses a file with an include, as an unknown kind.

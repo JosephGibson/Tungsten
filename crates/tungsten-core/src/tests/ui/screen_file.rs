@@ -74,7 +74,8 @@ fn every_kind_reads_with_its_fields() {
               { "kind": "mount", "key": "cards", "mount": "difficulty_cards" },
               { "kind": "repeat", "key": "slots", "rows": "slots",
                 "row": { "kind": "button", "field": "name", "on": { "push": "confirm" },
-                         "children": [ { "kind": "note", "key": "age", "field": "age" } ] } }
+                         "children": [ { "kind": "note", "key": "age", "field": "age" } ] } },
+              { "kind": "include", "screen": "rail", "layout": { "height": 60 } }
             ],
             "over": [
               { "kind": "column", "layout": { "anchor": { "corner": "bottom_start",
@@ -87,7 +88,7 @@ fn every_kind_reads_with_its_fields() {
     );
     assert_eq!(file.version, SCREEN_VERSION);
     assert_eq!(file.root.kind, Kind::Screen);
-    assert_eq!(file.root.children.len(), 16);
+    assert_eq!(file.root.children.len(), 17);
     assert_eq!(file.root.over.len(), 1);
     assert_eq!(
         file.keys(),
@@ -107,7 +108,7 @@ fn every_kind_reads_with_its_fields() {
     assert_eq!(uses.actions, set(&["save"]));
     assert_eq!(uses.styles, set(&["body", "died"]));
     assert_eq!(uses.sizes, set(&["menu_width", "button_padding_x"]));
-    assert_eq!(uses.screens, set(&["confirm"]));
+    assert_eq!(uses.screens, set(&["confirm", "rail"]));
 
     let bare = read(
         r#"{"version": 1, "root": {"kind": "root", "layer": "game_popup", "modal": true,
@@ -828,6 +829,158 @@ fn check_names_each_unknown_name_with_its_path() {
     );
 }
 
+/// A bare root holding `children`, for another file to take in.
+fn part(children: &str) -> String {
+    format!(
+        r#"{{"version": 1, "root": {{"kind": "root", "layer": "game_popup", "children": [{children}]}}}}"#
+    )
+}
+
+/// A registry of `files`, not linked.
+fn registry(files: &[(&str, String)]) -> UiScreenRegistry {
+    let mut registry = UiScreenRegistry::new();
+    for (id, json) in files {
+        registry.insert(*id, read(json));
+    }
+    registry
+}
+
+/// What `link` says of each file that does not link, one line each.
+fn unlinked(registry: &mut UiScreenRegistry) -> Vec<String> {
+    let issues = registry.link().into_iter();
+    issues.map(|(id, issue)| format!("{id}: {issue}")).collect()
+}
+
+const RAIL: &str = r#"{"kind": "include", "screen": "rail"}"#;
+
+#[test]
+fn an_include_takes_in_what_the_named_files_root_holds() {
+    let page = screen(&format!(
+        r#"{RAIL}, {{"kind": "label", "key": "list", "text": "List"}}"#
+    ));
+    let mut registry = registry(&[
+        ("page", page.clone()),
+        (
+            "rail",
+            part(
+                r#"{"kind": "button", "key": "tab", "bind": {"text": "tbab"}},
+                   {"kind": "include", "screen": "hour"}"#,
+            ),
+        ),
+        (
+            "hour",
+            part(r#"{"kind": "image", "key": "time", "sprite": "tile"}"#),
+        ),
+    ]);
+    assert_eq!(registry.link(), [], "one inside another too");
+    let file = registry.get("page").unwrap();
+    assert_eq!(file.keys(), ["tab", "time", "list"]);
+    let uses = file.uses();
+    assert!(uses.text.contains("tbab") && uses.screens.contains("hour"));
+    assert_eq!(
+        (file.check(&ScreenNames::default()), file.sprites()),
+        (Vec::new(), Vec::new()),
+        "the rail's own file answers for its names and the hour's for its sprite"
+    );
+    assert_eq!(
+        file.to_canonical(),
+        read(&page).to_canonical(),
+        "as written"
+    );
+    assert_eq!(registry.includers("hour"), ["page", "rail"]);
+    assert_eq!(registry.includers("rail"), ["page"]);
+
+    registry.insert(
+        "hour",
+        read(&part(r#"{"kind": "label", "key": "day", "text": "1"}"#)),
+    );
+    assert_eq!(registry.link(), []);
+    let file = registry.get("page").unwrap();
+    assert_eq!(file.keys(), ["tab", "day", "list"], "filled anew");
+}
+
+#[test]
+fn a_file_that_does_not_link_says_why_at_its_path() {
+    let tab = r#"{"kind": "label", "key": "tab", "text": "Body"}"#;
+    let mut registry = registry(&[
+        ("rail", part(tab)),
+        (
+            "none",
+            screen(r#"{"kind": "row", "children": [{"kind": "include", "screen": "rial"}]}"#),
+        ),
+        ("menu", screen(tab)),
+        ("whole", part(r#"{"kind": "include", "screen": "menu"}"#)),
+        ("twice", screen(&format!("{tab}, {RAIL}"))),
+        ("loop", part(r#"{"kind": "include", "screen": "back"}"#)),
+        ("back", part(r#"{"kind": "include", "screen": "loop"}"#)),
+        ("good", screen(RAIL)),
+    ]);
+    assert_eq!(
+        unlinked(&mut registry),
+        [
+            "back: root.children[0].included[0].screen: 'back' is included in itself: back > loop > back",
+            "loop: root.children[0].included[0].screen: 'loop' is included in itself: loop > back > loop",
+            "none: root.children[0].children[0].screen: no ui screen 'rial' to include; did you mean `rail`?",
+            "twice: root.children[1].included[0].key: key 'tab' is used twice in this file",
+            "whole: root.children[0].screen: screen 'menu' is no bare `root` to include",
+        ]
+    );
+    assert_eq!(
+        registry.get("good").unwrap().keys(),
+        ["tab"],
+        "the rest link"
+    );
+    assert_eq!(registry.get("twice").unwrap().keys(), ["tab"], "left empty");
+    registry.insert("rial", read(&part(tab)));
+    assert_eq!(unlinked(&mut registry).len(), 4, "one mended");
+    assert!(registry.remove("rial").is_some());
+
+    // Neither over sixteen files deep nor over 4096 nodes, twice over alike.
+    let mut registry = UiScreenRegistry::new();
+    let next = |name: &str, at: usize| {
+        let at = at + 1;
+        format!(r#"{{"kind": "include", "screen": "{name}{at}"}}"#)
+    };
+    let last = r#"{"kind": "label", "text": "x"}"#;
+    for at in 0..=17 {
+        let holds = if at < 17 { &next("deep", at) } else { last };
+        registry.insert(format!("deep{at}"), read(&part(holds)));
+    }
+    let many = |holds: &str, times: usize| vec![holds; times].join(", ");
+    registry.insert("line", read(&part(&many(last, 64))));
+    let lines = many(r#"{"kind": "include", "screen": "line"}"#, 64);
+    registry.insert("full", read(&part(&lines)));
+    registry.insert("one", read(&part(last)));
+    let over = format!(r#"{lines}, {{"kind": "include", "screen": "one"}}"#);
+    registry.insert("over", read(&part(&over)));
+    let issues = unlinked(&mut registry);
+    let within = ".included[0]".repeat(16);
+    let deep = format!("root.children[0]{within}.screen: 'deep17' is over 16 files deep");
+    let over = "root.children[64].screen: its includes take in over 4096 nodes";
+    assert_eq!(issues, [format!("deep0: {deep}"), format!("over: {over}")]);
+    let full = registry.get("full").cloned();
+    assert_eq!(unlinked(&mut registry), issues);
+    assert_eq!(registry.get("full").cloned(), full);
+}
+
+#[test]
+fn an_include_names_its_file_and_holds_nothing_of_its_own() {
+    let nameless = error(&screen(r#"{"kind": "include"}"#));
+    assert_eq!(
+        nameless.to_string(),
+        "root.children[0].screen: an include needs its screen"
+    );
+    let holds = error(&screen(
+        r#"{"kind": "include", "screen": "rail", "children": []}"#,
+    ));
+    assert_eq!(
+        holds.to_string(),
+        "root.children[0].children: an include takes no children"
+    );
+    let empty = error(&screen(r#"{"kind": "include", "screen": ""}"#));
+    assert_eq!(empty.field, "root.children[0].screen");
+}
+
 #[test]
 fn the_registry_holds_files_by_id_and_interns_their_ids_once() {
     let mut registry = UiScreenRegistry::new();
@@ -1080,6 +1233,7 @@ fn drag_and_drop_flags_parse_on_every_kind() {
         }
         Kind::TextField => r#""text": """#,
         Kind::Image => r#""sprite": "gem""#,
+        Kind::Include => r#""screen": "rail""#,
         _ => r#""children": []"#,
     };
     let mut kinds = 0;
@@ -1099,7 +1253,7 @@ fn drag_and_drop_flags_parse_on_every_kind() {
         );
         kinds += 1;
     }
-    assert_eq!(kinds, 21, "every kind a card holds");
+    assert_eq!(kinds, 22, "every kind a card holds");
     // The root kinds take them too.
     let root = r#"{"version": 1, "root": {"kind": "screen", "width": 260, "drop": true}}"#;
     assert!(read(root).to_canonical().contains(r#""drop": true"#));

@@ -1,6 +1,6 @@
-# The fight (`sexton` step 10) — draft
+# The fight (`sexton` step 10) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give the Sexton his fight (the roadmap's Step 10). Sixteen skills, four a fuel, each done with a part of him: twelve paid in flesh, supply and faith, and four forbidden ones that raise his corruption. A slot holds one of its fuel's four, set on a page of his skills. Aim by the device he last used, a pad with his four slots, and a strike that plays where he aims. Blows that stop, shake, sound and show their number, and the health of the foe he struck last. Four kinds of demon, each after another of his fuels, and raiders who fight on his own sheets with their own supply, by level and rank, in packs and bands that hold to their places, take cover and break. Each kind warns him out of the dark before its first blow lands. And an include in a screen file, so that three pages have one rail.
 - **non-goals:**
   - Art, music and finished sound. Every sprite, sign and sound here is a stand-in: Step 13b draws the foes and the effects, 13c his clips, 18 the signs.
@@ -410,9 +410,11 @@ Found after it, by running Step 1's own done-when: its pairs of renders differ i
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-26 | done | `just check` → exit 0 after 604 s, `7748 tests run: 7748 passed (3 slow), 72 skipped`; the game's suite → `187 passed; 0 failed`; core's four → `4 passed`; the umbrella's four → `4 passed`; `cargo fmt --all -- --check`, `just repo-check`, `just ctx`, `just api-check` and `just smoke` → exit 0. `CLI check` → `no errors`; the seven scripts → exit 0, each as `HEAD` has it: day 12 asserts, walk 4, notebook 2, menus 1, sortie 32, graft 24, ten-days 32. The pairs of renders, body and notebook: `cmp` → exit 0 each. `api/tungsten-core.txt` moved by six lines, the three calls under two paths. **Off,** each seen to fail: what an include took in; the check of it; the depth; the nodes; the includers; the whole save; the link at a load; in the check; the drop. **The review** found three: a screen a manifest reload drops, and one refused for its link, each stay out until saved again, and the messages now say so, with a test; `scripts/check-repo.py` follows no `include`, so one of a game's own shell menus that took its keys through one would fail `just repo-check`: none does, and it is a follow-up. A first `just check` ended at an 8 GB cap in the kit's build, no test's failure: a change of core asks 12. Not run: pixel comparisons (`TUNGSTEN_VISUAL_REGRESSION`), for nothing but this game holds an include | `target/sexton/fight/logs/step1/` |
 
 ## Follow-ups
 
+- `scripts/check-repo.py`'s `screen_names` reads one file and follows no `include`, so a shell menu that took its keys through one would fail `just repo-check` though the game loads it. No menu does.
 - Ammunition and better weapons, the owner's (Q1).
 - Rows 64, 65 and 66 are small in the kit and a second game's too: a slot that holds one of a list, an aim by the last device with the clip it chooses, an outline and points on its labels. Step 28a.
 - `explain_hit` leaves out the user's `damage_dealt`: its record's `before` is the sheet's, and what lands is already multiplied (A23). A line of the kit's record, for known issues.

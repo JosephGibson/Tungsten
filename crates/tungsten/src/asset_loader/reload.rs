@@ -1,7 +1,7 @@
 //! Hot reload of single assets and of the manifest graph; every path keeps
 //! the last-known-good state on failure.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::{
@@ -96,39 +96,84 @@ pub fn reload_ui_themes_from_manifest(new_manifest: &ResolvedManifest, world: &m
 }
 
 /// Hot-reload one `ui_screens` file (redo 7.20): the registry entry is
-/// replaced and every live screen built from it rebuilt under its root,
-/// focus kept by key ([`screen_build::reload`]). A file that fails to load
-/// keeps the previous file and its screens with one error.
+/// replaced and every live screen built from it, or from a file that
+/// includes it, rebuilt under its root, focus kept by key
+/// ([`screen_build::reload`]). A file that fails to load or to link keeps
+/// the previous file and its screens with one error.
 pub fn reload_ui_screen(id: &str, path: &Path, world: &mut World) -> anyhow::Result<()> {
-    let file = match ScreenFile::load(path) {
-        Ok(file) => file,
-        Err(e) => {
-            log::error!("Hot reload ui screen '{id}': {e}; keeping the previous screen");
-            return Ok(());
-        }
-    };
-    store_ui_screen(id, file, world);
-    screen_build::reload(world, id);
-    log::info!("Hot-reloaded ui screen '{id}' from '{}'", path.display());
+    let files = [(id.to_owned(), path.to_path_buf())];
+    reload_ui_screens(&files, world, &mut |line| log::error!("{line}"));
     Ok(())
 }
 
-/// Stores `file` as `id` in the registry, inserting one when there is none.
-fn store_ui_screen(id: &str, file: ScreenFile, world: &mut World) {
-    if let Some(registry) = world.get_resource_mut::<UiScreenRegistry>() {
-        registry.insert(id, file);
-    } else {
-        let mut registry = UiScreenRegistry::new();
-        registry.insert(id, file);
-        world.insert_resource(registry);
+/// [`reload_ui_screen`] for files saved together, each by its ID and its
+/// path, linked once they are all in: a key moved from one to another is
+/// then never in both, nor in neither. When one of them does not load or
+/// does not link, all keep their previous files, as data files saved
+/// together do.
+fn reload_ui_screens(
+    files: &[(String, PathBuf)],
+    world: &mut World,
+    error: &mut dyn FnMut(String),
+) {
+    let kept = match files {
+        [_] => "keeping the previous screen until it is saved again",
+        _ => "keeping the previous screens until they are saved together again",
+    };
+    let mut loaded = Vec::new();
+    for (id, path) in files {
+        match ScreenFile::load(path) {
+            Ok(file) => loaded.push((id, file)),
+            Err(e) => error(format!("Hot reload ui screen '{id}': {e}; {kept}")),
+        }
+    }
+    if files.is_empty() || loaded.len() < files.len() {
+        return;
+    }
+    let registry = screens_mut(world);
+    let mut before = Vec::new();
+    for (id, file) in loaded {
+        before.push((id, registry.insert(id.as_str(), file)));
+    }
+    let issues = registry.link();
+    if !issues.is_empty() {
+        for (id, file) in before {
+            _ = match file {
+                Some(file) => registry.insert(id.as_str(), file),
+                None => registry.remove(id),
+            };
+        }
+        registry.link();
+        for (id, e) in issues {
+            error(format!("Hot reload ui screen '{id}': {e}; {kept}"));
+        }
+        return;
+    }
+    let mut changed: BTreeSet<String> = BTreeSet::new();
+    for (id, _) in &before {
+        changed.extend(registry.includers(id));
+        changed.insert((*id).clone());
+    }
+    for id in &changed {
+        screen_build::reload(world, id);
+        log::info!("Hot-reloaded ui screen '{id}'");
     }
 }
 
+/// The screens' registry, inserted when there is none.
+fn screens_mut(world: &mut World) -> &mut UiScreenRegistry {
+    if !world.has_resource::<UiScreenRegistry>() {
+        world.insert_resource(UiScreenRegistry::new());
+    }
+    world.resource_mut::<UiScreenRegistry>()
+}
+
 /// The manifest reload's `ui_screens` diff (redo 7.20), as the themes': a
-/// new entry loads (a file that fails is one error and no entry), a removed
-/// one stays stale, an existing one keeps its file (a changed file arrives
-/// through [`reload_ui_screen`]); every entry's path is recorded for the
-/// watcher. A manifest graph that never listed screens inserts nothing.
+/// new entry loads (a file that fails to load or to link is one error and
+/// no entry), a removed one stays stale, an existing one keeps its file (a
+/// changed file arrives through [`reload_ui_screen`]); every entry's path
+/// is recorded for the watcher. A manifest graph that never listed screens
+/// inserts nothing.
 pub fn reload_ui_screens_from_manifest(new_manifest: &ResolvedManifest, world: &mut World) {
     if new_manifest.ui_screens.is_empty() && !world.has_resource::<UiScreenPaths>() {
         return;
@@ -145,6 +190,7 @@ pub fn reload_ui_screens_from_manifest(new_manifest: &ResolvedManifest, world: &
     let mut ids: Vec<&String> = new_manifest.ui_screens.keys().collect();
     ids.sort();
     let mut paths = world.remove_resource::<UiScreenPaths>().unwrap_or_default();
+    let mut added = Vec::new();
     for id in ids {
         let entry = &new_manifest.ui_screens[id];
         paths.register(id.clone(), entry.path.clone());
@@ -153,11 +199,28 @@ pub fn reload_ui_screens_from_manifest(new_manifest: &ResolvedManifest, world: &
         }
         match ScreenFile::load(&entry.path) {
             Ok(file) => {
-                store_ui_screen(id, file, world);
-                log::info!("Manifest reload: loaded new ui screen '{id}'");
+                screens_mut(world).insert(id.as_str(), file);
+                added.push(id);
             }
             Err(e) => log::error!("Manifest reload: new ui screen '{id}': {e}"),
         }
+    }
+    // One that does not link goes, and with it the next that includes it.
+    let registry = screens_mut(world);
+    loop {
+        let issues = registry.link();
+        if issues.is_empty() {
+            break;
+        }
+        for (id, e) in issues {
+            log::error!(
+                "Manifest reload: new ui screen '{id}': {e}; left out until the manifest is saved again"
+            );
+            registry.remove(&id);
+        }
+    }
+    for id in added.into_iter().filter(|id| registry.contains(id)) {
+        log::info!("Manifest reload: loaded new ui screen '{id}'");
     }
     world.insert_resource(paths);
 }
@@ -398,6 +461,7 @@ pub(crate) fn reload_json_files(
     };
     let mut load = StagedLoad::new();
     let mut staged = Vec::new();
+    let mut screens = Vec::new();
     let mut tilesets = Vec::new();
     let mut rooms = Vec::new();
     for path in paths {
@@ -430,9 +494,7 @@ pub(crate) fn reload_json_files(
                 error(format!("Ui theme reload '{id}': {e}"));
             }
         } else if let Some(id) = screen_id {
-            if let Err(e) = reload_ui_screen(&id, path, world) {
-                error(format!("Ui screen reload '{id}': {e}"));
-            }
+            screens.push((id, path.clone()));
         } else if let Some(id) = anim_id {
             if let Err(e) = reload_animation(&id, path, world) {
                 error(format!("Animation reload '{id}': {e}"));
@@ -486,6 +548,9 @@ pub(crate) fn reload_json_files(
                 failure(&e)
             )),
         }
+    }
+    if !screens.is_empty() {
+        reload_ui_screens(&screens, world, &mut error);
     }
     if !(tilesets.is_empty() && rooms.is_empty()) {
         super::room::reload_room_files(&tilesets, &rooms, world, "Hot reload", &mut error);

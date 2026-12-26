@@ -958,6 +958,39 @@ fn a_question_file_short_of_a_part_fails_the_check() {
 }
 
 #[test]
+fn check_reports_an_include_once_and_at_its_path() {
+    let game = Folder::new();
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"ui_screens": {"body": {"path": "ui/body.json"}, "law": {"path": "ui/law.json"},
+                           "rail": {"path": "ui/rail.json"}}}"#,
+    );
+    let page = |rail: &str| {
+        format!(
+            r#"{{"version": 1, "root": {{"kind": "screen", "width": 200, "children": [
+                {{"kind": "include", "screen": "{rail}"}}]}}}}"#
+        )
+    };
+    game.write("assets/ui/body.json", &page("rail"));
+    game.write("assets/ui/law.json", &page("rial"));
+    game.write(
+        "assets/ui/rail.json",
+        r#"{"version": 1, "root": {"kind": "root", "layer": "game_popup", "children": [
+            {"kind": "label", "bind": {"text": "nobody"}}]}}"#,
+    );
+    let errors = check_files(game_world().world_mut(), &[root], &game.0);
+    let mut report: Vec<&str> = errors.iter().map(|e| e.message.as_str()).collect();
+    report.sort_unstable();
+    assert_eq!(
+        report,
+        [
+            "ui screen 'law': root.children[0].screen: no ui screen 'rial' to include; did you mean `rail`?",
+            "ui screen 'rail': root.children[0].bind.text: no text binding 'nobody'",
+        ]
+    );
+}
+
+#[test]
 fn an_unknown_look_and_a_looks_unknown_sprite_fail_the_check() {
     let game = Folder::new();
     game.png("assets/slip.png", 16);

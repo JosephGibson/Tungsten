@@ -190,9 +190,10 @@ impl UiScreenPaths {
 }
 
 /// Load the manifest's `ui_screens` into a [`UiScreenRegistry`] and their
-/// paths into [`UiScreenPaths`] (redo 7.20), in sorted ID order; a file
-/// that does not load is an error, as a theme's. A manifest without screens
-/// inserts neither resource, and every reader takes their absence as none.
+/// paths into [`UiScreenPaths`] (redo 7.20), in sorted ID order, and link
+/// them; a file that does not load or link is an error, as a theme's. A
+/// manifest without screens inserts neither resource, and every reader takes
+/// their absence as none.
 pub fn load_ui_screens(manifest: &ResolvedManifest, world: &mut World) -> anyhow::Result<()> {
     if manifest.ui_screens.is_empty() {
         return Ok(());
@@ -208,6 +209,9 @@ pub fn load_ui_screens(manifest: &ResolvedManifest, world: &mut World) -> anyhow
         log::info!("Loaded ui screen '{id}' from '{}'", entry.path.display());
         registry.insert(id.clone(), file);
         paths.register(id.clone(), entry.path.clone());
+    }
+    if let Some((id, e)) = registry.link().into_iter().next() {
+        anyhow::bail!("Failed to load ui screen '{id}': {e}");
     }
     world.insert_resource(registry);
     world.insert_resource(paths);
