@@ -36,6 +36,7 @@
     "health": { "max": 5 },
     "hurtbox": { "shape": { "circle": 8 } },
     "knockback": { "seconds": 0.2 },
+    "hit_flash": {},
     "attack_tokens": { "kinds": { "melee": 2, "ranged": 1 } },
     "surround": { "rings": [{ "slots": 6, "radius": 36 }] },
     "stats": {

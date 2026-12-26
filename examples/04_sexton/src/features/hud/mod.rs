@@ -4,36 +4,39 @@
 //! with him ([`marks`]), at the foot come the windows of his skills, lit as
 //! high as their fuels, with his health in beads over them ([`windows`]) while
 //! there is a use for them, beside the notebook's sign what he has just
-//! learned, and by a thing in his reach what a press would do ([`prompt`]).
+//! learned, by a thing in his reach what a press would do ([`prompt`]), and
+//! over whoever is struck by how much, with the health of the foe he struck
+//! last ([`struck`]).
 //!
-//! Its two files, [`SCREEN`] and [`PROMPT`], hold what it is made of, and the
-//! bindings [`HudPlugin`] registers what they read, [`EVERY`] so many game
-//! seconds or at once on [`refresh`]; what moves between two reads, a light,
-//! a shake, a part that comes and goes, [`update`] moves each frame by the
-//! game clock. Its roots are gameplay's, drawn and frozen under a pause but
-//! for the prompt. The signs alone take the pointer, and none the focus, so
-//! a click over the rest still walks him.
+//! Its three files, [`SCREEN`], [`PROMPT`] and [`FOE`], hold what it is made
+//! of, and the bindings [`HudPlugin`] registers what they read, [`EVERY`] so
+//! many game seconds or at once on [`refresh`]; what moves between two reads,
+//! a light, a shake, a part that comes and goes, [`update`] moves each frame
+//! by the game clock. Its roots are gameplay's, drawn and frozen under a
+//! pause but for the prompt. The signs alone take the pointer, and none the
+//! focus, so a click over the rest still walks him.
 
 pub mod marks;
 pub mod prompt;
 pub mod showing;
+pub mod struck;
 pub mod systems;
 pub mod windows;
-
-use std::collections::BTreeMap;
 
 use tungsten::core::ui::{
     InputDevice, LayoutStyle, UiBindings, UiKey, UiLayer, UiRouter, UiRow, UiTree, Visibility,
     WidgetId, screen_build,
 };
-use tungsten::core::{Entity, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system};
-use tungsten::kit::Health;
-use tungsten::kit::sim::SimClock;
+use tungsten::core::{
+    Entity, EventCursor, InputState, ScaleFactor, Schedule, Stage, Time, Vec2, World, system,
+};
+use tungsten::kit::sim::{SimClock, settle};
+use tungsten::kit::{Damaged, Health};
 use tungsten::{Plugin, RootCover, StateStack};
 
 use crate::features::harm::LastHarm;
 use crate::features::notebook::{self, Notebook, dated};
-use crate::features::parish;
+use crate::features::parish::{self, Grade};
 use crate::features::skills::Refusal;
 use crate::features::{foes, sexton};
 use crate::game::GAMEPLAY;
@@ -41,7 +44,7 @@ use crate::shell;
 
 use marks::Mark;
 use prompt::Offer;
-use showing::Showing;
+use showing::{Showing, Turns};
 use windows::Window;
 
 /// [`update`]'s name in the schedule.
@@ -50,12 +53,14 @@ pub const UPDATE: &str = "hud_update";
 /// Its files, by their manifest IDs.
 pub const SCREEN: &str = "hud";
 pub const PROMPT: &str = "prompt";
+pub const FOE: &str = "foe";
 
 /// The game seconds between two reads of what the files show.
 pub const EVERY: f32 = 0.1;
 
 /// The game seconds the windows stay after what brought them, a mark's words
-/// after it came or worsened and after the pointer left it, and news.
+/// in its turn after it came or worsened and after the pointer left it, and
+/// news.
 pub const STAYS: f64 = 4.0;
 pub const SAID: f64 = 3.6;
 const HELD: f64 = 0.1;
@@ -63,6 +68,9 @@ pub const NEWS: f64 = 5.0;
 
 /// The pages' signs, by their pages' names.
 pub const SIGNS: [&str; 5] = ["body", "skills", "notebook", "map", "law"];
+
+/// How far off the window's edges the HUD stands, in UI units.
+const EDGE: f32 = 12.0;
 
 /// How high the heart's light is when he is whole, in UI units.
 const HEART: f32 = 38.0;
@@ -82,10 +90,18 @@ pub struct Hud {
     /// What the pointer is over, by its name: a sign's page, a mark's stat or
     /// a skill's slot.
     over: Option<String>,
-    /// When the foot, the news and each mark's words show.
+    /// When the foot and the news show, whose turn it is of the marks to say
+    /// their words, and the one that does.
     foot: Showing,
     news: Showing,
-    said: BTreeMap<String, Showing>,
+    turns: Turns,
+    speaks: Option<String>,
+    /// What the last blows show: their numbers, the foe he struck last, the
+    /// root of its bars and when they show.
+    numbers: Vec<struck::Number>,
+    pub foe: Option<Entity>,
+    pub bar: WidgetId,
+    bars: Showing,
     /// How many entries the notebook held at the last look.
     known: usize,
     /// When the harm and the refusal it last showed were.
@@ -103,11 +119,13 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         bind(UiBindings::of(world));
-        schedule.add(Stage::Update, system(UPDATE, update));
+        let mut heard = EventCursor::default();
+        let update = system(UPDATE, move |world: &mut World| update(world, &mut heard));
+        schedule.add(Stage::Update, update);
     }
 }
 
-/// What `hud.json` and `prompt.json` read.
+/// What `hud.json`, `prompt.json` and `foe.json` read.
 fn bind(bindings: &mut UiBindings) {
     bindings
         .text("hud_day", day)
@@ -135,8 +153,16 @@ fn bind(bindings: &mut UiBindings) {
             notebook::news(world).map_or_else(String::new, |(_, how)| how)
         })
         .rows("hud_marks", mark_rows)
+        .text("hud_said", |world| {
+            said(world).map_or_else(String::new, |mark| mark.words.clone())
+        })
+        .look("hud_said_look", |world| {
+            let grade = said(world).map_or(Grade::Noted, |mark| mark.grade);
+            format!("said_{}", grade.name())
+        })
         .rows("hud_beads", windows::beads)
         .rows("hud_skills", windows::rows)
+        .rows("hud_foe", struck::bars)
         .text("hud_line", windows::line)
         .style("hud_line_style", windows::line_style)
         .look("prompt_look", prompt::look)
@@ -172,17 +198,21 @@ fn sign(world: &World, page: &str, rest: &str) -> String {
     format!("ui_sign_{page}{}", if under { "" } else { rest })
 }
 
-/// The marks' rows: `tile` and `said` name the looks of its tile and of its
-/// words' ground, `sign` its picture, and `words`.
+/// The mark whose words stand beside it.
+fn said(world: &World) -> Option<&Mark> {
+    let hud = world.get_resource::<Hud>()?;
+    let stat = hud.speaks.as_ref()?;
+    hud.marks.iter().find(|mark| mark.stat == *stat)
+}
+
+/// The marks' rows: `tile` names the look of its tile and `sign` its picture.
 fn mark_rows(world: &World) -> Vec<UiRow> {
     let marks = world.get_resource::<Hud>().map(|hud| hud.marks.iter());
     let row = |mark: &Mark| {
         let grade = mark.grade.name();
         UiRow::new(mark.stat.as_str())
             .with("tile", format!("mark_{grade}"))
-            .with("said", format!("said_{grade}"))
             .with("sign", format!("ui_sign_{}_{grade}", mark.sign))
-            .with("words", mark.words.as_str())
     };
     marks.into_iter().flatten().map(row).collect()
 }
@@ -230,7 +260,7 @@ pub fn opened(world: &mut World) {
 /// roots and itself to the state entering, gameplay. Its first read waits for
 /// the clock's first step.
 pub fn build(world: &mut World) {
-    let [root, prompt] = [SCREEN, PROMPT].map(|file| {
+    let [root, prompt, bar] = [SCREEN, PROMPT, FOE].map(|file| {
         let built = screen_build::build(world, file).map(|built| built.root);
         built.unwrap_or_else(|| {
             let tree = world.resource_mut::<UiTree>();
@@ -248,7 +278,12 @@ pub fn build(world: &mut World) {
         over: None,
         foot: Showing::default(),
         news: Showing::default(),
-        said: BTreeMap::new(),
+        turns: Turns::default(),
+        speaks: None,
+        numbers: Vec::new(),
+        foe: None,
+        bar,
+        bars: Showing::default(),
         known,
         harmed: world.get_resource::<LastHarm>().map(|harm| harm.at),
         refused: None,
@@ -259,6 +294,7 @@ pub fn build(world: &mut World) {
     shell::enter(world, root);
     let stack = world.resource_mut::<StateStack>();
     stack.own_root(prompt, RootCover::Hide);
+    stack.own_root(bar, RootCover::Hide);
     stack.own_resource::<Hud>();
 }
 
@@ -272,7 +308,7 @@ fn entries(world: &World) -> usize {
 /// the HUD, reads the files' bindings again when that is due, a frame later
 /// while the sim has a change of his still to read, and moves what moves. He
 /// has none once he is dead.
-pub fn update(world: &mut World) {
+pub fn update(world: &mut World, heard: &mut EventCursor<Damaged>) {
     let clock = world.get_resource::<SimClock>();
     let started = clock.is_some_and(SimClock::started);
     let Some(sexton) = sexton::entity(world).filter(|_| started) else {
@@ -281,13 +317,20 @@ pub fn update(world: &mut World) {
     let Some(mut hud) = world.remove_resource::<Hud>() else {
         return;
     };
+    struck::hear(world, &mut hud, heard, sexton);
+    if hud.since >= EVERY {
+        // What a sprint's step has just changed is read now, not once it
+        // rests.
+        settle(world, sexton);
+    }
     let due = look(world, &mut hud, sexton);
-    let (root, prompt) = (hud.root, hud.prompt);
+    let (root, prompt, bar) = (hud.root, hud.prompt, hud.bar);
     // Back before the files read it.
     world.insert_resource(hud);
     if due {
         screen_build::refresh(world, root);
         screen_build::refresh(world, prompt);
+        screen_build::refresh(world, bar);
     }
     let Some(mut hud) = world.remove_resource::<Hud>() else {
         return;
@@ -295,6 +338,7 @@ pub fn update(world: &mut World) {
     let struck = hud.harmed.unwrap_or(f64::NEG_INFINITY);
     windows::play(world, &mut hud, sexton, struck);
     play(world, &hud, sexton);
+    struck::play(world, &hud);
     world.insert_resource(hud);
 }
 
@@ -328,16 +372,22 @@ fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
     let over = pointed(world, hud);
     if let Some(over) = &over {
         if hud.marks.iter().any(|mark| mark.stat == *over) {
-            hud.said.entry(over.clone()).or_default().show(now, HELD);
+            hud.turns.point(over, now, HELD);
         } else if !SIGNS.contains(&over.as_str()) {
             hud.foot.show(now, STAYS);
         }
     }
+    let turn = |hud: &mut Hud| {
+        let hangs = |who: &str| hud.marks.iter().any(|mark| mark.stat == who);
+        hud.turns.pass(now, SAID, hangs);
+        hud.turns.speaks(now).map(|(who, _)| who.to_owned())
+    };
+    let speaks = turn(hud);
     let first = hud.since == f32::INFINITY;
-    if hud.over == over && hud.since < EVERY {
+    if hud.over == over && hud.speaks == speaks && hud.since < EVERY {
         return false;
     }
-    hud.over = over;
+    (hud.over, hud.speaks) = (over, speaks);
     if foes::in_sight(world, sexton) {
         hud.foot.show(now, STAYS);
     }
@@ -346,13 +396,11 @@ fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
         for mark in &marks {
             let was = hud.marks.iter().find(|was| was.stat == mark.stat);
             if !first && was.is_none_or(|was| was.grade < mark.grade) {
-                hud.said
-                    .entry(mark.stat.clone())
-                    .or_default()
-                    .show(now, SAID);
+                hud.turns.add(&mark.stat, now, SAID);
             }
         }
         (hud.marks, hud.since) = (marks, 0.0);
+        hud.speaks = turn(hud);
     }
     true
 }
@@ -417,14 +465,30 @@ fn play(world: &mut World, hud: &Hud, sexton: Entity) {
         if named { 0.0 } else { share },
         Vec2::new(-8.0, 0.0),
     );
-    for mark in &hud.marks {
-        let said = hud.said.get(&mark.stat).copied().unwrap_or_default();
-        let words = find(tree, &format!("marks/{}/said", mark.stat));
-        come(tree, words, said.share(now), Vec2::new(6.0, 0.0));
+    // The words of the mark that speaks, their middle at its tile's.
+    let (speaks, share) = hud.turns.speaks(now).unwrap_or_default();
+    let (words, tile) = (
+        find(tree, "said"),
+        find(tree, &format!("marks/{speaks}/tile")),
+    );
+    come(tree, words, share, Vec2::new(6.0, 0.0));
+    let rects = [words, tile].map(|node| node.and_then(|node| tree.rect(node)));
+    if let ([Some(at), Some(tile)], Some(words)) = (rects, words) {
+        let least = hud_edge(tree, hud.root) - at.height();
+        let middle = 0.5 * (tile.min.y + tile.max.y);
+        let top = (middle - 0.5 * at.height()).min(least).max(EDGE);
+        let from = tree.translation(words).unwrap_or(Vec2::ZERO);
+        tree.set_translation(words, Vec2::new(from.x, top - at.min.y));
     }
     if let Some((point, offset)) = place {
         tree.anchor_to_world(hud.prompt, point, offset);
     }
+}
+
+/// How far down the HUD's parts may stand, [`EDGE`] short of its foot.
+fn hud_edge(tree: &UiTree, root: WidgetId) -> f32 {
+    tree.rect(root)
+        .map_or(f32::INFINITY, |rect| rect.max.y - EDGE)
 }
 
 /// Sets on the nodes what the files cannot say: the signs alone take the
@@ -436,7 +500,7 @@ fn dress(tree: &mut UiTree, hud: &Hud, dead: bool) {
         let sign = tree.find_key(hud.root, UiKey::new(&format!("sign_{page}")));
         (page, sign)
     });
-    for root in [hud.root, hud.prompt] {
+    for root in [hud.root, hud.prompt, hud.bar] {
         let mut left = vec![root];
         while let Some(id) = left.pop() {
             left.extend(tree.children(id));

@@ -134,22 +134,27 @@ fn wound(harness: &mut UiHarness, site: &str) {
 /// torso, and flesh.
 fn every_state() -> UiHarness {
     let mut harness = begun();
-    let sexton = player_entity(&harness);
-    set_value(&mut harness, sexton, "supply", 9.0);
+    ails(&mut harness);
+    harness
+}
+
+/// Gives him [`every_state`]'s body.
+pub fn ails(harness: &mut UiHarness) {
+    let sexton = player_entity(harness);
+    set_value(harness, sexton, "supply", 9.0);
     wear(
-        &mut harness,
+        harness,
         "two_lenses",
         "head",
         &["sleepless", "devout", "sour"],
         0.88,
     );
-    wear(&mut harness, "cooling_frame", "torso", &["hardy"], 0.62);
-    wear(&mut harness, "iron_arm", "arm_right", &["glutton"], 0.18);
-    wear(&mut harness, "braced_leg", "leg_right", &["idle"], 0.0);
-    wound(&mut harness, "leg.left");
+    wear(harness, "cooling_frame", "torso", &["hardy"], 0.62);
+    wear(harness, "iron_arm", "arm_right", &["glutton"], 0.18);
+    wear(harness, "braced_leg", "leg_right", &["idle"], 0.0);
+    wound(harness, "leg.left");
     graft::systems::warm(harness.world_mut(), sexton, "torso", 3.0);
     harness.step(2);
-    harness
 }
 
 /// [`every_state`] with no more supply than the road's price.

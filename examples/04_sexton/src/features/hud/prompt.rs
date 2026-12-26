@@ -142,20 +142,28 @@ fn price(world: &World, words: &HudWords, advert: &Advert) -> String {
 #[must_use]
 pub fn place(world: &World, on: Entity, high: f32) -> Option<(Vec2, Vec2)> {
     let at = centre_of(world, on)?;
-    let picture = || {
-        let (sprite, transform) = (world.get::<Sprite>(on)?, world.get::<Transform>(on)?);
-        let sprites = world.get_resource::<AssetRegistry>()?;
-        let (wide, tall) = sprites.sprite_size(sprite.asset_id)?;
-        let size = Vec2::new(wide as f32, tall as f32);
-        let foot = sprites
-            .sprite_anchor(sprite.asset_id)
-            .map_or(size * 0.5, Vec2::from_array);
-        let zoom = world.get_resource::<CameraState>()?.zoom;
-        let unit = zoom / world.get_resource::<ScaleFactor>()?.get();
-        Some((Vec2::new(size.x, size.y * 0.5) - foot) * transform.scale * unit)
-    };
-    let side = picture().unwrap_or_default();
+    let side = drawn(world, on).map_or(Vec2::ZERO, |(corner, size)| {
+        corner + Vec2::new(size.x, size.y * 0.5)
+    });
     Some((at, side + Vec2::new(APART, -0.5 * high)))
+}
+
+/// `on`'s picture as it is drawn, in UI units: how far its top-left corner
+/// stands from the point it is anchored to, and its size.
+pub(super) fn drawn(world: &World, on: Entity) -> Option<(Vec2, Vec2)> {
+    let (sprite, transform) = (world.get::<Sprite>(on)?, world.get::<Transform>(on)?);
+    let sprites = world.get_resource::<AssetRegistry>()?;
+    let (wide, tall) = sprites.sprite_size(sprite.asset_id)?;
+    let size = Vec2::new(wide as f32, tall as f32);
+    let foot = sprites
+        .sprite_anchor(sprite.asset_id)
+        .map_or(size * 0.5, Vec2::from_array);
+    let zoom = world.get_resource::<CameraState>()?.zoom;
+    let unit = zoom / world.get_resource::<ScaleFactor>()?.get();
+    Some((
+        -foot * transform.scale * unit,
+        size * transform.scale * unit,
+    ))
 }
 
 /// The prompt's texts and flags, each from the HUD's last [`offer`].

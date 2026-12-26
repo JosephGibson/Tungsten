@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "root": {
+    "kind": "root",
+    "layer": "game",
+    "look": "clear",
+    "layout": { "align_self": "start" },
+    "children": [
+      {
+        "key": "bars",
+        "kind": "repeat",
+        "rows": "hud_foe",
+        "layout": { "direction": "row", "gap": 2, "height": 4 },
+        "row": {
+          "kind": "row",
+          "children": [{ "kind": "panel", "look_field": "bar", "layout": { "width": 9, "height": 4 } }]
+        }
+      }
+    ]
+  }
+}

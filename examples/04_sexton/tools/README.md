@@ -8,7 +8,7 @@ tungsten asset build sounds     # build one family
 tungsten asset build --check    # compare the game's files with a fresh build
 ```
 
-`sounds.py` makes every sound in `assets/sounds/`, the shell's: the menu's `ui_move`, `ui_select` and `ui_back`, game over's `game_over` sting, and the three music loops, `music_title` (four bars at 112 BPM), `music_pause` (a two-bar breakbeat at 105 BPM) and `music_over` (a two-bar dirge at 72 BPM). It uses Python's standard library alone and writes 16-bit mono WAV at 22,050 Hz.
+`sounds.py` makes every sound in `assets/sounds/`, the shell's: the menu's `ui_move`, `ui_select` and `ui_back`, game over's `game_over` sting, and the three music loops, `music_title` (four bars at 112 BPM), `music_pause` (a two-bar breakbeat at 105 BPM) and `music_over` (a two-bar dirge at 72 BPM); and the fight's nine, stand-ins until Step 13b: a `swing`, a `shot`, a `bell` and a `power` for his skills, a `hit`, a `hurt` and a `fall` for what they do, and a `growl` and a `click`, a demon's warning and a raider's. It uses Python's standard library alone and writes 16-bit mono WAV at 22,050 Hz.
 
 ```sh
 python3 -B tools/sounds.py            # write assets/sounds/

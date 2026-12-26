@@ -1,5 +1,15 @@
 {
   "sprites": {
+    "ui_skill_hot": {
+      "expect": {
+        "size": [
+          62,
+          74
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/ui_skill_hot.png"
+    },
     "boot_dot": {
       "path": "sprites/boot_dot.png",
       "filter": "linear"
@@ -2776,6 +2786,114 @@
     "grenze"
   ],
   "sounds": {
+    "click": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.15,
+          0.2
+        ]
+      },
+      "max_voices": 3,
+      "path": "sounds/click.wav",
+      "volume": 0.55
+    },
+    "growl": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.5,
+          0.6
+        ]
+      },
+      "max_voices": 3,
+      "path": "sounds/growl.wav",
+      "volume": 0.6
+    },
+    "fall": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.4,
+          0.75
+        ]
+      },
+      "max_voices": 3,
+      "path": "sounds/fall.wav",
+      "volume": 0.5
+    },
+    "power": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.55,
+          0.65
+        ]
+      },
+      "max_voices": 2,
+      "path": "sounds/power.wav",
+      "volume": 0.5
+    },
+    "bell": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.85,
+          0.95
+        ]
+      },
+      "max_voices": 2,
+      "path": "sounds/bell.wav",
+      "volume": 0.5
+    },
+    "shot": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.3,
+          0.36
+        ]
+      },
+      "max_voices": 4,
+      "path": "sounds/shot.wav",
+      "volume": 0.55
+    },
+    "swing": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.15,
+          0.19
+        ]
+      },
+      "max_voices": 3,
+      "path": "sounds/swing.wav",
+      "volume": 0.4
+    },
+    "hurt": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.24,
+          0.28
+        ]
+      },
+      "max_voices": 2,
+      "path": "sounds/hurt.wav",
+      "volume": 0.6
+    },
+    "hit": {
+      "bus": "effects",
+      "expect": {
+        "length": [
+          0.17,
+          0.2
+        ]
+      },
+      "max_voices": 4,
+      "path": "sounds/hit.wav",
+      "volume": 0.5
+    },
     "ui_move": {
       "path": "sounds/ui_move.wav",
       "volume": 0.5,
@@ -3151,6 +3269,7 @@
       }
     },
     "cue_rules": {
+      "hits": { "path": "data/cue_rules/hits.json" },
       "skills": {
         "path": "data/cue_rules/skills.json"
       }
@@ -3307,6 +3426,9 @@
     },
     "hud": {
       "path": "ui/game/hud.json"
+    },
+    "foe": {
+      "path": "ui/game/foe.json"
     },
     "keybindings": {
       "path": "ui/screens/keybindings.json"

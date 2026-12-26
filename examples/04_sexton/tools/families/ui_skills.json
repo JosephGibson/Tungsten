@@ -3,6 +3,7 @@
   "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
+      "ui_skill_hot": { "path": "sprites/ui_skill_hot.png", "filter": "nearest", "expect": { "size": [62, 74] } },
       "ui_sign_flare": { "path": "sprites/ui_sign_flare.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_flare_dim": { "path": "sprites/ui_sign_flare_dim.png", "filter": "nearest", "expect": { "size": [42, 42] } },
       "ui_sign_hallow": { "path": "sprites/ui_sign_hallow.png", "filter": "nearest", "expect": { "size": [42, 42] } },

@@ -268,6 +268,16 @@ def sign(letters, ink):
     return 42, 42, layers
 
 
+def hot():
+    """The frame of a slot whose part is locked, in the screens' amber, the
+    shape of the glass's own three."""
+    rim, deep = rgb('#ffb84a'), rgb('#140b04')
+    return 62, 74, [
+        (box(0, 0, 62, 74, 26), rim), (box(0, 40, 62, 74), rim),
+        (box(2, 2, 60, 72, 24), deep), (box(2, 40, 60, 72), deep),
+    ]
+
+
 # Each family's sprites: its name, its drawing and whether it stands on its
 # lowest row.
 FAMILIES = {
@@ -298,7 +308,7 @@ FAMILIES = {
         f'ui_sign_{skill}{dim}': (lambda letters=letters, ink=ink: sign(letters, ink), False)
         for skill, letters in SIGNS.items()
         for dim, ink in (('', '#dcf2d2'), ('_dim', '#4d7a55'))
-    },
+    } | {'ui_skill_hot': (hot, False)},
 }
 
 

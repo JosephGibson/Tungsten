@@ -5,7 +5,7 @@
 //! what a press would do. What brings each part and how long it stays, and
 //! that a click goes through all of them but the signs.
 
-use example_04_sexton::features::hud::{Hud, SIGNS, prompt::Press};
+use example_04_sexton::features::hud::{Hud, SIGNS, marks::Mark, prompt::Press};
 use example_04_sexton::features::notebook::{self, NOTEBOOK, Notebook};
 use example_04_sexton::features::sexton::MOVE_TO;
 use example_04_sexton::game;
@@ -20,8 +20,8 @@ use tungsten::kit::{Navigator, Perception, damage};
 use tungsten::testing::UiHarness;
 
 use super::{
-    at, foe, harness, hud_part, hud_reads, offers, player_entity, press_at, settle, skip_to, start,
-    step_until, top, using, value,
+    at, foe, harness, hud_part, hud_reads, offers, player_entity, press_at, set_value, settle,
+    skip_to, start, step_until, top, using, value,
 };
 
 /// The name of the picture in the HUD's part `key`: its own or its first.
@@ -71,17 +71,18 @@ fn middle(harness: &UiHarness, key: &str) -> Vec2 {
 /// The marks that hang: each one's stat, its tile's look and its words.
 fn marks(harness: &UiHarness) -> Vec<(String, String, String)> {
     let marks = &harness.world().resource::<Hud>().marks;
-    let row = |stat: &String| {
-        let words = hud_part(harness, &format!("marks/{stat}/said")).expect("its words");
-        let words = harness.tree().children(words)[0];
-        let words = harness.tree().plain_text(words);
-        (
-            stat.clone(),
-            look(harness, &format!("marks/{stat}/tile")),
-            words,
-        )
+    let row = |mark: &Mark| {
+        let tile = look(harness, &format!("marks/{}/tile", mark.stat));
+        (mark.stat.clone(), tile, mark.words.clone())
     };
-    marks.iter().map(|mark| row(&mark.stat)).collect()
+    marks.iter().map(row).collect()
+}
+
+/// The words beside a mark, once they stand there whole.
+fn said(harness: &UiHarness) -> Option<String> {
+    let words = hud_part(harness, "said").expect("the words");
+    let words = harness.tree().children(words)[0];
+    (shown(harness, "said") == 1.0).then(|| harness.tree().plain_text(words))
 }
 
 /// Whether he is on his way somewhere.
@@ -228,17 +229,17 @@ fn a_need_is_marked_at_its_band_with_its_time() {
 
     // Its words come with it, go after 3.6 s, and come back under the
     // pointer; the tile stays.
-    assert_eq!(shown(&harness, "marks/food/said"), 1.0);
+    assert_eq!(said(&harness).as_deref(), Some("Hungry at 14:20"));
     harness.step(250);
-    assert_eq!(shown(&harness, "marks/food/said"), 0.0);
+    assert_eq!(shown(&harness, "said"), 0.0);
     assert_eq!(shown(&harness, "marks/food/tile"), 1.0);
     let at = middle(&harness, "marks/food/tile");
     harness.pointer_to(at.x, at.y);
     harness.step(20);
-    assert_eq!(shown(&harness, "marks/food/said"), 1.0);
+    assert_eq!(said(&harness).as_deref(), Some("Hungry at 14:20"));
     harness.pointer_to(400.0, 300.0);
     harness.step(30);
-    assert_eq!(shown(&harness, "marks/food/said"), 0.0);
+    assert_eq!(shown(&harness, "said"), 0.0);
 
     // In its band: worse, with the time of the next.
     skip_to(&mut harness, 1, 15.0);
@@ -250,7 +251,7 @@ fn a_need_is_marked_at_its_band_with_its_time() {
     let words = format!("Hungry, starving at {hour:02}:{minute:02}");
     let hungry = marks(&harness);
     assert_eq!(hungry[0], mark("mark_mind", &words));
-    assert_eq!(shown(&harness, "marks/food/said"), 1.0, "it worsened");
+    assert_eq!(said(&harness), Some(words), "it worsened");
 
     // His corruption by its stage, without a time.
     assert!(add_delta(harness.world_mut(), sexton, "corruption", 0.3));
@@ -261,6 +262,47 @@ fn a_need_is_marked_at_its_band_with_its_time() {
         (last.1.as_str(), last.2.as_str()),
         ("mark_mind", "Whispers")
     );
+}
+
+#[test]
+fn marks_that_come_together_say_their_words_in_turn() {
+    let mut harness = run();
+    let sexton = player_entity(&harness);
+    for need in ["food", "rest"] {
+        set_value(&mut harness, sexton, need, 0.2);
+    }
+    harness.step(30);
+    let words = |harness: &UiHarness, at: usize| {
+        let mark = marks(harness).get(at).cloned();
+        Some(mark.expect("it hangs").2)
+    };
+    let count = marks(&harness).len();
+    assert!(count >= 2, "his spirit's may follow");
+    for at in 0..count {
+        assert_eq!(said(&harness), words(&harness, at));
+        harness.step(228);
+    }
+    assert_eq!(shown(&harness, "said"), 0.0);
+    // One under the pointer speaks at once, though another's turn is on.
+    set_value(&mut harness, sexton, "corruption", 0.3);
+    harness.step(20);
+    assert_eq!(said(&harness).as_deref(), Some("Whispers"));
+    // It worsens as it speaks: its new words follow at once.
+    set_value(&mut harness, sexton, "corruption", 0.6);
+    harness.step(20);
+    assert_eq!(shown(&harness, "said"), 1.0);
+    assert_ne!(said(&harness).as_deref(), Some("Whispers"));
+    let tile = middle(&harness, "marks/rest/tile");
+    harness.pointer_to(tile.x, tile.y);
+    harness.step(20);
+    assert_eq!(said(&harness), words(&harness, 1));
+    // And once it heals, the one whose turn it is. The column closes up, so
+    // the pointer goes from it, or it would be over the next one's tile.
+    harness.pointer_to(400.0, 300.0);
+    set_value(&mut harness, sexton, "rest", 1.0);
+    harness.step(8);
+    assert_eq!(shown(&harness, "said"), 1.0);
+    assert_eq!(said(&harness), words(&harness, marks(&harness).len() - 1));
 }
 
 #[test]

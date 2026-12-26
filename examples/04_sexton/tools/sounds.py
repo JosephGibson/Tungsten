@@ -67,6 +67,37 @@ def ui_back():
     return finish(first + second, fade_in=0.001)
 
 
+def hit():
+    """A knock: a short pitch-dropping thump under a crack of noise."""
+    duration = 0.18
+    noise, low, high = Noise(0x417C), LowPass(), LowPass()
+    samples, phase = [], 0.0
+    for i in range(int(duration * RATE)):
+        t = i / RATE
+        n = noise()
+        crack = (low(n, 5200) - high(n, 1200)) * math.exp(-t / 0.018)
+        phase += glide(240, 70, min(1.0, t / 0.09)) / RATE
+        thump = math.sin(math.tau * phase) * min(1.0, t / 0.002) * math.exp(-t / 0.05)
+        samples.append(math.tanh(1.4 * (1.3 * crack + thump)))
+    return finish(samples, fade_in=0.0005)
+
+
+def hurt():
+    """The player hurt: a dull crunch over a pulse grunt dropping from 330 to
+    90 Hz, lower and longer than `hit`."""
+    duration = 0.26
+    noise, low, high = Noise(0x4E27), LowPass(), LowPass()
+    samples, phase = [], 0.0
+    for i in range(int(duration * RATE)):
+        t = i / RATE
+        n = noise()
+        crunch = (low(n, 2200) - high(n, 300)) * math.exp(-t / 0.035)
+        phase += glide(330, 90, min(1.0, t / 0.16)) / RATE
+        grunt = (pulse(phase, 0.35) + math.sin(math.tau * phase)) * 0.5 * math.exp(-t / 0.09)
+        samples.append(math.tanh(1.8 * (1.1 * crunch + grunt)))
+    return finish(samples, fade_in=0.0005, fade_out=0.03)
+
+
 def game_over():
     """The game-over sting: a pulse line falling A4, F4, D4, G#3, then a low
     boom under an A minor chord in triangles that fades over a second."""
@@ -226,6 +257,87 @@ LOOPS = {
 }
 
 
+def swing():
+    """A blade through the air: noise swept up and down over a sixth of a
+    second."""
+    duration = 0.17
+    noise, low, high = Noise(0x51C7), LowPass(), LowPass()
+    samples = []
+    for i in range(int(duration * RATE)):
+        p = i / (duration * RATE)
+        n = noise()
+        rush = low(n, 900 + 3600 * math.sin(math.pi * p)) - high(n, 500)
+        samples.append(rush * math.sin(math.pi * p) ** 1.5)
+    return finish(samples, fade_in=0.002, fade_out=0.02)
+
+
+def shot():
+    """A heavy gun: a crack over a drum that drops, and its tail."""
+    noise, low = Noise(0x6017), LowPass()
+    samples, phase = [], 0.0
+    for i in range(int(0.34 * RATE)):
+        t = i / RATE
+        phase += glide(170, 42, min(1.0, t / 0.1)) / RATE
+        crack = low(noise(), 5200) * math.exp(-t / 0.035)
+        body = math.sin(math.tau * phase) * math.exp(-t / 0.1)
+        samples.append(math.tanh(1.9 * (1.2 * crack + body)))
+    return finish(samples, fade_in=0.0005, fade_out=0.05)
+
+
+def bell():
+    """A rite: a bell's three partials, a little out of true."""
+    count = int(0.9 * RATE)
+    parts = ((392.0, 0.5, 0.5), (789.0, 0.3, 0.3), (1181.0, 0.16, 0.2))
+    samples = []
+    for i in range(count):
+        t = i / RATE
+        samples.append(sum(level * math.sin(math.tau * freq * t) * math.exp(-t / decay)
+                           for freq, level, decay in parts))
+    return finish(samples, fade_in=0.001, fade_out=0.1)
+
+
+def power():
+    """A forbidden power: a low fifth that swells and beats."""
+    count = int(0.6 * RATE)
+    noise, low = Noise(0x0DD5), LowPass()
+    samples = []
+    for i in range(count):
+        t = i / RATE
+        swell = math.sin(math.pi * i / count)
+        hum = pulse(58 * t, 0.4) * 0.4 + pulse(87.6 * t, 0.4) * 0.3
+        samples.append(swell * (hum + 0.5 * low(noise(), 700)))
+    return finish(samples, fade_in=0.01, fade_out=0.08)
+
+
+def fall():
+    """A body down: two dull knocks."""
+    first, second = kick(0xFA11, 0.9), kick(0xFA12, 0.6)
+    return finish(mix(int(0.42 * RATE), [(0, first), (int(0.12 * RATE), second)]), fade_out=0.05)
+
+
+def growl():
+    """A demon's warning: a rough breath that rises and drops."""
+    count = int(0.55 * RATE)
+    noise, low, high = Noise(0x6A17), LowPass(), LowPass()
+    samples, phase = [], 0.0
+    for i in range(count):
+        p = i / count
+        phase += (62 + 46 * math.sin(math.pi * p)) / RATE
+        n = noise()
+        breath = (low(n, 1500) - high(n, 260)) * 0.7
+        throat = pulse(phase, 0.22) * (0.6 + 0.4 * math.sin(math.tau * 23 * i / RATE))
+        samples.append(math.sin(math.pi * p) ** 0.7 * (throat * 0.6 + breath))
+    return finish(samples, fade_in=0.01, fade_out=0.06)
+
+
+def click():
+    """A raider's warning: a bolt drawn and let go."""
+    first = blip(0.03, 900, 500, 0.4, 0.012, 0xC11C)
+    second = blip(0.05, 620, 300, 0.4, 0.02, 0xC11D)
+    gap = [0.0] * int(0.09 * RATE)
+    return finish(first + gap + second, fade_in=0.0005)
+
+
 def build_sounds():
     """Return `{file name: WAV bytes}` for every sound."""
     return {
@@ -233,6 +345,15 @@ def build_sounds():
         'ui_select.wav': ui_select(),
         'ui_back.wav': ui_back(),
         'game_over.wav': game_over(),
+        'hit.wav': hit(),
+        'hurt.wav': hurt(),
+        'swing.wav': swing(),
+        'shot.wav': shot(),
+        'bell.wav': bell(),
+        'power.wav': power(),
+        'fall.wav': fall(),
+        'growl.wav': growl(),
+        'click.wav': click(),
         'music_title.wav': encode(music_title()),
         'music_pause.wav': encode(music_pause()),
         'music_over.wav': encode(music_over()),

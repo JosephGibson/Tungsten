@@ -14,8 +14,8 @@ use tungsten::kit::{centre_of, damage};
 use tungsten::testing::UiHarness;
 
 use super::{
-    harness, harness_with, hud_part, hud_reads, notebook, offers, player_entity, press, reads,
-    set_scales, settle, skip_to, start, stat, tap, user_folder, value,
+    body, harness, harness_with, hud_part, hud_reads, notebook, offers, player_entity, press,
+    reads, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -233,15 +233,18 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
         let mut harness = harness();
         set_scales(&mut harness, window, scales);
         start(&mut harness);
-        // Every need in its first band, with the time of its second, his
-        // corruption at its cap, and a board in his reach.
+        // His body with one of each mark of its own, every need in its first
+        // band, with the time of its second, his corruption at its cap, and
+        // a board in his reach.
         skip_to(&mut harness, 2, 6.0);
+        body::ails(&mut harness);
         let sexton = player_entity(&harness);
         let cap = f64::from(stat(&harness, "corruption_cap"));
         for (stat, to) in [
             ("food", 0.2),
             ("rest", 0.2),
             ("mood", 0.2),
+            ("supply", 2.05),
             ("corruption", cap),
         ] {
             let by = to - value(&harness, sexton, stat);
@@ -257,20 +260,36 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
         let hud = harness.world().resource::<Hud>().clone();
         let says = |harness: &UiHarness, words: &str| {
             let read = [hud.root, hud.prompt].map(|root| reads(harness, root));
-            let said = read.iter().flatten().any(|read| read == words);
+            let said = read.iter().flatten().any(|read| read.starts_with(words));
             assert!(said, "{entry}: no '{words}' in {read:?}");
         };
-        for words in [
-            "Hungry, starving at 08:00",
-            "The wrack: nothing left to give",
-            "Eat at the board",
-        ] {
+        for words in ["The wrack: nothing left to give", "Eat at the board"] {
             says(&harness, words);
         }
-        assert_eq!(hud.marks.len(), 4, "{:?}", hud.marks);
+        assert_eq!(hud.marks.len(), 8, "{:?}", hud.marks);
         assert_ne!(hud_reads(&harness, "news"), [""; 0]);
         harness.assert_fits(&format!("the HUD, {entry}"));
         assert_lines_fit(&harness, &format!("the HUD, {entry}"));
+        // A mark's own words under the pointer, ahead of the one that speaks.
+        for mark in &hud.marks {
+            let tile = hud_part(&harness, &format!("marks/{}/tile", mark.stat)).expect("a tile");
+            harness.hover(tile);
+            harness.step(12);
+            let live = harness.world().resource::<Hud>().marks.clone();
+            let live = live.iter().find(|live| live.stat == mark.stat);
+            says(&harness, &live.expect("it hangs").words);
+            harness.assert_fits(&format!("the HUD, over `{}`, {entry}", mark.stat));
+            // They hang beside their tile by a shift the fit does not see.
+            let said = hud_part(&harness, "said").expect("its words");
+            let (at, by) = (harness.rect(said), harness.tree().translation(said));
+            let (at, by) = (at.expect("laid"), by.unwrap_or_default().y);
+            let foot = harness.rect(hud.root).expect("the page").max.y - 12.0;
+            assert!(
+                at.min.y + by >= 12.0 && at.max.y + by <= foot,
+                "{entry}: `{}` {at:?} by {by}",
+                mark.stat
+            );
+        }
         // And each sign's name, which stands where the news did.
         for page in SIGNS {
             let sign = hud_part(&harness, &format!("sign_{page}")).expect("a sign");

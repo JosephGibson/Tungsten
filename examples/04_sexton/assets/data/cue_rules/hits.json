@@ -1,0 +1,27 @@
+[
+  {
+    "on": "damaged",
+    "filter": { "all": ["team.foe"] },
+    "kind": { "any": ["cut", "blow"] },
+    "do": [{ "hit_stop": { "seconds": 0.05, "target": "other" } }, { "hit_stop": { "seconds": 0.05 } }, { "sound": { "id": "hit", "min_interval": 0.03 } }]
+  },
+  {
+    "on": "damaged",
+    "filter": { "all": ["team.foe"] },
+    "kind": { "any": ["shot"] },
+    "do": [{ "hit_stop": { "seconds": 0.034 } }, { "sound": { "id": "hit", "min_interval": 0.03 } }]
+  },
+  {
+    "on": "damaged",
+    "filter": { "all": ["team.player"] },
+    "kind": { "none": ["hunger", "corruption"] },
+    "do": [{ "sound": { "id": "hurt", "min_interval": 0.08 } }, { "shake": { "trauma": 0.35 } }]
+  },
+  {
+    "on": "damaged",
+    "filter": { "all": ["team.foe"] },
+    "kind": { "any": ["blow"] },
+    "do": [{ "shake": { "trauma": 0.4 } }]
+  },
+  { "on": "killed", "filter": { "all": ["team.foe"] }, "do": [{ "sound": { "id": "fall" } }] }
+]

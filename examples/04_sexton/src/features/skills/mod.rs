@@ -19,7 +19,8 @@ pub mod systems;
 use tungsten::Plugin;
 use tungsten::core::{DataRef, DataRegistry, Entity, Schedule, Time, World, system};
 use tungsten::kit::{
-    ABILITY_TICK, Abilities, Ability, AbilityRefused, Payload, Phase, Stats, Weapon, ensure_phases,
+    ABILITY_TICK, Abilities, Ability, AbilityRefused, Payload, Phase, Stats, Tags, Weapon,
+    ensure_phases,
 };
 
 pub use components::{Chosen, Refusal};
@@ -38,6 +39,10 @@ pub const GIVEN: &str = "state.given";
 /// [`systems::given`] and [`systems::told`]'s names in the schedule.
 pub const BEFORE: &str = "skills_given";
 pub const AFTER: &str = "skills_told";
+
+/// What a part's own tags start with while it does nothing: too hot, cut
+/// open, gone.
+const LOCKS: [&str; 3] = ["hot.", "open.", "gone."];
 
 /// The name a save holds [`Chosen`] under.
 pub const SAVED: &str = "skills";
@@ -130,6 +135,23 @@ pub fn burns(world: &World, holder: Entity, slot: &Slot, ability: &str) -> f64 {
         });
     let own = adds.filter(|(stat, ..)| *stat == slot.fuel);
     own.map(|(_, adds, _)| f64::from(adds)).sum()
+}
+
+/// Whether the part `ability` is done with is too hot, cut open or gone, so
+/// that a tag of its own blocks it, whatever he does.
+#[must_use]
+pub fn locked(world: &World, holder: Entity, ability: &str) -> bool {
+    let data = world.get_resource::<DataRegistry>();
+    let ability = data.and_then(|data| data.get::<Ability>(ability));
+    let (Some(ability), Some(tags)) = (ability, world.get::<Tags>(holder)) else {
+        return false;
+    };
+    let part = |tag: &&String| LOCKS.iter().any(|lock| tag.starts_with(lock));
+    ability
+        .blocked_by()
+        .iter()
+        .filter(part)
+        .any(|tag| tags.has(tag))
 }
 
 /// How often one use of `ability` is told as a use: once a round of its

@@ -5,7 +5,7 @@
 use tungsten::core::ui::{PromptText, UiKey, UiRouter, UiRow, UiTree, WidgetId};
 use tungsten::core::{ActionMap, Entity, Time, Vec2, World};
 use tungsten::kit::sim::{SimClock, SimState};
-use tungsten::kit::{Health, Stats};
+use tungsten::kit::{Abilities, Health, Stats};
 
 use super::showing::{blink, shake};
 use super::{Hud, clip};
@@ -17,6 +17,8 @@ use crate::features::{harm, sexton};
 /// and how far under the window's top that is.
 const HIGH: f32 = 68.0;
 const UNDER: f32 = 3.0;
+/// How high its sign is.
+const SIGN: f32 = 42.0;
 /// The game seconds a light takes to fall by most of the way.
 const FALLS: f32 = 0.16;
 /// The game seconds a window's frame flashes for a use, and stands red for a
@@ -38,6 +40,8 @@ pub struct Window {
     /// When the skill last ran and last refused, by the game clock.
     pub used: f64,
     pub refused: f64,
+    /// The most it was seen to wait since it was last ready, in game seconds.
+    pub waits: f32,
 }
 
 impl Default for Window {
@@ -46,6 +50,7 @@ impl Default for Window {
             light: None,
             used: f64::NEG_INFINITY,
             refused: f64::NEG_INFINITY,
+            waits: 0.0,
         }
     }
 }
@@ -99,9 +104,10 @@ pub fn fuel(world: &World, holder: Entity, slot: &Slot, ability: &str) -> Option
     })
 }
 
-/// The windows' rows: `look`, `light` and `sign` name its frame, its light
-/// and its sign; `counted` with its `uses`, `notched` for a forbidden
-/// skill, whose light has a notch a stage; `press` is its key.
+/// The windows' rows: `look`, `light`, `sign` and `lit` name its frame, its
+/// light, its dim sign and the bright one that stands over it; `counted` with
+/// its `uses`, `notched` for a forbidden skill, whose light has a notch a
+/// stage; `press` is its key.
 pub(super) fn rows(world: &World) -> Vec<UiRow> {
     let parts = (
         parish::data(world),
@@ -121,18 +127,19 @@ pub(super) fn rows(world: &World) -> Vec<UiRow> {
         let under = hud.over.as_deref() == Some(slot.slot.as_str());
         let look = match () {
             () if now - window.refused < REFUSED => "skill_no",
+            () if skills::locked(world, sexton, &stands) => "skill_hot",
             () if now - window.used < USED || under => "skill_lit",
             () if spent => "skill_none",
             () => "skill",
         };
         let light = ["ui_light_fuel", "ui_light_corruption"][usize::from(forbidden)];
-        let sign = format!("ui_sign_{stands}{}", ["", "_dim"][usize::from(spent)]);
         let uses = fuel.and_then(|fuel| fuel.uses);
         let mut press = PromptText::new(&format!("{{short:skill_{}}}", slot.slot));
         UiRow::new(slot.slot.as_str())
             .with("look", look)
             .with("light", light)
-            .with("sign", sign)
+            .with("sign", format!("ui_sign_{stands}_dim"))
+            .with("lit", format!("ui_sign_{stands}"))
             .flag("notched", forbidden)
             .flag("counted", uses.is_some())
             .with("uses", uses.unwrap_or_default().to_string())
@@ -187,12 +194,16 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
     let Some(parish) = parish::data(world) else {
         return;
     };
-    let fuels: Vec<(String, bool, Option<Fuel>)> = parish
+    let abilities = world.get::<Abilities>(sexton);
+    let fuels: Vec<(String, bool, Option<Fuel>, f32)> = parish
         .skills
         .iter()
         .map(|slot| {
-            let fuel = fuel(world, sexton, slot, &skills::chosen(world, slot));
-            (slot.slot.clone(), slot.cap.is_some(), fuel)
+            let stands = skills::chosen(world, slot);
+            let fuel = fuel(world, sexton, slot, &stands);
+            let waits = abilities.and_then(|his| his.cooldown_left(&stands));
+            let waits = waits.unwrap_or_default();
+            (slot.slot.clone(), slot.cap.is_some(), fuel, waits)
         })
         .collect();
     let health = world.get::<Health>(sexton);
@@ -201,7 +212,7 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
     let dying = health.is_some_and(|health| low(world, health));
     let tree = world.resource_mut::<UiTree>();
     let find = |tree: &UiTree, key: &str| tree.find_key(hud.root, UiKey::new(key));
-    for ((slot, forbidden, fuel), window) in fuels.iter().zip(&mut hud.windows) {
+    for ((slot, forbidden, fuel, waits), window) in fuels.iter().zip(&mut hud.windows) {
         let node = |tree: &UiTree, key: &str| find(tree, &format!("skills/{slot}/{key}"));
         let fuel = fuel.unwrap_or(Fuel {
             level: 0.0,
@@ -214,6 +225,24 @@ pub(super) fn play(world: &mut World, hud: &mut Hud, sexton: Entity, struck: f64
         let light = *light;
         if let Some(cut) = node(tree, "light") {
             clip(tree, cut, UNDER + (1.0 - light) * HIGH);
+        }
+        // It cools from the most it was seen to wait, lit from the foot up.
+        window.waits = if *waits > 0.0 {
+            window.waits.max(*waits)
+        } else {
+            0.0
+        };
+        if let Some(cut) = node(tree, "lit") {
+            let share = if *waits > 0.0 {
+                waits / window.waits
+            } else {
+                0.0
+            };
+            clip(tree, cut, share * SIGN);
+            tree.set_opacity(cut, f32::from(u8::from(!fuel.spent)));
+        }
+        if let Some(whole) = node(tree, "cools") {
+            tree.set_clip_children(whole, true);
         }
         if let Some(next) = node(tree, "next") {
             let by = [-fuel.cost, fuel.cost][usize::from(*forbidden)];

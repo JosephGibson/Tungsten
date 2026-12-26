@@ -5,9 +5,10 @@
     "rigid_body": { "kind": "kinematic", "shape": { "kind": "circle", "radius": 7 } },
     "top_down_mover": { "speed": 80 },
     "depth_sort": {},
-    "health": { "max": 2, "despawn_on_death": 0.4 },
+    "health": { "max": 2, "despawn_on_death": 0.4, "disarm": true },
     "hurtbox": { "shape": { "circle": 8 } },
     "knockback": { "seconds": 0.2 },
+    "hit_flash": {},
     "abilities": ["raider_shot"],
     "cues": {
       "killed": [

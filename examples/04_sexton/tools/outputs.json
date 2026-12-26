@@ -248,19 +248,37 @@
   },
   "sounds": {
     "entries": [
+      "sounds.bell",
+      "sounds.click",
+      "sounds.fall",
       "sounds.game_over",
+      "sounds.growl",
+      "sounds.hit",
+      "sounds.hurt",
       "sounds.music_over",
       "sounds.music_pause",
       "sounds.music_title",
+      "sounds.power",
+      "sounds.shot",
+      "sounds.swing",
       "sounds.ui_back",
       "sounds.ui_move",
       "sounds.ui_select"
     ],
     "files": [
+      "assets/sounds/bell.wav",
+      "assets/sounds/click.wav",
+      "assets/sounds/fall.wav",
       "assets/sounds/game_over.wav",
+      "assets/sounds/growl.wav",
+      "assets/sounds/hit.wav",
+      "assets/sounds/hurt.wav",
       "assets/sounds/music_over.wav",
       "assets/sounds/music_pause.wav",
       "assets/sounds/music_title.wav",
+      "assets/sounds/power.wav",
+      "assets/sounds/shot.wav",
+      "assets/sounds/swing.wav",
       "assets/sounds/ui_back.wav",
       "assets/sounds/ui_move.wav",
       "assets/sounds/ui_select.wav"
@@ -729,7 +747,8 @@
       "sprites.ui_sign_veil",
       "sprites.ui_sign_veil_dim",
       "sprites.ui_sign_vigil",
-      "sprites.ui_sign_vigil_dim"
+      "sprites.ui_sign_vigil_dim",
+      "sprites.ui_skill_hot"
     ],
     "files": [
       "assets/sprites/ui_sign_flare.png",
@@ -755,7 +774,8 @@
       "assets/sprites/ui_sign_veil.png",
       "assets/sprites/ui_sign_veil_dim.png",
       "assets/sprites/ui_sign_vigil.png",
-      "assets/sprites/ui_sign_vigil_dim.png"
+      "assets/sprites/ui_sign_vigil_dim.png",
+      "assets/sprites/ui_skill_hot.png"
     ],
     "placeholders": []
   }

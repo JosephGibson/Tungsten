@@ -13,8 +13,8 @@ use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveState, Saved, regenerate, restore_world};
 use tungsten::core::{CameraController, Entity, Position, Vec2, With, World};
-use tungsten::kit::Health;
 use tungsten::kit::sim::SimState;
+use tungsten::kit::{CueListener, Health};
 use tungsten::{GameState, SceneEntity, StateContext, StateId, StateStack};
 
 pub use components::Town;
@@ -25,6 +25,15 @@ use crate::features::{harm, hud, parish, skills};
 use crate::game::GAMEPLAY;
 use crate::save::SaveGame;
 use crate::shell::{self, RunStart};
+
+/// How far off a cue's sound is whole and how far off it is silent, and at
+/// what distance to a side it plays on that side alone, in px of the ground.
+const NEAR: f32 = 120.0;
+const FAR: f32 = 640.0;
+const PAN: f32 = 420.0;
+
+/// How far a blow shakes the view at most, in px.
+const SHAKE: Vec2 = Vec2::new(12.0, 8.0);
 
 /// The town's room, by its manifest ID, and its places: the Sexton's start,
 /// the gate to the site and the point beside it he comes back to.
@@ -171,10 +180,18 @@ impl GameState for GameplayState {
         skills::learn(world);
         // Every run starts its view on him, a load's too.
         let at = world.get::<Position>(sexton).map_or(town.start, |at| at.0);
-        world.resource_mut::<CameraController>().cut_to(at);
+        let camera = world.resource_mut::<CameraController>();
+        (camera.shake_max_offset, camera.shake_frequency_hz) = (SHAKE, 18.0);
+        camera.cut_to(at);
         hud::build(world);
         // They leave the World after gameplay's exit.
+        world.insert_resource(
+            CueListener::new(NEAR, FAR)
+                .following_body(sexton)
+                .with_pan(PAN),
+        );
         let stack = world.resource_mut::<StateStack>();
+        stack.own_resource::<CueListener>();
         stack.own_resource::<Trip>();
         stack.own_resource::<Town>();
         stack.own_resource::<Sexton>();

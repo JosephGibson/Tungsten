@@ -165,7 +165,7 @@ fn the_manifest_loads_every_data_file() {
         ),
         ("acts", &["heresy", "confronted"]),
         ("edicts", &["pit"]),
-        ("cue_rules", &["skills"]),
+        ("cue_rules", &["skills", "hits"]),
         ("loot_tables", &["raider_drops", "gaunt_drops"]),
         (
             "patterns",

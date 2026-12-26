@@ -6,7 +6,8 @@
 //! roster and its day, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
-//! gaunts and raiders, `harm` his wounds, his death and his hunger,
+//! gaunts and raiders, `hits` what a blow shows, stops and sounds,
+//! `harm` his wounds, his death and his hunger,
 //! `skills` his four slots and why one refuses, `sixteen` the skills that
 //! stand in them and what each does, `site` the generated
 //! site, its day and its state, `dead` salvage and the bodies he lifts,
@@ -42,6 +43,7 @@ mod foes;
 mod fuels;
 mod graft;
 mod harm;
+mod hits;
 mod hud;
 mod law;
 mod menus;
