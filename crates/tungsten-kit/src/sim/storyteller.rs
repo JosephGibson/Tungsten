@@ -712,6 +712,109 @@ pub(crate) fn run_check(world: &mut World) -> Option<bool> {
     Some(true)
 }
 
+/// A game's rule for the storyteller's firings ([`on_firing`]): whether it
+/// answered this one.
+pub type FiringRule = fn(&mut World, &Firing) -> bool;
+
+/// The rules [`on_firing`] registered, each name's in registration order.
+#[derive(Debug, Default)]
+struct FiringRules {
+    rules: Vec<(String, FiringRule)>,
+    /// Whether they run now, when a skip is refused.
+    running: bool,
+}
+
+/// Registers `rule` to run at each of the storyteller's firings, once the
+/// event's cost is paid and its cue waits for the next step, with
+/// [`SimClock::now`] reading the firing's own time. Rules run in the order
+/// their names were first registered; a name registered again takes the new
+/// rule in its place.
+///
+/// Inside a [`skip`](super::skip), which else ends at a firing
+/// ([`SkipReason::Story`](super::SkipReason::Story)), an answer of true from
+/// any rule lets it go on, the hours after the firing run under what the
+/// rules changed. Who they spawn or promote joins the skip there, in the
+/// space it stands in. Who or what they despawn leaves it: a worker with its
+/// work and its place, an object's user for another. Any other holder stays
+/// in the space the skip found it in.
+///
+/// Ticked, the answer changes nothing, and the rules run at the end of the
+/// step the firing fell in: what a holder came to by then stands, and what
+/// a rule changes, it changes there.
+///
+/// A rule changes a holder as any game's system does: a stat the sim owns by
+/// [`add_delta`](super::add_delta), its lines, tags or another base and then
+/// [`changed`](super::changed). A resident it promotes has lived the time it
+/// was away once [`promote`](super::promote) returns, and of two away at once
+/// neither met the other. It begins and ends no run, and a skip of its own
+/// is refused ([`SkipError::InFiring`](super::SkipError::InFiring)). What it
+/// queues (cues, acts, effects) lands at the next step.
+pub fn on_firing(world: &mut World, name: &str, rule: FiringRule) {
+    if !world.has_resource::<FiringRules>() {
+        world.insert_resource(FiringRules::default());
+    }
+    let rules = &mut world.resource_mut::<FiringRules>().rules;
+    match rules.iter_mut().find(|(known, _)| known == name) {
+        Some((_, held)) => *held = rule,
+        None => rules.push((name.to_owned(), rule)),
+    }
+}
+
+/// Whether a rule runs now.
+pub(crate) fn enacting(world: &World) -> bool {
+    world
+        .get_resource::<FiringRules>()
+        .is_some_and(|rules| rules.running)
+}
+
+/// Runs the World's rules on the firing its last check logged, the clock
+/// reading the firing's time meanwhile and what they change landing at world
+/// time now, or at the firing in a skip still before it; whether one
+/// answered it, `None` without a rule.
+pub(crate) fn enact(world: &mut World) -> Option<bool> {
+    let rules: Vec<FiringRule> = world
+        .get_resource::<FiringRules>()
+        .map(|rules| rules.rules.iter().map(|&(_, rule)| rule).collect())
+        .unwrap_or_default();
+    let firing = world
+        .get_resource::<Storyteller>()
+        .and_then(|teller| teller.log.back().cloned());
+    let (false, Some(firing)) = (rules.is_empty(), firing) else {
+        return None;
+    };
+    let before = world.resource::<SimClock>().now();
+    world.resource_mut::<SimClock>().set_now(firing.at);
+    world.resource_mut::<FiringRules>().running = true;
+    // Ticked, the World is past the firing: an event of a room's since may
+    // still wait to reach who is in it, so a change lands after it, now.
+    let answered = crate::sim::pass::stamped(world, before.max(firing.at), |world| {
+        let mut answered = false;
+        for rule in rules {
+            answered |= rule(world, &firing);
+        }
+        // A holder the rules spawned starts there.
+        let fresh: Vec<tungsten_core::Entity> = world
+            .query::<(tungsten_core::Entity, &crate::foundation::spans::SimState)>()
+            .filter(|(_, state)| !state.started)
+            .map(|(entity, _)| entity)
+            .collect();
+        for entity in fresh {
+            crate::sim::settle(world, entity);
+        }
+        answered
+    });
+    world.resource_mut::<FiringRules>().running = false;
+    world.resource_mut::<SimClock>().set_now(before);
+    Some(answered)
+}
+
+/// Whether the World has a rule for a firing.
+fn has_rule(world: &World) -> bool {
+    world
+        .get_resource::<FiringRules>()
+        .is_some_and(|rules| !rules.rules.is_empty())
+}
+
 /// [`STORYTELLER`]'s state: the entry it warned of, once.
 #[derive(Default)]
 struct Teller {
@@ -743,7 +846,10 @@ impl Teller {
             return;
         }
         while next_check(world).is_some_and(|next| next <= now) {
-            run_check(world);
+            if run_check(world) == Some(true) && has_rule(world) {
+                crate::sim::settle_all(world);
+                enact(world);
+            }
         }
     }
 }

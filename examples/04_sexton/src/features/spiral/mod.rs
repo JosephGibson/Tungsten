@@ -18,23 +18,20 @@
 //!
 //! The director (SX24) is the kit's storyteller on the entry [`TELLER`]:
 //! its points grow by the day, and its checks fire the edict, the dread
-//! and the spoiled tallow once the district is dark enough for each. A
-//! firing sends no event, its world cue plays a step late and calls no
-//! rule, and a firing ends a skip. Worked around here, in the forced-change
-//! log too: [`enact`] reads the storyteller's log and answers each firing
-//! past the last one handled, each step and wherever a skip stopped, and
-//! [`pass`], the game's skip, runs the kit's on from each stop. So a
+//! and the spoiled tallow once the district is dark enough for each.
+//! [`enact`] is the game's rule for a firing, which the kit runs at the
+//! firing's own time, ticked or inside a skip, and the skip goes on: so a
 //! consequence lands at its firing, slept through or ticked.
 
 pub mod components;
 
 use serde::Deserialize;
 use tungsten::Plugin;
-use tungsten::core::save::Value;
+use tungsten::core::save::{SaveOptions, Value};
 use tungsten::core::{Entity, Schedule, World, system};
 use tungsten::kit::sim::{
-    BandCrossed, SIM_PASS, STORYTELLER, SimClock, SimState, SkipError, SkipReason, Skipped, Space,
-    Storyteller, add_delta, start_storyteller,
+    BandCrossed, Firing, SIM_PASS, STORYTELLER, SimClock, SimState, SkipError, SkipReason, Skipped,
+    Space, add_delta, on_firing, start_storyteller,
 };
 use tungsten::kit::{Counters, Flags, Phase, Tags, TileStatuses, ensure_phases};
 
@@ -83,7 +80,7 @@ pub const BY_DISCORD: &str = "cause.discord";
 pub const BY_DREAD: &str = "cause.dread";
 pub const BY_SPOIL: &str = "cause.spoil";
 
-/// [`enact`]'s name in the schedule.
+/// [`enact`]'s name among the rules for a firing.
 pub const ENACT: &str = "spiral_enact";
 
 /// The name a save holds [`Spiral`] under.
@@ -107,24 +104,36 @@ struct ScriptSpoil {
 }
 
 /// Registers [`Spiral`] as a saved resource, [`BandCrossed`] as an event
-/// the game hears, and adds [`enact`] to the tick phase after the
-/// storyteller's checks and [`reckon`] after it, the [`PROBE`] probe and
-/// the `spoil` script action.
+/// the game hears, and adds [`enact`] as the rule for the storyteller's
+/// firings, [`reckon`] to the tick phase after its checks, the [`PROBE`]
+/// probe and the `spoil` script action.
 pub struct SpiralPlugin;
 
 impl Plugin for SpiralPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
-        world.register_saved_resource::<Spiral>(SAVED);
-        world.register_event::<BandCrossed>();
-        schedule.add(
-            Phase::Tick.stage(),
-            Phase::Tick.join(system(ENACT, enact)).after(STORYTELLER),
+        // Version 1 held the last firing enacted, which nothing asks for
+        // now: a firing is answered as it is made.
+        world.register_saved_resource_with(
+            SAVED,
+            SaveOptions::<Spiral>::new()
+                .version(2)
+                .step(1, |mut saved| {
+                    if let Some(spiral) = saved.as_object_mut() {
+                        spiral.remove("handled");
+                    }
+                    Ok(saved)
+                }),
         );
+        world.register_event::<BandCrossed>();
+        on_firing(world, ENACT, enact);
         // After the firings, as in `pass`: a check on the dawn's own hour
         // reads the district before the dawn's reckoning, slept or ticked.
         let reckon = Phase::Tick.join(system(RECKON, reckon));
-        schedule.add(Phase::Tick.stage(), reckon.after(SIM_PASS).after(ENACT));
+        schedule.add(
+            Phase::Tick.stage(),
+            reckon.after(SIM_PASS).after(STORYTELLER),
+        );
         world.add_script_action_typed(
             "spoil",
             "Spoils the engine's tallow as the spiral's `spoil` event does: `{\"amount\"?: number}`, the parish's own left out, or `{\"to\": number}` for the level it leaves.",
@@ -158,10 +167,9 @@ impl Plugin for SpiralPlugin {
 
 /// Starts a run's spiral, in [`parish::begin_run`]: no tile carries a
 /// status of the last run's, the reckoning starts from nothing, the
-/// storyteller starts on the parish's seed with no edict standing and no
-/// firing counted, the annals are empty, no stage is answered and the
-/// blight is unpainted. A continue's restore then puts the save's over
-/// each saved one.
+/// storyteller starts on the parish's seed with no edict standing, the
+/// annals are empty, no stage is answered and the blight is unpainted. A
+/// continue's restore then puts the save's over each saved one.
 pub fn begin_run(world: &mut World) {
     world.insert_resource(TileStatuses::default());
     world.insert_resource(Spiral::default());
@@ -303,8 +311,7 @@ pub fn reckon(world: &mut World) {
 
 /// The edict on the forbidden power, at the firing's time `at`: the game
 /// flag [`EDICT`] stands, and the annals hold it, its cause the district's
-/// discord now. Once: a second firing, from checks run before the first
-/// was enacted, changes nothing.
+/// discord now. Once: a second firing changes nothing.
 fn edict(world: &mut World, at: u64) {
     let Some(flags) = world.get_resource_mut::<Flags>() else {
         return;
@@ -355,47 +362,28 @@ pub fn spoil(world: &mut World, amount: Option<f64>) -> bool {
     annals::delta(world, engine, stages::TALLOW, -amount, BY_SPOIL)
 }
 
-/// `spiral_enact`, each step after the storyteller's checks, and at each
-/// stop of [`pass`]: answers each of the storyteller's firings past the
-/// last one handled, oldest first, by calls that land at the clock's now.
-/// The edict's flag so stands before the next check reads it.
-pub fn enact(world: &mut World) {
-    let handled = world
-        .get_resource::<Spiral>()
-        .and_then(|spiral| spiral.handled);
-    let Some(teller) = world.get_resource::<Storyteller>() else {
-        return;
-    };
-    let due: Vec<(u64, String)> = teller
-        .log()
-        .filter(|firing| handled.is_none_or(|handled| firing.at() > handled))
-        .map(|firing| (firing.at(), firing.event().to_owned()))
-        .collect();
-    for (at, event) in due {
-        match event.as_str() {
-            EDICT_PIT => edict(world, at),
-            DREAD => dread(world),
-            SPOIL => {
-                spoil(world, None);
-            }
-            other => log::warn!("The spiral's storyteller fired `{other}`, which nothing enacts"),
+/// The rule for a firing of the storyteller's: its event's consequence, by
+/// calls that land at the firing's time. The edict's flag so stands before
+/// the next check reads it.
+pub fn enact(world: &mut World, firing: &Firing) -> bool {
+    match firing.event() {
+        EDICT_PIT => edict(world, firing.at()),
+        DREAD => dread(world),
+        SPOIL => {
+            spoil(world, None);
         }
-        if let Some(spiral) = world.get_resource_mut::<Spiral>() {
-            spiral.handled = Some(at);
-        }
+        other => log::warn!("The spiral's storyteller fired `{other}`, which nothing enacts"),
     }
+    true
 }
 
 /// The game's skip: the kit's, to `until` or the first wake of `watch`,
-/// stopped at each firing of the storyteller and at each dawn, [`enact`]
-/// and [`reckon`] run at every stop, and on from there while `until` is
-/// ahead. So a firing's consequence and a dawn's reckoning land at their
-/// own time through a night slept or a road walked, and a check that
-/// fires on `until` itself is enacted before this returns. His heat is gone
-/// before it, and where a worn graft starts to fail, seizes or goes dark the
-/// skip stops too, for [`graft::keep`]. Each stop uses up its check, its
-/// dawn or its change, so it ends. The last piece's answer, a firing on
-/// `until` read as the time reached: the pass ran its length.
+/// stopped at each dawn, [`reckon`] run there, and on while `until` is
+/// ahead. So a dawn's reckoning lands at its own time through a night slept
+/// or a road walked, as a firing's consequence does inside the kit's skip
+/// ([`enact`]). His heat is gone before it, and where a worn graft starts to
+/// fail, seizes or goes dark the skip stops too, for [`graft::keep`]. Each
+/// stop uses up its dawn or its change, so it ends.
 ///
 /// # Errors
 ///
@@ -408,15 +396,10 @@ pub fn pass(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
         let stops = [next_dawn(world), flips].into_iter().flatten();
         let stop = stops.fold(until, u64::min);
         let skipped = tungsten::sim::skip(world, stop, watch);
-        enact(world);
         reckon(world);
         graft::keep(world);
-        let mut skipped = skipped?;
-        if matches!(skipped.reason, SkipReason::Wake(_)) {
-            return Ok(skipped);
-        }
-        if skipped.reached >= until {
-            skipped.reason = SkipReason::Until;
+        let skipped = skipped?;
+        if matches!(skipped.reason, SkipReason::Wake(_)) || skipped.reached >= until {
             return Ok(skipped);
         }
     }

@@ -555,6 +555,117 @@ fn raided() -> (World, Schedule) {
     (world, schedule)
 }
 
+/// The holder a test's rule robs.
+struct Robbed(Entity);
+/// What a test's rule read of the clock.
+struct Read(Vec<u64>);
+
+fn rob(world: &mut World, firing: &crate::sim::Firing) -> bool {
+    let robbed = world.resource::<Robbed>().0;
+    let now = now(world);
+    assert_eq!(now, firing.at());
+    world.resource_mut::<Read>().0.push(now);
+    assert!(crate::sim::add_delta(world, robbed, "food", -0.2));
+    true
+}
+
+#[test]
+fn a_skip_crosses_a_firing_its_rule_answers() {
+    // Food falls 0.02 an hour and 0.2 at each raid: 3:00, 6:00, 9:00, 12:00.
+    let run = |ticked: bool| {
+        let (mut world, mut schedule) = raided();
+        crate::sim::on_firing(&mut world, "rob", rob);
+        let eater = holder(&mut world, &[("food", 1.0), ("food_rate", -0.02)]);
+        world.insert_resource(Robbed(eater));
+        world.insert_resource(Read(Vec::new()));
+        step(&mut world, &mut schedule);
+        let until = 13 * HOUR;
+        if ticked {
+            while now(&world) < until {
+                step(&mut world, &mut schedule);
+            }
+        } else {
+            let done = skip(&mut world, until, &[]).unwrap();
+            assert_eq!((done.reached, done.reason), (until, SkipReason::Until));
+        }
+        assert_eq!(world.resource::<Read>().0, [3, 6, 9, 12].map(|h| h * HOUR));
+        assert_eq!(now(&world), until);
+        (
+            value(&world, eater, "food").to_bits(),
+            world.get::<Tags>(eater).unwrap().has("status.hungry"),
+            value(&world, eater, "food"),
+        )
+    };
+    let (slept, ticked) = (run(false), run(true));
+    assert_eq!(slept, ticked);
+}
+
+#[test]
+fn a_firing_no_rule_answers_ends_the_skip() {
+    fn none(_: &mut World, _: &crate::sim::Firing) -> bool {
+        false
+    }
+    let (mut world, _schedule) = raided();
+    crate::sim::on_firing(&mut world, "none", none);
+    let done = skip(&mut world, 12 * HOUR, &[]).unwrap();
+    assert_eq!((done.reached, done.reason), (3 * HOUR, SkipReason::Story));
+}
+
+#[test]
+fn a_rule_may_not_skip() {
+    fn nested(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        assert_eq!(
+            skip(world, firing.at() + HOUR, &[]),
+            Err(SkipError::InFiring)
+        );
+        true
+    }
+    let (mut world, mut schedule) = raided();
+    crate::sim::on_firing(&mut world, "nested", nested);
+    let done = skip(&mut world, 4 * HOUR, &[]).unwrap();
+    assert_eq!((done.reached, done.reason), (4 * HOUR, SkipReason::Until));
+    while now(&world) < 7 * HOUR {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(skip(&mut world, 8 * HOUR, &[]).unwrap().reached, 8 * HOUR);
+}
+
+#[test]
+fn a_rules_newcomer_joins_the_skip_and_one_it_ends_leaves() {
+    // At 3:00 the old holder goes and another comes in, its food falling
+    // 0.1 an hour: hungry seven hours on, at 10:00, inside the skip.
+    fn swap(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        if firing.at() != 3 * HOUR {
+            return true;
+        }
+        let robbed = world.resource::<Robbed>().0;
+        world.despawn(robbed);
+        let fresh = holder(world, &[("food", 1.0), ("food_rate", -0.1)]);
+        world.insert_resource(Robbed(fresh));
+        true
+    }
+    let (mut world, mut schedule) = raided();
+    world.register_event::<BandCrossed>();
+    crate::sim::on_firing(&mut world, "swap", swap);
+    let old = holder(&mut world, &[("food", 1.0), ("food_rate", -0.02)]);
+    world.insert_resource(Robbed(old));
+    step(&mut world, &mut schedule);
+    let mut cursor = EventCursor::<BandCrossed>::new();
+    let done = skip(&mut world, 13 * HOUR, &[]).unwrap();
+    assert_eq!((done.reached, done.reason), (13 * HOUR, SkipReason::Until));
+    assert!(!world.is_alive(old));
+    let fresh = world.resource::<Robbed>().0;
+    assert!(world.get::<Tags>(fresh).unwrap().has("status.hungry"));
+    assert!((value(&world, fresh, "food")).abs() < 1e-6);
+    step(&mut world, &mut schedule);
+    let crossed: Vec<u64> = cursor
+        .read(world.resource::<EventQueue<BandCrossed>>())
+        .filter(|crossed| crossed.holder == fresh)
+        .map(|crossed| crossed.at)
+        .collect();
+    assert!((10 * HOUR).abs_diff(crossed[0]) < 1000);
+}
+
 /// The shack of [`shack_night`] feeding who is in it.
 fn warm_shack(world: &mut World) -> Entity {
     let (shack, sleeper, reader) = shack_night(world);
@@ -576,6 +687,218 @@ fn lodger(world: &mut World, x: f32) -> Entity {
         .with_bounds("felt", -50.0, 80.0);
     world.insert(lodger, Transform::from_position(Vec2::new(x, 10.0)));
     lodger
+}
+
+#[test]
+fn a_rules_newcomer_lives_in_the_space_it_stands_in() {
+    // At 3:00 a lodger comes into the shack, which feeds him 1 an hour where
+    // his food falls 0.1; the hearth that warms it goes; and the shed falls
+    // in on the one inside.
+    #[derive(Clone, Copy)]
+    struct Hearth(Entity, Entity);
+    fn arrive(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        if firing.at() == 3 * HOUR {
+            let Hearth(hearth, shed) = *world.resource::<Hearth>();
+            world.despawn(hearth);
+            world.despawn(shed);
+            let fresh = lodger(world, 30.0);
+            world.insert_resource(Robbed(fresh));
+        }
+        true
+    }
+    let run = |ticked: bool| {
+        let (mut world, mut schedule) = raided();
+        crate::sim::on_firing(&mut world, "arrive", arrive);
+        let shack = warm_shack(&mut world);
+        let hearth: crate::sim::Contributes = serde_json::from_value(json!({ "lines": [
+            { "stat": "temperature_target", "modifier": { "add": 60 } }
+        ] }))
+        .unwrap();
+        let hearth = world.spawn_with((
+            hearth,
+            Transform::from_position(Vec2::new(50.0, 50.0)),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ));
+        let shed = world.spawn_with((
+            Space::new(SpaceShape::Rect([200.0, 0.0, 100.0, 100.0])),
+            Stats::new()
+                .with("temperature", 30.0)
+                .with_bounds("temperature", -50.0, 80.0),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ));
+        world.insert_resource(Hearth(hearth, shed));
+        let inside = lodger(&mut world, 230.0);
+        step(&mut world, &mut schedule);
+        step(&mut world, &mut schedule);
+        assert!((value(&world, inside, "felt") - 30.0).abs() < 1e-6);
+        let until = 3 * HOUR + 20 * MINUTE;
+        if ticked {
+            while now(&world) < until {
+                step(&mut world, &mut schedule);
+            }
+        } else {
+            assert_eq!(skip(&mut world, until, &[]).unwrap().reached, until);
+        }
+        let fresh = world.resource::<Robbed>().0;
+        let index = |space| crate::sim::spaces::occupants_of(&world, space);
+        assert_eq!((index(shack), index(shed)), (vec![fresh], Vec::new()));
+        [fresh, inside].map(|holder| {
+            (
+                world.get::<Tags>(holder).unwrap().has("status.fed"),
+                value(&world, holder, "food"),
+                value(&world, holder, "felt"),
+            )
+        })
+    };
+    let (slept, ticked) = (run(false), run(true));
+    assert_eq!((slept[0].0, slept[1].0), (true, false));
+    assert!((slept[0].1 - (0.5 + 0.9 / 3.0)).abs() < 1e-6, "{slept:?}");
+    assert!((slept[1].2 - 4.0).abs() < 1e-6, "out of doors: {slept:?}");
+    // Ticked, the overlap phase finds them a step, a world minute, later.
+    for (slept, ticked) in slept.iter().zip(&ticked) {
+        assert_eq!(slept.0, ticked.0);
+        assert!(
+            (slept.1 - ticked.1).abs() < 1.1 / 60.0,
+            "{slept:?} {ticked:?}"
+        );
+        assert!((slept.2 - ticked.2).abs() < 1.5, "{slept:?} {ticked:?}");
+    }
+}
+
+#[test]
+fn a_hall_a_rule_raises_runs_before_the_room_it_holds() {
+    // At 3:00 a hall goes up around the shack, both then full and falling
+    // 0.1 an hour: each crosses 0.3 at 10:00, the hall, now the outer, first.
+    fn raise(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        if firing.at() == 3 * HOUR {
+            let shack = world.resource::<Robbed>().0;
+            assert!(crate::sim::add_delta(world, shack, "food", 1.0));
+            let hall = holder(world, &[("food", 1.0), ("food_rate", -0.1)]);
+            let walls = Space::new(SpaceShape::Rect([-50.0, -50.0, 300.0, 300.0]));
+            world.insert(hall, walls);
+            world.insert_resource(Robbed(hall));
+        }
+        true
+    }
+    let (mut world, mut schedule) = raided();
+    crate::sim::on_firing(&mut world, "raise", raise);
+    let shack = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    let walls = Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0]));
+    world.insert(shack, walls);
+    world.insert_resource(Robbed(shack));
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    world.insert_resource(crate::sim::pass::EventTrace::default());
+    skip(&mut world, 13 * HOUR, &[]).unwrap();
+    let hall = world.resource::<Robbed>().0;
+    assert_ne!(hall, shack);
+    let trace = &world.resource::<crate::sim::pass::EventTrace>().events;
+    assert!(trace.is_sorted_by_key(|&(_, at)| at), "each in its turn");
+    let crossed: Vec<Entity> = trace
+        .iter()
+        .filter(|&&(space, at)| [hall, shack].contains(&space) && at.abs_diff(10 * HOUR) < 1000)
+        .map(|&(space, _)| space)
+        .collect();
+    assert_eq!(crossed, [hall, shack]);
+}
+
+#[test]
+fn a_ticked_firing_is_answered_at_the_end_of_its_step() {
+    // Food falls through 0.3, hungry, ten seconds after the raid at 3:00
+    // gives 0.2 back; steps of a minute stand on the half minutes.
+    fn feed(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        let robbed = world.resource::<Robbed>().0;
+        assert_eq!(now(world), firing.at());
+        crate::sim::add_delta(world, robbed, "food", 0.2)
+    }
+    let run = |ticked: bool| {
+        let (mut world, mut schedule) = raided();
+        world.register_event::<BandCrossed>();
+        crate::sim::on_firing(&mut world, "feed", feed);
+        world.resource_mut::<Time>().set_fixed_step(STEP / 2.0);
+        step(&mut world, &mut schedule);
+        world.resource_mut::<Time>().set_fixed_step(STEP);
+        assert_eq!(now(&world), MINUTE / 2);
+        let hours = (3 * HOUR + MINUTE / 6 - MINUTE / 2) as f32 / HOUR as f32;
+        let eater = holder(
+            &mut world,
+            &[("food", 0.3 + 0.1 * hours), ("food_rate", -0.1)],
+        );
+        world.insert_resource(Robbed(eater));
+        let mut cursor = EventCursor::<BandCrossed>::new();
+        let mut crossed: Vec<(bool, u64)> = Vec::new();
+        let mut read = |world: &World| {
+            crossed.extend(
+                cursor
+                    .read(world.resource::<EventQueue<BandCrossed>>())
+                    .map(|crossed| (crossed.entered, crossed.at / MINUTE)),
+            );
+        };
+        crate::sim::settle(&mut world, eater);
+        let until = 3 * HOUR + MINUTE / 2;
+        if !ticked {
+            assert_eq!(skip(&mut world, until, &[]).unwrap().reached, until);
+        }
+        while now(&world) < until + MINUTE {
+            step(&mut world, &mut schedule);
+            read(&world);
+        }
+        (crossed, value(&world, eater, "food"))
+    };
+    let (slept, ticked) = (run(false), run(true));
+    assert_eq!(slept.0, [], "fed before he hungers");
+    assert_eq!(
+        ticked.0,
+        [(true, 180), (false, 180)],
+        "a crossing of the step stands"
+    );
+    assert!((slept.1 - ticked.1).abs() < 1e-6, "{slept:?} {ticked:?}");
+}
+
+#[test]
+fn a_ticked_rule_finds_everyone_at_its_steps_end() {
+    // The shack's food falls through 0.3 ten seconds after the raid at 3:20,
+    // in a step whose pass has no budget left for it: the storyteller settles
+    // it, after the lodger it reaches.
+    fn warn(world: &mut World, _: &crate::sim::Firing) -> bool {
+        let lodger = world.resource::<Robbed>().0;
+        crate::sim::changed(world, lodger);
+        true
+    }
+    let (mut world, mut schedule) = raided();
+    while now(&world) < 20 * MINUTE {
+        step(&mut world, &mut schedule);
+    }
+    assert!(crate::sim::start_storyteller(&mut world, "raids", 9));
+    crate::sim::on_firing(&mut world, "warn", warn);
+    world.resource_mut::<Time>().set_fixed_step(STEP / 2.0);
+    step(&mut world, &mut schedule);
+    world.resource_mut::<Time>().set_fixed_step(STEP);
+    let raid = 3 * HOUR + 20 * MINUTE;
+    let hours = (raid + MINUTE / 6 - now(&world)) as f32 / HOUR as f32;
+    let lodger = lodger(&mut world, 30.0);
+    let shack = holder(
+        &mut world,
+        &[("food", 0.3 + 0.1 * hours), ("food_rate", -0.1)],
+    );
+    let walls = Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0]));
+    world.insert(shack, walls);
+    crate::sim::settle(&mut world, shack);
+    world.insert_resource(Robbed(lodger));
+    while now(&world) < raid {
+        if now(&world) + MINUTE > raid {
+            world.resource_mut::<crate::sim::SimSettings>().budget = 0;
+        }
+        step(&mut world, &mut schedule);
+    }
+    assert!(world.get::<Tags>(shack).unwrap().has("status.hungry"));
+    assert_eq!(
+        world.get::<SimState>(lodger).unwrap().pending,
+        Some(raid + MINUTE / 2),
+        "the shack's event taken first, the rule's change at the step's end"
+    );
 }
 
 #[test]

@@ -32,6 +32,8 @@ arpg::a_warlord_paces_packs_by_kills#0 c8ab7da3af3581f2
 arpg::a_warlord_paces_packs_by_kills#1 114b575972c1ef4b
 arpg::a_warlord_paces_packs_by_kills#2 968b6cdbdec1a809
 arpg::a_warlord_paces_packs_by_kills#3 c67f56a2e1979aa9
+arpg::a_warlords_packs_are_met_inside_one_skip#0 48f7fab804734349
+arpg::a_warlords_packs_are_met_inside_one_skip#1 023fe7cbe58b8b96
 arpg::an_area_line_widens_the_frost_nova#0 2a77307996e985cc
 arpg::an_area_line_widens_the_frost_nova#1 67061d808d55d4a0
 arpg::an_area_line_widens_the_frost_nova#2 bcf0951e258bfe6f
@@ -656,6 +658,10 @@ sim::a_hungry_band_breaks_the_seconds_work#0 3f257f4849cfcc04
 sim::a_hungry_band_breaks_the_seconds_work#1 3f257f4849cfcc04
 sim::a_night_skip_sleeps_the_colony#0 036afbeeefdc93f6
 sim::a_night_skip_sleeps_the_colony#1 036afbeeefdc93f6
+sim::a_slept_span_runs_through_the_watchs_firings_under_its_rule#0 627958647813d38c
+sim::a_slept_span_runs_through_the_watchs_firings_under_its_rule#1 c27ab802ace2ec7d
+sim::a_slept_span_runs_through_the_watchs_firings_under_its_rule#2 14e5bd377f96993f
+sim::a_slept_span_runs_through_the_watchs_firings_under_its_rule#3 4167f5a2a53d7e44
 sim::bread_is_fresh_stale_then_bad#0 0cd4e22a7e16f14a
 sim::bread_is_fresh_stale_then_bad#1 d6cfe02a10e1e580
 sim::isometric_a_cue_to_the_listeners_screen_right_pans_right#0 4fa7e0609b5f3a61

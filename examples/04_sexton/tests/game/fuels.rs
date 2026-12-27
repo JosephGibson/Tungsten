@@ -400,6 +400,29 @@ fn a_save_with_a_strain_running_loads() {
 }
 
 #[test]
+fn a_save_that_counts_its_last_firing_loads() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(1);
+    set_fuel(&mut harness, "faith", 0.4);
+    let saved = save::capture(harness.world()).expect("the run saves");
+    // As a build before Step 11 saved the spiral: the last firing it had
+    // answered, at version 1.
+    let old = rewritten(&saved, "handled", |save| {
+        let world = &mut save["data"]["world"];
+        let spiral = &mut world["resources"]["spiral"];
+        assert!(spiral.get("handled").is_none(), "this build has none");
+        spiral["handled"] = Value::from(21_600_000);
+        world["versions"]["resources"]["spiral"] = Value::from(1);
+    });
+    start_with(&mut harness, RunStart::from(old));
+    let sexton = player_entity(&harness);
+    assert!((value(&harness, sexton, "faith") - 0.4).abs() < 0.01);
+    harness.step(2);
+    assert!(save::capture(harness.world()).is_some(), "and saves again");
+}
+
+#[test]
 fn a_save_from_before_the_fuels_is_refused() {
     assert_eq!(SaveGame::SCHEMA, 10);
     assert!(SaveGame::migrate_step(6, Value::Null).is_err());

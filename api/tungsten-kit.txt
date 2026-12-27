@@ -5568,6 +5568,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::sim::ResidentError
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::ResidentError
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::ResidentError
 #[non_exhaustive] pub enum tungsten_kit::sim::SkipError
+pub tungsten_kit::sim::SkipError::InFiring
 pub tungsten_kit::sim::SkipError::NoClock
 pub tungsten_kit::sim::SkipError::NotAhead
 pub tungsten_kit::sim::SkipError::NotAhead::now: u64
@@ -6738,6 +6739,7 @@ pub fn tungsten_kit::sim::demote(&mut tungsten_core::ecs::world::World, tungsten
 pub fn tungsten_kit::sim::end_run(&mut tungsten_core::ecs::world::World)
 pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::sim::explain_skip(&tungsten_core::ecs::world::World) -> core::option::Option<tungsten_kit::sim::SkipRecord>
+pub fn tungsten_kit::sim::on_firing(&mut tungsten_core::ecs::world::World, &str, tungsten_kit::sim::FiringRule)
 pub fn tungsten_kit::sim::promote(&mut tungsten_core::ecs::world::World, &str, &str) -> core::result::Result<tungsten_core::ecs::entity::Entity, tungsten_kit::sim::ResidentError>
 pub fn tungsten_kit::sim::set_priority(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, tungsten_kit::sim::Priority) -> bool
 pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
@@ -6748,6 +6750,7 @@ pub fn tungsten_kit::sim::space_of(&tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::sim::start_storyteller(&mut tungsten_core::ecs::world::World, &str, u64) -> bool
 pub fn tungsten_kit::sim::world_stat(&tungsten_core::ecs::world::World, &str) -> core::option::Option<f64>
 pub fn tungsten_kit::sim::world_tags(&tungsten_core::ecs::world::World) -> [core::option::Option<&str>; 3]
+pub type tungsten_kit::sim::FiringRule = fn(&mut tungsten_core::ecs::world::World, &tungsten_kit::sim::Firing) -> bool
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
 pub tungsten_kit::AbilityTarget::Aim
 pub tungsten_kit::AbilityTarget::Itself

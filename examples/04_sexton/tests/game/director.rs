@@ -5,7 +5,7 @@ use example_04_sexton::features::annals::{Annals, Event, Kind};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::sexton::LastSleep;
 use example_04_sexton::features::sexton::sleep::SLEEP;
-use example_04_sexton::features::spiral::{self, Spiral};
+use example_04_sexton::features::spiral;
 use example_04_sexton::shell::{Difficulty, RunStart};
 use tungsten::core::save::Value;
 use tungsten::kit::sim::{SimClock, SkipReason, Storyteller};
@@ -111,7 +111,6 @@ fn the_edict_is_enacted_once_the_district_darkens() {
     assert_eq!(event.causes[0].word, "the district's discord");
     let level = event.causes[0].amount.expect("the district's level");
     assert!((level - 0.25).abs() < 0.01, "{level}");
-    assert_eq!(harness.world().resource::<Spiral>().handled, Some(log[0].0));
     // Its cue has played, a step late: the probe counts it.
     harness.step(2);
     let read = probe(&harness, "spiral", Value::Null);
@@ -160,7 +159,6 @@ fn the_edict_is_enacted_once_the_district_darkens() {
     harness.step(2);
     assert!(!edict(&harness));
     assert_eq!(fired(&harness), []);
-    assert_eq!(harness.world().resource::<Spiral>().handled, None);
     let read = probe(&harness, "spiral", Value::Null);
     assert_eq!(read["fired"]["edict"], 0);
 }

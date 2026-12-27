@@ -11,7 +11,8 @@ use crate::kit::sim::{SkipError, Skipped};
 /// [`tungsten_kit::sim::skip`] once the screens are idle
 /// ([`screens::idle`](crate::screens::idle)): world time to `until`, to the
 /// first time a holder of `watch` enters a `wake` band, or to the first of
-/// the storyteller's checks that fires, its [`Skipped`] saying which.
+/// the storyteller's checks that fires and no rule of the game's answers
+/// ([`on_firing`](crate::kit::sim::on_firing)), its [`Skipped`] saying which.
 ///
 /// # Errors
 ///

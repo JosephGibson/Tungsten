@@ -718,7 +718,7 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
 /// advert, the advert's `when` fails, or its place was dropped before its
 /// `release` step; a cover point's placement gone, or its place dropped; a
 /// host's meeting ended.
-fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
+pub(crate) fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
     if choice.advert == MEET && choice.square.is_none() {
         return !meetings::hosts(world, entity, choice.object);
     }

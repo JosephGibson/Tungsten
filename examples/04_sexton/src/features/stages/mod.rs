@@ -25,14 +25,14 @@ use tungsten::core::save::Saved;
 use tungsten::core::{
     CommandBuffer, Entity, EventCursor, EventQueue, Schedule, Sprite, Transform, World, system,
 };
-use tungsten::kit::sim::{BandCrossed, CrossedBand, SIM_PASS, SimClock, SimState};
+use tungsten::kit::sim::{BandCrossed, CrossedBand, SIM_PASS, STORYTELLER, SimClock, SimState};
 use tungsten::kit::{DamagePart, DamageRequest, Health, Phase, Tags, ensure_phases, make_act};
 
 pub use components::{Silent, Stages};
 
 use crate::features::annals::{self, ActRef, Cause, Draft, Kind, Subject};
 use crate::features::people::{self, Townsperson};
-use crate::features::spiral::{CORRUPTION, ENACT};
+use crate::features::spiral::CORRUPTION;
 use crate::features::{parish, sexton};
 
 /// The name a save holds [`Stages`] under.
@@ -71,9 +71,9 @@ pub const STOKER: &str = "stoker";
 
 /// Registers [`Stages`] as a saved resource and adds [`answer`] to the
 /// tick phase after the sim's pass, whose crossings it reads in the step
-/// that sends them, and before the spiral's firings are enacted: a band
-/// one of those enters by its delta is answered by its crossing, at the
-/// next step, and not found held here with its cause unsaid.
+/// that sends them, and before the storyteller's checks, whose firings the
+/// spiral enacts: a band one of those enters by its delta is answered by its
+/// crossing, at the next step, and not found held here with its cause unsaid.
 pub struct StagesPlugin;
 
 impl Plugin for StagesPlugin {
@@ -87,7 +87,7 @@ impl Plugin for StagesPlugin {
         });
         schedule.add(
             Phase::Tick.stage(),
-            Phase::Tick.join(answer).after(SIM_PASS).before(ENACT),
+            Phase::Tick.join(answer).after(SIM_PASS).before(STORYTELLER),
         );
     }
 }

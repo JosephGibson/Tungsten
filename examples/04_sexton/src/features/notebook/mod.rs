@@ -38,7 +38,7 @@ use tungsten::core::ui::UiBindings;
 use tungsten::core::{
     Entity, EventCursor, EventQueue, Position, Schedule, Stage, Time, Vec2, World, system,
 };
-use tungsten::kit::sim::SimClock;
+use tungsten::kit::sim::{STORYTELLER, SimClock};
 use tungsten::kit::{Perception, Phase, Tags, Witnessed, ensure_phases, meeting_of};
 use tungsten::{Plugin, StateId, screens};
 
@@ -109,7 +109,7 @@ impl Plugin for NotebookPlugin {
             Phase::Tick.stage(),
             reach
                 .after(stages::ANSWER)
-                .after(spiral::ENACT)
+                .after(STORYTELLER)
                 .after(law::HEAR),
         );
         schedule.add(Stage::Update, system(OPEN, open));

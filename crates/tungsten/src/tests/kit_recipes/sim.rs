@@ -25,7 +25,9 @@
 //! eats at the larder by `use_advert` as a mind's use does, until its
 //! place is released; a sleeper's hunger is one `BandCrossed`, its time
 //! and lines the same ticked or skipped, read once by a cursor. Its step
-//! 11, the law's kit: a colony's second run, with nothing of the first.
+//! 11, the law's kit: a colony's second run, with nothing of the first;
+//! and 52 hours slept in one call, through each of the watch's firings,
+//! under the colony's own rule for them.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -1574,6 +1576,92 @@ fn tenement_a_save_mid_climb_loads_and_finishes_the_climb() {
             body_at(&kept, tenant),
             "dt {dt}: as the kept run"
         );
+    }
+}
+
+/// Sexton's step 11, a game's rule for a firing: the watch's second
+/// morning halves the mess hall's builders and each night alarm is counted,
+/// at the firing's own hour. A colony that ticks the 52 world hours and one
+/// that sleeps them in one call of the kit's skip, which runs through every
+/// firing to its end, log the same firings and come to the same hall, the
+/// hours after the morning run under what the rule changed.
+#[test]
+fn a_slept_span_runs_through_the_watchs_firings_under_its_rule() {
+    use crate::kit::sim::{Firing, changed, on_firing};
+
+    /// Each firing the rule heard, with the hour the clock read.
+    #[derive(Debug, Default)]
+    struct Heard(Vec<(String, u64, u64)>);
+
+    fn rule(world: &mut tungsten_core::World, firing: &Firing) -> bool {
+        let now = world.resource::<SimClock>().now();
+        world
+            .resource_mut::<Heard>()
+            .0
+            .push((firing.event().to_owned(), firing.at(), now));
+        if firing.event() == "second_morning" {
+            let hall = world
+                .query::<(Entity, &Stats)>()
+                .find(|(_, stats)| stats.get("build_rate").is_some())
+                .map(|(entity, _)| entity)
+                .expect("the hall");
+            world
+                .get_mut::<Stats>(hall)
+                .unwrap()
+                .set_base("build_rate", 0.005);
+            changed(world, hall);
+        }
+        true
+    }
+
+    for dt in DTS {
+        let colony = || {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            let hall = spawn(&mut harness, "mess_hall", [0.0, 0.0]);
+            harness.world_mut().insert(
+                hall,
+                Stats::new()
+                    .with("progress", 0.0)
+                    .with_bounds("progress", 0.0, 1.0)
+                    .with("build_rate", 0.02)
+                    .with_bounds("build_rate", 0.0, 100.0),
+            );
+            harness.world_mut().insert_resource(Heard::default());
+            on_firing(harness.world_mut(), "colony", rule);
+            harness.step(1);
+            assert!(start_storyteller(harness.world_mut(), "watch", 7));
+            (harness, hall)
+        };
+        let (mut ticked, ticked_hall) = colony();
+        let start = ticked.world().resource::<Storyteller>().start();
+        let until = start + 52 * HOUR;
+        while sim_now(&ticked) < until {
+            ticked.step(1);
+        }
+        let (mut slept, slept_hall) = colony();
+        let done = skip(slept.world_mut(), until, &[]).unwrap();
+        assert_eq!(
+            (done.reached, done.reason),
+            (until, SkipReason::Until),
+            "dt {dt}: one call"
+        );
+        let heard = |harness: &Harness| harness.world().resource::<Heard>().0.clone();
+        assert_eq!(heard(&slept), heard(&ticked), "dt {dt}");
+        assert!(
+            heard(&slept).iter().all(|(_, at, now)| at == now),
+            "dt {dt}"
+        );
+        assert!(
+            heard(&slept)
+                .iter()
+                .any(|(event, ..)| event == "second_morning"),
+            "dt {dt}"
+        );
+        // 24 hours at 0.02, then 28 at 0.005: 0.62, where 52 at 0.02 are 1.
+        for (harness, hall) in [(&ticked, ticked_hall), (&slept, slept_hall)] {
+            let built = sim_value(harness, hall, "progress");
+            assert!((built - 0.62).abs() < 0.01, "dt {dt}: {built}");
+        }
     }
 }
 

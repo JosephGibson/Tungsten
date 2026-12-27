@@ -39,7 +39,8 @@
 //! one's brass arm where it sears the flesh of the rest. Its step 8f: a
 //! brass arm that keeps its donor's name, seed and traits; the rare wand
 //! at half its condition, half as strong; and the piston blow, told which
-//! mana or tag refused it.
+//! mana or tag refused it. Its step 11, the law's kit: a warlord's packs,
+//! each met and tallied inside one skip.
 
 use std::collections::BTreeMap;
 
@@ -3376,5 +3377,52 @@ fn fire_heats_the_brass_arm_and_sears_the_flesh_one() {
         move_item(harness.world_mut(), hand, slot, cell).unwrap();
         let stump = branded(&mut harness, "arm.left");
         assert_eq!(stump, at("seared", "arm.left"), "dt {dt}: the stump");
+    }
+}
+
+/// Sexton's step 11, a game's rule for a firing: the warlord's tally. Each
+/// pack that comes is met, and its ten kills quicken the next by the
+/// `wealth` curve, inside one skip: the packs of twelve world hours crowd
+/// as they do when every firing ends a skip and the tally waits for it.
+#[test]
+fn a_warlords_packs_are_met_inside_one_skip() {
+    use crate::kit::Counters;
+    use crate::kit::sim::{
+        Firing, SimClock, SkipReason, Storyteller, on_firing, start_storyteller,
+    };
+
+    fn met(world: &mut tungsten_core::World, firing: &Firing) -> bool {
+        if firing.event() == "pack" {
+            world.resource_mut::<Counters>().add("kills", 10);
+        }
+        true
+    }
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        on_firing(harness.world_mut(), "tally", met);
+        assert!(start_storyteller(harness.world_mut(), "warlord", 9));
+        let start = harness.world().resource::<Storyteller>().start();
+        let until = start + 48 * 900_000;
+        let done = crate::sim::skip(harness.world_mut(), until, &[]).unwrap();
+        assert_eq!(
+            (done.reached, done.reason),
+            (until, SkipReason::Until),
+            "dt {dt}"
+        );
+        assert_eq!(harness.world().resource::<SimClock>().now(), until);
+        let packs: Vec<u64> = harness
+            .world()
+            .resource::<Storyteller>()
+            .log()
+            .filter(|firing| firing.event() == "pack")
+            .map(|firing| (firing.at() - start) / 900_000)
+            .collect();
+        let gaps: Vec<u64> = packs.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(
+            gaps.windows(2).all(|pair| pair[1] <= pair[0]) && gaps.first() > gaps.last(),
+            "dt {dt}: each sooner than the last: {packs:?}"
+        );
     }
 }

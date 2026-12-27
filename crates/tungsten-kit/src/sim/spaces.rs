@@ -1212,35 +1212,85 @@ fn membership(world: &mut World) {
         .collect();
     let holders = world.resource_mut::<SpaceIndex>().in_save_order(&holders);
     let moved = check_moves(world, &holders, rebuilt);
-    let outdoors = world.resource::<SpaceIndex>().outdoors;
     for (n, (_, entity, at)) in holders.into_iter().enumerate() {
-        if !moved[n] {
-            continue;
+        if moved[n] {
+            place(world, entity, at, floored);
         }
-        let floor = floored.then(|| floor_of(world, entity));
-        let now_in = world.resource::<SpaceIndex>().at(at, floor);
-        // A load brings the outdoors back by its flag, no reference.
-        let was_in = world
-            .get::<SimState>(entity)
-            .and_then(|state| state.space.or(if state.outdoors { outdoors } else { None }));
-        if now_in == was_in {
-            // A load restored its space: the index counts it again.
-            if let Some(space) = now_in {
-                if world
-                    .get::<SimState>(entity)
-                    .is_some_and(|state| state.space != now_in)
-                {
-                    world.get_mut::<SimState>(entity).unwrap().space = now_in;
-                }
-                if world.resource_mut::<SpaceIndex>().list(space, entity) {
-                    apply_missing(world, entity, space);
-                }
-            }
-            continue;
-        }
-        change_space(world, entity, was_in, now_in);
     }
-    // Holders gone leave their spaces' counts.
+    drop_gone(world);
+}
+
+/// Puts `entity`, which stands at `at`, in the space it stands in, out of
+/// the one its state names; with a [`Floors`] table (`floored`), one on its
+/// floor. The space, when its state named it already and the index did not
+/// count it there: a load's, saved with it counted, or one brought back.
+fn place(world: &mut World, entity: Entity, at: Vec2, floored: bool) -> Option<Entity> {
+    let floor = floored.then(|| floor_of(world, entity));
+    let index = world.resource::<SpaceIndex>();
+    let (now_in, outdoors) = (index.at(at, floor), index.outdoors);
+    // A load brings the outdoors back by its flag, no reference.
+    let was_in = world
+        .get::<SimState>(entity)
+        .and_then(|state| state.space.or(if state.outdoors { outdoors } else { None }));
+    if now_in != was_in {
+        change_space(world, entity, was_in, now_in);
+        return None;
+    }
+    // A load restored its space: the index counts it again.
+    let space = now_in?;
+    if world
+        .get::<SimState>(entity)
+        .is_some_and(|state| state.space != now_in)
+    {
+        world.get_mut::<SimState>(entity).unwrap().space = now_in;
+    }
+    if !world.resource_mut::<SpaceIndex>().list(space, entity) {
+        return None;
+    }
+    apply_missing(world, entity, space);
+    Some(space)
+}
+
+/// The membership's work for what a storyteller's rule made and took inside
+/// a skip, where no pass runs (Sexton's step 11): each of `fresh`, by save
+/// order, and each holder whose space is gone is put in the space it stands
+/// in, one brought back out of the one it was saved in, and each holder gone
+/// leaves the one that counted it. Any other holder keeps the space the skip
+/// found it in.
+pub(crate) fn follow(world: &mut World, fresh: &[Entity]) {
+    if !world.has_resource::<SpaceIndex>() {
+        return;
+    }
+    let floored = refresh_index(world);
+    let mut moving = fresh.to_vec();
+    {
+        let order = order_of(world);
+        let mut left: Vec<((bool, u64), Entity)> = world
+            .query::<(Entity, &SimState)>()
+            .filter(|(_, state)| state.space.is_some_and(|space| !world.is_alive(space)))
+            .map(|(entity, _)| (order.key(entity), entity))
+            .collect();
+        left.sort_unstable_by_key(|&(key, _)| key);
+        moving.extend(left.into_iter().map(|(_, entity)| entity));
+    }
+    for entity in moving {
+        if !world.has::<Space>(entity)
+            && let Some(at) = position_of(world, entity)
+            && let Some(space) = place(world, entity, at, floored)
+        {
+            // Back in the space it was saved in, which counted it out when
+            // it left: its count and its lines are the space's again.
+            crate::sim::pass::settle_together(world, &[Some(space), Some(entity)]);
+            contribute(world, entity);
+            crate::sim::pass::mark(world, space);
+        }
+    }
+    drop_gone(world);
+}
+
+/// Each holder gone out of the count of the space that held it, and each
+/// gone space's list, once it is empty.
+fn drop_gone(world: &mut World) {
     let gone: Vec<(Entity, Entity)> = {
         let index = world.resource::<SpaceIndex>();
         index

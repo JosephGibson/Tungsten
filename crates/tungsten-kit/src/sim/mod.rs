@@ -63,7 +63,8 @@ pub use spaces::{
     space_at, space_of,
 };
 pub use storyteller::{
-    Firing, STORYTELLER, Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller,
+    Firing, FiringRule, STORYTELLER, Storyteller, StorytellerEntry, StorytellerPlugin, on_firing,
+    start_storyteller,
 };
 pub use tiers::{TIERS, Tier, TiersPlugin};
 pub use weather::Weather;

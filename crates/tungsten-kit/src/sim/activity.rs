@@ -20,10 +20,11 @@ use tungsten_core::physics::teleport;
 use tungsten_core::save::Saved;
 use tungsten_core::{Entity, Floors, World, floor_of, set_floor};
 
-use crate::ai::behaviour::{end_for_abstract, in_use};
+use crate::ai::behaviour::{end_for_abstract, in_use, lost};
 use crate::ai::mind::{Choice, Mind, OwnedChoices, entry_of, objects_in_order, rank, score_range};
 use crate::ai::smart::{
-    Advert, SmartObject, begin_use, end_using, end_work, release_place, reservation_of, reserve_at,
+    Advert, SmartObject, begin_use, end_using, end_work, leaving, release_place, reservation_of,
+    reserve_at,
 };
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::{NEVER, SimState};
@@ -31,7 +32,8 @@ use crate::foundation::stats::Interrupt;
 use crate::motion::drive::centre_of;
 use crate::sim::clock::SimClock;
 use crate::sim::pass::{
-    ROUND_CHUNK, ROUND_MIN, Rounds, SimRuntime, end_status_at, ensure_table, prune_kept, stamped,
+    ROUND_CHUNK, ROUND_MIN, Rounds, SimRuntime, end_status_at, ensure_table, prune_kept,
+    settle_together, stamped,
 };
 use crate::sim::population::{Member, Population};
 use crate::sim::residents::{DaySchedule, Resident, block_at, day_ms, spot};
@@ -109,6 +111,18 @@ impl Places {
         Self(places)
     }
 
+    /// The places of those of `holders` still alive.
+    pub(crate) fn living(world: &World, holders: &[((bool, u64), Entity)]) -> Self {
+        let mut places: Vec<(u32, usize)> = holders
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(_, entity))| world.is_alive(entity))
+            .map(|(i, &(_, entity))| (entity.id(), i))
+            .collect();
+        places.sort_unstable();
+        Self(places)
+    }
+
     /// `entity`'s place among `holders`, which made these places.
     pub(crate) fn of(&self, holders: &[((bool, u64), Entity)], entity: Entity) -> Option<usize> {
         let at = self
@@ -179,12 +193,60 @@ impl Minds {
         if !world.has_any::<Mind>() {
             return minds;
         }
-        for (i, &(key, entity)) in holders.iter().enumerate() {
+        for i in 0..holders.len() {
+            minds.enter_one(world, holders, i, from, members, heap);
+        }
+        minds
+    }
+
+    /// The run's holders after a storyteller's rule at `at`: one gone
+    /// leaves, one that left play or lost its choice, as a behaviour loses
+    /// one (its object gone, its advert's `when` failing), ends its activity
+    /// there and chooses again, and each one past those it entered with
+    /// enters. The holders whose events they may have moved go in `changed`.
+    pub(crate) fn follow(
+        &mut self,
+        world: &mut World,
+        holders: &[((bool, u64), Entity)],
+        at: u64,
+        heap: &mut BinaryHeap<Reverse<Turn>>,
+        changed: &mut Vec<Entity>,
+    ) {
+        let known = self.held.len();
+        for (i, &(_, entity)) in holders.iter().enumerate().take(known) {
+            if !world.is_alive(entity) {
+                self.held[i] = None;
+            } else if let Some(Minded::Doing(activity)) = self.held[i]
+                && let Some(choice) = activity.choice
+                && (leaving(world, entity) || lost(world, entity, choice))
+            {
+                self.interrupted(world, holders, i, at, heap, changed);
+            }
+        }
+        self.held.resize(holders.len(), None);
+        for i in known..holders.len() {
+            self.enter_one(world, holders, i, &|_, _| Some(at), false, heap);
+        }
+    }
+
+    /// Abstract mode entered by the holder at `i`, as [`enter`](Self::enter)
+    /// says.
+    fn enter_one(
+        &mut self,
+        world: &mut World,
+        holders: &[((bool, u64), Entity)],
+        i: usize,
+        from: &dyn Fn(&World, Entity) -> Option<u64>,
+        members: bool,
+        heap: &mut BinaryHeap<Reverse<Turn>>,
+    ) {
+        let (key, entity) = holders[i];
+        {
             if !world.has::<Mind>(entity) {
-                continue;
+                return;
             }
             let Some(from) = from(world, entity) else {
-                continue;
+                return;
             };
             let keep = in_use(world, entity);
             let kept = end_for_abstract(world, entity, keep);
@@ -245,9 +307,8 @@ impl Minds {
                 heap.push(Reverse((at, CHOOSE, 0, key, i)));
                 Minded::Choosing(at)
             };
-            minds.held[i] = Some(state);
+            self.held[i] = Some(state);
         }
-        minds
     }
 
     /// The turns of `kind` at `t` of the holders at `batch`, by save
@@ -560,16 +621,24 @@ fn place_centre(world: &World, mind: &Mind, t: u64) -> Option<Vec2> {
     spot(world, room, place)
 }
 
-/// World time now, once the clock has started.
+/// World time now, once the clock has started; inside a storyteller's rule
+/// the time its changes land at.
 fn started_now(world: &World) -> Option<u64> {
-    world
+    let now = world
         .get_resource::<SimClock>()
         .filter(|clock| clock.started())
-        .map(SimClock::now)
+        .map(SimClock::now)?;
+    let stamp = world
+        .get_resource::<SimRuntime>()
+        .and_then(|runtime| runtime.stamp);
+    Some(stamp.unwrap_or(now))
 }
 
 /// Holder `entity` arrived, promoted from a row it left at `departed`: a
-/// catch-up runs it from there.
+/// catch-up runs it from there. Inside a storyteller's rule it runs at
+/// once, so what the rule does to it comes after the time it was away, and
+/// two the rule promotes each live theirs without the other; one an area's
+/// load brings waits for the area's own.
 pub(crate) fn arrived(world: &mut World, entity: Entity, departed: u64) {
     if !world.has_resource::<SimRuntime>() {
         world.insert_resource(SimRuntime::default());
@@ -578,6 +647,14 @@ pub(crate) fn arrived(world: &mut World, entity: Entity, departed: u64) {
         .resource_mut::<SimRuntime>()
         .arrivals
         .push((entity, departed));
+    let loading = world
+        .get::<Saved>(entity)
+        .and_then(Saved::area)
+        .zip(world.get_resource::<Population>())
+        .is_some_and(|(area, table)| table.to_catch_up(area).is_some());
+    if !loading && crate::sim::storyteller::enacting(world) {
+        catch_up_at_once(world);
+    }
 }
 
 /// The catch-up of area `area` at its load (A13, §2.9): every sim holder
@@ -674,10 +751,34 @@ pub(crate) fn catch_up_arrivals(world: &mut World) {
     run(world, holders, &from, false, now);
 }
 
+/// [`catch_up_arrivals`] with no pass before it, as a skip begins or a
+/// storyteller's rule runs: every other holder's pending change first, at
+/// its own time, since the run marks what they used at an earlier one.
+pub(crate) fn catch_up_at_once(world: &mut World) {
+    let away: Vec<Entity> = world
+        .get_resource::<SimRuntime>()
+        .map(|runtime| runtime.arrivals.iter().map(|&(entity, _)| entity).collect())
+        .unwrap_or_default();
+    if away.is_empty() {
+        return;
+    }
+    let order = order_of(world);
+    let mut others: Vec<Entity> = world
+        .query::<(Entity, &SimState)>()
+        .map(|(entity, _)| entity)
+        .filter(|entity| !away.contains(entity))
+        .collect();
+    others.sort_by_cached_key(|&other| (tier_of(world, other), order.key(other)));
+    let others: Vec<Option<Entity>> = others.into_iter().map(Some).collect();
+    settle_together(world, &others);
+    catch_up_arrivals(world);
+}
+
 /// Runs `holders` in abstract mode to `now` (§2.9): their events by world
 /// time, tier and save order, each minded one's activities and choices
 /// from its time by `from`, a choice or an end at `now` left to the
-/// leaving; then the leaving. No cue plays, as in a skip.
+/// leaving; then the leaving. No cue plays, as in a skip; a skip that runs
+/// them itself is left the wakes they raised.
 fn run(
     world: &mut World,
     mut holders: Vec<((bool, u64), Entity)>,
@@ -710,11 +811,13 @@ fn run(
     // The interrupts a settle raised since the last pass wait here: a mind
     // this run enters takes its own below, and any other holder's is the
     // next pass's to drain.
-    let mut pending = {
+    let (mut pending, skipping) = {
         let runtime = world.resource_mut::<SimRuntime>();
-        runtime.skipping = true;
         runtime.marked.clear();
-        std::mem::take(&mut runtime.interrupts)
+        (
+            std::mem::take(&mut runtime.interrupts),
+            std::mem::replace(&mut runtime.skipping, true),
+        )
     };
     let tiers: Vec<u32> = holders
         .iter()
@@ -745,11 +848,12 @@ fn run(
         else {
             return true;
         };
-        if interrupt == Interrupt::Choose {
-            // Never before the time its abstract mode begins at.
-            let at = from(world, holder).map_or(at, |left| at.max(left));
-            minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
+        if interrupt == Interrupt::Wake {
+            return skipping;
         }
+        // Never before the time its abstract mode begins at.
+        let at = from(world, holder).map_or(at, |left| at.max(left));
+        minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
         false
     });
     let mut batch: Vec<usize> = Vec::new();
@@ -785,9 +889,11 @@ fn run(
             }
             rounds.finish(world);
             for (holder, at, interrupt) in raised.drain(..) {
-                if interrupt == Interrupt::Choose
-                    && let Some(j) = places.of(&holders, holder)
-                {
+                if interrupt == Interrupt::Wake {
+                    if skipping {
+                        pending.push((holder, at, interrupt));
+                    }
+                } else if let Some(j) = places.of(&holders, holder) {
                     minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
                 }
             }
@@ -817,7 +923,8 @@ fn run(
         }
     }
     let runtime = world.resource_mut::<SimRuntime>();
-    runtime.skipping = false;
+    // A skip whose rule brought them goes on.
+    runtime.skipping = skipping;
     runtime.last = minds.counts;
     // Those kept, ahead of what the run raised after them.
     let raised = std::mem::replace(&mut runtime.interrupts, pending);

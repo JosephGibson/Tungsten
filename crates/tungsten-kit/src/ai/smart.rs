@@ -2506,9 +2506,7 @@ impl Runner {
             }
             return;
         }
-        drop_stale(world, &mut self.keep);
-        end_dropped_uses(world);
-        drop_idle_works(world);
+        drop_lapsed(world, &mut self.keep);
         meetings::keep(world, step_dt(world));
         self.uses.clear();
         if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
@@ -2548,6 +2546,16 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
         return;
     }
     world.resource_mut::<Reservations>().drop_unkept(keep);
+}
+
+/// Drops the places that lapsed ([`drop_stale`]) and ends the uses and the
+/// works they held: what the [`SMART_OBJECTS`] step begins with, and a
+/// storyteller's rule inside a skip, where no step runs, is followed by
+/// (Sexton's step 11).
+pub(crate) fn drop_lapsed(world: &mut World, keep: &mut Vec<bool>) {
+    drop_stale(world, keep);
+    end_dropped_uses(world);
+    drop_idle_works(world);
 }
 
 /// A press on `object` by `interactor`, the object settled first when an

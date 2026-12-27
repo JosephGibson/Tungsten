@@ -1255,3 +1255,514 @@ fn a_resident_first_promoted_at_a_load_is_not_run_from_the_areas_last_unload() {
     // It never left: the catch-up makes the member's choices alone.
     assert_eq!(choices(true), choices(false));
 }
+
+/// The village at `hour` with a storyteller whose raids are three hours
+/// apart from its start.
+fn raided_village(hour: f64) -> (World, Schedule) {
+    use crate::sim::{StorytellerEntry, StorytellerPlugin};
+    let (mut world, mut schedule) = village(hour);
+    StorytellerPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let raids: StorytellerEntry = serde_json::from_value(json!({
+        "every": 1, "points": { "per_day": 24 },
+        "events": [{ "id": "raid", "cost": 3, "cue": "alarm" }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("raids", raids);
+    (world, schedule)
+}
+
+/// A hall over the whole village.
+const VILLAGE: [f32; 4] = [0.0, 0.0, 768.0, 256.0];
+
+/// The village at 07:18 with its keeper, a resident on the villagers' day,
+/// in a hall of `rect` that warms who is in it by 1 an hour and fills with
+/// smoke by 1 an hour for each; `rule` answers the raid at 10:18.
+fn kept_village(rect: [f32; 4], rule: crate::sim::FiringRule) -> (World, Schedule) {
+    use crate::sim::residents::ResidentList;
+    use crate::sim::{on_firing, start_storyteller};
+    let (mut world, mut schedule) = raided_village(7.3);
+    let people: ResidentList = serde_json::from_value(
+        json!({ "keeper": { "prefab": "villager", "schedule": "villager" } }),
+    )
+    .unwrap();
+    let warmed: Effect =
+        serde_json::from_value(json!({ "intensity": { "max": 100, "rate": 1 } })).unwrap();
+    let air: StatBoundsList = serde_json::from_value(json!({
+        "occupants": { "min": 0, "max": 1000, "bands": [{ "above": 40, "grant": ["villager"] }] },
+        "smoke": { "min": 0, "max": 1000, "rate": "occupants" }
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("people", people);
+    data.insert("warmed", warmed);
+    data.insert("air", air);
+    let hall = json!({ "tag": "hall", "components": { "space": {
+        "shape": { "rect": rect }, "stats": { "occupants": 0, "smoke": 0 },
+        "occupant_statuses": ["warmed"]
+    } } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "hall".to_owned(),
+        serde_json::from_value::<PrefabData>(hall).unwrap(),
+    );
+    let hall = json!({ "version": 1, "cell": [16, 16], "size": [48, 16],
+        "objects": [{ "id": "hall", "prefab": "hall", "at": [0, 0] }] });
+    world
+        .insert_room("hall", Room::from_json(&hall.to_string()).unwrap())
+        .unwrap();
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "hall");
+    enter(&mut world, "village");
+    assert!(start_storyteller(&mut world, "raids", 9));
+    on_firing(&mut world, "raid", rule);
+    (world, schedule)
+}
+
+/// A raid that brings the keeper back if they are away.
+fn fetch(world: &mut World, _: &crate::sim::Firing) -> bool {
+    if keeper(world).is_none() {
+        crate::sim::residents::promote(world, "keeper", "village").unwrap();
+    }
+    true
+}
+
+/// The keeper, `None` while away as a row.
+fn keeper(world: &World) -> Option<Entity> {
+    let mut residents = world.query::<(Entity, &crate::sim::residents::Resident)>();
+    residents.next().map(|(entity, _)| entity)
+}
+
+/// The keeper out of the village, as a block elsewhere has them.
+fn leave(world: &mut World) {
+    let keeper = keeper(world).unwrap();
+    crate::sim::residents::demote(world, keeper).unwrap();
+}
+
+/// A frame's second fixed step, with no residents' tick before it.
+fn second_step(world: &mut World, schedule: &mut Schedule) {
+    world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+}
+
+/// The village's object `id`.
+fn in_village(world: &World, id: &str) -> Entity {
+    world
+        .resource::<tungsten_core::save::SaveState>()
+        .named_entity(tungsten_core::SaveId::authored(&format!("village.{id}")))
+        .unwrap()
+}
+
+#[test]
+fn one_brought_back_in_a_skip_lives_each_hour_once() {
+    // Away from 07:42 to the raid at 10:18, or to 08:00 as the skip begins,
+    // before the residents' tick: they eat one meal at noon.
+    for early in [false, true] {
+        let (mut world, mut schedule) = kept_village(VILLAGE, fetch);
+        until(&mut world, &mut schedule, 7 * HOUR + 42 * MINUTE);
+        leave(&mut world);
+        let granary = in_village(&world, "the_granary");
+        let meals = |world: &World| world.get::<Stats>(granary).unwrap().base("meals").unwrap();
+        let before = meals(&world);
+        if early {
+            skip(&mut world, 8 * HOUR, &[]).unwrap();
+            crate::sim::residents::promote(&mut world, "keeper", "village").unwrap();
+        }
+        skip(&mut world, 13 * HOUR, &[]).unwrap();
+        frame(&mut world, &mut schedule);
+        assert_eq!(before - meals(&world), 1.0, "one meal at noon ({early})");
+        // At work from 07:45 to noon and from half past twelve to one, but
+        // for the grid time each choice waits for.
+        let keeper = keeper(&world).unwrap();
+        let worked = value(&mut world, keeper, "fatigue");
+        assert!(
+            (worked - 4.7).abs() < 0.1,
+            "{worked} hours at the mill ({early})"
+        );
+    }
+}
+
+#[test]
+fn a_rule_changes_one_it_brings_back_after_the_time_they_were_away() {
+    // Away from 07:42 to the raid at 10:18, at the mill from 07:45, with ten
+    // hours' fatigue more from the raid or a mark alone, slept or ticked.
+    fn tire(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        fetch(world, firing);
+        let keeper = keeper(world).unwrap();
+        crate::sim::add_delta(world, keeper, "fatigue", 10.0)
+    }
+    fn touch(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        fetch(world, firing);
+        let keeper = keeper(world).unwrap();
+        crate::sim::changed(world, keeper);
+        true
+    }
+    let rules: [(crate::sim::FiringRule, f64); 2] = [(tire, 10.0), (touch, 0.0)];
+    for (rule, more) in rules {
+        for ticked in [false, true] {
+            let (mut world, mut schedule) = kept_village(VILLAGE, rule);
+            until(&mut world, &mut schedule, 7 * HOUR + 42 * MINUTE);
+            leave(&mut world);
+            let end = 10 * HOUR + 20 * MINUTE;
+            if ticked {
+                // The raid comes before the residents' tick brings them back.
+                skip(&mut world, end - 3 * MINUTE, &[]).unwrap();
+                second_step(&mut world, &mut schedule);
+                until(&mut world, &mut schedule, end);
+            } else {
+                skip(&mut world, end, &[]).unwrap();
+            }
+            let keeper = keeper(&world).unwrap();
+            let worked = value(&mut world, keeper, "fatigue") - more;
+            assert!(
+                (worked - 2.55).abs() < 0.05,
+                "{worked} hours at the mill (ticked {ticked}, {more} more)"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_rule_changes_what_one_it_brings_back_worked_at_from_the_firing() {
+    // The kiln, the one place to work, fires by 5 an hour from the raid at
+    // 10:18, and by 1 more with the keeper back at it from 10:20.
+    fn stoke(world: &mut World, firing: &crate::sim::Firing) -> bool {
+        let kiln = world
+            .query::<(Entity, &SmartObject, &SimState)>()
+            .map(|(entity, ..)| entity)
+            .next()
+            .unwrap();
+        crate::sim::settle(world, kiln);
+        let stats = world.get_mut::<Stats>(kiln).unwrap();
+        stats.set_base("craft_rate", 5.0);
+        crate::sim::changed(world, kiln);
+        fetch(world, firing)
+    }
+    let (mut world, mut schedule) = kept_village(VILLAGE, stoke);
+    let kiln = lone_kiln(&mut world);
+    until(&mut world, &mut schedule, 7 * HOUR + 21 * MINUTE);
+    leave(&mut world);
+    skip(&mut world, 11 * HOUR + 20 * MINUTE, &[]).unwrap();
+    let fired = value(&mut world, kiln, "craft");
+    assert!((fired - 5.0 * 62.0 / 60.0 - 1.0).abs() < 0.02, "{fired}");
+}
+
+#[test]
+fn a_room_counts_one_a_rule_brings_back_from_the_firing() {
+    // In the hall to 07:21 and from the raid at 10:18 on, two hours to 12:18.
+    let (mut world, mut schedule) = kept_village(VILLAGE, fetch);
+    until(&mut world, &mut schedule, 7 * HOUR + 21 * MINUTE);
+    leave(&mut world);
+    second_step(&mut world, &mut schedule);
+    skip(&mut world, 12 * HOUR + 18 * MINUTE, &[]).unwrap();
+    let hall = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    let smoke = value(&mut world, hall, "smoke");
+    assert!((smoke - 2.0).abs() < 0.1, "{smoke} hours' smoke");
+}
+
+#[test]
+fn a_skip_catches_up_whoever_is_just_back_as_a_skip_does() {
+    use crate::react::world_cues::WorldCue;
+    use crate::sim::SkipReason;
+    use tungsten_core::EventQueue;
+    // The keeper, away since 07:21, was rested an hour after 07:18; the
+    // kiln's fire is lit since the last pass. A skip that begins at nine
+    // settles both: no bell rings, and it ends where it began.
+    let (mut world, mut schedule) = kept_village(VILLAGE, fetch);
+    let kiln = lone_kiln(&mut world);
+    let rest: StatBoundsList = serde_json::from_value(json!({
+        "rest": { "min": 0, "max": 1, "rate": "rest_rate",
+                  "bands": [{ "above": 1, "interrupt": "wake" }] },
+        "rest_rate": { "min": -1, "max": 1 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("rest", rest);
+    let away = keeper(&world).unwrap();
+    let stats = world.get_mut::<Stats>(away).unwrap();
+    stats.set_base("rest", 0.5);
+    stats.set_base("rest_rate", 0.5);
+    crate::sim::changed(&mut world, away);
+    until(&mut world, &mut schedule, 7 * HOUR + 21 * MINUTE);
+    leave(&mut world);
+    skip(&mut world, 9 * HOUR, &[]).unwrap();
+    let back = crate::sim::residents::promote(&mut world, "keeper", "village").unwrap();
+    crate::sim::settle(&mut world, kiln);
+    let stats = world.get_mut::<Stats>(kiln).unwrap();
+    stats.set_base("fire", 50.0);
+    stats.set_base("heat", 0.0);
+    crate::sim::changed(&mut world, kiln);
+    let done = skip(&mut world, 10 * HOUR, &[back]).unwrap();
+    let cues = world.get_resource::<EventQueue<WorldCue>>();
+    let bells = cues.map_or(0, |cues| {
+        cues.iter().filter(|cue| cue.name == "bell").count()
+    });
+    assert_eq!(
+        (done.reached, done.reason, bells),
+        (9 * HOUR, SkipReason::Wake(back), 0)
+    );
+}
+
+#[test]
+fn a_skip_ends_no_earlier_than_a_firing_it_ran_through() {
+    use crate::sim::{SkipReason, Storyteller};
+    // The raid at 10:18 brings back the keeper, who was at the kiln from
+    // 07:45, and the watched kiln passed its first hour's craft at 08:45.
+    let (mut world, mut schedule) = kept_village(VILLAGE, fetch);
+    let kiln = lone_kiln(&mut world);
+    until(&mut world, &mut schedule, 7 * HOUR + 21 * MINUTE);
+    leave(&mut world);
+    let done = skip(&mut world, 12 * HOUR, &[kiln]).unwrap();
+    let raid = world.resource::<Storyteller>().log().next().unwrap().at();
+    assert_eq!(
+        (done.reached, done.reason, now(&world)),
+        (raid, SkipReason::Wake(kiln), raid)
+    );
+}
+
+#[test]
+fn a_skips_crossings_keep_their_order_past_one_a_rule_brings_back() {
+    use crate::sim::BandCrossed;
+    use tungsten_core::{EventCursor, EventQueue};
+    // Hungry at about 07:51 while away, back at the raid at 10:18; a
+    // neighbour, who only waits, hungry at about 09:30.
+    let (mut world, mut schedule) = kept_village(VILLAGE, fetch);
+    world.register_event::<BandCrossed>();
+    let neighbour = villager(&mut world, Vec2::new(320.0, 64.0), 0.45);
+    world.remove_component::<Mind>(neighbour);
+    until(&mut world, &mut schedule, 7 * HOUR + 42 * MINUTE);
+    let away = keeper(&world).unwrap();
+    let food = value(&mut world, away, "food");
+    assert!(crate::sim::add_delta(&mut world, away, "food", 0.31 - food));
+    let food = value(&mut world, neighbour, "food");
+    assert!(crate::sim::add_delta(
+        &mut world,
+        neighbour,
+        "food",
+        0.42 - food
+    ));
+    leave(&mut world);
+    let mut cursor = EventCursor::<BandCrossed>::new();
+    cursor
+        .read(world.resource::<EventQueue<BandCrossed>>())
+        .for_each(drop);
+    skip(&mut world, 11 * HOUR, &[]).unwrap();
+    frame(&mut world, &mut schedule);
+    let crossed: Vec<(Entity, u64)> = cursor
+        .read(world.resource::<EventQueue<BandCrossed>>())
+        .map(|crossed| (crossed.holder, crossed.at))
+        .collect();
+    let back = keeper(&world).unwrap();
+    for holder in [back, neighbour] {
+        assert!(
+            crossed.iter().any(|&(held, _)| held == holder),
+            "{crossed:?}"
+        );
+    }
+    assert!(crossed.is_sorted_by_key(|&(_, at)| at), "{crossed:?}");
+}
+
+#[test]
+fn one_a_rule_brings_back_is_in_one_room_at_a_time() {
+    // They leave at 07:21 from the granary and come back at the mill: in the
+    // one hall, whose warmth goes on from where it was, or out of it.
+    let warmth = |rect: [f32; 4], leaves: bool| {
+        let (mut world, mut schedule) = kept_village(rect, fetch);
+        until(&mut world, &mut schedule, 7 * HOUR + 21 * MINUTE);
+        if leaves {
+            leave(&mut world);
+        }
+        skip(&mut world, 11 * HOUR, &[]).unwrap();
+        frame(&mut world, &mut schedule);
+        let keeper = keeper(&world).unwrap();
+        crate::sim::settle(&mut world, keeper);
+        let held: Vec<f64> = world
+            .get::<crate::damage::effects::Effects>(keeper)
+            .unwrap()
+            .instances()
+            .filter(|instance| instance.effect().id() == Some("warmed"))
+            .filter_map(|held| crate::sim::pass::status_value(&world, keeper, held.serial()))
+            .collect();
+        held
+    };
+    let (stayed, back) = (warmth(VILLAGE, false), warmth(VILLAGE, true));
+    assert_eq!((stayed.len(), back.len()), (1, 1));
+    close(back[0], stayed[0], "warmed since 07:18");
+    let out = warmth([0.0, 0.0, 160.0, 256.0], true);
+    assert!(out.is_empty(), "{out:?} out of the hall");
+}
+
+/// A kiln at `at` that one worker at a time fires at 1 an hour, four hours a
+/// go. Its first of craft wakes, and the heat of a fire past 40 rings a bell.
+fn kiln(world: &mut World, at: Vec2) -> Entity {
+    let crafts: StatBoundsList = serde_json::from_value(json!({
+        "craft": { "min": 0, "max": 1000, "rate": "craft_rate",
+                   "bands": [{ "above": 1, "interrupt": "wake" }] },
+        "craft_rate": { "min": 0, "max": 100 },
+        "heat": { "min": 0, "max": 100, "from": { "stat": "fire" },
+                  "bands": [{ "above": 40, "enter": [{ "cue": { "name": "bell" } }] }] }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("crafts", crafts);
+    let kiln = json!({ "tag": "kiln", "components": {
+        "stats": { "craft": 0, "craft_rate": 0 }, "sim": {},
+        "smart_object": { "adverts": [{
+            "id": "fire", "tags": ["activity.work"], "behaviour": "work", "capacity": 1,
+            "hours": 4, "work": { "stat": "craft", "rate": 1 }, "spot": [0, 8],
+            "when": { "not": { "flag": { "name": "kiln.shut", "target": "game" } } }
+        }] }
+    } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "kiln".to_owned(),
+        serde_json::from_value::<PrefabData>(kiln).unwrap(),
+    );
+    object(world, "kiln", at)
+}
+
+/// A [`kiln`], the village's one place to work.
+fn lone_kiln(world: &mut World) -> Entity {
+    for id in ["the_mill", "the_dock", "the_fields"] {
+        let place = in_village(world, id);
+        world.despawn(place);
+    }
+    kiln(world, Vec2::new(320.0, 64.0))
+}
+
+/// A shift from 08:00 to 18:00, a kiln with Tobin at it, and a storyteller
+/// whose raids, each answered by `rule`, are three hours apart from 08:01.
+fn raided_kiln(rule: crate::sim::FiringRule) -> (World, Schedule, Entity, Entity) {
+    use crate::sim::{on_firing, start_storyteller};
+    let (mut world, mut schedule) = raided_village(8.0);
+    let shift: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 8, "to": 18, "at": "village.mill", "activity": "work" }
+    ] }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("shift", shift);
+    let kiln = kiln(&mut world, Vec2::ZERO);
+    let tobin = worker(&mut world);
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    assert_eq!(now(&world), 8 * HOUR + MINUTE);
+    assert!(start_storyteller(&mut world, "raids", 9));
+    on_firing(&mut world, "raid", rule);
+    until(&mut world, &mut schedule, 8 * HOUR + 30 * MINUTE);
+    assert_eq!(
+        reservation_of(&world, tobin).map(|held| held.object()),
+        Some(kiln)
+    );
+    (world, schedule, kiln, tobin)
+}
+
+/// A villager on the shift, fed for the day.
+fn worker(world: &mut World) -> Entity {
+    let worker = villager(world, Vec2::new(64.0, 64.0), 1.0);
+    world.insert(worker, Mind::new("villager").with_schedule("shift"));
+    worker
+}
+
+/// Whom or what a test's rule takes out of the World at its first firing.
+struct Taken(Entity);
+
+fn take(world: &mut World, _: &crate::sim::Firing) -> bool {
+    let taken = world.resource::<Taken>().0;
+    if world.is_alive(taken) {
+        world.despawn(taken);
+    }
+    true
+}
+
+fn first_raid(world: &World) -> u64 {
+    let teller = world.resource::<crate::sim::Storyteller>();
+    let raid = teller.log().next().expect("a raid");
+    assert_eq!(raid.at(), 11 * HOUR + MINUTE);
+    raid.at()
+}
+
+#[test]
+fn a_rule_that_takes_a_worker_ends_his_work_and_frees_his_place() {
+    // Tobin goes at 11:01, two and a half hours into the skip. Alone, he
+    // leaves the kiln cold; with Mira waiting for his place, she has it from
+    // the next grid time.
+    for waits in [false, true] {
+        let (mut world, _schedule, kiln, tobin) = raided_kiln(take);
+        let mira = waits.then(|| worker(&mut world));
+        world.insert_resource(Taken(tobin));
+        let before = value(&mut world, kiln, "craft");
+        skip(&mut world, 12 * HOUR, &[]).unwrap();
+        assert!(!world.is_alive(tobin));
+        let fired = first_raid(&world);
+        let worked = (fired - (8 * HOUR + 30 * MINUTE)) as f64 / HOUR as f64;
+        let after = if waits {
+            (12 * HOUR - grid_ceil(fired)) as f64 / HOUR as f64
+        } else {
+            0.0
+        };
+        close(
+            value(&mut world, kiln, "craft"),
+            before + worked + after,
+            "the kiln at noon",
+        );
+        if let Some(mira) = mira {
+            assert_eq!(at(&world, mira), spot_of(&world, kiln, 0));
+        }
+        assert_eq!(crate::ai::smart::reserved(&world, kiln, "fire"), 0);
+    }
+}
+
+#[test]
+fn a_rule_that_closes_an_advert_ends_the_work_at_it() {
+    // The kiln is shut at 11:01 with someone at it: Tobin by his mind, who
+    // goes to work the mill, or a stoker with none, who holds its place as a
+    // player does.
+    fn shut(world: &mut World, _: &crate::sim::Firing) -> bool {
+        world.resource_mut::<Flags>().set("kiln.shut", true);
+        true
+    }
+    for minded in [true, false] {
+        let (mut world, _schedule, kiln, tobin) = raided_kiln(shut);
+        let mill = minded.then(|| object(&mut world, "mill", Vec2::new(320.0, 0.0)));
+        if !minded {
+            world.despawn(tobin);
+            crate::ai::smart::end_work_with(&mut world, kiln);
+            crate::ai::smart::release_object(&mut world, kiln);
+            let stoker = world.spawn_with((Position(Vec2::new(0.0, 8.0)),));
+            assert_eq!(reserve(&mut world, kiln, "fire", stoker), Some(0));
+            begin_use(&mut world, stoker, kiln, 0).unwrap();
+        }
+        let before = value(&mut world, kiln, "craft");
+        skip(&mut world, 12 * HOUR, &[]).unwrap();
+        let worked = (first_raid(&world) - (8 * HOUR + 30 * MINUTE)) as f64 / HOUR as f64;
+        close(
+            value(&mut world, kiln, "craft"),
+            before + worked,
+            "the kiln at noon",
+        );
+        assert_eq!(crate::ai::smart::reserved(&world, kiln, "fire"), 0);
+        if let Some(mill) = mill {
+            assert_eq!(at(&world, tobin), spot_of(&world, mill, 0));
+        }
+    }
+}
+
+#[test]
+fn a_rule_that_takes_an_object_sends_its_user_elsewhere() {
+    // The kiln goes in the fourth of Tobin's hours at it: he works the mill
+    // from the next grid time on.
+    let (mut world, _schedule, kiln, tobin) = raided_kiln(take);
+    let mill = object(&mut world, "mill", Vec2::new(320.0, 0.0));
+    world.insert_resource(Taken(kiln));
+    let before = value(&mut world, tobin, "fatigue");
+    skip(&mut world, 12 * HOUR, &[]).unwrap();
+    assert!(!world.is_alive(kiln));
+    let fired = first_raid(&world);
+    assert_eq!(at(&world, tobin), spot_of(&world, mill, 0));
+    close(
+        value(&mut world, tobin, "fatigue"),
+        before + (12 * HOUR - grid_ceil(fired)) as f64 / HOUR as f64,
+        "an hour of the mill's work at noon",
+    );
+}
