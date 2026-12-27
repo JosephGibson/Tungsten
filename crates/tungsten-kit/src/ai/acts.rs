@@ -626,8 +626,10 @@ pub(crate) fn forgotten(world: &World, keep: Option<f32>, record: &ActRecord, no
 
 /// Keeps `record` among `holder`'s records (§2.8): not when it keeps that
 /// act already; the forgotten dropped first, then the oldest past its
-/// relations' `acts` ([`keep_newest`]), which may be `record`. Whether it
-/// was kept: a record kept sends its holder's [`Witnessed`], where the
+/// relations' `acts` ([`keep_newest`]), which may be `record` when it is
+/// told: an act waits for its witnesses while news told meanwhile takes
+/// later numbers, so one it saw stays whatever its number. Whether it was
+/// kept: a record kept sends its holder's [`Witnessed`], where the
 /// event is registered, with whether it `saw` the actor.
 fn keep(world: &mut World, holder: Entity, record: ActRecord, saw: bool) -> bool {
     let Some(relations) = world.get_mut::<Relations>(holder) else {
@@ -646,6 +648,9 @@ fn keep(world: &mut World, holder: Entity, record: ActRecord, saw: bool) -> bool
     let now = Now::of(world);
     records.retain(|held| !forgotten(world, hours, held, &now));
     let number = record.number;
+    if !record.told {
+        keep_newest(&mut records, most.saturating_sub(1));
+    }
     records.push(record);
     keep_newest(&mut records, most);
     // A told record older than all it keeps replaces none.

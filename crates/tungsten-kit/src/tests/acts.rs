@@ -1127,6 +1127,21 @@ fn a_full_listener_keeps_the_newest_by_the_acts_numbers() {
 }
 
 #[test]
+fn an_act_seen_is_kept_over_news_told_while_it_waited() {
+    // An act waits for its witnesses, a step or a whole skip, and what is
+    // told meanwhile takes a later number.
+    let (mut world, mut schedule) = rig();
+    let mark = world.spawn_with((Relations::default().with_acts(1),));
+    let [bell, baker, thief] = [(); 3].map(|()| world.spawn());
+    assert!(make_act(&mut world, "theft", thief, Some(mark)));
+    let told = tell_lie(&mut world, bell, mark, "theft", baker, None);
+    assert_eq!((told, only(&world, mark).number), (Some(2), 2));
+    step(&mut world, &mut schedule);
+    assert_eq!(opinion(&world, mark, thief), -60, "it was the victim");
+    assert_eq!(only(&world, mark).number, 1, "in the news's place");
+}
+
+#[test]
 fn a_save_from_before_records_loads_and_a_newer_builds_is_refused() {
     use tungsten_core::save::{WorldSave, capture_world, restore_world};
     #[derive(Debug, Clone, Copy)]
