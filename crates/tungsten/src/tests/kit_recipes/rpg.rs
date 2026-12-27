@@ -41,8 +41,9 @@
 //! would pour, or why not, to a warden who draws no prompt. Its step 11,
 //! the law's kit: a theft the onlooker tells the constable of, a street
 //! away, kept with who told it through a save and two days; a theft cried
-//! by night alone; and two keepers of one `speakers` entry, each speaking
-//! under a name of its own.
+//! by night alone; two keepers of one `speakers` entry, each speaking
+//! under a name of its own; and thorns that say why they cut a bare arm
+//! and not a brass hand.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4474,5 +4475,40 @@ fn two_keepers_of_one_entry_speak_under_their_own_names() {
             );
             Dialogue::end(world);
         }
+    }
+}
+
+/// Sexton's step 11, why a hand was not cut: the thorns reach the bare arm
+/// and the brass hand alike, and the record of each reaction says what the
+/// rule did, on the site it ran at.
+#[test]
+fn a_brass_hands_snare_says_why_it_cut_nothing() {
+    use crate::kit::{ItemPlace, RuleOutcome, explain_reaction, move_item};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let mut caught = |at: f32, worn: bool| {
+            let pilgrim = spawn(&mut harness, "grafted_pilgrim", [at, 0.0]);
+            if worn {
+                let (cell, hand) = (ItemPlace::Cell(0), ItemPlace::worn("hand_left"));
+                move_item(harness.world_mut(), pilgrim, cell, hand).unwrap();
+            }
+            spawn(&mut harness, "bramble_snare", [at, 0.0]);
+            harness.step(2);
+            explain_reaction(harness.world(), pilgrim, 0).expect("a record")
+        };
+        let cut = caught(0.0, false);
+        assert_eq!(cut.rule.as_deref(), Some("snare_cuts_flesh"), "dt {dt}");
+        assert_eq!(cut.site.as_deref(), Some("arm.left"), "dt {dt}");
+        let whole = caught(200.0, true);
+        assert_eq!(
+            (whole.rule.as_deref(), whole.stimulus.as_str()),
+            (None, "thorn")
+        );
+        assert_eq!(
+            whole.rules[0].outcome,
+            RuleOutcome::Skipped("body.metal on the receiver".to_owned()),
+            "dt {dt}: {whole}"
+        );
     }
 }

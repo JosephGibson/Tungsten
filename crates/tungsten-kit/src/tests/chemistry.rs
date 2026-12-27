@@ -22,7 +22,7 @@ use crate::foundation::curve::Curve;
 use crate::foundation::stats::{Stats, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
 use crate::foundation::trace::KitTrace;
-use crate::{Blast, HealthPlugin, blast};
+use crate::{Blast, HealthPlugin, RuleOutcome, blast};
 
 const STEP: f32 = 1.0 / 60.0;
 
@@ -5214,4 +5214,179 @@ fn a_rule_naming_the_grant_under_none_passes_the_bare_site_alone() {
     let at = |site: &str| Some(site.to_owned());
     assert_eq!(sites("scorched"), [at("arm.left")]);
     assert_eq!(sites("charred"), [None, at("arm.right"), at("torso")]);
+}
+
+/// Sexton's step 11: a reaction's record names its stimulus, whom it came
+/// from, the tags its rules were read against, each rule that answers the
+/// stimulus with what the match did with it, and each output.
+#[test]
+fn a_reaction_records_its_rule_and_why_each_other_did_not_run() {
+    let (mut world, mut schedule) = rig();
+    let outputs = json!([{ "remove": "soaked" }, { "apply": { "status": "charred" } }]);
+    for (id, on, min) in [
+        ("a_material", json!({ "all": ["material"] }), 0.0),
+        ("b_wood", json!({ "all": ["material.wood"] }), 0.0),
+        ("c_flesh", json!({ "all": ["body.flesh"] }), 0.0),
+        ("d_dry", json!({ "none": ["wet"] }), 5.0),
+    ] {
+        rule(
+            &mut world,
+            id,
+            json!({ "stimulus": "elemental.fire", "on": on, "min": min, "outputs": outputs }),
+        );
+    }
+    rule(
+        &mut world,
+        "e_cold",
+        json!({ "stimulus": "elemental.cold", "outputs": [] }),
+    );
+    let mage = world.spawn();
+    let crate_ = receiver(&mut world, &["material.wood"]);
+    let burn = |world: &mut World| {
+        DamageRequest::from_parts(
+            crate_,
+            [DamagePart::new(2.0).with_tags(Tags::new(["elemental.fire"]))],
+        )
+        .with_source(mage)
+        .apply(world);
+    };
+    burn(&mut world);
+    step(&mut world, &mut schedule);
+    assert!(
+        crate::explain_reaction(&world, crate_, 0).is_none(),
+        "no ring, no record"
+    );
+    world.insert_resource(crate::KitExplain::new());
+    burn(&mut world);
+    step(&mut world, &mut schedule);
+    let record = crate::explain_reaction(&world, crate_, 0).unwrap();
+    assert_eq!(record.rule.as_deref(), Some("b_wood"));
+    assert_eq!(
+        (record.amount, record.credit, record.depth),
+        (2.0, Some(mage), 0)
+    );
+    let met: Vec<(&str, &RuleOutcome)> = record
+        .rules
+        .iter()
+        .map(|met| (met.rule.as_str(), &met.outcome))
+        .collect();
+    assert_eq!(
+        met,
+        [
+            ("a_material", &RuleOutcome::Outranked),
+            ("b_wood", &RuleOutcome::Ran),
+            (
+                "c_flesh",
+                &RuleOutcome::Skipped("body.flesh not on the receiver".to_owned())
+            ),
+            ("d_dry", &RuleOutcome::BelowMin),
+        ],
+        "the cold rule answers no fire"
+    );
+    assert_eq!(
+        record.to_string(),
+        format!(
+            "reaction on {crate_}: elemental.fire 2.00 from {mage}, depth 0\n\
+             \x20 tags material.wood\n\
+             \x20 a_material  elemental.fire on material  outranked\n\
+             \x20 b_wood  elemental.fire on material.wood  ran\n\
+             \x20 c_flesh  elemental.fire on body.flesh  skipped: body.flesh not on the receiver\n\
+             \x20 d_dry  elemental.fire on not wet, at least 5.00  skipped: under its least amount\n\
+             \x20   remove  skipped: {}\n\
+             \x20   apply\n",
+            record.outputs[0].skipped.unwrap()
+        )
+    );
+    assert!(crate::explain_reaction(&world, crate_, 1).is_none(), "one");
+    assert!(crate::explain_reaction(&world, mage, 0).is_none());
+}
+
+/// Sexton's step 11: a cell's reaction is recorded as an entity's is, the
+/// one that eats a status off it, the one no rule passes and a status's own
+/// list, which names itself.
+#[test]
+fn a_cells_reactions_and_a_statuss_own_list_are_recorded() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(crate::KitExplain::new());
+    world.resource_mut::<DataRegistry>().insert(
+        "burning",
+        serde_json::from_value::<Effect>(json!({
+            "grant": ["status.burning"], "duration": 0.1,
+            "on_end": [{ "set_tile": { "tile": "ash" } }]
+        }))
+        .unwrap(),
+    );
+    rule(
+        &mut world,
+        "douses",
+        json!({ "stimulus": "wet", "on": { "all": ["grass", "status.burning"] }, "outputs": [{ "remove": "burning" }] }),
+    );
+    strip_map(&mut world, "strip", 3, "grass", LayerKind::Render, false);
+    place(&mut world, "strip", Vec2::ZERO);
+    let at = |col: u32| TileCell {
+        map: "strip",
+        origin: Vec2::ZERO,
+        layer: 0,
+        col,
+        row: 0,
+    };
+    let reach = |world: &mut World, col: u32, name: &str, amount: f32| {
+        let stimulus = queue::Stimulus {
+            amount,
+            status_effect: 1.0,
+            dot_base: 1.0,
+            depth: 1,
+            credit: None,
+        };
+        let chemistry = world.resource_mut::<Chemistry>();
+        let run = chemistry.run;
+        let on = Receiver::Cell(cell("strip", Vec2::ZERO, col));
+        assert!(chemistry.stimulate(&Settings::default(), on, name, stimulus, run));
+    };
+    assert!(apply_tile_status(&mut world, at(0), "burning", 1.0));
+    assert!(apply_tile_status(&mut world, at(2), "burning", 1.0));
+    step(&mut world, &mut schedule);
+    reach(&mut world, 0, "wet", 1.0);
+    reach(&mut world, 1, "wet", 1.0);
+    step(&mut world, &mut schedule);
+    let doused = crate::explain_reaction(&world, at(0), 0).unwrap();
+    assert_eq!(doused.rule.as_deref(), Some("douses"));
+    assert_eq!(doused.tags, ["grass", "status.burning"]);
+    assert_eq!(doused.outputs.len(), 1);
+    assert_eq!(doused.outputs[0].skipped, None);
+    let dry = crate::explain_reaction(&world, at(1), 0).unwrap();
+    assert_eq!((dry.rule.as_deref(), dry.outputs.len()), (None, 0));
+    assert!(dry.to_string().ends_with("  no rule passed\n"), "{dry}");
+    // A build that comes to nothing placed nothing, and the record says so.
+    let glowing = Effect::new().with_intensity(10.0, 0.0);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("glowing", glowing);
+    rule(
+        &mut world,
+        "warms",
+        json!({ "stimulus": "heat", "on": { "all": ["grass"] }, "outputs": [{ "build": { "status": "glowing" } }] }),
+    );
+    for (amount, skipped) in [(0.0, Some("the cell took none of it")), (2.0, None)] {
+        reach(&mut world, 1, "heat", amount);
+        step(&mut world, &mut schedule);
+        let warmed = crate::explain_reaction(&world, at(1), 0).unwrap();
+        assert_eq!(warmed.rule.as_deref(), Some("warms"));
+        assert_eq!(warmed.outputs[0].skipped, skipped, "{warmed}");
+    }
+    // The third burns out: its own list names itself and meets no rule.
+    for _ in 0..12 {
+        step(&mut world, &mut schedule);
+    }
+    let ended = crate::explain_reaction(&world, at(2), 0).unwrap();
+    assert_eq!(ended.rule.as_deref(), Some("burning#on_end"));
+    assert_eq!(
+        (ended.stimulus.as_str(), ended.rules.len()),
+        ("burning#on_end", 0)
+    );
+    assert_eq!(ended.outputs[0].action, "set_tile");
+    assert!(
+        ended.to_string().contains("burning#on_end, its own list"),
+        "{ended}"
+    );
 }

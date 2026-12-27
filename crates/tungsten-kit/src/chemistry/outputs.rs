@@ -10,6 +10,7 @@ use tungsten_core::{CommandBuffer, DataRef, Entity, MissingAsset, Transform, Wor
 
 use crate::chemistry::becoming::BecomeDef;
 use crate::chemistry::blast::Blast;
+use crate::chemistry::explain::{OutputRecord, ReactionRecord};
 use crate::chemistry::grid::locate;
 use crate::chemistry::queue::Receiver;
 use crate::chemistry::rules::check_stimulus;
@@ -32,6 +33,7 @@ const INTERACTION: &str = "interaction";
 /// Why an output did not run, for the trace.
 pub(crate) const DEAD: &str = "the receiver is dead: a status is refused";
 const NO_STATUS: &str = "the receiver carries no such status";
+const NOT_TAKEN: &str = "the cell took none of it";
 const NO_HANDLER: &str = "no handler of that name is registered";
 const NO_SPAWN: &str = "the prefab did not prepare";
 const NOT_AN_ENTITY: &str = "the receiver is a tile cell, not an entity";
@@ -614,19 +616,20 @@ pub(crate) fn point_of(world: &World, entity: Entity) -> Option<Vec2> {
 }
 
 /// Runs `outputs` for `reaction` on its receiver, in order, each traced
-/// under `label.<index>` about the receiver (a cell's about its placement);
-/// on a `dead` receiver `build` and `apply` are refused. An entry sited at
-/// the site numbered `site` of its receiver's body plan builds and applies
-/// there and removes and consumes the status sited there (redo 8.9). Each
-/// handler's reaction counts in `work`, with its time.
+/// under its rule's `<rule>.<index>` about the receiver (a cell's about its
+/// placement) and kept in `record`, when one is; on a `dead` receiver
+/// `build` and `apply` are refused. An entry sited at the site numbered
+/// `site` of its receiver's body plan builds and applies there and removes
+/// and consumes the status sited there (redo 8.9). Each handler's reaction
+/// counts in `work`, with its time.
 pub(crate) fn run_outputs(
     world: &mut World,
     reaction: &Reaction,
     outputs: &[Output],
-    label: &str,
     dead: bool,
     site: u8,
     work: &mut RunWork,
+    mut record: Option<&mut ReactionRecord>,
 ) {
     // What the outputs set off runs one reaction deeper.
     let deeper = reaction.depth.saturating_add(1);
@@ -653,6 +656,12 @@ pub(crate) fn run_outputs(
                 Receiver::Cell(cell) => on_cell(world, reaction, cell, output, deeper),
             },
         };
+        if let Some(record) = record.as_deref_mut() {
+            record.outputs.push(OutputRecord {
+                action: output.name(),
+                skipped: ran.err(),
+            });
+        }
         let about = match &reaction.receiver {
             Receiver::Entity(receiver) => Some(*receiver),
             Receiver::Cell(cell) => cell.placement(world),
@@ -664,7 +673,7 @@ pub(crate) fn run_outputs(
             Ok(()) => trace(world, about, || TraceKind::Cue {
                 event: INTERACTION,
                 action: output.name(),
-                rule: Some(format!("{label}.{index}")),
+                rule: Some(format!("{}.{index}", reaction.rule)),
             }),
             Err(why) => trace(world, about, || TraceKind::Skipped {
                 event: INTERACTION,
@@ -832,8 +841,9 @@ fn on_cell(
                 status_effect,
                 reaction.credit,
                 deeper,
-            );
-            Ok(())
+            )
+            .then_some(())
+            .ok_or(NOT_TAKEN)
         }
         Kind::Apply(def) => {
             let status_effect = reaction.status_effect;
@@ -845,8 +855,9 @@ fn on_cell(
                 status_effect,
                 reaction.credit,
                 deeper,
-            );
-            Ok(())
+            )
+            .then_some(())
+            .ok_or(NOT_TAKEN)
         }
         Kind::Remove(status) => {
             if tiles::remove(world, cell, status, deeper) {

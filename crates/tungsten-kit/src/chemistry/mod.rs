@@ -9,6 +9,7 @@
 #[path = "become.rs"]
 pub(crate) mod becoming;
 pub(crate) mod blast;
+pub(crate) mod explain;
 pub(crate) mod grid;
 pub(crate) mod outputs;
 pub(crate) mod queue;
@@ -719,18 +720,20 @@ impl Runner {
                 return;
             };
             reaction.rule.clone_from(&reaction.stimulus);
-            let label = reaction.rule.clone();
+            let label = Some(reaction.rule.as_str());
+            let mut record = explain::record(world, &reaction, entry.site, None, &[], label);
             let ran = std::time::Instant::now();
             run_outputs(
                 world,
                 &reaction,
                 &outputs,
-                &label,
                 dead,
                 entry.site,
                 &mut self.work,
+                record.as_mut(),
             );
             self.work.outputs_ms += ran.elapsed().as_secs_f64() * 1e3;
+            explain::keep(world, record);
             return;
         }
         // At a site, what the receiver wears there joins its tags (Sexton's
@@ -749,7 +752,10 @@ impl Runner {
         let matched = std::time::Instant::now();
         let won = winner(&self.rules, &reaction.stimulus, entry.raw, tags);
         self.work.match_ms += matched.elapsed().as_secs_f64() * 1e3;
+        let id = won.map(|(id, _)| id.as_str());
+        let mut record = explain::record(world, &reaction, entry.site, tags, &self.rules, id);
         let Some((id, rule)) = won else {
+            explain::keep(world, record);
             if let Some(receiver) = entry.receiver.entity() {
                 trace(world, receiver, || TraceKind::Skipped {
                     event: "interaction",
@@ -765,12 +771,13 @@ impl Runner {
             world,
             &reaction,
             rule.outputs(),
-            id,
             dead,
             entry.site,
             &mut self.work,
+            record.as_mut(),
         );
         self.work.outputs_ms += ran.elapsed().as_secs_f64() * 1e3;
+        explain::keep(world, record);
     }
 }
 

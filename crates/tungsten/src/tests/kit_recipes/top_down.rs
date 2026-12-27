@@ -55,8 +55,9 @@
 //! keeper's sight of a poach is one `Witnessed` with the poach's world time.
 //! Its step 8f: a searcher that walks to where it lost the sneak. Its step
 //! 11, the law's kit: a poach that never was, told to the keeper by a
-//! drifter and marked a lie; a tallied poacher the keeper knows again;
-//! and a notice that speaks under the name the player typed.
+//! drifter and marked a lie; a tallied poacher the keeper knows again; a
+//! notice that speaks under the name the player typed; and a burning
+//! meadow whose cells say what lit them.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -6162,5 +6163,69 @@ fn a_notice_speaks_under_the_name_the_player_typed() {
             assert_eq!(line.unwrap().name(), shown, "dt {dt}");
             Dialogue::end(world);
         }
+    }
+}
+
+/// Sexton's step 11, what lit the meadow: each burning cell's record names
+/// the heat that reached it, the rule it met and the tags it met it by.
+#[test]
+fn a_burning_meadow_says_what_lit_it() {
+    use crate::kit::{KitExplain, TileCell, explain_reaction};
+    use tungsten_core::{LayerKind, TileProps, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .insert_resource(KitExplain::with_capacity(1024));
+        let mut map = TilemapData::new(32, 32, 2, 1);
+        for (name, material) in [("grass", "grass"), ("rock", "material.stone")] {
+            let tile = map.add_tile(name);
+            let mut props = TileProps::default();
+            props.material = Some(material.into());
+            map.set_tile_props(tile, props);
+        }
+        let layer = map.add_layer("meadow", LayerKind::Render);
+        map.set_tile(layer, 0, 0, 0);
+        map.set_tile(layer, 1, 0, 1);
+        let origin = Vec2::new(332.0, 84.0);
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("meadow".into(), map);
+        world.spawn_with((TilemapInstance::new("meadow", origin),));
+        let crate_ = spawn(&mut harness, "wooden_crate", [300.0, 100.0]);
+        harness.step(1);
+        DamageRequest::from_parts(
+            crate_,
+            [DamagePart::new(3.0).with_tags(Tags::new(["elemental.fire"]))],
+        )
+        .apply(harness.world_mut());
+        harness.step(frames_for(2.0, dt));
+        let at = |col: u32| TileCell {
+            map: "meadow",
+            origin,
+            layer: 0,
+            col,
+            row: 0,
+        };
+        let world = harness.world();
+        let lit = (0..)
+            .map_while(|back| explain_reaction(world, at(0), back))
+            .last()
+            .expect("the grass's first");
+        assert_eq!(
+            (lit.stimulus.as_str(), lit.rule.as_deref()),
+            ("heat", Some("grass_burns")),
+            "dt {dt}: {lit}"
+        );
+        assert_eq!(lit.tags, ["grass"], "dt {dt}");
+        assert_eq!(lit.outputs[0].action, "build", "dt {dt}");
+        let bare = explain_reaction(world, at(1), 0).expect("the rock's");
+        assert_eq!(bare.rule, None, "dt {dt}: {bare}");
+        assert!(
+            bare.to_string().contains("grass not on the receiver"),
+            "dt {dt}: {bare}"
+        );
     }
 }

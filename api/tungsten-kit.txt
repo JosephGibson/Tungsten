@@ -6983,6 +6983,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Expire
 pub tungsten_kit::ExplainRecord::Choice(tungsten_kit::ChoiceRecord)
 pub tungsten_kit::ExplainRecord::Hit(tungsten_kit::HitRecord)
 pub tungsten_kit::ExplainRecord::Rate(tungsten_kit::sim::RateRecord)
+pub tungsten_kit::ExplainRecord::Reaction(tungsten_kit::ReactionRecord)
 pub tungsten_kit::ExplainRecord::Sheet(tungsten_kit::SheetRecord)
 pub tungsten_kit::ExplainRecord::Skip(tungsten_kit::sim::SkipRecord)
 pub tungsten_kit::ExplainRecord::Steer(tungsten_kit::SteerRecord)
@@ -7413,6 +7414,34 @@ impl core::marker::Unpin for tungsten_kit::QuestStatus
 impl core::marker::UnsafeUnpin for tungsten_kit::QuestStatus
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::QuestStatus
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::QuestStatus
+pub enum tungsten_kit::ReactedOn
+pub tungsten_kit::ReactedOn::Cell
+pub tungsten_kit::ReactedOn::Cell::col: u32
+pub tungsten_kit::ReactedOn::Cell::layer: usize
+pub tungsten_kit::ReactedOn::Cell::map: alloc::string::String
+pub tungsten_kit::ReactedOn::Cell::origin: glam::f32::vec2::Vec2
+pub tungsten_kit::ReactedOn::Cell::row: u32
+pub tungsten_kit::ReactedOn::Entity(tungsten_core::ecs::entity::Entity)
+impl core::clone::Clone for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::clone(&self) -> tungsten_kit::ReactedOn
+impl core::cmp::PartialEq for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::eq(&self, &tungsten_kit::ReactedOn) -> bool
+impl core::convert::From<tungsten_core::ecs::entity::Entity> for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::from(tungsten_core::ecs::entity::Entity) -> Self
+impl core::convert::From<tungsten_kit::TileCell<'_>> for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::from(tungsten_kit::TileCell<'_>) -> Self
+impl core::fmt::Debug for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::ReactedOn
+impl core::marker::Freeze for tungsten_kit::ReactedOn
+impl core::marker::Send for tungsten_kit::ReactedOn
+impl core::marker::Sync for tungsten_kit::ReactedOn
+impl core::marker::Unpin for tungsten_kit::ReactedOn
+impl core::marker::UnsafeUnpin for tungsten_kit::ReactedOn
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ReactedOn
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ReactedOn
 pub enum tungsten_kit::ReadAt
 pub tungsten_kit::ReadAt::Event
 pub tungsten_kit::ReadAt::Hit
@@ -7461,6 +7490,25 @@ impl core::marker::Unpin for tungsten_kit::Refresh
 impl core::marker::UnsafeUnpin for tungsten_kit::Refresh
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Refresh
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Refresh
+#[non_exhaustive] pub enum tungsten_kit::RuleOutcome
+pub tungsten_kit::RuleOutcome::BelowMin
+pub tungsten_kit::RuleOutcome::Outranked
+pub tungsten_kit::RuleOutcome::Ran
+pub tungsten_kit::RuleOutcome::Skipped(alloc::string::String)
+impl core::clone::Clone for tungsten_kit::RuleOutcome
+pub fn tungsten_kit::RuleOutcome::clone(&self) -> tungsten_kit::RuleOutcome
+impl core::cmp::PartialEq for tungsten_kit::RuleOutcome
+pub fn tungsten_kit::RuleOutcome::eq(&self, &tungsten_kit::RuleOutcome) -> bool
+impl core::fmt::Debug for tungsten_kit::RuleOutcome
+pub fn tungsten_kit::RuleOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::RuleOutcome
+impl core::marker::Freeze for tungsten_kit::RuleOutcome
+impl core::marker::Send for tungsten_kit::RuleOutcome
+impl core::marker::Sync for tungsten_kit::RuleOutcome
+impl core::marker::Unpin for tungsten_kit::RuleOutcome
+impl core::marker::UnsafeUnpin for tungsten_kit::RuleOutcome
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::RuleOutcome
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::RuleOutcome
 pub enum tungsten_kit::Sense
 pub tungsten_kit::Sense::Heard
 pub tungsten_kit::Sense::Seen
@@ -11469,6 +11517,7 @@ pub fn tungsten_kit::KitExplain::is_empty(&self) -> bool
 pub fn tungsten_kit::KitExplain::last_choice(&self) -> core::option::Option<tungsten_kit::ChoiceRecord>
 pub fn tungsten_kit::KitExplain::last_hit(&self) -> core::option::Option<tungsten_kit::HitRecord>
 pub fn tungsten_kit::KitExplain::last_rate(&self) -> core::option::Option<tungsten_kit::sim::RateRecord>
+pub fn tungsten_kit::KitExplain::last_reaction(&self) -> core::option::Option<tungsten_kit::ReactionRecord>
 pub fn tungsten_kit::KitExplain::last_sheet(&self) -> core::option::Option<tungsten_kit::SheetRecord>
 pub fn tungsten_kit::KitExplain::last_skip(&self) -> core::option::Option<tungsten_kit::sim::SkipRecord>
 pub fn tungsten_kit::KitExplain::last_steer(&self) -> core::option::Option<tungsten_kit::SteerRecord>
@@ -12422,6 +12471,25 @@ impl core::marker::Unpin for tungsten_kit::Output
 impl core::marker::UnsafeUnpin for tungsten_kit::Output
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Output
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Output
+#[non_exhaustive] pub struct tungsten_kit::OutputRecord
+pub tungsten_kit::OutputRecord::action: &'static str
+pub tungsten_kit::OutputRecord::skipped: core::option::Option<&'static str>
+impl core::clone::Clone for tungsten_kit::OutputRecord
+pub fn tungsten_kit::OutputRecord::clone(&self) -> tungsten_kit::OutputRecord
+impl core::cmp::Eq for tungsten_kit::OutputRecord
+impl core::cmp::PartialEq for tungsten_kit::OutputRecord
+pub fn tungsten_kit::OutputRecord::eq(&self, &tungsten_kit::OutputRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::OutputRecord
+pub fn tungsten_kit::OutputRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::OutputRecord
+impl core::marker::StructuralPartialEq for tungsten_kit::OutputRecord
+impl core::marker::Freeze for tungsten_kit::OutputRecord
+impl core::marker::Send for tungsten_kit::OutputRecord
+impl core::marker::Sync for tungsten_kit::OutputRecord
+impl core::marker::Unpin for tungsten_kit::OutputRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::OutputRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::OutputRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::OutputRecord
 pub struct tungsten_kit::Overlay
 impl tungsten_kit::Overlay
 pub fn tungsten_kit::Overlay::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -13221,6 +13289,35 @@ impl core::marker::Unpin for tungsten_kit::Reaction
 impl core::marker::UnsafeUnpin for tungsten_kit::Reaction
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Reaction
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Reaction
+#[non_exhaustive] pub struct tungsten_kit::ReactionRecord
+pub tungsten_kit::ReactionRecord::amount: f32
+pub tungsten_kit::ReactionRecord::credit: core::option::Option<tungsten_core::ecs::entity::Entity>
+pub tungsten_kit::ReactionRecord::depth: u8
+pub tungsten_kit::ReactionRecord::game: f64
+pub tungsten_kit::ReactionRecord::on: tungsten_kit::ReactedOn
+pub tungsten_kit::ReactionRecord::outputs: alloc::vec::Vec<tungsten_kit::OutputRecord>
+pub tungsten_kit::ReactionRecord::rule: core::option::Option<alloc::string::String>
+pub tungsten_kit::ReactionRecord::rules: alloc::vec::Vec<tungsten_kit::RuleRecord>
+pub tungsten_kit::ReactionRecord::site: core::option::Option<alloc::string::String>
+pub tungsten_kit::ReactionRecord::stimulus: alloc::string::String
+pub tungsten_kit::ReactionRecord::tags: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::ReactionRecord::world: core::option::Option<u64>
+impl core::clone::Clone for tungsten_kit::ReactionRecord
+pub fn tungsten_kit::ReactionRecord::clone(&self) -> tungsten_kit::ReactionRecord
+impl core::cmp::PartialEq for tungsten_kit::ReactionRecord
+pub fn tungsten_kit::ReactionRecord::eq(&self, &tungsten_kit::ReactionRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::ReactionRecord
+pub fn tungsten_kit::ReactionRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::ReactionRecord
+pub fn tungsten_kit::ReactionRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::ReactionRecord
+impl core::marker::Freeze for tungsten_kit::ReactionRecord
+impl core::marker::Send for tungsten_kit::ReactionRecord
+impl core::marker::Sync for tungsten_kit::ReactionRecord
+impl core::marker::Unpin for tungsten_kit::ReactionRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::ReactionRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ReactionRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ReactionRecord
 pub struct tungsten_kit::Read<'a>
 impl<'a> tungsten_kit::Read<'a>
 pub fn tungsten_kit::Read<'a>::against(self, core::option::Option<&'a tungsten_kit::Tags>) -> Self
@@ -13426,6 +13523,26 @@ impl core::marker::Unpin for tungsten_kit::RolledAffix
 impl core::marker::UnsafeUnpin for tungsten_kit::RolledAffix
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::RolledAffix
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::RolledAffix
+#[non_exhaustive] pub struct tungsten_kit::RuleRecord
+pub tungsten_kit::RuleRecord::min: f32
+pub tungsten_kit::RuleRecord::on: tungsten_kit::TagFilter
+pub tungsten_kit::RuleRecord::outcome: tungsten_kit::RuleOutcome
+pub tungsten_kit::RuleRecord::rule: alloc::string::String
+pub tungsten_kit::RuleRecord::stimulus: alloc::string::String
+impl core::clone::Clone for tungsten_kit::RuleRecord
+pub fn tungsten_kit::RuleRecord::clone(&self) -> tungsten_kit::RuleRecord
+impl core::cmp::PartialEq for tungsten_kit::RuleRecord
+pub fn tungsten_kit::RuleRecord::eq(&self, &tungsten_kit::RuleRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::RuleRecord
+pub fn tungsten_kit::RuleRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::RuleRecord
+impl core::marker::Freeze for tungsten_kit::RuleRecord
+impl core::marker::Send for tungsten_kit::RuleRecord
+impl core::marker::Sync for tungsten_kit::RuleRecord
+impl core::marker::Unpin for tungsten_kit::RuleRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::RuleRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::RuleRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::RuleRecord
 pub struct tungsten_kit::SayPlugin
 impl core::clone::Clone for tungsten_kit::SayPlugin
 pub fn tungsten_kit::SayPlugin::clone(&self) -> tungsten_kit::SayPlugin
@@ -14890,6 +15007,8 @@ pub tungsten_kit::TileCell::layer: usize
 pub tungsten_kit::TileCell::map: &'a str
 pub tungsten_kit::TileCell::origin: glam::f32::vec2::Vec2
 pub tungsten_kit::TileCell::row: u32
+impl core::convert::From<tungsten_kit::TileCell<'_>> for tungsten_kit::ReactedOn
+pub fn tungsten_kit::ReactedOn::from(tungsten_kit::TileCell<'_>) -> Self
 impl<'a> core::clone::Clone for tungsten_kit::TileCell<'a>
 pub fn tungsten_kit::TileCell<'a>::clone(&self) -> tungsten_kit::TileCell<'a>
 impl<'a> core::cmp::PartialEq for tungsten_kit::TileCell<'a>
@@ -15766,6 +15885,7 @@ pub fn tungsten_kit::end_shop(&mut tungsten_core::ecs::world::World) -> bool
 pub fn tungsten_kit::end_tile_status(&mut tungsten_core::ecs::world::World, tungsten_kit::TileCell<'_>, &str) -> bool
 pub fn tungsten_kit::ensure_phases(&mut tungsten_core::schedule::Schedule)
 pub fn tungsten_kit::explain_choice(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::ChoiceRecord>
+pub fn tungsten_kit::explain_reaction(&tungsten_core::ecs::world::World, impl core::convert::Into<tungsten_kit::ReactedOn>, usize) -> core::option::Option<tungsten_kit::ReactionRecord>
 pub fn tungsten_kit::explain_steer(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::SteerRecord>
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>

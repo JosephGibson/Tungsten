@@ -307,7 +307,9 @@
 //!   a stat of the receiver's, apply, remove or consume a status, damage,
 //!   spawn, emit, a game's handler), through a saved, bounded and capped
 //!   queue; a status's `on_end` and a band's `enter` run their own, and a
-//!   hit's damage-over-time base fixes a status's rate.
+//!   hit's damage-over-time base fixes a status's rate. [`explain_reaction`]
+//!   and [`ReactionRecord`]: why a stimulus met its rule, or none, on an
+//!   entity or a tile cell, while the World holds [`KitExplain`].
 //! - **React.** [`Cues`], [`CueAction`], [`CueEvent`], [`CuesOnEvent`] and
 //!   [`CuesPlugin`]: the one way to react to events in data, an entity's
 //!   `cues` and the shared `cue_rules` kind, whose `effect` action applies
@@ -516,6 +518,9 @@ pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads,
 pub use ai::threat::{THREAT, ThreatPlugin, ThreatTable};
 pub use ai::tokens::{AttackTokens, TokensPlugin};
 pub use chemistry::blast::{Blast, blast};
+pub use chemistry::explain::{
+    OutputRecord, ReactedOn, ReactionRecord, RuleOutcome, RuleRecord, explain_reaction,
+};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,
     Reaction, TileCell, TileStatusView, TileStatuses, apply_tile_status, end_tile_status,

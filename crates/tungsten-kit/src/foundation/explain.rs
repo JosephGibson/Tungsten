@@ -1,7 +1,8 @@
 //! Why-records (§10 of the ARPG design): [`KitExplain`], a ring of the
 //! latest sheets a use resolved and hits the pipeline resolved, each with
-//! every line it read and what the read did with it, kept only while a game
-//! or a test inserts the resource.
+//! every line it read and what the read did with it, of the choices minds
+//! made and of the reactions chemistry ran, kept only while a game or a
+//! test inserts the resource.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -19,7 +20,10 @@ pub const EXPLAIN_RECORDS: usize = 64;
 /// Why-records of sheets and hits (§10 of the ARPG design): a ring of the
 /// latest [`ExplainRecord`]s, the oldest dropped past its capacity. The kit
 /// records only while the resource is present, so a game inserts it to
-/// look and removes it after; no trace kind is added. Each sheet a use
+/// look and removes it after; no trace kind is added. Every record shares
+/// the one ring, and a fire that spreads leaves one a step on all it
+/// reaches, so a game that reads its hits or its minds' choices beside one
+/// makes a larger ring ([`with_capacity`](Self::with_capacity)). Each sheet a use
 /// resolves is recorded with every line it read, a use its cost or target
 /// then fails included, and rides its [`Delivery`](crate::Delivery) to its
 /// hits' records. The ring sits behind
@@ -94,7 +98,8 @@ impl KitExplain {
                 | ExplainRecord::Rate(_)
                 | ExplainRecord::Skip(_)
                 | ExplainRecord::Choice(_)
-                | ExplainRecord::Steer(_) => None,
+                | ExplainRecord::Steer(_)
+                | ExplainRecord::Reaction(_) => None,
             })
     }
 
@@ -111,7 +116,8 @@ impl KitExplain {
                 | ExplainRecord::Rate(_)
                 | ExplainRecord::Skip(_)
                 | ExplainRecord::Choice(_)
-                | ExplainRecord::Steer(_) => None,
+                | ExplainRecord::Steer(_)
+                | ExplainRecord::Reaction(_) => None,
             })
     }
 
@@ -128,7 +134,8 @@ impl KitExplain {
                 | ExplainRecord::Hit(_)
                 | ExplainRecord::Skip(_)
                 | ExplainRecord::Choice(_)
-                | ExplainRecord::Steer(_) => None,
+                | ExplainRecord::Steer(_)
+                | ExplainRecord::Reaction(_) => None,
             })
     }
 
@@ -171,6 +178,19 @@ impl KitExplain {
             })
     }
 
+    /// The latest reaction's record (Sexton's step 11).
+    #[must_use]
+    pub fn last_reaction(&self) -> Option<crate::chemistry::explain::ReactionRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Reaction(reaction) => Some(reaction.clone()),
+                _ => None,
+            })
+    }
+
     /// How many records it holds.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -197,6 +217,24 @@ impl KitExplain {
             .rev()
             .filter_map(|record| match record {
                 ExplainRecord::Hit(hit) if hit.target == target => Some(hit),
+                _ => None,
+            })
+            .nth(back)
+            .cloned()
+    }
+
+    /// The `back`-th latest reaction on `on` it holds, 0 the latest.
+    pub(crate) fn reaction_on(
+        &self,
+        on: &crate::chemistry::explain::ReactedOn,
+        back: usize,
+    ) -> Option<crate::chemistry::explain::ReactionRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .filter_map(|record| match record {
+                ExplainRecord::Reaction(reaction) if reaction.on == *on => Some(reaction),
                 _ => None,
             })
             .nth(back)
@@ -233,6 +271,9 @@ pub enum ExplainRecord {
     /// Why a pattern holder steers as it does (8.14's first plan), a record
     /// [`explain_steer`](crate::explain_steer) made.
     Steer(crate::ai::pattern::SteerRecord),
+    /// Why a stimulus met a rule, or none, on a receiver (Sexton's step 11),
+    /// a record each reaction makes while the World holds the ring.
+    Reaction(crate::chemistry::explain::ReactionRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -640,7 +681,7 @@ fn carries(read: &Read<'_>, tag: &str) -> bool {
 /// The names `filter` failed on, `has` telling which a read holds: each
 /// `all` name missing, an `any` list none of whose names is there, each
 /// `none` name there.
-fn reasons(filter: &TagFilter, has: impl Fn(&str) -> bool, place: &str) -> String {
+pub(crate) fn reasons(filter: &TagFilter, has: impl Fn(&str) -> bool, place: &str) -> String {
     let [all, any, none] = lists(filter);
     let missing = |tag: &str| {
         if place == "in context" && STATE_TAGS.contains(&tag) {
@@ -697,14 +738,20 @@ pub(crate) fn filter_text(scope: &Scope) -> String {
         if filter.is_everything() {
             continue;
         }
-        let [mut names, any, none] = lists(filter);
-        if !any.is_empty() {
-            names.push(any.join(" or "));
-        }
-        names.extend(none.iter().map(|tag| format!("not {tag}")));
-        out.push(format!("{word} {}", names.join(", ")));
+        out.push(format!("{word} {}", tags_text(filter)));
     }
     out.join(" ")
+}
+
+/// A filter's names as the listings write them: `body.flesh, not
+/// body.metal`; empty for one that passes everything.
+pub(crate) fn tags_text(filter: &TagFilter) -> String {
+    let [mut names, any, none] = lists(filter);
+    if !any.is_empty() {
+        names.push(any.join(" or "));
+    }
+    names.extend(none.iter().map(|tag| format!("not {tag}")));
+    names.join(", ")
 }
 
 /// A type's last segment: `cold` of `damage.cold`.
@@ -929,6 +976,7 @@ impl fmt::Display for ExplainRecord {
             ExplainRecord::Skip(skip) => skip.fmt(f),
             ExplainRecord::Choice(choice) => choice.fmt(f),
             ExplainRecord::Steer(steer) => steer.fmt(f),
+            ExplainRecord::Reaction(reaction) => reaction.fmt(f),
         }
     }
 }
