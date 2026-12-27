@@ -55,7 +55,8 @@
 //! keeper's sight of a poach is one `Witnessed` with the poach's world time.
 //! Its step 8f: a searcher that walks to where it lost the sneak. Its step
 //! 11, the law's kit: a poach that never was, told to the keeper by a
-//! drifter and marked a lie.
+//! drifter and marked a lie; and a tallied poacher the keeper knows
+//! again.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -6096,6 +6097,40 @@ fn a_lie_told_to_the_keeper_is_a_told_poach_marked_one() {
                 (poacher, None, false, true)
             ],
             "dt {dt}: a lie told and a poach seen"
+        );
+    }
+}
+
+/// Sexton's step 11, a rule on the act and the other side: the `poach` cue
+/// rule answers a `witnessed` poach by one tagged `tallied` alone, its
+/// `when` reading the event's other entity. The keeper cries the first
+/// poach by its own cue and knows the poacher again at the second.
+#[test]
+fn a_keeper_knows_a_tallied_poacher_again() {
+    use crate::kit::{Barks, make_act};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let keeper = spawn(&mut harness, "keeper", [100.0, 100.0]);
+        let poacher = spawn(&mut harness, "poacher", [200.0, 100.0]);
+        harness.step(1);
+        let mut cried = |tag: Option<&str>| {
+            if let Some(tag) = tag {
+                let tags = harness.world_mut().get_mut::<Tags>(poacher).unwrap();
+                tags.insert(tag);
+            }
+            assert!(make_act(harness.world_mut(), "poach", poacher, None));
+            harness.step(2);
+            harness
+                .world()
+                .resource::<Barks>()
+                .text_of(keeper)
+                .map(str::to_owned)
+        };
+        assert_eq!(cried(None).as_deref(), Some("Poacher!"), "dt {dt}");
+        assert_eq!(
+            cried(Some("tallied")).as_deref(),
+            Some("You again!"),
+            "dt {dt}"
         );
     }
 }

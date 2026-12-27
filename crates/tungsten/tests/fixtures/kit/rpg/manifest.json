@@ -394,6 +394,9 @@
     "cue_rules": {
       "ward": {
         "path": "data/cue_rules/ward.json"
+      },
+      "theft": {
+        "path": "data/cue_rules/theft.json"
       }
     },
     "speakers": {

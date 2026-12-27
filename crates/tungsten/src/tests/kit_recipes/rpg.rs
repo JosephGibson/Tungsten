@@ -40,7 +40,8 @@
 //! wears down to nothing and is mended; and a tap that says what a press
 //! would pour, or why not, to a warden who draws no prompt. Its step 11,
 //! the law's kit: a theft the onlooker tells the constable of, a street
-//! away, kept with who told it through a save and two days.
+//! away, kept with who told it through a save and two days; and a theft
+//! cried by night alone.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4384,5 +4385,39 @@ fn a_reported_theft_is_kept_told_through_a_save() {
         skip(loaded.world_mut(), stolen + 49 * HOUR, &[]).unwrap();
         loaded.step(1);
         assert!(known(&loaded, constable).is_empty(), "dt {dt}: forgotten");
+    }
+}
+
+/// Sexton's step 11, a rule on an act and the hour: the `theft` cue rule
+/// answers a `witnessed` whose act's tags pass its `act`, by night alone by
+/// its `when`. The theft of the first morning is cried by nobody; one past
+/// 20:00 is, over each witness that saw it.
+#[test]
+fn a_theft_is_cried_by_night_alone() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "stallholder", [180.0, 100.0]);
+        spawn(&mut harness, "pilferer", [160.0, 100.0]);
+        let onlooker = spawn(&mut harness, "onlooker", [100.0, 100.0]);
+        harness.step(1);
+        let cry = |harness: &Harness| {
+            harness
+                .world()
+                .get_resource::<Barks>()
+                .and_then(|barks| barks.text_of(onlooker))
+                .map(str::to_owned)
+        };
+        harness.tap_action("interact");
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(cry(&harness), None, "dt {dt}: by day");
+        skip(harness.world_mut(), 21 * HOUR, &[]).unwrap();
+        harness.step(1);
+        harness.tap_action("interact");
+        harness.step(2);
+        assert_eq!(
+            cry(&harness).as_deref(),
+            Some("Thief! At this hour!"),
+            "dt {dt}: by night"
+        );
     }
 }

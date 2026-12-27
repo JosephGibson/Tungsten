@@ -1499,6 +1499,7 @@ impl Runner {
                         subject: entity,
                         other: Some(target),
                         at: point,
+                        act: None,
                     },
                 );
             }
@@ -1582,6 +1583,7 @@ impl Runner {
                         subject: entity,
                         other: known(source),
                         at: point,
+                        act: None,
                     },
                 );
             }

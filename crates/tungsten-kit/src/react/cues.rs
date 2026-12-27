@@ -19,7 +19,7 @@ use tungsten_core::{
     Voice, World, floor_of, system,
 };
 
-use crate::ai::acts::{check_act_ref, make_act};
+use crate::ai::acts::{ActEntry, check_act_ref, check_act_tags, make_act};
 use crate::ai::noise::make_noise;
 use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
 use crate::ai::threat::taunt;
@@ -71,6 +71,7 @@ use crate::react::counters::{Counters, Flags};
 use crate::react::level::{Level, LevelUp};
 use crate::react::loot::{LOOT_TABLES, WeightedTable, register_loot_tables};
 use crate::react::world_cues::{WORLD_CUES, WorldCue, WorldCueActions};
+use crate::story::condition::{Condition, describe_conditions};
 use crate::story::cutscene::{check_cutscene_ref, play as play_cutscene};
 use crate::story::dialogue::{Conversation, DIALOGUE};
 use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
@@ -3493,8 +3494,8 @@ pub(crate) struct Occurrence {
     /// [`ABSORBED`], and an `ability_refused` occurrence's reason in the top
     /// three bits ([`reason_of`]).
     pub(crate) bits: u8,
-    /// An effect event's entry, or an ability event's ability: an index
-    /// into the step's effect IDs, or [`NO_EFFECT`].
+    /// An effect event's entry, an ability event's ability or `witnessed`'s
+    /// act: an index into the step's effect IDs, or [`NO_EFFECT`].
     pub(crate) effect: u16,
 }
 
@@ -3716,13 +3717,15 @@ pub(crate) struct KitCues(pub(crate) Vec<KitCue>);
 const KIT_CUES: usize = 32;
 
 /// One of the step's perception cue events: its name, its subject (the
-/// perceiver), its other (what it sensed) and where.
-#[derive(Debug, Clone, Copy)]
+/// perceiver), its other (what it sensed), where, and `witnessed`'s `acts`
+/// ID, which a rule's `act` reads.
+#[derive(Debug, Clone)]
 pub(crate) struct SensedCue {
     pub(crate) event: &'static str,
     pub(crate) subject: Entity,
     pub(crate) other: Option<Entity>,
     pub(crate) at: Vec2,
+    pub(crate) act: Option<String>,
 }
 
 /// The step's perception cue events, a World resource [`CuesPlugin`]
@@ -4035,6 +4038,10 @@ struct CueRuleDef {
     ability: Option<OneOrList<String>>,
     #[serde(default)]
     reason: Option<OneOrList<ReasonDef>>,
+    #[serde(default)]
+    act: Option<TagFilterDef>,
+    #[serde(default)]
+    when: Option<Condition>,
     #[serde(default, deserialize_with = "non_negative")]
     min_interval: f32,
     #[serde(default, deserialize_with = "positive_cap")]
@@ -4305,6 +4312,10 @@ struct CueRule {
     /// The refusal reasons' codes any of which passes, a bit each by
     /// [`reason_of`]'s code, on `ability_refused`; 0 for no filter.
     reasons: u8,
+    /// The act's tags, on `witnessed`.
+    act: Option<TagFilter>,
+    /// Holds for the subject and the occurrence's other entity.
+    when: Option<Condition>,
     /// Game seconds per subject between runs; 0 for none.
     min_interval: f32,
     /// Runs a step at most.
@@ -4317,9 +4328,10 @@ struct CueRule {
 impl CueRule {
     /// Whether `occurrence` passes the filters past the event, tag and kind
     /// filters, the game's flags from `flags` and the step's effect IDs
-    /// from `effect_ids`.
+    /// from `effect_ids`: all but its `when` ([`holds`](Self::holds)).
     fn passes(
         &self,
+        world: &World,
         occurrence: &Occurrence,
         flags: Option<&Flags>,
         effect_ids: &[String],
@@ -4343,6 +4355,22 @@ impl CueRule {
                     .is_some_and(|known| self.ability.contains(known)))
             && (self.reasons == 0 || self.reasons & (1 << occurrence.reason()) != 0)
             && (self.flags.is_everything() || self.flags.matches(flags))
+            && self.act.as_ref().is_none_or(|filter| {
+                effect_ids
+                    .get(usize::from(occurrence.effect))
+                    .and_then(|id| world.get_resource::<DataRegistry>()?.get::<ActEntry>(id))
+                    .is_some_and(|act| filter.matches(Some(act.tags())))
+            })
+    }
+
+    /// Whether its `when` holds for `occurrence`, read last, once every
+    /// cheaper filter passed: a grouped rule's as its group chooses and not
+    /// again, so nothing the step's rules do first leaves a subject without
+    /// its group's choice.
+    fn holds(&self, world: &World, occurrence: &Occurrence) -> bool {
+        self.when
+            .as_ref()
+            .is_none_or(|when| when.holds(world, Some(occurrence.subject), occurrence.other))
     }
 }
 
@@ -4406,6 +4434,8 @@ impl TryFrom<Vec<CueRuleDef>> for CueRules {
                     .unwrap_or_default()
                     .into_iter()
                     .fold(0, |mask, reason| mask | 1 << reason.code()),
+                act: rule.act.map(TagFilter::from),
+                when: rule.when,
                 min_interval: rule.min_interval,
                 cap: rule.cap,
                 group: rule.group.map(Arc::from),
@@ -4421,7 +4451,9 @@ impl TryFrom<Vec<CueRuleDef>> for CueRules {
 /// each `kind` name a declared damage type or an ancestor of one, its
 /// `amount` on an event with one, its `effect` on an effect event and an
 /// `effects` entry, `fresh` on `effect_applied`, `ended` on
-/// `effect_expired`, and its actions.
+/// `effect_expired`, its `act` on `witnessed`, each name an act's tag or a
+/// declared one, its `when`, which reads the other entity only on an event
+/// with one, and its actions.
 fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> {
     for (i, rule) in rules.0.iter().enumerate() {
         let event = event_info(world, &format!("{i}.on"), &rule.on)?;
@@ -4460,6 +4492,18 @@ fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> 
         }
         if rule.reasons != 0 && event.name != ABILITY_REFUSED {
             return refuse("reason", "cue event with a refusal's reason");
+        }
+        if let Some(filter) = &rule.act {
+            if event.name != WITNESSED {
+                return refuse("act", "cue event about an act");
+            }
+            check_act_tags(world, &format!("{i}.act"), filter)?;
+        }
+        if let Some(when) = &rule.when {
+            if when.reads_other() && !event.other {
+                return refuse("when", "cue event with an other entity");
+            }
+            when.check(world, &format!("{i}.when"))?;
         }
         for (field, name) in rule.kind.names() {
             check_type(world, &format!("{i}.kind.{field}"), name, true)?;
@@ -5052,24 +5096,30 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// landing and `false` a stack or a refresh; and `ended` on
 /// `effect_expired`, `false` passing an instance that ran out and `true`
 /// one ended early; `absorbed` on `damaged`, `true` passing a hit the
-/// [`Shield`](crate::Shield) took whole and `false` one that hurt; `ability`,
-/// an ability's name, on `ability_used` and the four ability events; and
-/// `reason` on `ability_refused`, one of `not_ready`, `no_charge`, `no_cost`,
-/// `no_target`, `no_room`, `capped` and `blocked`. Its limits come last, so
-/// an occurrence a filter turns away spends neither: `min_interval`, the
-/// game seconds a rule waits for a subject once it ran for it, and `cap`,
-/// its runs a step at most. A held rule is traced as skipped; the limits
-/// are the cue system's, unsaved. Rules naming one `group` run once a
-/// subject a step: of the group's rules that the step's occurrences about
-/// the subject pass, the first in load order alone runs, on the first
-/// occurrence it passes, its limits applying as ever and the others'
-/// untouched; a group's rules may be on different events, so a kill, a blow
-/// and a tick choose one sound. The load checks every event name, tag, damage type, effect, prefab, sound
-/// and loot table ID it names, and refuses a filter on an event that
-/// cannot carry it.
+/// [`Shield`](crate::Shield) took whole and `false` one that hurt;
+/// `ability`, an ability's name, on `ability_used` and the four ability
+/// events; `reason` on `ability_refused`, one of `not_ready`, `no_charge`,
+/// `no_cost`, `no_target`, `no_room`, `capped` and `blocked`; `act` on
+/// `witnessed`, `{ "all", "any", "none" }` over the tags of the act's
+/// `acts` entry; and last `when`, a [`Condition`](crate::Condition) on the
+/// World as it stands when the rule is tried, its `self` the subject and
+/// its `other` the event's other entity, whose tags its `tags` form
+/// filters. Its limits come after, so an occurrence a filter turns away
+/// spends neither: `min_interval`, the game seconds a rule waits for a
+/// subject once it ran for it, and `cap`, its runs a step at most. A held
+/// rule is traced as skipped; the limits are the cue system's, unsaved.
+/// Rules naming one `group` run once a subject a step: of the group's
+/// rules that the step's occurrences about the subject pass, the first in
+/// load order alone runs, on the first occurrence it passes, its limits
+/// applying as ever and the others' untouched; the groups choose before
+/// any of the step's rules runs, and a choice's `when` is not read again.
+/// A group's rules may be on different events, so a kill, a blow and a
+/// tick choose one sound. The load checks every event name, tag, damage
+/// type, effect, prefab, sound and loot table ID it names, and refuses a
+/// filter on an event that cannot carry it.
 ///
-/// The vocabulary stops there: no conditions, variables or sequences, and
-/// no filter but these; a `roll` draws only from the table it names. An
+/// The vocabulary stops there: no variables or sequences, and no filter
+/// but these; a `roll` draws only from the table it names. An
 /// entity's own `cues` take none of them. A reaction that needs more is a
 /// game's Rust.
 ///
@@ -5704,7 +5754,8 @@ impl Reactor {
                         && rule.filter.matches(tags)
                         && (rule.kind.is_everything()
                             || rule.kind.matches(occurrence.kinds, &mut mask))
-                        && rule.passes(occurrence, flags, effect_ids))
+                        && rule.passes(world, occurrence, flags, effect_ids)
+                        && rule.holds(world, occurrence))
                     {
                         continue;
                     }
@@ -5782,7 +5833,8 @@ impl Reactor {
                     && rule.filter.matches(tags)
                     && (rule.kind.is_everything()
                         || rule.kind.matches(occurrence.kinds, &mut mask))
-                    && rule.passes(occurrence, flags, effect_ids))
+                    && rule.passes(world, occurrence, flags, effect_ids)
+                    && (rule.group.is_some() || rule.holds(world, occurrence)))
                 {
                     continue;
                 }
@@ -6854,6 +6906,7 @@ impl Reactor {
         {
             occurrences.extend(sensed.0.drain(..).map(|cue| Occurrence {
                 other: cue.other,
+                effect: effect_index(effect_ids, effect_count, cue.act.as_deref()),
                 ..Occurrence::new(cue.event, cue.subject, cue.at)
             }));
         }
@@ -6992,6 +7045,7 @@ fn cues_round_trip(value: serde_json::Value) -> Result<serde_json::Value, String
 
 /// The descriptions of `cues`, its shapes and the `cue_rules` kind.
 fn describe_cues(world: &mut World) {
+    describe_conditions(world);
     let target = |values: &'static [&'static str], doc: &'static str| {
         FieldDescription::new("target", FieldType::Enum(values), doc).default(r#""self""#)
     };
@@ -8044,6 +8098,22 @@ fn describe_cues(world: &mut World) {
                     "one of not_ready | no_charge | no_cost | no_target | no_room | capped | blocked, or a list of them",
                 ),
                 "why the use was refused, or a list passing any of them; `ability_refused` only",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "act",
+                FieldType::Filter,
+                "the act's tags, by its `acts` entry; `witnessed` only",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "when",
+                FieldType::Shape("condition"),
+                "holds as the rule is tried, or as its group chooses, the event's subject its `self` and the event's other entity its `other`, on an event with one",
             )
             .default("null"),
         )

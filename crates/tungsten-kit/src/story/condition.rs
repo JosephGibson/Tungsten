@@ -1,6 +1,6 @@
-//! Conditions (redo 8.1): a closed vocabulary that data writes where a
-//! story item holds only when the World says so: an interactable's `when`,
-//! a dialogue line's, a choice's and a quest objective's.
+//! Conditions (redo 8.1): a closed vocabulary that data writes where an
+//! item holds only when the World says so: an interactable's `when`, a
+//! dialogue line's, a choice's, a quest objective's and a cue rule's.
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::{Entity, MissingAsset, World};

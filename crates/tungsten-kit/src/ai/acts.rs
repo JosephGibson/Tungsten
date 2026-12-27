@@ -97,6 +97,13 @@ fn thirty() -> f32 {
     FORGET
 }
 
+impl ActEntry {
+    /// Its tags, which an act's filters read.
+    pub(crate) fn tags(&self) -> &Tags {
+        &self.tags
+    }
+}
+
 impl TryFrom<ActFields> for ActEntry {
     type Error = String;
 
@@ -595,6 +602,7 @@ fn witness_one(
                     subject: witness,
                     other: Some(made.actor),
                     at,
+                    act: Some(made.act.clone()),
                 },
             );
         }

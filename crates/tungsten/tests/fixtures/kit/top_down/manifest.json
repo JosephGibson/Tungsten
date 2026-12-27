@@ -458,6 +458,9 @@
       },
       "numbers": {
         "path": "data/cue_rules/numbers.json"
+      },
+      "poach": {
+        "path": "data/cue_rules/poach.json"
       }
     },
     "loot_tables": {

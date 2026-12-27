@@ -1,0 +1,18 @@
+[
+  {
+    "on": "witnessed",
+    "act": {
+      "all": [
+        "act.theft"
+      ]
+    },
+    "when": {
+      "phase": "night"
+    },
+    "do": [
+      {
+        "say": "Thief! At this hour!"
+      }
+    ]
+  }
+]

@@ -1123,9 +1123,30 @@ fn a_rule_checks_its_event_its_filters_tags_and_its_actions() {
         .unwrap_err(),
         "unknown prefab `smoke` at 0.do.1.prefab"
     );
+    for (rule, error) in [
+        (
+            json!({ "on": "killed", "act": { "any": ["act.theft"] }, "do": [] }),
+            "unknown cue event about an act `killed` at 0.act",
+        ),
+        (
+            json!({ "on": "witnessed", "act": { "any": ["act.theft"] }, "do": [] }),
+            "unknown tag `act.theft` at 0.act",
+        ),
+        (
+            json!({ "on": "expired", "when": { "tags": { "target": "other" } }, "do": [] }),
+            "unknown cue event with an other entity `expired` at 0.when",
+        ),
+        (
+            json!({ "on": "expired", "when": { "not": { "tags": { "all": ["team.foe"] } } }, "do": [] }),
+            "unknown tag `team.foe` at 0.when.not.tags.all.0",
+        ),
+    ] {
+        assert_eq!(check_rules(&mut world, json!([rule])).unwrap_err(), error);
+    }
     for bad in [
         json!([{ "on": "killed" }]),
         json!([{ "on": "Killed", "do": [] }]),
+        json!([{ "on": "killed", "do": [], "unless": "always" }]),
         json!([{ "on": "killed", "do": [], "when": "always" }]),
     ] {
         assert!(rules(bad.clone()).is_err(), "{bad}");
@@ -1276,6 +1297,91 @@ mod running {
                     .unwrap()
             })
             .collect()
+    }
+
+    /// `count(name)`: the game's counter `name`, one more.
+    fn one_more(name: &str) -> Value {
+        json!([{ "counter": { "name": name, "add": 1, "target": "game" } }])
+    }
+
+    #[test]
+    fn a_witnessed_rule_filters_by_its_act_and_its_when() {
+        use crate::ai::acts::{ActEntry, make_act};
+        use crate::ai::relations::Relations;
+        use crate::ai::relations::tests::add_relations;
+        let (mut world, mut schedule) = rig();
+        add_relations(&mut world, &mut schedule);
+        for (id, tag) in [("theft", "act.theft"), ("arson", "act.arson")] {
+            let entry: ActEntry = serde_json::from_value(json!({ "tags": [tag] })).unwrap();
+            world.resource_mut::<DataRegistry>().insert(id, entry);
+        }
+        insert_rules(
+            &mut world,
+            "law",
+            json!([
+                { "on": "witnessed", "act": { "any": ["act.theft"] }, "do": one_more("thefts") },
+                { "on": "witnessed", "when": { "tags": { "any": ["masked"], "target": "other" } }, "cap": 1, "do": one_more("masked") },
+                { "on": "witnessed", "when": { "counter": { "name": "thefts", "min": 1, "target": "game" } }, "group": "word", "do": one_more("again") },
+                { "on": "witnessed", "group": "word", "do": one_more("first") }
+            ]),
+        );
+        let mark = world.spawn_with((Relations::default(),));
+        let bare = world.spawn();
+        let masked = world.spawn_with((Tags::new(["masked"]),));
+        let counts =
+            |world: &World| ["thefts", "masked", "again", "first"].map(|name| game(world, name));
+        let mut make = |world: &mut World, act: &str, actor: Entity| {
+            assert!(make_act(world, act, actor, Some(mark)));
+            for _ in 0..2 {
+                step(world, &mut schedule);
+            }
+        };
+        make(&mut world, "arson", bare);
+        assert_eq!(counts(&world), [0, 0, 0, 1], "no theft, no mask");
+        make(&mut world, "theft", bare);
+        assert_eq!(counts(&world), [1, 0, 0, 2], "chosen before the count rose");
+        make(&mut world, "theft", masked);
+        assert_eq!(counts(&world), [2, 1, 1, 2]);
+        make(&mut world, "arson", masked);
+        assert_eq!(
+            counts(&world),
+            [2, 2, 2, 2],
+            "the masked one's, theft or not"
+        );
+    }
+
+    #[test]
+    fn a_groups_choice_by_its_when_stands_for_each_subject_of_a_step() {
+        use crate::ai::acts::{ActEntry, make_act};
+        use crate::ai::relations::Relations;
+        use crate::ai::relations::tests::add_relations;
+        let (mut world, mut schedule) = rig();
+        add_relations(&mut world, &mut schedule);
+        let theft: ActEntry = serde_json::from_value(json!({})).unwrap();
+        world.resource_mut::<DataRegistry>().insert("theft", theft);
+        insert_rules(
+            &mut world,
+            "law",
+            json!([
+                { "on": "witnessed", "when": { "counter": { "name": "cried", "max": 0, "target": "game" } }, "group": "word", "do": one_more("cried") },
+                { "on": "witnessed", "group": "word", "do": one_more("murmured") }
+            ]),
+        );
+        let thief = world.spawn();
+        let marks = [(); 2].map(|()| world.spawn_with((Relations::default(),)));
+        let mut rob = |world: &mut World| {
+            for mark in marks {
+                assert!(make_act(world, "theft", thief, Some(mark)));
+            }
+            for _ in 0..2 {
+                step(world, &mut schedule);
+            }
+            ["cried", "murmured"].map(|name| game(world, name))
+        };
+        // Both are chosen for before either acts, so the first's cry leaves
+        // the second his own.
+        assert_eq!(rob(&mut world), [2, 0]);
+        assert_eq!(rob(&mut world), [2, 2]);
     }
 
     #[test]

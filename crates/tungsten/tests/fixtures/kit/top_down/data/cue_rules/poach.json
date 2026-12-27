@@ -1,0 +1,23 @@
+[
+  {
+    "on": "witnessed",
+    "act": {
+      "all": [
+        "act.poach"
+      ]
+    },
+    "when": {
+      "tags": {
+        "all": [
+          "tallied"
+        ],
+        "target": "other"
+      }
+    },
+    "do": [
+      {
+        "say": "You again!"
+      }
+    ]
+  }
+]

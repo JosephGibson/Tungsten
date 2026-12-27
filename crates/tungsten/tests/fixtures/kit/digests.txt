@@ -355,6 +355,8 @@ rpg::a_storm_lantern_gutters_on_low_oil_until_it_is_refilled#1 8ffec8ac0ca7ff0f
 rpg::a_sturdy_charm_is_named_by_its_affix#0 454997e0d3adbc05
 rpg::a_tap_says_what_a_press_would_pour_or_why_not#0 c7bc2b1c4646e6aa
 rpg::a_tap_says_what_a_press_would_pour_or_why_not#1 15cd20084312aa1a
+rpg::a_theft_is_cried_by_night_alone#0 5bd0d257a6364daa
+rpg::a_theft_is_cried_by_night_alone#1 04b1a94e3cb413d9
 rpg::a_third_wisp_culls_the_first_with_a_poof#0 8fbd69819bbb7be7
 rpg::a_third_wisp_culls_the_first_with_a_poof#1 84d719c5ebd4128f
 rpg::a_veterans_life_climbs_with_it#0 8579e4937f40728d
@@ -748,6 +750,8 @@ top_down::a_herald_hails_a_traveller#2 35abb24f2bc3a47c
 top_down::a_herald_hails_a_traveller#3 f7f42d8cd41683e4
 top_down::a_herd_flocks_together_and_flees_the_player#0 91d28ccf467170b5
 top_down::a_herd_flocks_together_and_flees_the_player#1 f8b5dc440e3f4446
+top_down::a_keeper_knows_a_tallied_poacher_again#0 888fc087405cddb5
+top_down::a_keeper_knows_a_tallied_poacher_again#1 bad7546856e4dfd9
 top_down::a_keeper_sees_a_poach_in_its_cone#0 002c428cade5eeee
 top_down::a_keeper_sees_a_poach_in_its_cone#1 c93724b9cb6198c3
 top_down::a_keepers_sight_of_a_poach_is_one_witnessed#0 f3f7ee38472016d1

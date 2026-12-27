@@ -323,7 +323,8 @@
 //!   the game's choice applies; the `offers` data kind and the `level`
 //!   scene component.
 //! - **Story.** [`Condition`]: a closed condition in data, read on the
-//!   subject, the other entity or the game, which the story's `when`s take.
+//!   subject, the other entity or the game, which the story's `when`s and a
+//!   cue rule's take.
 //!   [`Speaker`], [`Conversation`] and [`DialoguePlugin`]: the `speakers`
 //!   and `dialogue` kinds, checked to their field paths. [`talk`],
 //!   [`Dialogue`], [`Talk`] and [`TalkLine`]: a conversation run by calls,

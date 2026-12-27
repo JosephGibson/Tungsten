@@ -1018,6 +1018,8 @@ shape cue_rule: A shared reaction: on an event, for each subject whose tags pass
   field absorbed: bool = null — `true` passes a hit the shield took whole, `false` one that hurt; `damaged` only
   field ability: a name, or a list of names = null — an ability's name in its user's `abilities`, or a list passing any of them; `ability_used`, `ability_refused`, `ability_ready`, `ability_held` and `ability_released` only
   field reason: one of not_ready | no_charge | no_cost | no_target | no_room | capped | blocked, or a list of them = null — why the use was refused, or a list passing any of them; `ability_refused` only
+  field act: tag filter = null — the act's tags, by its `acts` entry; `witnessed` only
+  field when: shape condition = null — holds as the rule is tried, or as its group chooses, the event's subject its `self` and the event's other entity its `other`, on an event with one
   field min_interval: f32 (>= 0) = 0.0 — game seconds the rule waits for a subject once it ran for it
   field cap: u32 (>= 1) = null — the rule's runs a step at most
   field group: text = null — rules naming one group run once a subject a step: the first in load order of those the step's occurrences about it pass, on the first it passes
