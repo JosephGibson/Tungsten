@@ -16,8 +16,8 @@
 //!   game second.
 //! - **told**: a meeting begun with him, whose other side tells the oldest
 //!   event he has not heard that anyone may tell, or their own whispers,
-//!   and is named for it; or a witnessing of his own that was told, which
-//!   names no teller.
+//!   and is named for it; or a witnessing of his own that was told, whose
+//!   row names no teller.
 //!
 //! His last look outlives a skip. So what failed as he slept is no failure
 //! he saw, and what still stands waits half a second, for a look since.

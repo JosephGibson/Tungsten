@@ -29,7 +29,8 @@
       "on": false
     },
     "relations": {
-      "faction": "watch"
+      "faction": "watch",
+      "keep": 48
     },
     "perception": {
       "sight": {

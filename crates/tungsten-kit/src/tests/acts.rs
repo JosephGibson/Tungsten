@@ -391,8 +391,11 @@ fn records_are_bounded_and_forgotten() {
         actor: actors[0],
         at: -1.0,
         world: None,
-        number: 999,
+        point: None,
+        number: 0,
         told: true,
+        teller: None,
+        lie: false,
         passed: false,
     };
     assert!(!keep(&mut world, onlooker, stale, true));
@@ -620,7 +623,6 @@ fn the_entry_round_trips_and_refuses_bad_values() {
 }
 
 #[test]
-#[ignore = "known issue: news of a dead actor replaces a live opinion"]
 fn news_of_a_gone_actor_evicts_no_live_opinion() {
     let (mut world, mut schedule) = rig();
     let friends = TagFilter::new().any(["friend"]);
@@ -712,6 +714,10 @@ fn a_seen_act_sends_witnessed_to_the_victim_and_each_who_sees_it() {
         saw,
         at,
         world: None,
+        point: Some(Vec2::new(150.0, 24.0)),
+        number: 1,
+        teller: None,
+        lie: false,
     };
     assert_eq!(
         sent(&world),
@@ -724,6 +730,33 @@ fn a_seen_act_sends_witnessed_to_the_victim_and_each_who_sees_it() {
     world.despawn(onlooker);
     steps(&mut world, &mut schedule, 5);
     assert_eq!(sent(&world).len(), 2);
+}
+
+#[test]
+fn a_record_says_where_and_when_its_act_was_done() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(SimClock::new());
+    // A mark with no sight, and an onlooker where the thief is by the pass.
+    let mark = witness(&mut world, Vec2::ZERO, Perception::new());
+    let onlooker = witness(&mut world, Vec2::new(320.0, 40.0), sight(100.0));
+    let thief = rogue(&mut world, Vec2::new(20.0, 0.0));
+    step(&mut world, &mut schedule);
+    // Made at three, as a storyteller's rule makes one inside a skip, whose
+    // end at eight has stood the thief elsewhere.
+    world.resource_mut::<SimClock>().set_now(3 * 3_600_000);
+    assert!(make_act(&mut world, "theft", thief, Some(mark)));
+    world.resource_mut::<SimClock>().set_now(8 * 3_600_000);
+    teleport(&mut world, thief, Vec2::new(320.0, 0.0));
+    step(&mut world, &mut schedule);
+    let (at, hour) = (Some(Vec2::new(20.0, 0.0)), Some(3 * 3_600_000));
+    let known: Vec<_> = sent(&world)
+        .iter()
+        .map(|known| (known.witness, known.saw, known.point, known.world))
+        .collect();
+    assert_eq!(known, [(mark, false, at, hour), (onlooker, true, at, hour)]);
+    for holder in [mark, onlooker] {
+        assert_eq!(only(&world, holder).point, at);
+    }
 }
 
 #[test]
@@ -786,6 +819,10 @@ fn a_told_act_sends_witnessed_told_once_to_each_new_listener() {
             saw: false,
             at,
             world: None,
+            point: Some(Vec2::new(60.0, 0.0)),
+            number: 1,
+            teller: Some(teller),
+            lie: false,
         }],
         "the friend alone, told once, after the ones that saw it"
     );
@@ -819,6 +856,10 @@ fn a_told_record_keeps_the_acts_world_time() {
         saw: !told,
         at,
         world: Some(7_200_000),
+        point: Some(Vec2::new(60.0, 0.0)),
+        number: 1,
+        teller: told.then_some(teller),
+        lie: false,
     };
     assert_eq!(sent(&world), [event(teller, false), event(friend, true)]);
     for (holder, told) in [(teller, false), (friend, true)] {
@@ -860,4 +901,502 @@ fn an_act_without_a_sim_clock_carries_no_world_time() {
         (last.witness, last.told, last.world),
         (teller, false, Some(60_000))
     );
+}
+
+/// A character with relations and nothing else, saved outside any area.
+fn named(world: &mut World, name: &str, relations: Relations) -> Entity {
+    let entity = world.spawn_with((relations,));
+    tungsten_core::save::name(world, entity, None, name).unwrap();
+    entity
+}
+
+/// `holder`'s only record.
+fn only(world: &World, holder: Entity) -> crate::AgentAct {
+    let mut records = describe_agent_records(world, holder);
+    assert_eq!(records.len(), 1, "{records:?}");
+    records.pop().unwrap()
+}
+
+#[test]
+fn a_report_is_kept_told_with_its_teller() {
+    let (mut world, mut schedule) = rig();
+    faction(
+        &mut world,
+        "watch",
+        json!({ "reputation": { "counter": "rep_watch", "hostile_below": -20, "friendly_from": 20 } }),
+    );
+    let teller = witness(&mut world, Vec2::ZERO, sight(150.0));
+    let thief = rogue(&mut world, Vec2::new(60.0, 0.0));
+    // Out of every reach: a report crosses the town.
+    let [warden, prior] = [2000.0, 4000.0].map(|x| {
+        let far = witness(&mut world, Vec2::new(x, 0.0), Perception::new());
+        world.insert(far, Relations::new("watch"));
+        far
+    });
+    assert!(make_act(&mut world, "theft", thief, None));
+    step(&mut world, &mut schedule);
+    let seen = only(&world, teller);
+    assert_eq!((seen.number, seen.told, seen.teller), (1, false, None));
+    assert_eq!(seen.point, Some(Vec2::new(60.0, 0.0)));
+    assert!(!tell(&mut world, teller, warden, 2), "no act so numbered");
+    assert!(
+        !tell(&mut world, warden, teller, 1),
+        "one it knows nothing of"
+    );
+    assert!(!tell(&mut world, teller, teller, 1), "itself");
+    assert!(tell(&mut world, teller, warden, 1));
+    assert!(!tell(&mut world, teller, warden, 1), "it keeps it already");
+    let heard = only(&world, warden);
+    assert_eq!(
+        (heard.at, heard.world, heard.point, heard.number),
+        (seen.at, seen.world, seen.point, 1),
+        "the act's own"
+    );
+    assert_eq!(
+        (heard.told, heard.teller, heard.lie),
+        (true, Some(teller), false)
+    );
+    assert_eq!(opinion(&world, warden, thief), -15, "by `told`");
+    // Told on, second hand, by whoever keeps it.
+    assert!(tell(&mut world, warden, prior, 1));
+    assert_eq!(only(&world, prior).teller, Some(warden));
+    assert!(
+        !tell(&mut world, warden, thief, 1),
+        "its actor, no relations"
+    );
+    world.insert(thief, Relations::default());
+    assert!(!tell(&mut world, warden, thief, 1), "its actor");
+    let events: Vec<(Entity, Option<Entity>)> = sent(&world)
+        .iter()
+        .map(|event| (event.witness, event.teller))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (teller, None),
+            (warden, Some(teller)),
+            (prior, Some(warden))
+        ]
+    );
+    assert!(
+        world
+            .get_resource::<Counters>()
+            .is_none_or(|counters| counters.get("rep_watch") == 0),
+        "no reputation"
+    );
+    assert!(has_untold(&world, teller), "its own sharing is apart");
+}
+
+#[test]
+fn a_lie_is_told_as_an_act_and_marked_one() {
+    let (mut world, mut schedule) = rig();
+    let [liar, warden, prior, baker, bare] = [(); 5].map(|()| world.spawn());
+    for holder in [liar, warden, prior, baker] {
+        world.insert(holder, Relations::default());
+    }
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        tell_lie(&mut world, liar, warden, "arson", baker, None),
+        None
+    );
+    assert_eq!(tell_lie(&mut world, liar, bare, "theft", baker, None), None);
+    assert_eq!(
+        tell_lie(&mut world, liar, baker, "theft", baker, None),
+        None
+    );
+    assert_eq!(tell_lie(&mut world, liar, liar, "theft", baker, None), None);
+    let point = Some(Vec2::new(8.0, 16.0));
+    let told = tell_lie(&mut world, liar, warden, "theft", baker, point);
+    assert_eq!(told, Some(1), "a refusal takes no number");
+    let heard = only(&world, warden);
+    assert_eq!(
+        (heard.told, heard.lie, heard.teller),
+        (true, true, Some(liar))
+    );
+    assert_eq!((heard.at, heard.point), (now(&world), point));
+    assert_eq!(opinion(&world, warden, baker), -15);
+    assert!(!kept(&world, liar), "the liar keeps none");
+    assert!(tell(&mut world, warden, prior, 1), "in good faith");
+    let heard = only(&world, prior);
+    assert_eq!((heard.lie, heard.teller), (true, Some(warden)));
+    let nowhere = Some(Vec2::new(8.0, f32::NAN));
+    assert_eq!(
+        tell_lie(&mut world, liar, warden, "theft", baker, nowhere),
+        Some(2)
+    );
+    let heard = describe_agent_records(&world, warden);
+    assert_eq!(heard[1].point, None, "no place, which no save could hold");
+}
+
+#[test]
+fn relations_say_how_many_acts_a_holder_keeps_and_how_long() {
+    let hour = 3_600_000;
+    let (mut world, mut schedule) = rig();
+    let [bell, clerk, passer] = [(); 3].map(|()| world.spawn_with((Relations::default(),)));
+    world.insert(clerk, Relations::default().with_acts(6).with_keep(48.0));
+    let baker = world.spawn();
+    world.insert_resource(SimClock::new());
+    for _ in 0..8 {
+        for holder in [clerk, passer] {
+            tell_lie(&mut world, bell, holder, "theft", baker, None).unwrap();
+        }
+        step(&mut world, &mut schedule);
+    }
+    let count = |world: &World, holder| describe_agent_records(world, holder).len();
+    assert_eq!([clerk, passer].map(|holder| count(&world, holder)), [6, 4]);
+    // The passer forgets by the act's 30 game seconds, the clerk by the
+    // world's hours, slept or walked.
+    let theft = TagFilter::new().any(["act.theft"]);
+    let day = world.resource::<SimClock>().calendar_in_use().day_ms();
+    let hours = u64::from(
+        world
+            .resource::<SimClock>()
+            .calendar_in_use()
+            .hours_per_day(),
+    );
+    assert_eq!(day / hours, hour);
+    steps(&mut world, &mut schedule, 31 * 60);
+    assert_eq!([clerk, passer].map(|holder| count(&world, holder)), [6, 0]);
+    world.resource_mut::<SimClock>().set_now(48 * hour - 1);
+    assert!(witnessed(&world, clerk, baker, &theft));
+    world.resource_mut::<SimClock>().set_now(48 * hour);
+    assert!(!witnessed(&world, clerk, baker, &theft));
+    assert_eq!(count(&world, clerk), 0);
+    // Without a sim clock an hour is 3,600 game seconds.
+    world.remove_resource::<SimClock>();
+    world.insert(clerk, Relations::default().with_keep(0.001));
+    tell_lie(&mut world, bell, clerk, "theft", baker, None).unwrap();
+    steps(&mut world, &mut schedule, 210);
+    assert_eq!(count(&world, clerk), 1, "3.5 s of 3.6");
+    steps(&mut world, &mut schedule, 10);
+    assert_eq!(count(&world, clerk), 0);
+}
+
+#[test]
+fn news_its_listener_would_have_forgotten_teaches_it_nothing() {
+    let (mut world, mut schedule) = rig();
+    let [bell, clerk, deputy, early, late] =
+        [(); 5].map(|()| world.spawn_with((Relations::default(),)));
+    for holder in [clerk, deputy] {
+        world.insert(holder, Relations::default().with_keep(48.0));
+    }
+    let baker = world.spawn();
+    let number = tell_lie(&mut world, bell, clerk, "theft", baker, None).unwrap();
+    // A theft is kept 30 game seconds by whoever says no hours.
+    steps(&mut world, &mut schedule, 29 * 60);
+    assert!(tell(&mut world, clerk, early, number));
+    assert_eq!(opinion(&world, early, baker), -15);
+    steps(&mut world, &mut schedule, 2 * 60);
+    let events = sent(&world).len();
+    assert!(!tell(&mut world, clerk, late, number), "31 s old");
+    assert!(!kept(&world, late));
+    assert_eq!(opinion(&world, late, baker), 0);
+    assert_eq!(sent(&world).len(), events, "and no word of it is sent");
+    // One who keeps acts as long as its teller hears it still.
+    assert!(tell(&mut world, clerk, deputy, number));
+    assert_eq!(opinion(&world, deputy, baker), -15);
+    assert_eq!(sent(&world).len(), events + 1);
+}
+
+#[test]
+fn a_full_listener_keeps_the_newest_by_the_acts_numbers() {
+    // Two acts hours apart inside one skip, where the game's seconds stand.
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(SimClock::new());
+    let [bell, clerk] = [(); 2].map(|()| world.spawn_with((Relations::default(),)));
+    let [first, second] = [(); 2].map(|()| world.spawn_with((Relations::default().with_acts(1),)));
+    let baker = world.spawn();
+    step(&mut world, &mut schedule);
+    let [older, newer] = [1, 2].map(|hour| {
+        world.resource_mut::<SimClock>().set_now(hour * 3_600_000);
+        tell_lie(&mut world, bell, clerk, "theft", baker, None).unwrap()
+    });
+    assert!(tell(&mut world, clerk, first, newer));
+    assert!(
+        !tell(&mut world, clerk, first, older),
+        "older than all it keeps"
+    );
+    assert!(tell(&mut world, clerk, second, older));
+    assert!(
+        tell(&mut world, clerk, second, newer),
+        "in the older's place"
+    );
+    for listener in [first, second] {
+        assert_eq!(only(&world, listener).number, newer);
+    }
+}
+
+#[test]
+fn a_save_from_before_records_loads_and_a_newer_builds_is_refused() {
+    use tungsten_core::save::{WorldSave, capture_world, restore_world};
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    let cast =
+        |world: &mut World| ["clerk", "baker"].map(|name| named(world, name, Relations::default()));
+    let (mut world, mut schedule) = rig();
+    let [clerk, baker] = cast(&mut world);
+    step(&mut world, &mut schedule);
+    add_opinion(&mut world, clerk, baker, -15);
+    let written = serde_json::to_value(capture_world(&world).unwrap()).unwrap();
+    assert_eq!(written["versions"]["components"]["relations"], json!(2));
+    let load = |version: u32| {
+        let mut edited = written.clone();
+        edited["versions"]["components"]["relations"] = json!(version);
+        let save: WorldSave = serde_json::from_value(edited).unwrap();
+        let (mut loaded, _) = rig();
+        let [clerk, baker] = cast(&mut loaded);
+        let read = restore_world(&mut loaded, &save, &(Restored,)).is_ok();
+        (read, opinion(&loaded, clerk, baker))
+    };
+    assert_eq!(load(1), (true, -15), "the opinions as they were");
+    assert_eq!(load(3), (false, 0));
+}
+
+#[test]
+fn a_told_record_is_kept_through_a_save() {
+    use tungsten_core::save::{capture_world, restore_world};
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    let cast = |world: &mut World| {
+        let clerk = Relations::default().with_acts(8).with_keep(24.0);
+        [
+            named(world, "clerk", clerk),
+            named(world, "gossip", Relations::default()),
+            named(world, "baker", Relations::default()),
+        ]
+    };
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(SimClock::new());
+    let [clerk, gossip, baker] = cast(&mut world);
+    let stranger = world.spawn_with((Relations::default(),));
+    steps(&mut world, &mut schedule, 90);
+    world.resource_mut::<SimClock>().set_now(7_200_000);
+    let point = Some(Vec2::new(3.0, 4.0));
+    tell_lie(&mut world, gossip, clerk, "theft", baker, point).unwrap();
+    tell_lie(&mut world, stranger, clerk, "theft", baker, None).unwrap();
+    tell_lie(&mut world, gossip, clerk, "theft", stranger, None).unwrap();
+    steps(&mut world, &mut schedule, 30);
+    let before = describe_agent_records(&world, clerk);
+    assert_eq!(before.len(), 3);
+    let saved = capture_world(&world).unwrap();
+
+    // A session that has run for less, then one that has run for longer.
+    for ran in [1, 600] {
+        let (mut loaded, mut loaded_schedule) = rig();
+        loaded.insert_resource(SimClock::new());
+        let [clerk, gossip, baker] = cast(&mut loaded);
+        steps(&mut loaded, &mut loaded_schedule, ran);
+        restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+        loaded.resource_mut::<SimClock>().set_now(7_200_000);
+        let held = describe_agent_records(&loaded, clerk);
+        assert_eq!(held.len(), 2, "the one of a stranger, never saved, dropped");
+        assert_eq!(
+            (held[0].actor, held[0].teller, held[0].point),
+            (baker, Some(gossip), point)
+        );
+        assert_eq!(held[1].teller, None, "its teller did not come back");
+        for (held, before) in held.iter().zip(&before) {
+            assert_eq!(
+                (held.number, held.world, held.told, held.lie),
+                (before.number, before.world, true, true)
+            );
+            assert!((held.at - before.at).abs() < 0.001);
+        }
+        // The clock runs on and no number is given twice.
+        assert!((now(&loaded) - now(&world)).abs() < 0.001);
+        let next = tell_lie(&mut loaded, gossip, clerk, "theft", baker, None);
+        assert_eq!(next, Some(4));
+        loaded
+            .resource_mut::<SimClock>()
+            .set_now(7_200_000 + 86_400_000 - 1);
+        assert_eq!(describe_agent_records(&loaded, clerk).len(), 3);
+        loaded
+            .resource_mut::<SimClock>()
+            .set_now(7_200_000 + 86_400_000);
+        assert_eq!(describe_agent_records(&loaded, clerk).len(), 0);
+    }
+}
+
+/// A marker for the post's spawns.
+#[derive(Debug, Clone, Copy)]
+struct Posted;
+
+/// The post's prefabs, its guard keeping `most` acts and its clerk 5, and
+/// its room.
+fn post(world: &mut World, most: u8) {
+    use tungsten_core::assets::{Room, RoomRegistry};
+    use tungsten_core::{PrefabData, PrefabRegistry};
+    let mut prefabs = PrefabRegistry::new();
+    for (name, acts) in [("guard", most), ("clerk", 5)] {
+        let prefab: PrefabData = serde_json::from_value(json!({
+            "tag": name, "components": { "relations": { "acts": acts } }
+        }))
+        .unwrap();
+        prefabs.insert(name.to_owned(), prefab);
+    }
+    world.insert_resource(prefabs);
+    if world.has_resource::<RoomRegistry>() {
+        return;
+    }
+    world.insert_resource(RoomRegistry::new());
+    let post = json!({ "version": 1, "cell": [16, 16], "size": [8, 8], "objects": [
+        { "id": "guard", "prefab": "guard", "at": [2, 2] },
+        { "id": "clerk", "prefab": "clerk", "at": [4, 2] }
+    ] });
+    world
+        .insert_room("post", Room::from_json(&post.to_string()).unwrap())
+        .unwrap();
+}
+
+/// The post spawned and `load`ed: its guard, who keeps `most` acts, and its
+/// clerk.
+fn enter_post(world: &mut World, most: u8, load: impl FnOnce(&mut World)) -> [Entity; 2] {
+    world.spawn_room("post", Vec2::ZERO, &(Posted,)).unwrap();
+    load(world);
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    [most, 5].map(|acts| {
+        world
+            .query::<(Entity, &Relations)>()
+            .find(|(_, relations)| relations.acts() == acts)
+            .map(|(entity, _)| entity)
+            .expect("the post's people")
+    })
+}
+
+#[test]
+fn an_areas_entry_keeps_its_peoples_records() {
+    let enter = |world: &mut World| {
+        enter_post(world, 3, |world| {
+            tungsten_core::save::enter_area(world, "post", &(Posted,)).unwrap();
+        })
+    };
+    let (mut world, mut schedule) = rig();
+    post(&mut world, 3);
+    let [guard, clerk] = enter(&mut world);
+    let gossip = named(&mut world, "gossip", Relations::default());
+    let stranger = world.spawn_with((Relations::default(),));
+    step(&mut world, &mut schedule);
+    // The guard hears of his clerk and of a stranger, the gossip of the clerk.
+    tell_lie(&mut world, gossip, guard, "theft", clerk, None).unwrap();
+    tell_lie(&mut world, gossip, guard, "theft", stranger, None).unwrap();
+    tell_lie(&mut world, guard, gossip, "theft", clerk, None).unwrap();
+    assert_eq!(describe_agent_records(&world, guard).len(), 2);
+    world.despawn(stranger);
+    world.unload_room("post").unwrap();
+    assert!(!world.is_alive(guard), "the guard left with his post");
+    // Before the next step drops it as well.
+    let (caller, events) = (
+        world.spawn_with((Relations::default(),)),
+        sent(&world).len(),
+    );
+    assert!(
+        !tell(&mut world, gossip, caller, 3),
+        "of no one it can name"
+    );
+    assert!(!kept(&world, caller) && sent(&world).len() == events);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        describe_agent_records(&world, gossip).len(),
+        0,
+        "of one whose area is gone, none is kept outside it"
+    );
+    let [guard, clerk] = enter(&mut world);
+    step(&mut world, &mut schedule);
+    let held = only(&world, guard);
+    assert_eq!(
+        (held.number, held.actor, held.teller),
+        (1, clerk, Some(gossip)),
+        "the stranger's is dropped"
+    );
+}
+
+#[test]
+fn a_cap_lowered_since_a_save_keeps_the_newest_it_remembers() {
+    use tungsten_core::save::{capture_world, enter_area, restore_world};
+    let rig = || {
+        let (mut world, schedule) = rig();
+        let slight = json!({ "tags": ["act.slight"], "opinion": -1, "forget": 1 });
+        act(&mut world, "slight", slight);
+        (world, schedule)
+    };
+    let numbers = |world: &World, holder: Entity| -> Vec<u64> {
+        let relations = world.get::<Relations>(holder).unwrap();
+        relations.records.iter().map(|held| held.number).collect()
+    };
+    let (mut world, mut schedule) = rig();
+    post(&mut world, 3);
+    let [guard, clerk] = enter_post(&mut world, 3, |_| {});
+    let gossip = named(&mut world, "gossip", Relations::default());
+    // Two thefts, then a slight he forgets in a second.
+    for act in ["theft", "theft", "slight"] {
+        tell_lie(&mut world, gossip, guard, act, clerk, None).unwrap();
+    }
+    steps(&mut world, &mut schedule, 61);
+    assert_eq!(numbers(&world, guard), [1, 2, 3]);
+    let saved = capture_world(&world).unwrap();
+    // The guard's prefab keeps one by the next load, and by his area's next
+    // entry.
+    let (mut loaded, _) = rig();
+    post(&mut loaded, 1);
+    named(&mut loaded, "gossip", Relations::default());
+    let [guard, _] = enter_post(&mut loaded, 1, |world| {
+        restore_world(world, &saved, &(Posted,)).unwrap();
+    });
+    assert_eq!(numbers(&loaded, guard), [2]);
+    world.unload_room("post").unwrap();
+    post(&mut world, 1);
+    let [guard, _] = enter_post(&mut world, 1, |world| {
+        enter_area(world, "post", &(Posted,)).unwrap();
+    });
+    assert_eq!(numbers(&world, guard), [2]);
+}
+
+#[test]
+fn a_world_without_an_act_saves_no_count() {
+    let (mut world, mut schedule) = rig();
+    let clerk = named(&mut world, "clerk", Relations::default());
+    step(&mut world, &mut schedule);
+    let lines = tungsten_core::save::state_lines(&world).unwrap();
+    assert!(lines.iter().all(|line| line.name != ACT_CLOCK), "{lines:?}");
+    let relations = lines.iter().find(|line| line.name == "relations").unwrap();
+    assert_eq!(relations.text, r#"{"most":16}"#);
+    // Its load counts from one again, whatever the session made meanwhile,
+    // and an act still waiting then is not made in it.
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+    let saved = tungsten_core::save::capture_world(&world).unwrap();
+    let [liar, warden] = [(); 2].map(|()| world.spawn_with((Relations::default(),)));
+    let thief = world.spawn();
+    for number in 1..=3 {
+        let told = tell_lie(&mut world, liar, warden, "theft", thief, None);
+        assert_eq!(told, Some(number));
+    }
+    assert!(make_act(&mut world, "theft", thief, Some(warden)));
+    tungsten_core::save::restore_world(&mut world, &saved, &(Restored,)).unwrap();
+    assert!(!world.has_resource::<ActClock>());
+    assert!(world.resource::<Acts>().is_empty());
+    // The warden, no save's, is there still, and knows none of the acts
+    // counted before: the next is news to him.
+    assert!(!kept(&world, warden));
+    assert!(make_act(&mut world, "theft", thief, Some(warden)));
+    step(&mut world, &mut schedule);
+    let first = only(&world, warden);
+    assert_eq!((first.number, first.actor, first.told), (1, thief, false));
+    // So it is with a save that has a count: it brings back its own
+    // people's records alone, and says nothing of the clerk, who had
+    // changed in nothing.
+    let saved = tungsten_core::save::capture_world(&world).unwrap();
+    for holder in [warden, clerk] {
+        tell_lie(&mut world, liar, holder, "theft", thief, None).unwrap();
+    }
+    tungsten_core::save::restore_world(&mut world, &saved, &(Restored,)).unwrap();
+    assert!(!kept(&world, warden));
+    assert!(!kept(&world, clerk));
+    let next = tell_lie(&mut world, liar, warden, "theft", thief, None);
+    assert_eq!(next, Some(2));
+    assert_eq!(only(&world, warden).number, 2);
 }

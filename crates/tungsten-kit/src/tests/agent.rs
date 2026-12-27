@@ -59,8 +59,11 @@ fn opinions_by_key_its_records_and_its_top_threats() {
             actor: others[0],
             at: 0.0,
             world: None,
+            point: None,
             number: 1,
             told: true,
+            teller: None,
+            lie: false,
             passed: false,
         });
     for &other in &others {

@@ -12,7 +12,10 @@
       }
     },
     "facing": {},
-    "relations": {},
+    "relations": {
+      "acts": 8,
+      "keep": 24
+    },
     "perception": {
       "sight": {
         "range": 240,

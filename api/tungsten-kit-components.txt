@@ -442,6 +442,8 @@ component quests: The quests the entity has taken, by `quests` ID: each one's st
 component relations: A character's relations: its faction, whose `factions` entry gives its stance toward each other faction, and the opinions it keeps of others.
   field faction: text = null — its faction's `factions` ID; one no entry defines reads as none
   field most: u32 (>= 1, <= 64) = 16 — the opinions it keeps at most
+  field acts: u32 (>= 1, <= 64) = 4 — the records of acts, seen or told of, it keeps at most, the oldest replaced
+  field keep: f32 (> 0) = null — the world hours it keeps each; none, each act's own `forget` seconds
   genres: top_down, rpg, shooter
   sample: { "faction": "watch" }
 component resist: Damage factors by damage tag: a hit part's matching factors multiply its amount, and a factor of 0 is immunity.

@@ -38,7 +38,9 @@
 //! hit names; and a brass hand the same thorns leave whole. Its step 8f: a
 //! flask that keeps to its own stack while it is labelled; a charm that
 //! wears down to nothing and is mended; and a tap that says what a press
-//! would pour, or why not, to a warden who draws no prompt.
+//! would pour, or why not, to a warden who draws no prompt. Its step 11,
+//! the law's kit: a theft the onlooker tells the constable of, a street
+//! away, kept with who told it through a save and two days.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4289,4 +4291,98 @@ fn explain_item_shows_the_wardens_charm() {
             "    +7% move_speed".to_owned(),
         ]
     );
+}
+
+/// Sexton's step 11, a report: the onlooker saw the pilferer take from the
+/// stall; the constable, out of every sight, is told of it by `tell` a
+/// street away and holds it told, with its teller, the theft's own times
+/// and place, at the theft's `told` share, once. A save keeps the record:
+/// loaded, the constable holds it still past the act's own 30 game seconds,
+/// its teller the loaded onlooker, turns on the pilferer by word alone once
+/// he is near, and forgets it past the 48 world hours its `relations` keep.
+#[test]
+fn a_reported_theft_is_kept_told_through_a_save() {
+    use crate::kit::{AgentAct, describe_agent, opinion, tell};
+    use tungsten_core::save::{self, capture_world, restore_world};
+    let street = |dt: f32| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let cast = [
+            ("stallholder", [180.0, 100.0]),
+            ("pilferer", [160.0, 100.0]),
+            ("onlooker", [100.0, 100.0]),
+            ("constable", [100.0, 900.0]),
+        ]
+        .map(|(id, at)| {
+            let entity = spawn(&mut harness, id, at);
+            save::name(harness.world_mut(), entity, None, id).unwrap();
+            entity
+        });
+        (harness, cast)
+    };
+    let known = |harness: &Harness, holder: Entity| -> Vec<AgentAct> {
+        describe_agent(harness.world(), holder).records
+    };
+    for dt in DTS {
+        let (mut harness, [_, pilferer, onlooker, constable]) = street(dt);
+        harness.step(1);
+        harness.tap_action("interact");
+        harness.step(frames_for(0.25, dt));
+        let seen = known(&harness, onlooker).remove(0);
+        assert!(known(&harness, constable).is_empty(), "dt {dt}: unseen");
+        let world = harness.world_mut();
+        assert!(tell(world, onlooker, constable, seen.number), "dt {dt}");
+        assert!(
+            !tell(world, onlooker, constable, seen.number),
+            "dt {dt}: once"
+        );
+        assert_eq!(
+            opinion(world, constable, pilferer),
+            -15,
+            "dt {dt}: by `told`"
+        );
+        let heard = known(&harness, constable).remove(0);
+        assert_eq!(
+            (heard.told, heard.teller, heard.lie),
+            (true, Some(onlooker), false),
+            "dt {dt}"
+        );
+        assert_eq!(
+            (heard.at, heard.world, heard.point),
+            (seen.at, seen.world, seen.point),
+            "dt {dt}: the theft's own"
+        );
+        let saved = capture_world(harness.world()).unwrap();
+
+        let (mut loaded, [_, pilferer, onlooker, constable]) = street(dt);
+        restore_world(loaded.world_mut(), &saved, &(InRoom,)).unwrap();
+        loaded.step(frames_for(31.0, dt));
+        assert!(
+            known(&loaded, onlooker).is_empty(),
+            "dt {dt}: who saw it forgot it"
+        );
+        let still = known(&loaded, constable).remove(0);
+        assert_eq!(
+            (
+                still.actor,
+                still.teller,
+                still.told,
+                still.world,
+                still.point
+            ),
+            (pilferer, Some(onlooker), true, seen.world, seen.point),
+            "dt {dt}: loaded"
+        );
+        teleport(&mut loaded, constable, Vec2::new(100.0, 300.0));
+        loaded.step(frames_for(1.0, dt));
+        let mind = loaded.world().get::<Mind>(constable).unwrap();
+        assert_eq!(
+            (mind.behaviour(), mind.object()),
+            (Some("confront"), Some(pilferer)),
+            "dt {dt}: by word alone"
+        );
+        let stolen = seen.world.unwrap();
+        skip(loaded.world_mut(), stolen + 49 * HOUR, &[]).unwrap();
+        loaded.step(1);
+        assert!(known(&loaded, constable).is_empty(), "dt {dt}: forgotten");
+    }
 }

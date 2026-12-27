@@ -8104,7 +8104,12 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AffixWeight
 pub tungsten_kit::AgentAct::act: alloc::string::String
 pub tungsten_kit::AgentAct::actor: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::AgentAct::at: f64
+pub tungsten_kit::AgentAct::lie: bool
+pub tungsten_kit::AgentAct::number: u64
+pub tungsten_kit::AgentAct::point: core::option::Option<glam::f32::vec2::Vec2>
+pub tungsten_kit::AgentAct::teller: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::AgentAct::told: bool
+pub tungsten_kit::AgentAct::world: core::option::Option<u64>
 impl core::clone::Clone for tungsten_kit::AgentAct
 pub fn tungsten_kit::AgentAct::clone(&self) -> tungsten_kit::AgentAct
 impl core::cmp::PartialEq for tungsten_kit::AgentAct
@@ -13261,9 +13266,13 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Recall
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Recall
 pub struct tungsten_kit::Relations
 impl tungsten_kit::Relations
+pub fn tungsten_kit::Relations::acts(&self) -> u8
 pub fn tungsten_kit::Relations::faction(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::Relations::keep(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Relations::most(&self) -> u8
 pub fn tungsten_kit::Relations::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Relations::with_acts(self, u8) -> Self
+pub fn tungsten_kit::Relations::with_keep(self, f32) -> Self
 pub fn tungsten_kit::Relations::with_most(self, u8) -> Self
 impl core::clone::Clone for tungsten_kit::Relations
 pub fn tungsten_kit::Relations::clone(&self) -> tungsten_kit::Relations
@@ -15362,7 +15371,11 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Who
 pub tungsten_kit::Witnessed::act: alloc::string::String
 pub tungsten_kit::Witnessed::actor: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::Witnessed::at: f64
+pub tungsten_kit::Witnessed::lie: bool
+pub tungsten_kit::Witnessed::number: u64
+pub tungsten_kit::Witnessed::point: core::option::Option<glam::f32::vec2::Vec2>
 pub tungsten_kit::Witnessed::saw: bool
+pub tungsten_kit::Witnessed::teller: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::Witnessed::told: bool
 pub tungsten_kit::Witnessed::witness: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::Witnessed::world: core::option::Option<u64>
@@ -15808,6 +15821,8 @@ pub fn tungsten_kit::stopped(&tungsten_core::ecs::world::World, tungsten_core::e
 pub fn tungsten_kit::take(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::take_link(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::LinkError>
 pub fn tungsten_kit::talk(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
+pub fn tungsten_kit::tell(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, u64) -> bool
+pub fn tungsten_kit::tell_lie(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, &str, tungsten_core::ecs::entity::Entity, core::option::Option<glam::f32::vec2::Vec2>) -> core::option::Option<u64>
 pub fn tungsten_kit::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub fn tungsten_kit::use_advert(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, tungsten_core::ecs::entity::Entity) -> core::result::Result<u16, tungsten_kit::UseRefused>
 pub fn tungsten_kit::use_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> bool

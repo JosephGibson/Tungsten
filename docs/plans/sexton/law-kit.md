@@ -1,6 +1,6 @@
-# Kit: a town's memory and the law's tools (`sexton` step 11) — draft
+# Kit: a town's memory and the law's tools (`sexton` step 11) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give the kit what Step 12's law stands on: acts a town remembers, reports and lies about; cue rules that ask when, and what was done; a speaker named as the game runs; a reaction that says why it ran. And pay the forced-change log's rows 8 and 15: a run's own clock, and a game's rule for a storyteller's firing, run at its own hour through a slept night. Both workarounds leave `examples/04_sexton` in the commits that pay for them.
 - **non-goals:**
   - Step 12's law: no edict, beat, report or confession here, and no act, opinion or word of the game's data changes. The notebook naming who told him is Step 12's too.
@@ -348,6 +348,7 @@ What has cost earlier plans a run, for this ground: `cargo test` takes one filte
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-27 | done | **`acts.patch`**, every line read and taken, with three changes from the review and §2.11's lines. `KIT` with its fourteen names → `test result: ok. 14 passed; 0 failed`; `UMB` with its two → `ok. 2 passed; 0 failed`; `GAME` → exit 0, `235 passed; 0 failed`, no assert changed. **MOVED** → exit 0, its six lines and no other: `new rpg::a_reported_theft_is_kept_told_through_a_save x4 top_down::a_lie_told_to_the_keeper_is_a_told_poach_marked_one x4`; `moved` the four named recipes, `x2` each; `play.json moved allocated_bytes 180`; `play.json moved allocations 5`; `moved encounters x1`; `encounters.json moved allocated_bytes 1632`. `cargo fmt --all -- --check`, `just capped just check` (`7811 tests run: 7811 passed (3 slow), 70 skipped`, then the doc tests), `just repo-check`, `just api` (15 lines join `tungsten-kit.txt` and 2 `tungsten-kit-components.txt`, none goes) and `just api-check` → exit 0. **`/code-review medium`**, four findings, each checked against the code. (1) Right, fixed: a restore kept the records made after the save by a named holder the save found unchanged, since such a save says nothing of it; `resume_acts` now drops the records of any holder the `relations` system has met since it was put. (2) Right, fixed: trimming records on an area's entry attached the calendar again, which would have marked a phase as seen and lost its `PhaseBegan` and its cue; the call is gone. (3) Right, fixed: a lie's place that is no finite number would have made its save unreadable; it is kept as no place. (4) Right, and it stands: a resident or a population member comes back from its row as another entity, so records of its acts no longer name it, as opinions of it do not (`D-330`); a sentence in the known issues says so. Two tests go past the draft, and each fails with its change undone: `a_world_without_an_act_saves_no_count`, `assertion failed: !kept(&world, clerk)`; `a_lie_is_told_as_an_act_and_marked_one`, `no place, which no save could hold` with `left: Some(Vec2(8.0, NaN))`, `right: None` | `target/sexton/law-kit/step-1/` (machine-local) |
 
 ## Follow-ups
 

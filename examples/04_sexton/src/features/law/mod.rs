@@ -6,9 +6,8 @@
 //! [`judge`] hears each act a witness of the law's saw or was told of:
 //! for each edict in force that forbids it, the actor's own counter goes
 //! up by one and their saved [`Offences`] keep the act, so nothing later
-//! reads a witness's record, which is unsaved and soon forgotten. No
-//! branch reads who the actor is: the Sexton and a townsperson are judged
-//! alike.
+//! reads a witness's record, which is soon forgotten. No branch reads who
+//! the actor is: the Sexton and a townsperson are judged alike.
 //!
 //! The Warden is data: a mind with no needs that walks a beat of the
 //! lamps' `beat` adverts and takes an offender's `confront` over it while

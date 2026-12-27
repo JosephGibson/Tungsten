@@ -53,7 +53,9 @@
 //! Sexton's grey-box kit: the sheltered scavenger's night by a skip is one
 //! `BandCrossed` at the next step, with the line that moved its rest; the
 //! keeper's sight of a poach is one `Witnessed` with the poach's world time.
-//! Its step 8f: a searcher that walks to where it lost the sneak.
+//! Its step 8f: a searcher that walks to where it lost the sneak. Its step
+//! 11, the law's kit: a poach that never was, told to the keeper by a
+//! drifter and marked a lie.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -6030,6 +6032,70 @@ fn a_salvager_boards_the_gap() {
             harness.world().query::<&GroundItem>().count(),
             0,
             "dt {dt}: both heaps went into it"
+        );
+    }
+}
+
+/// Sexton's step 11, a lie: a drifter tells the keeper, who saw nothing, of
+/// a poach the poacher never made. The keeper holds it told, with its
+/// teller and the wood it was said to be in, marked a lie, and thinks the
+/// worse of the poacher as of a true one told; the drifter keeps none. A
+/// true poach after is an act of its own. A save keeps the lie a lie.
+#[test]
+fn a_lie_told_to_the_keeper_is_a_told_poach_marked_one() {
+    use crate::kit::{describe_agent, make_act, opinion, tell_lie};
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    let wood = |dt: f32| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let cast = [
+            ("keeper", "keeper", [100.0, 100.0]),
+            ("poacher", "poacher", [40.0, 100.0]),
+            ("poacher", "drifter", [20.0, 160.0]),
+        ]
+        .map(|(id, name, at)| {
+            let entity = spawn(&mut harness, id, at);
+            save::name(harness.world_mut(), entity, None, name).unwrap();
+            entity
+        });
+        (harness, cast)
+    };
+    for dt in DTS {
+        let (mut harness, [keeper, poacher, drifter]) = wood(dt);
+        harness.step(1);
+        let said = Vec2::new(900.0, 40.0);
+        let world = harness.world_mut();
+        let lie = tell_lie(world, drifter, keeper, "poach", poacher, Some(said)).unwrap();
+        let thought = opinion(world, keeper, poacher);
+        assert!(thought < 0, "dt {dt}: {thought}");
+        let held = describe_agent(world, keeper).records.remove(0);
+        assert_eq!(
+            (held.number, held.told, held.teller, held.lie, held.point),
+            (lie, true, Some(drifter), true, Some(said)),
+            "dt {dt}"
+        );
+        teleport(&mut harness, poacher, Vec2::new(200.0, 100.0));
+        assert!(make_act(harness.world_mut(), "poach", poacher, None));
+        harness.step(1);
+        let saved = capture_world(harness.world()).unwrap();
+        let (mut loaded, [keeper, poacher, drifter]) = wood(dt);
+        restore_world(loaded.world_mut(), &saved, &(Restored,)).unwrap();
+        loaded.step(1);
+        let kept: Vec<_> = describe_agent(loaded.world(), keeper)
+            .records
+            .into_iter()
+            .map(|act| (act.actor, act.teller, act.lie, act.number > lie))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (poacher, Some(drifter), true, false),
+                (poacher, None, false, true)
+            ],
+            "dt {dt}: a lie told and a poach seen"
         );
     }
 }

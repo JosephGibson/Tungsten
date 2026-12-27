@@ -63,7 +63,7 @@ const MOST_STEPS: usize = 32;
 /// How long a `use` keeps trying, game seconds.
 const USE_PATIENCE: f32 = 0.5;
 /// Game seconds a world hour lasts without a sim clock.
-const HOUR_SECONDS: f32 = 3_600.0;
+pub(super) const HOUR_SECONDS: f32 = 3_600.0;
 /// How far a meeting's place drifts from a `go`'s goal before it re-aims,
 /// in pixels.
 const REAIM: f32 = 8.0;

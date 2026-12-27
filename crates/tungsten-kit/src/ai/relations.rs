@@ -9,22 +9,27 @@
 
 use std::collections::BTreeMap;
 
+use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tungsten_core::save::{self, RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
     DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
 };
 
-use super::acts::{ActRecord, Acts, Witnessed, register_acts, witness};
+use super::acts::{
+    ACT_CLOCK, ActClock, ActRecord, Acts, DEFAULT_ACTS, MOST_ACTS, Witnessed, clock_read,
+    fit_records, ms_of, register_acts, resume_acts, witness,
+};
 use super::agent::register_agent_probe;
 use super::influence::INFLUENCE;
 use super::neighbours::NEIGHBOURS;
 use super::perception::PERCEIVE;
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
+use crate::foundation::optional_positive;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
 use crate::foundation::tags::{TagFilter, Tags, valid_tag};
@@ -42,7 +47,8 @@ pub(crate) const FACTIONS: &str = "factions";
 const FACTION_SHAPE: &str = "faction";
 /// The shape of a tag filter with a stance.
 pub(crate) const WHO_SHAPE: &str = "who";
-/// The restore hook that drops the opinions a restore left unresolved.
+/// The restore and area-load hook that drops the opinions and records left
+/// unresolved, and runs the acts' clock on.
 const RESTORE_HOOK: &str = "kit.relations";
 
 /// The opinions a holder keeps by default.
@@ -858,12 +864,15 @@ pub(crate) struct Opinion {
 /// opinions it holds of others, at most `most`, and the place the
 /// [`FactionTable`] gives its faction, kept by the [`RELATIONS`] system.
 ///
-/// Scene name `relations`: `{ "faction": "watch", "most": 16 }`, both
-/// optional, `most` 1 to 64. A faction no entry defines reads as none,
-/// logged once. Saved: its faction by name, each opinion under its own key
-/// with its entity by reference; an opinion whose entity a restore does not
-/// bring back drops with it. The acts it witnessed or was told of, at most
-/// 4, are not saved (§2.8).
+/// Scene name `relations`: `{ "faction": "watch", "most": 16, "acts": 4,
+/// "keep": 240 }`, each optional, `most` and `acts` 1 to 64. A faction no
+/// entry defines reads as none, logged once. `acts` is how many records of
+/// acts it witnessed or was told of it keeps at most, and `keep` how many
+/// world hours each: with none, for its act's own `forget` seconds. Saved:
+/// its faction by name, each opinion with its entity and each record with
+/// its actor and its teller by reference; an opinion or a record whose
+/// entity a restore or an area's entry does not bring back drops with it,
+/// and a teller that does not come back leaves its record none.
 ///
 /// ```
 /// use tungsten_kit::Relations;
@@ -879,9 +888,13 @@ pub struct Relations {
     /// Its faction's place at `generation`.
     id: u16,
     generation: u32,
+    /// The records of acts it keeps at most.
+    acts: u8,
+    /// How many world hours it keeps each; `None` for its act's own time.
+    keep: Option<f32>,
     /// Its opinions, at most `most`.
     pub(crate) opinions: Vec<Opinion>,
-    /// The acts it witnessed or was told of, at most 4 (§2.8); unsaved.
+    /// The acts it witnessed or was told of, at most `acts` (§2.8).
     pub(crate) records: Vec<ActRecord>,
 }
 
@@ -893,6 +906,8 @@ impl Default for Relations {
             id: NO_FACTION,
             // No table's yet, so a new one is placed at its first step.
             generation: u32::MAX,
+            acts: DEFAULT_ACTS,
+            keep: None,
             opinions: Vec::new(),
             records: Vec::new(),
         }
@@ -925,6 +940,38 @@ impl Relations {
         self
     }
 
+    /// The same, keeping `most` records of acts.
+    ///
+    /// # Panics
+    ///
+    /// When `most` is not 1 to 64.
+    #[must_use]
+    #[track_caller]
+    pub fn with_acts(mut self, most: u8) -> Self {
+        assert!(
+            (1..=MOST_ACTS).contains(&most),
+            "Relations::with_acts: must be 1 to {MOST_ACTS} (got {most})"
+        );
+        self.acts = most;
+        self
+    }
+
+    /// The same, keeping each record of an act `hours` world hours.
+    ///
+    /// # Panics
+    ///
+    /// When `hours` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_keep(mut self, hours: f32) -> Self {
+        assert!(
+            hours.is_finite() && hours > 0.0,
+            "Relations::with_keep: must be finite and above 0 (got {hours})"
+        );
+        self.keep = Some(hours);
+        self
+    }
+
     /// Its faction's ID; `None` without one.
     #[must_use]
     pub fn faction(&self) -> Option<&str> {
@@ -935,6 +982,33 @@ impl Relations {
     #[must_use]
     pub fn most(&self) -> u8 {
         self.most
+    }
+
+    /// The records of acts it keeps at most.
+    #[must_use]
+    pub fn acts(&self) -> u8 {
+        self.acts
+    }
+
+    /// The world hours it keeps a record of an act; `None` for each act's
+    /// own `forget` seconds.
+    #[must_use]
+    pub fn keep(&self) -> Option<f32> {
+        self.keep
+    }
+
+    /// Whether the [`RELATIONS`] system has met it: not one a spawn or a
+    /// save just put.
+    pub(crate) fn met(&self) -> bool {
+        self.generation != u32::MAX
+    }
+
+    /// Drops each opinion and record whose entity did not come back.
+    fn drop_unresolved(&mut self) {
+        self.opinions
+            .retain(|opinion| opinion.of != Entity::PLACEHOLDER);
+        self.records
+            .retain(|record| record.actor != Entity::PLACEHOLDER);
     }
 }
 
@@ -961,13 +1035,25 @@ struct RelationsDef {
     faction: Option<String>,
     #[serde(default = "default_most", deserialize_with = "most_field")]
     most: u8,
+    #[serde(default = "default_acts", deserialize_with = "most_field")]
+    acts: u8,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_positive"
+    )]
+    keep: Option<f32>,
 }
 
 fn default_most() -> u8 {
     DEFAULT_MOST
 }
 
-/// A holder's most opinions: 1 to 64.
+fn default_acts() -> u8 {
+    DEFAULT_ACTS
+}
+
+/// A holder's most opinions, or records of acts: 1 to 64.
 fn most_field<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
     let most = u8::deserialize(deserializer)?;
     if (1..=MOST_OPINIONS).contains(&most) {
@@ -984,14 +1070,18 @@ impl From<RelationsDef> for Relations {
         Self {
             faction: def.faction,
             most: def.most,
+            acts: def.acts,
+            keep: def.keep,
             opinions: Vec::with_capacity(usize::from(def.most)),
             ..Self::default()
         }
     }
 }
 
-/// [`Relations`] in a save: its faction, its bound and each opinion's
-/// value, its entity under the opinion's key.
+/// [`Relations`] in a save: its faction, its bounds, each opinion's value,
+/// its entity under the opinion's key, and each record of an act, its actor
+/// and its teller under the record's keys. What a save from before records
+/// had lacks reads as the default.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RelationsSave {
@@ -999,8 +1089,76 @@ struct RelationsSave {
     faction: Option<String>,
     #[serde(default = "default_most")]
     most: u8,
+    #[serde(default = "default_acts", skip_serializing_if = "is_default_acts")]
+    acts: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keep: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opinions: Vec<i8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    records: Vec<RecordSave>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_default_acts(acts: &u8) -> bool {
+    *acts == DEFAULT_ACTS
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_false(flag: &bool) -> bool {
+    !flag
+}
+
+/// A record of an act in a save, the acts' clock's second in whole
+/// milliseconds.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordSave {
+    act: String,
+    at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    world: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    point: Option<[f32; 2]>,
+    number: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    told: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    lie: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    passed: bool,
+}
+
+impl From<&ActRecord> for RecordSave {
+    fn from(record: &ActRecord) -> Self {
+        Self {
+            act: record.act.clone(),
+            at_ms: ms_of(record.at),
+            world: record.world,
+            point: record.point.map(|point| point.to_array()),
+            number: record.number,
+            told: record.told,
+            lie: record.lie,
+            passed: record.passed,
+        }
+    }
+}
+
+impl From<RecordSave> for ActRecord {
+    fn from(save: RecordSave) -> Self {
+        Self {
+            act: save.act,
+            actor: Entity::PLACEHOLDER,
+            at: save.at_ms as f64 / 1000.0,
+            world: save.world,
+            point: save.point.map(Vec2::from_array),
+            number: save.number,
+            told: save.told,
+            teller: None,
+            lie: save.lie,
+            passed: save.passed,
+        }
+    }
 }
 
 impl From<&Relations> for RelationsSave {
@@ -1008,11 +1166,14 @@ impl From<&Relations> for RelationsSave {
         Self {
             faction: relations.faction.clone(),
             most: relations.most,
+            acts: relations.acts,
+            keep: relations.keep,
             opinions: relations
                 .opinions
                 .iter()
                 .map(|opinion| opinion.value)
                 .collect(),
+            records: relations.records.iter().map(RecordSave::from).collect(),
         }
     }
 }
@@ -1028,43 +1189,73 @@ impl From<RelationsSave> for Relations {
         Self {
             faction: save.faction,
             most,
+            acts: save.acts.clamp(1, MOST_ACTS),
+            keep: save.keep,
             opinions,
+            records: save.records.into_iter().map(ActRecord::from).collect(),
             ..Self::default()
         }
     }
 }
 
-/// `Relations` saved with each opinion's entity under the opinion's place;
-/// one whose entity does not resolve keeps no entity and the restore hook
-/// drops it, so none waits on an area.
-fn relations_saved() -> SaveOptions<Relations> {
-    SaveOptions::<Relations>::form::<RelationsSave>().refs(RefCodec {
-        save: |relations, out: &mut RefWriter<'_>| {
-            for (at, opinion) in relations.opinions.iter().enumerate() {
-                out.put(&at.to_string(), opinion.of);
-            }
-        },
-        load: |relations, refs: &RefReader<'_>| {
-            for (at, opinion) in relations.opinions.iter_mut().enumerate() {
-                if let Some(of) = refs.first(&at.to_string()) {
-                    opinion.of = of;
-                }
-            }
-        },
-        keys: |_| Vec::new(),
-    })
+/// The keys a record's actor and its teller are saved under, by the
+/// record's place.
+fn record_keys(at: usize) -> (String, String) {
+    (format!("act.{at}"), format!("teller.{at}"))
 }
 
-/// The restore hook: each opinion whose entity did not come back dropped.
+/// `Relations` saved with each opinion's entity under the opinion's place
+/// and each record's actor and teller under the record's; an opinion or a
+/// record whose entity does not resolve keeps none and the hooks drop it,
+/// so none waits on an area. Version 2, which may hold records (Sexton's
+/// step 11): a version 1 value holds none, so its step passes it on, and a
+/// build before it refuses the newer version whole, where it would keep an
+/// unloaded area's records and drop the acts' count and clock they read by.
+fn relations_saved() -> SaveOptions<Relations> {
+    SaveOptions::<Relations>::form::<RelationsSave>()
+        .version(2)
+        .step(1, Ok)
+        .refs(RefCodec {
+            save: |relations, out: &mut RefWriter<'_>| {
+                for (at, opinion) in relations.opinions.iter().enumerate() {
+                    out.put(&at.to_string(), opinion.of);
+                }
+                for (at, record) in relations.records.iter().enumerate() {
+                    let (actor, teller) = record_keys(at);
+                    out.put(&actor, record.actor);
+                    if let Some(told) = record.teller {
+                        out.put(&teller, told);
+                    }
+                }
+            },
+            load: |relations, refs: &RefReader<'_>| {
+                for (at, opinion) in relations.opinions.iter_mut().enumerate() {
+                    if let Some(of) = refs.first(&at.to_string()) {
+                        opinion.of = of;
+                    }
+                }
+                for (at, record) in relations.records.iter_mut().enumerate() {
+                    let (actor, teller) = record_keys(at);
+                    if let Some(of) = refs.first(&actor) {
+                        record.actor = of;
+                    }
+                    record.teller = refs.first(&teller);
+                }
+            },
+            keys: |_| Vec::new(),
+        })
+}
+
+/// Each opinion and record whose entity did not come back dropped, then the
+/// records past their holder's cap.
 fn drop_unresolved(world: &mut World) {
     if !world.has_any::<Relations>() {
         return;
     }
     for relations in world.query_mut::<&mut Relations>() {
-        relations
-            .opinions
-            .retain(|opinion| opinion.of != Entity::PLACEHOLDER);
+        relations.drop_unresolved();
     }
+    fit_records(world);
 }
 
 /// The [`RELATIONS`] system: the [`FactionTable`] kept to the `factions`
@@ -1091,6 +1282,9 @@ fn run(world: &mut World) {
             continue;
         }
         relations.generation = generation;
+        // One an area's unload put again from its saved form, which no hook
+        // follows, holds the unloaded area's as unresolved.
+        relations.drop_unresolved();
         let room = usize::from(relations.most).saturating_sub(relations.opinions.len());
         relations.opinions.reserve_exact(room);
         relations.id = match relations.faction.as_deref() {
@@ -1131,7 +1325,16 @@ impl Plugin for RelationsPlugin {
             |def: RelationsDef, _: &SpawnContext<'_>| (Relations::from(def),),
         );
         world.register_saved_with(RELATIONS_COMPONENT, relations_saved());
-        save::on_restore(world, RESTORE_HOOK, drop_unresolved);
+        world.register_saved_resource_with(
+            ACT_CLOCK,
+            SaveOptions::<ActClock>::new()
+                .capture_as(|world, _, clock| Some(clock_read(world, clock))),
+        );
+        save::on_restore(world, RESTORE_HOOK, |world| {
+            resume_acts(world);
+            drop_unresolved(world);
+        });
+        save::on_area_load(world, RESTORE_HOOK, |world, _| drop_unresolved(world));
         schedule.add(
             Phase::Tick.stage(),
             Phase::Tick
@@ -1211,6 +1414,28 @@ fn describe_relations(world: &mut World) {
                 "the opinions it keeps at most",
             )
             .default("16"),
+        )
+        .field(
+            FieldDescription::new(
+                "acts",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(u32::from(MOST_ACTS)),
+                },
+                "the records of acts, seen or told of, it keeps at most, the oldest replaced",
+            )
+            .default("4"),
+        )
+        .field(
+            FieldDescription::new(
+                "keep",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "the world hours it keeps each; none, each act's own `forget` seconds",
+            )
+            .default("null"),
         )
         .genre(TOP_DOWN)
         .genre(RPG)

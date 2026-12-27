@@ -2,11 +2,12 @@
 //! Q26): one character's relations, records of acts, attack tokens, slot,
 //! meeting and threats, read at once for a test, a script or a report.
 
+use glam::Vec2;
 use serde_json::{Value, json};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{Entity, World};
 
-use super::acts::{forgotten, now};
+use super::acts::{Now, forgotten};
 use super::meetings::meeting_of;
 use super::relations::{Relations, stance};
 use super::slots::{HeldSlot, SlotKind, slot_of};
@@ -29,10 +30,22 @@ pub struct AgentAct {
     pub act: String,
     /// Who did it.
     pub actor: Entity,
-    /// The game second it was done.
+    /// The game second it was done, run on over a load.
     pub at: f64,
+    /// The world time it was done at, in world milliseconds; `None` for an
+    /// act made without a sim clock.
+    pub world: Option<u64>,
+    /// Where its actor stood, or was said to.
+    pub point: Option<Vec2>,
+    /// The act's number ([`Witnessed::number`](crate::Witnessed::number)).
+    pub number: u64,
     /// Whether it was told of rather than witnessed.
     pub told: bool,
+    /// Who told of it; `None` for one witnessed, or whose teller did not
+    /// come back from a save.
+    pub teller: Option<Entity>,
+    /// Whether it was made up ([`tell_lie`](crate::tell_lie)).
+    pub lie: bool,
 }
 
 /// A character's meeting (§2.5), as [`describe_agent`] reads it.
@@ -102,17 +115,22 @@ pub fn describe_agent(world: &World, entity: Entity) -> AgentRecord {
             .collect()
     });
     opinions.sort_by_key(|&(of, _)| order.key(of));
-    let now = now(world);
+    let now = Now::of(world);
     let records = relations.map_or_else(Vec::new, |relations| {
         relations
             .records
             .iter()
-            .filter(|record| !forgotten(world, record, now))
+            .filter(|record| !forgotten(world, relations.keep(), record, &now))
             .map(|record| AgentAct {
                 act: record.act.clone(),
                 actor: record.actor,
                 at: record.at,
+                world: record.world,
+                point: record.point,
+                number: record.number,
                 told: record.told,
+                teller: record.teller,
+                lie: record.lie,
             })
             .collect()
     });
@@ -216,7 +234,12 @@ fn agent_probe(world: &World, args: &Value) -> Result<Value, String> {
                 "act": act.act,
                 "actor": act.actor.id(),
                 "at": act.at,
+                "world": act.world,
+                "point": act.point.map(|point| point.to_array()),
+                "number": act.number,
                 "told": act.told,
+                "teller": act.teller.map(Entity::id),
+                "lie": act.lie,
             }))
             .collect::<Vec<_>>(),
         "tokens": pairs(&record.tokens, "target"),
