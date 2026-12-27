@@ -485,6 +485,8 @@ rpg::tolling_tolls_once_a_use#0 b612d4f9a043e012
 rpg::tolling_tolls_once_a_use#1 20a604a10c6479eb
 rpg::two_gossips_meet_and_part#0 29f000847022c352
 rpg::two_gossips_meet_and_part#1 b25498ee1bfa6c6c
+rpg::two_keepers_of_one_entry_speak_under_their_own_names#0 c97a5f123ee94676
+rpg::two_keepers_of_one_entry_speak_under_their_own_names#1 4c891bdc0bf809ad
 rpg::villagers_queue_through_a_gate_one_behind_another#0 9ac81a18a4f0fde9
 rpg::villagers_queue_through_a_gate_one_behind_another#1 78b3ddf0bbc13d3b
 rpg::villagers_warm_by_the_hearth_or_rest_on_the_bench_by_need#0 47966740f56d060c
@@ -780,6 +782,8 @@ top_down::a_nest_keeps_one_slime#0 dee1f59ec692d209
 top_down::a_nest_keeps_one_slime#1 dee1f59ec692d209
 top_down::a_nest_keeps_one_slime#2 49ac51398d25e1fb
 top_down::a_nest_keeps_one_slime#3 49ac51398d25e1fb
+top_down::a_notice_speaks_under_the_name_the_player_typed#0 bb44f69358ee7f00
+top_down::a_notice_speaks_under_the_name_the_player_typed#1 e5af3b1e6dc91b98
 top_down::a_numbered_targets_numbers_merge_tick_and_crit_by_its_cue_rule#0 ce6e0434c2bb3094
 top_down::a_numbered_targets_numbers_merge_tick_and_crit_by_its_cue_rule#1 1b91375214201d52
 top_down::a_pack_surrounds_the_hunted_on_its_ring#0 f53eeede43ee66a7

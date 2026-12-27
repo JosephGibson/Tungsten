@@ -55,8 +55,8 @@
 //! keeper's sight of a poach is one `Witnessed` with the poach's world time.
 //! Its step 8f: a searcher that walks to where it lost the sneak. Its step
 //! 11, the law's kit: a poach that never was, told to the keeper by a
-//! drifter and marked a lie; and a tallied poacher the keeper knows
-//! again.
+//! drifter and marked a lie; a tallied poacher the keeper knows again;
+//! and a notice that speaks under the name the player typed.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -6132,5 +6132,35 @@ fn a_keeper_knows_a_tallied_poacher_again() {
             Some("You again!"),
             "dt {dt}"
         );
+    }
+}
+
+/// Sexton's step 11, a name the player typed: the notice speaks under what
+/// a game's Rust holds as each line shows, and under its entry's until it
+/// holds one.
+#[test]
+fn a_notice_speaks_under_the_name_the_player_typed() {
+    use crate::kit::{add_speaker_name, talk};
+
+    #[derive(Debug, Default)]
+    struct Typed(Option<String>);
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(Typed::default());
+        add_speaker_name(harness.world_mut(), "notice", |world, _| {
+            world.resource::<Typed>().0.clone()
+        });
+        let notice = spawn(&mut harness, "notice", [100.0, 70.0]);
+        let reader = spawn(&mut harness, "reader", [100.0, 300.0]);
+        harness.step(1);
+        for (typed, shown) in [(None, "Notice"), (Some("Wren's list"), "Wren's list")] {
+            let world = harness.world_mut();
+            world.resource_mut::<Typed>().0 = typed.map(str::to_owned);
+            assert!(talk(world, "notice_board", notice, reader), "dt {dt}");
+            let line = world.resource::<Dialogue>().current().unwrap().line();
+            assert_eq!(line.unwrap().name(), shown, "dt {dt}");
+            Dialogue::end(world);
+        }
     }
 }

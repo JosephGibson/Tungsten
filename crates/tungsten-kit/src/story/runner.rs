@@ -2,6 +2,8 @@
 //! dialogue box covers gameplay and the game clock holds under it; each
 //! call walks the talk at once and runs its lists then.
 
+use std::collections::BTreeMap;
+
 use glam::Vec2;
 use tungsten_core::{DataRegistry, Entity, EventQueue, World};
 
@@ -99,7 +101,8 @@ impl TalkLine {
         &self.speaker
     }
 
-    /// The speaker's name, shown; its ID when no entry holds it.
+    /// The speaker's name, shown: the one [`add_speaker_name`] gives, else
+    /// its entry's; its ID when no entry holds it.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -222,6 +225,59 @@ pub fn talk(world: &mut World, id: &str, speaker: Entity, listener: Entity) -> b
         return false;
     };
     start_talk(world, id.to_owned(), conversation, speaker, listener)
+}
+
+/// The name of `entity`, who says a line, or `None` to keep its `speakers`
+/// entry's ([`add_speaker_name`]).
+pub type SpeakerName = fn(&World, Entity) -> Option<String>;
+
+/// The names a game gives as a line shows, by `speakers` ID: a World
+/// resource [`add_speaker_name`] inserts.
+#[derive(Debug, Default)]
+struct SpeakerNames(BTreeMap<String, SpeakerName>);
+
+/// Has `name` name whoever says a line under the `speakers` ID `speaker`,
+/// in place of a function given for it before: one entry then serves every
+/// villager, each under their own name, or the hero under the name typed
+/// for them. It is asked as each line shows, for the talk's speaker where
+/// the ID is the conversation's own and for its listener where it is
+/// another; `None` shows the entry's own name. That ID alone tells the two
+/// apart: where two of one entry talk, the one who answers needs an entry
+/// of its own, and a line of someone who is neither is asked for the
+/// listener too, so the function for an ID like that finds the name
+/// without the entity. Nothing of it is saved.
+///
+/// ```
+/// use tungsten_core::{DataRegistry, Plugin, Schedule, World};
+/// use tungsten_kit::{Conversation, Dialogue, DialoguePlugin, Speaker, add_speaker_name, talk};
+///
+/// struct Named(&'static str);
+///
+/// let (mut world, mut schedule) = (World::new(), Schedule::new());
+/// DialoguePlugin.build(&mut schedule, &mut world);
+/// let chat: Conversation = serde_json::from_str(
+///     r#"{ "speaker": "villager", "start": "hi", "nodes": { "hi": { "lines": ["Evening."] } } }"#,
+/// )
+/// .unwrap();
+/// let data = world.resource_mut::<DataRegistry>();
+/// data.insert("villager", Speaker::new("A villager"));
+/// data.insert("greeting", chat);
+/// add_speaker_name(&mut world, "villager", |world, entity| {
+///     world.get::<Named>(entity).map(|named| named.0.to_owned())
+/// });
+/// let (edda, warden) = (world.spawn_with((Named("Edda Morrow"),)), world.spawn());
+/// assert!(talk(&mut world, "greeting", edda, warden));
+/// let line = world.resource::<Dialogue>().current().unwrap().line().unwrap();
+/// assert_eq!(line.name(), "Edda Morrow");
+/// ```
+pub fn add_speaker_name(world: &mut World, speaker: impl Into<String>, name: SpeakerName) {
+    if !world.has_resource::<SpeakerNames>() {
+        world.insert_resource(SpeakerNames::default());
+    }
+    world
+        .resource_mut::<SpeakerNames>()
+        .0
+        .insert(speaker.into(), name);
 }
 
 /// Whether a talk runs.
@@ -493,8 +549,17 @@ fn show_line(world: &mut World, from: usize) -> bool {
     let entry = world
         .get_resource::<DataRegistry>()
         .and_then(|data| data.get::<Speaker>(&id));
+    let says = if id == talk.conversation.speaker() {
+        talk.speaker
+    } else {
+        talk.listener
+    };
+    let named = world
+        .get_resource::<SpeakerNames>()
+        .and_then(|names| names.0.get(&id)?(world, says));
     let shown = TalkLine {
-        name: entry.map_or_else(|| id.clone(), |entry| entry.name().to_owned()),
+        name: named
+            .unwrap_or_else(|| entry.map_or_else(|| id.clone(), |entry| entry.name().to_owned())),
         text: line.text.clone(),
         portrait: entry
             .and_then(|entry| entry.portrait(line.mood.as_deref()))

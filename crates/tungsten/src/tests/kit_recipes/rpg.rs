@@ -40,8 +40,9 @@
 //! wears down to nothing and is mended; and a tap that says what a press
 //! would pour, or why not, to a warden who draws no prompt. Its step 11,
 //! the law's kit: a theft the onlooker tells the constable of, a street
-//! away, kept with who told it through a save and two days; and a theft
-//! cried by night alone.
+//! away, kept with who told it through a save and two days; a theft cried
+//! by night alone; and two keepers of one `speakers` entry, each speaking
+//! under a name of its own.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4419,5 +4420,59 @@ fn a_theft_is_cried_by_night_alone() {
             Some("Thief! At this hour!"),
             "dt {dt}: by night"
         );
+    }
+}
+
+/// Sexton's step 11, a name of one's own: two keepers of one `speakers`
+/// entry each speak under the name the game gives them, and the warden they
+/// speak to under their own; a keeper the game has no name for keeps the
+/// entry's.
+#[test]
+fn two_keepers_of_one_entry_speak_under_their_own_names() {
+    use crate::kit::{add_speaker_name, talk};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Called(&'static str);
+    fn called(world: &tungsten_core::World, entity: Entity) -> Option<String> {
+        world
+            .get::<Called>(entity)
+            .map(|called| called.0.to_owned())
+    }
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let world = harness.world_mut();
+        add_speaker_name(world, "keeper", called);
+        add_speaker_name(world, "warden", called);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let keepers = [Some("Marit"), Some("Odo"), None].map(|name| {
+            let keeper = spawn(&mut harness, "keeper", [500.0, 64.0]);
+            if let Some(name) = name {
+                harness.world_mut().insert(keeper, Called(name));
+            }
+            keeper
+        });
+        harness.world_mut().insert(warden, Called("Ilse"));
+        harness.step(1);
+        for (keeper, name) in keepers.into_iter().zip(["Marit", "Odo", "Old Tamsin"]) {
+            let world = harness.world_mut();
+            assert!(talk(world, "keeper.evening", keeper, warden), "dt {dt}");
+            let line = |world: &tungsten_core::World| {
+                let line = world.resource::<Dialogue>().current()?.line()?;
+                Some((line.name().to_owned(), line.text().to_owned()))
+            };
+            assert_eq!(
+                line(world),
+                Some((name.into(), "Evening, warden.".into())),
+                "dt {dt}"
+            );
+            assert!(Dialogue::advance(world));
+            assert_eq!(
+                line(world),
+                Some(("Ilse".into(), "Evening.".into())),
+                "dt {dt}: the other's own"
+            );
+            Dialogue::end(world);
+        }
     }
 }

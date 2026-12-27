@@ -329,7 +329,8 @@
 //!   and `dialogue` kinds, checked to their field paths. [`talk`],
 //!   [`Dialogue`], [`Talk`] and [`TalkLine`]: a conversation run by calls,
 //!   its lists applied at the call, started in data by the `dialogue` cue
-//!   action. [`Barks`] and [`SayPlugin`]: a line the `say` action barks
+//!   action; [`add_speaker_name`] has a speaker's name asked of its entity.
+//!   [`Barks`] and [`SayPlugin`]: a line the `say` action barks
 //!   over an entity. [`Quest`], [`Quests`], [`QuestStatus`],
 //!   [`QuestChanged`] and [`QuestsPlugin`]: quests on a holder or the
 //!   game, their stages completed by objectives or the `quest` action, their
@@ -667,7 +668,9 @@ pub use story::dialogue::{Conversation, DialoguePlugin, Speaker};
 pub use story::quests::{
     QUEST_TICK, Quest, QuestChanged, QuestState, QuestStatus, Quests, QuestsPlugin,
 };
-pub use story::runner::{Dialogue, DialogueEnded, DialogueStarted, Talk, TalkLine, talk};
+pub use story::runner::{
+    Dialogue, DialogueEnded, DialogueStarted, SpeakerName, Talk, TalkLine, add_speaker_name, talk,
+};
 pub use story::say::{Barks, SAY_TICK, SayPlugin};
 pub use story::travel::{
     Travel, TravelError, TravelRequest, destination, may_travel, request_travel,

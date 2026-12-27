@@ -81,6 +81,43 @@ fn ended(world: &World) -> usize {
         .count()
 }
 
+/// A name of one's own.
+struct Named(&'static str);
+
+#[test]
+fn a_speakers_run_time_name_is_who_says_the_line() {
+    let (mut world, _, keeper, warden) = rig();
+    add(
+        &mut world,
+        "evening",
+        "greet",
+        json!({ "greet": { "lines": ["Evening.", { "speaker": "warden", "text": "Evening." }, "Cold."] } }),
+    );
+    let own =
+        |world: &World, entity: Entity| world.get::<Named>(entity).map(|named| named.0.to_owned());
+    add_speaker_name(&mut world, "keeper", own);
+    add_speaker_name(&mut world, "warden", own);
+    let other = world.spawn_with((Named("Odo Vane"),));
+    world.insert(keeper, Named("Edda Morrow"));
+    // Each keeper under a name of its own, the warden, unnamed, its entry's.
+    for (speaker, name) in [(keeper, "Edda Morrow"), (other, "Odo Vane")] {
+        assert!(talk(&mut world, "evening", speaker, warden));
+        assert_eq!(line(&world).unwrap().0, name);
+        assert!(Dialogue::advance(&mut world));
+        assert_eq!(line(&world).unwrap().0, "Warden", "`None`: the entry's");
+        // Asked as each line shows, so a name given meanwhile is the next's.
+        world.insert(speaker, Named("The Late Shift"));
+        assert!(Dialogue::advance(&mut world));
+        assert_eq!(line(&world).unwrap().0, "The Late Shift");
+        assert!(Dialogue::advance(&mut world));
+        assert!(now(&world).is_none());
+    }
+    world.insert(warden, Named("Ysolde"));
+    assert!(talk(&mut world, "evening", keeper, warden));
+    assert!(Dialogue::advance(&mut world));
+    assert_eq!(line(&world).unwrap().0, "Ysolde", "the listener's");
+}
+
 #[test]
 fn a_talk_walks_its_lines_and_skips_a_failed_when() {
     let (mut world, _, keeper, warden) = rig();

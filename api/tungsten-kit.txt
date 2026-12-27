@@ -15734,6 +15734,7 @@ pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)
 pub fn tungsten_kit::add_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
+pub fn tungsten_kit::add_speaker_name(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::SpeakerName)
 pub fn tungsten_kit::admit_spawn(&mut tungsten_core::ecs::world::World, tungsten_core::assets::prefab::PreparedPrefab, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::Admission>
 pub fn tungsten_kit::ai_band(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AiBand
 pub fn tungsten_kit::apply_tile_status(&mut tungsten_core::ecs::world::World, tungsten_kit::TileCell<'_>, &str, f32) -> bool
@@ -15830,3 +15831,4 @@ pub fn tungsten_kit::use_item_at(&mut tungsten_core::ecs::world::World, tungsten
 pub fn tungsten_kit::use_item_on(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::visit(&tungsten_core::ecs::world::World) -> core::option::Option<&tungsten_kit::ShopVisit>
 pub type tungsten_kit::HitPrep = fn(&tungsten_core::ecs::world::World, &mut tungsten_kit::DamageRequest)
+pub type tungsten_kit::SpeakerName = fn(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<alloc::string::String>
