@@ -33,7 +33,7 @@ fn lamps(world: &World) -> Vec<Entity> {
 /// the ambient eased between the parish's night and day colours by the
 /// hour's daylight, each lamp lit as the daylight goes and the engine's
 /// fire at any hour, unless the engine has stopped. Nothing before the
-/// clock's first step, and nothing on the title, whose clock no run owns.
+/// clock's first step, and nothing on the title, which has no run.
 pub fn follow(world: &mut World) {
     if sexton::entity(world).is_none() {
         return;

@@ -889,6 +889,23 @@ pub(crate) fn calendar_ahead(world: &World) -> Option<std::borrow::Cow<'_, Calen
     Some(calendar_of(world, named).map_or_else(|| Cow::Owned(Calendar::default()), Cow::Borrowed))
 }
 
+/// A run's clock: the data's calendar, reading its start until its first
+/// step runs there, on `seed`, or the calendar's when `None`.
+pub(crate) fn run_clock(world: &World, seed: Option<u64>) -> SimClock {
+    let named = world
+        .get_resource::<super::SimSettings>()
+        .and_then(|settings| settings.calendar.as_deref());
+    let calendar = calendar_of(world, named).cloned().unwrap_or_default();
+    let mut clock = SimClock::new();
+    clock.now = calendar.start_ms();
+    clock.seed = calendar.seed;
+    clock.calendar = calendar;
+    if let Some(seed) = seed {
+        clock.reseed(seed);
+    }
+    clock
+}
+
 /// [`SIM_CLOCK`]: starts the clock at its calendar's start on its first
 /// step, then adds each later step's world milliseconds; a frame stopped
 /// (paused, held, editing) adds nothing.
@@ -896,7 +913,7 @@ pub(crate) fn sim_clock(world: &mut World) {
     let Some(time) = world.get_resource::<Time>() else {
         return;
     };
-    if time.delta() <= 0.0 {
+    if time.delta() <= 0.0 || !world.has_resource::<SimClock>() {
         return;
     }
     let fixed = f64::from(time.fixed_step());

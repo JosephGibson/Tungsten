@@ -42,8 +42,9 @@
 //! the law's kit: a theft the onlooker tells the constable of, a street
 //! away, kept with who told it through a save and two days; a theft cried
 //! by night alone; two keepers of one `speakers` entry, each speaking
-//! under a name of its own; and thorns that say why they cut a bare arm
-//! and not a brass hand.
+//! under a name of its own; thorns that say why they cut a bare arm and
+//! not a brass hand; and two runs that each begin at the vale's first
+//! morning, with no world time between them.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4510,5 +4511,35 @@ fn a_brass_hands_snare_says_why_it_cut_nothing() {
             RuleOutcome::Skipped("body.metal on the receiver".to_owned()),
             "dt {dt}: {whole}"
         );
+    }
+}
+
+/// Sexton's step 11, a run's clock: a game that ends its run at its boot
+/// has a title no world time passes on; each run begins at the vale's first
+/// 06:00 with nothing of the last, its night's bell rung again.
+#[test]
+fn each_run_begins_at_the_vales_first_morning() {
+    use crate::kit::sim::{begin_run, end_run};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        end_run(harness.world_mut());
+        harness.step(frames_for(2.0, dt));
+        assert!(
+            !harness.world().has_resource::<SimClock>(),
+            "dt {dt}: a title"
+        );
+        for run in 1..=2 {
+            begin_run(harness.world_mut(), Some(7));
+            harness.step(1);
+            assert_eq!(sim_now(&harness) / HOUR, 6, "dt {dt}: run {run}");
+            until_world(&mut harness, 21 * HOUR);
+            assert_eq!(
+                harness.world().resource::<Counters>().get("bells"),
+                run,
+                "dt {dt}: its own night"
+            );
+            end_run(harness.world_mut());
+            harness.step(frames_for(1.0, dt));
+        }
     }
 }

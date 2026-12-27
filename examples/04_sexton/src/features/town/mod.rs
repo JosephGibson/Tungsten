@@ -13,7 +13,6 @@ use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::physics::teleport;
 use tungsten::core::save::{SaveState, Saved, regenerate, restore_world};
 use tungsten::core::{CameraController, Entity, Position, Vec2, With, World};
-use tungsten::kit::sim::SimState;
 use tungsten::kit::{CueListener, Health};
 use tungsten::{GameState, SceneEntity, StateContext, StateId, StateStack};
 
@@ -169,7 +168,7 @@ impl GameState for GameplayState {
         if let Err(problem) = floors_check(world) {
             log::warn!("The rooms break the floors rule: {problem}");
         }
-        // Before anything spawns: the run's clock, not the title's.
+        // Before anything spawns: the run's clock.
         parish::begin_run(world);
         world.insert_resource(Trip::default());
         let town = spawn(world);
@@ -211,18 +210,6 @@ impl GameState for GameplayState {
         let saved: Vec<Entity> = ctx.world.query_filtered::<Entity, With<Saved>>().collect();
         for entity in saved {
             ctx.world.remove_component::<Saved>(entity);
-        }
-        // Nor a sim state: that frame's step is the next run's clock's
-        // first, at a world time before theirs. The kit's own holders, the
-        // outdoors, are not gameplay's and stay.
-        let holders: Vec<Entity> = ctx
-            .world
-            .query_filtered::<(Entity, &SceneEntity), With<SimState>>()
-            .filter(|(_, owner)| owner.state_id == GAMEPLAY)
-            .map(|(entity, _)| entity)
-            .collect();
-        for entity in holders {
-            ctx.world.remove_component::<SimState>(entity);
         }
     }
 

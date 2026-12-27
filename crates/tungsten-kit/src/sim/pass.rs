@@ -2566,6 +2566,28 @@ fn release_tag(world: &mut World, entity: Entity, tag: &str) {
     }
 }
 
+/// Takes `entity` out of world time: its sim statuses end, quietly, since
+/// none moves or ends on a target the sim does not run; the tags its stat
+/// bands granted go, as each band's exit gives them back; then its
+/// [`SimState`]. Its values and its other statuses stay as they stand.
+pub(crate) fn leave_run(world: &mut World, entity: Entity) {
+    for serial in sim_instances(world, entity) {
+        crate::damage::effects::end_effect_serial_quietly(world, entity, serial);
+    }
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    let mut granted: Vec<String> = Vec::with_capacity(state.granted.len());
+    for row in &mut state.granted {
+        row.owners = 1;
+        granted.push(row.tag.clone());
+    }
+    for tag in granted {
+        release_tag(world, entity, &tag);
+    }
+    world.remove_component::<SimState>(entity);
+}
+
 /// Whether a stat band of `entity`'s still grants `tag`, asked by an effect
 /// giving back its own grant of a tag the entity did not carry before: the
 /// tag then stays, and the band's row is the one that takes it off.

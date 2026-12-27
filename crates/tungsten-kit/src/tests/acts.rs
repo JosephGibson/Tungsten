@@ -1415,3 +1415,25 @@ fn a_world_without_an_act_saves_no_count() {
     assert_eq!(next, Some(2));
     assert_eq!(only(&world, warden).number, 2);
 }
+
+#[test]
+fn a_second_runs_acts_count_from_one() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(SimClock::new());
+    let [liar, warden] = [(); 2].map(|()| world.spawn_with((Relations::default(),)));
+    let thief = world.spawn();
+    step(&mut world, &mut schedule);
+    for _ in 0..3 {
+        tell_lie(&mut world, liar, warden, "theft", thief, None).unwrap();
+    }
+    assert!(make_act(&mut world, "theft", thief, Some(warden)));
+    crate::sim::end_run(&mut world);
+    crate::sim::begin_run(&mut world, None);
+    step(&mut world, &mut schedule);
+    // The warden outlived the run: his opinions stay, its acts do not.
+    assert!(!kept(&world, warden), "nor the one that waited");
+    assert_eq!(opinion(&world, warden, thief), -45);
+    let next = tell_lie(&mut world, liar, warden, "theft", thief, None);
+    assert_eq!(next, Some(1));
+    assert!(kept(&world, warden));
+}

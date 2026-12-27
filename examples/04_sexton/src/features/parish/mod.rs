@@ -7,11 +7,8 @@
 //! its hour (SX49). The chapel's [`engine`] burns tallow, and its lamps burn
 //! with it: while it is [`silent`] they are dark (SX16).
 //!
-//! [`begin_run`] starts every run's clock again. The kit's sim clock steps
-//! on the title and between runs, and nothing in the kit resets it, so a
-//! run would start at whatever world time the title or the last run
-//! reached: a gap worked around here, in the roadmap's forced-change log.
-//! [`end_run`] puts the ambient back as the run leaves.
+//! [`begin_run`] starts every run's clock at the calendar's start and
+//! [`end_run`] stops it: the title and the time between runs have none.
 
 pub mod components;
 pub mod light;
@@ -20,7 +17,7 @@ use tungsten::Plugin;
 use tungsten::core::{
     AmbientLight, DataRegistry, Entity, MissingAsset, Schedule, Stage, World, system,
 };
-use tungsten::kit::sim::{BandCrossed, SIM_CLOCK, SimClock, Space};
+use tungsten::kit::sim::{self, BandCrossed, SIM_CLOCK, SimClock};
 use tungsten::kit::{Ability, Effect, KitRng, NEIGHBOURS, Phase, Tags, Trigger, ensure_phases};
 
 pub use components::{
@@ -61,6 +58,8 @@ pub struct ParishPlugin;
 impl Plugin for ParishPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         world.register_data_kind_with_assets(KIND, check);
+        // A title has no world time.
+        sim::end_run(world);
         // The bands' crossings, for the tests now and the notebook later.
         world.register_event::<BandCrossed>();
         schedule.add(Stage::Update, system(LIGHT, light::follow));
@@ -173,40 +172,25 @@ pub fn capital(text: &str) -> String {
     first.into_iter().flatten().chain(letters).collect()
 }
 
-/// Starts a run's clock, first in gameplay's entry: a sim clock not yet
-/// started, which its first step sets to the calendar's start, and the
-/// kit's random stream, both on the parish's seed. A continue's restore
-/// then puts the save's clock and stream over them; a save that does not
-/// load leaves these. The kit's outdoors holder, which no run owns, goes
-/// too: its events are stamped at the world time the title or the last run
-/// reached, and the sim's next pass makes a fresh one on this clock. The
-/// sim's saved world-time resources the game uses start again too
-/// ([`spiral::begin_run`]): no tile status and no reckoning of the last
-/// run's. Nothing may settle a sim holder between this and the clock's first
-/// step: an unstarted clock reads world time 0, and the holder would age
-/// by the hours to the calendar's start.
+/// Starts a run's world time, first in gameplay's entry: the kit's clock at
+/// the calendar's start ([`sim::begin_run`]) and its random stream, both on
+/// the parish's seed. A continue's restore then puts the save's clock and
+/// stream over them; a save that does not load leaves these. What the game
+/// keeps by world time starts again too ([`spiral::begin_run`]): no tile
+/// status and no reckoning of the last run's.
 pub fn begin_run(world: &mut World) {
     let seed = data(world).map_or(0, |parish| parish.seed);
-    let mut clock = SimClock::new();
-    clock.reseed(seed);
-    world.insert_resource(clock);
+    sim::begin_run(world, Some(seed));
     if let Some(rng) = world.get_resource_mut::<KitRng>() {
         rng.reseed(seed);
-    }
-    let outdoors: Vec<Entity> = world
-        .query::<(Entity, &Space)>()
-        .filter(|(_, space)| space.is_outdoors())
-        .map(|(entity, _)| entity)
-        .collect();
-    for entity in outdoors {
-        world.despawn(entity);
     }
     spiral::begin_run(world);
 }
 
-/// Ends a run's light, in gameplay's exit: the ambient back at the
-/// engine's default, since [`light::follow`] writes it only while a run is
-/// live.
+/// Ends a run's world time and its light, in gameplay's exit: no clock until
+/// the next run's, and the ambient back at the engine's default, since
+/// [`light::follow`] writes it only while a run is live.
 pub fn end_run(world: &mut World) {
+    sim::end_run(world);
     world.insert_resource(AmbientLight::default());
 }

@@ -1,7 +1,7 @@
-//! The run's clock and the hour's light: every run starts at the parish
-//! calendar's first dawn on the parish's seed, whatever world time the
-//! title or the run before it reached, a continue at its save's time, and
-//! the ambient and the six lamps follow the hour.
+//! The run's clock and the hour's light: the title has no clock, every run
+//! starts at the parish calendar's first dawn on the parish's seed, whatever
+//! world time the run before it reached, a continue starts at its save's
+//! time, and the ambient and the six lamps follow the hour.
 
 use example_04_sexton::features::parish::{self, LAMP};
 use example_04_sexton::features::sexton;
@@ -48,17 +48,11 @@ fn steps_since(harness: &UiHarness, from: u64) -> u64 {
 #[test]
 fn a_run_starts_at_the_first_dawn_after_any_title_or_run() {
     let mut harness = harness();
-    // The title's clock runs: 600 frames at 20 times are 16 world hours.
-    SimClock::set_speed(harness.world_mut(), 20.0);
-    harness.step(600);
-    let title = sim_clock(&harness).calendar();
+    harness.step(60);
     assert!(
-        (title.day, title.hour) > (1, 12.0),
-        "the title's clock ran on: day {} at {}",
-        title.day,
-        title.hour
+        !harness.world().has_resource::<SimClock>(),
+        "no run, no clock"
     );
-    SimClock::set_speed(harness.world_mut(), 1.0);
     let seed = parish::data(harness.world()).expect("the parish").seed;
 
     // A New Game: the first day's dawn, on the parish's seed.
@@ -83,8 +77,7 @@ fn a_run_starts_at_the_first_dawn_after_any_title_or_run() {
     assert_eq!(sim_clock(&harness).seed(), seed);
     assert_eq!(second_draw, first_draw, "the stream starts again");
 
-    // A save at 14:00, the title for three more world hours, a Continue:
-    // the save's time.
+    // A save at 14:00, the title for a while, a Continue: the save's time.
     settle(&mut harness);
     skip_to(&mut harness, 1, 14.0);
     let saved = save::capture(harness.world()).expect("the run saves");
@@ -92,10 +85,11 @@ fn a_run_starts_at_the_first_dawn_after_any_title_or_run() {
     game_shell::goto(harness.world_mut(), TitleState::default());
     settle(&mut harness);
     assert_eq!(top(&harness), Some(TITLE));
-    SimClock::set_speed(harness.world_mut(), 20.0);
-    harness.step(120);
-    SimClock::set_speed(harness.world_mut(), 1.0);
-    assert!(sim_clock(&harness).calendar().hour > 16.0, "the title ran");
+    harness.step(60);
+    assert!(
+        !harness.world().has_resource::<SimClock>(),
+        "no run, no clock"
+    );
     first_frame(&mut harness, RunStart::from(saved));
     let steps = steps_since(&harness, saved_at);
     assert!(steps <= 2, "{steps} steps past the save's time");

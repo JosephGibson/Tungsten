@@ -248,6 +248,20 @@ fn keep_newest(records: &mut Vec<ActRecord>, most: usize) {
     }
 }
 
+/// Forgets a run's acts as it ends: those waiting, each record of one, and
+/// their count and clock, so the next run's first is numbered 1.
+pub(crate) fn end_acts(world: &mut World) {
+    if let Some(acts) = world.get_resource_mut::<Acts>() {
+        acts.clear();
+    }
+    if world.has_any::<Relations>() {
+        for relations in world.query_mut::<&mut Relations>() {
+            relations.records.clear();
+        }
+    }
+    world.remove_resource::<ActClock>();
+}
+
 /// `second` in whole milliseconds, 0 for one before 0: a save's form, which
 /// reads back exactly.
 pub(crate) fn ms_of(second: f64) -> u64 {

@@ -7,7 +7,7 @@ use tungsten_core::{
     Vec2,
 };
 
-use crate::damage::effects::{Effect, EffectRequest, EffectsPlugin};
+use crate::damage::effects::{Effect, EffectInstance, EffectRequest, Effects, EffectsPlugin};
 use crate::foundation::spans::Motion;
 use crate::foundation::stats::{Modifier, StatBoundsList, StatId, Stats, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
@@ -536,4 +536,247 @@ fn an_unwatched_holders_crossing_is_the_same_ticked_or_skipped() {
             &[][..]
         ]
     );
+}
+
+/// A rig whose storyteller fires `raid` every three hours from 3:00.
+fn raided() -> (World, Schedule) {
+    use crate::sim::{StorytellerEntry, StorytellerPlugin, start_storyteller};
+    let (mut world, mut schedule) = rig();
+    StorytellerPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let raids: StorytellerEntry = serde_json::from_value(json!({
+        "every": 1, "points": { "per_day": 24 },
+        "events": [{ "id": "raid", "cost": 3, "cue": "alarm" }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("raids", raids);
+    step(&mut world, &mut schedule);
+    assert!(start_storyteller(&mut world, "raids", 9));
+    (world, schedule)
+}
+
+/// The shack of [`shack_night`] feeding who is in it.
+fn warm_shack(world: &mut World) -> Entity {
+    let (shack, sleeper, reader) = shack_night(world);
+    world.despawn(sleeper);
+    world.despawn(reader);
+    let feeding = Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0]))
+        .with_occupant_statuses([DataRef::by_id("fed")]);
+    world.insert(shack, feeding);
+    shack
+}
+
+/// A holder at `x` that feels its space's temperature, its food falling 0.1
+/// an hour.
+fn lodger(world: &mut World, x: f32) -> Entity {
+    let lodger = holder(world, &[("food", 0.5), ("food_rate", -0.1)]);
+    let stats = world.get_mut::<Stats>(lodger).unwrap();
+    *stats = std::mem::take(stats)
+        .with("felt", 0.0)
+        .with_bounds("felt", -50.0, 80.0);
+    world.insert(lodger, Transform::from_position(Vec2::new(x, 10.0)));
+    lodger
+}
+
+#[test]
+fn a_holder_that_outlives_its_run_lives_on_in_the_next() {
+    let (mut world, mut schedule) = raided();
+    let shack = warm_shack(&mut world);
+    // A scar, which no time moves, and a nap of two world hours.
+    for (id, effect) in [
+        (
+            "scar",
+            json!({ "modifiers": [{ "stat": "food_rate", "modifier": { "add": -1.1 } }] }),
+        ),
+        (
+            "nap",
+            json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 2, "grant": ["status.rested"] }),
+        ),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    let lodger = lodger(&mut world, 30.0);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    for id in ["scar", "nap"] {
+        EffectRequest::new(lodger, DataRef::by_id(id)).apply(&mut world);
+    }
+    let has = |world: &World, tag: &str| world.get::<Tags>(lodger).unwrap().has(tag);
+    while !has(&world, "status.hungry") {
+        step(&mut world, &mut schedule);
+    }
+    assert!(
+        has(&world, "status.fed") && has(&world, "status.rested") && now(&world) > HOUR,
+        "a run lived"
+    );
+    step(&mut world, &mut schedule);
+    let stood = value(&world, lodger, "food");
+    crate::sim::end_run(&mut world);
+    assert!(!world.has::<SimState>(lodger));
+    assert!(!has(&world, "status.hungry") && !has(&world, "status.fed"));
+    assert!(
+        !has(&world, "status.rested"),
+        "world hours end with their world"
+    );
+    assert!(crate::sim::spaces::occupants_of(&world, shack).is_empty());
+    let food = |world: &World| world.get::<Stats>(lodger).unwrap().base("food").unwrap();
+    let left = food(&world);
+    assert!(
+        left < 0.3 && (f64::from(left) - stood).abs() < 1e-6,
+        "{left}"
+    );
+    // Out of world time until it is given a new state, though the run has
+    // had a holder of its own to place; then in its room without a step,
+    // scarred still, and hungry by its own band again, which gives the tag
+    // back as it leaves.
+    crate::sim::begin_run(&mut world, None);
+    let next = holder(&mut world, &[("food", 1.0)]);
+    world.insert(next, Transform::from_position(Vec2::new(500.0, 10.0)));
+    for _ in 0..30 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(food(&world), left);
+    for space in [shack, lodger] {
+        world.insert(space, SimState::new().with_phase(0.0));
+    }
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert!(has(&world, "status.hungry") && has(&world, "status.fed"));
+    assert!(!has(&world, "status.rested"), "the nap is over");
+    assert_eq!(crate::sim::spaces::occupants_of(&world, shack), [lodger]);
+    let falls = value(&world, lodger, "food");
+    step(&mut world, &mut schedule);
+    let fell = falls - value(&world, lodger, "food");
+    assert!((fell - 0.2 / 60.0).abs() < 1e-6, "scarred still: {fell}");
+    assert!(crate::sim::add_delta(&mut world, lodger, "food", 0.6));
+    step(&mut world, &mut schedule);
+    assert!(!has(&world, "status.hungry"));
+}
+
+#[test]
+fn a_wait_in_world_hours_begins_again_with_the_next_run() {
+    use crate::ai::mind::tests as minds;
+    use crate::ai::smart::Advert;
+    let (mut world, mut schedule) = minds::rig_with(true);
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 8 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    minds::insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    minds::insert_behaviour(&mut world, "nap", json!({ "steps": [{ "wait": "hours" }] }));
+    // Ten hours into a run he lies down for half an hour, and ten minutes
+    // later it ends.
+    minds::steps(&mut world, &mut schedule, 600);
+    minds::object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("nap", "nap").with_hours(0.5)],
+    );
+    minds::holder(&mut world, Vec2::ZERO, "near");
+    minds::steps(&mut world, &mut schedule, 10);
+    assert!(now(&world) >= 18 * HOUR);
+    crate::sim::end_run(&mut world);
+    crate::sim::begin_run(&mut world, None);
+    assert_eq!(minds::counts(&world).ended(), 0);
+    // The half hour is this run's, not one that ends at half past six.
+    let mut done = None;
+    for _ in 0..40 {
+        minds::step(&mut world, &mut schedule);
+        if minds::counts(&world).ended() == 1 {
+            done = Some(now(&world) - 8 * HOUR);
+            break;
+        }
+    }
+    assert_eq!(done, Some(30 * MINUTE));
+}
+
+#[test]
+fn a_runs_end_takes_a_rooms_status_and_no_other_of_its_effect() {
+    // Fed by the shack and by a meal of his own, he keeps the meal's.
+    let (mut world, mut schedule) = raided();
+    let _shack = warm_shack(&mut world);
+    let lodger = lodger(&mut world, 30.0);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    let meal = EffectRequest::new(lodger, DataRef::by_id("fed"))
+        .apply_apart(&mut world)
+        .1;
+    let fed = |world: &World| -> Vec<u64> {
+        let effects = world.get::<Effects>(lodger).unwrap();
+        effects.instances().map(EffectInstance::serial).collect()
+    };
+    assert_eq!(fed(&world).len(), 2);
+    crate::sim::end_run(&mut world);
+    assert_eq!(fed(&world), [meal.unwrap()]);
+    assert!(world.get::<Tags>(lodger).unwrap().has("status.fed"));
+}
+
+#[test]
+fn one_staged_between_runs_lives_in_its_room_from_the_next_ones_start() {
+    let (mut world, mut schedule) = raided();
+    crate::sim::end_run(&mut world);
+    // The shack feeds who is in it, and warms them by a status of world time.
+    let warm: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "rate": 0 }, "grant": ["fire.lit"]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("warm", warm);
+    let shack = warm_shack(&mut world);
+    let warming = Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0]))
+        .with_occupant_statuses(["fed", "warm"].map(DataRef::by_id));
+    world.insert(shack, warming);
+    let lodger = lodger(&mut world, 30.0);
+    // Who is in, and each status the lodger holds.
+    let inside = |world: &World| {
+        let effects = world.get::<Effects>(lodger).unwrap();
+        let held = effects.instances().map(EffectInstance::effect);
+        (
+            crate::sim::spaces::occupants_of(world, shack),
+            held.cloned().collect::<Vec<_>>(),
+        )
+    };
+    for _ in 0..5 {
+        step(&mut world, &mut schedule);
+    }
+    let [fed, warm] = ["fed", "warm"].map(DataRef::by_id);
+    assert_eq!(inside(&world), (vec![lodger], vec![fed.clone()]));
+    crate::sim::begin_run(&mut world, None);
+    assert_eq!(inside(&world), (vec![], vec![]));
+    step(&mut world, &mut schedule);
+    assert_eq!(inside(&world), (vec![lodger], vec![fed, warm]));
+}
+
+#[test]
+fn a_run_begins_at_its_calendars_start_and_none_runs_between() {
+    let (mut world, mut schedule) = raided();
+    let eater = holder(&mut world, &[("food", 1.0), ("food_rate", -0.02)]);
+    for _ in 0..90 {
+        step(&mut world, &mut schedule);
+    }
+    assert!(now(&world) >= HOUR);
+    crate::sim::end_run(&mut world);
+    assert!(!world.has::<SimState>(eater));
+    // Spawned between runs: it lives from the next run's start.
+    let next = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    for _ in 0..90 {
+        step(&mut world, &mut schedule);
+    }
+    assert!(!world.has_resource::<SimClock>());
+    assert!(!world.get::<SimState>(next).unwrap().started);
+    assert_eq!(skip(&mut world, HOUR, &[]), Err(SkipError::NoClock));
+    crate::sim::begin_run(&mut world, Some(77));
+    assert_eq!(world.resource::<SimClock>().seed(), 77);
+    step(&mut world, &mut schedule);
+    assert_eq!(now(&world), 0, "the first step at the start");
+    skip(&mut world, 3 * HOUR, &[]).unwrap();
+    assert!((value(&world, next, "food") - 0.7).abs() < 1e-6);
+    assert_eq!(world.resource::<SimClock>().seed(), 77);
 }

@@ -24,7 +24,8 @@
 //! and finishes the climb. Sexton's grey-box kit: a colonist at the keys
 //! eats at the larder by `use_advert` as a mind's use does, until its
 //! place is released; a sleeper's hunger is one `BandCrossed`, its time
-//! and lines the same ticked or skipped, read once by a cursor.
+//! and lines the same ticked or skipped, read once by a cursor. Its step
+//! 11, the law's kit: a colony's second run, with nothing of the first.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -1573,5 +1574,34 @@ fn tenement_a_save_mid_climb_loads_and_finishes_the_climb() {
             body_at(&kept, tenant),
             "dt {dt}: as the kept run"
         );
+    }
+}
+
+/// Sexton's step 11, a run's clock: a colony's second run begins at its
+/// calendar's start with no storyteller and no outdoors of the first's, and
+/// no world time passes between the two.
+#[test]
+fn a_colonys_second_run_begins_with_nothing_of_the_first() {
+    use crate::kit::sim::{begin_run, end_run};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        begin_run(harness.world_mut(), Some(7));
+        harness.step(1);
+        let first = sim_now(&harness);
+        assert!(start_storyteller(harness.world_mut(), "watch", 7));
+        skip_to(&mut harness, first + 30 * HOUR);
+        assert!(!story(&harness).is_empty(), "dt {dt}");
+        end_run(harness.world_mut());
+        harness.step(60);
+        assert!(
+            !harness.world().has_resource::<SimClock>()
+                && !harness.world().has_resource::<Storyteller>(),
+            "dt {dt}: between runs"
+        );
+        begin_run(harness.world_mut(), Some(7));
+        harness.step(1);
+        assert_eq!(sim_now(&harness), first, "dt {dt}: from its start");
+        assert!(start_storyteller(harness.world_mut(), "watch", 7));
+        assert!(story(&harness).is_empty(), "dt {dt}: a log of its own");
     }
 }

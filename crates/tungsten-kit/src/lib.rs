@@ -391,7 +391,8 @@
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a
-//!   [`sim::Weather`] timeline and the ambient. [`sim::SimState`]: a
+//!   [`sim::Weather`] timeline and the ambient, a run's from
+//!   [`sim::begin_run`] to [`sim::end_run`]. [`sim::SimState`]: a
 //!   holder's dynamic stats as spans in closed form between events,
 //!   declared in the `stats` kind with bands and derived values, which
 //!   [`sim::settle`], [`sim::changed`] and [`sim::add_delta`] keep exact

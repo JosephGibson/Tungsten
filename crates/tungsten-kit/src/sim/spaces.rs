@@ -1251,32 +1251,7 @@ fn membership(world: &mut World) {
             .collect()
     };
     for (space, holder) in gone {
-        world.resource_mut::<SpaceIndex>().unlist(space, holder);
-        // Its lines leave the space with it: a saved contributor's under
-        // its save ID, any other's under its slot, where a contributor in
-        // that slot here has written its own over them.
-        let saved = {
-            let index = world.resource_mut::<SpaceIndex>();
-            let at = index
-                .contributed
-                .iter()
-                .position(|&(held, _)| held == holder);
-            at.map(|at| index.contributed.swap_remove(at).1)
-        };
-        let taken = world
-            .resource::<SpaceIndex>()
-            .occupants_of(space)
-            .iter()
-            .any(|held| held.id() == holder.id() && world.has::<Contributes>(*held));
-        if let Some(stats) = world.get_mut::<Stats>(space) {
-            if let Some(id) = saved {
-                stats.remove_modifiers(&saved_source(id));
-            }
-            if !taken {
-                stats.remove_modifiers(&slot_source(holder));
-            }
-        }
-        crate::sim::pass::changed(world, space);
+        take_out(world, space, holder);
     }
     // A gone space's list goes once it is empty.
     let index = world.resource::<SpaceIndex>();
@@ -1294,6 +1269,78 @@ fn membership(world: &mut World) {
     }
     #[cfg(test)]
     world.resource::<SpaceIndex>().check_listed();
+}
+
+/// Takes `holder` off `space`'s count, its lines off the space with it: a
+/// saved contributor's under its save ID, any other's under its slot, where
+/// a contributor in that slot here has written its own over them.
+fn take_out(world: &mut World, space: Entity, holder: Entity) {
+    let index = world.resource_mut::<SpaceIndex>();
+    index.unlist(space, holder);
+    let at = index
+        .contributed
+        .iter()
+        .position(|&(held, _)| held == holder);
+    let saved = at.map(|at| index.contributed.swap_remove(at).1);
+    let taken = world
+        .resource::<SpaceIndex>()
+        .occupants_of(space)
+        .iter()
+        .any(|held| held.id() == holder.id() && world.has::<Contributes>(*held));
+    if let Some(stats) = world.get_mut::<Stats>(space) {
+        if let Some(id) = saved {
+            stats.remove_modifiers(&saved_source(id));
+        }
+        if !taken {
+            stats.remove_modifiers(&slot_source(holder));
+        }
+    }
+    crate::sim::pass::changed(world, space);
+}
+
+/// Takes `holder` out of its space as its run ends or the next begins, with
+/// no event: off the space's count, its lines off the space and each of the
+/// space's occupant statuses off it, the instance leaving live would end, so
+/// another of the same effect stays. With its state kept, it enters again at
+/// its next check.
+pub(crate) fn leave(world: &mut World, holder: Entity) {
+    let Some(space) = world.get::<SimState>(holder).and_then(|state| state.space) else {
+        return;
+    };
+    if world.has_resource::<SpaceIndex>() {
+        take_out(world, space, holder);
+    }
+    let held: Vec<u64> = match (
+        world.get::<Space>(space),
+        world.get::<crate::damage::effects::Effects>(holder),
+    ) {
+        (Some(space), Some(effects)) => space
+            .occupant_statuses
+            .iter()
+            .filter_map(|status| {
+                effects
+                    .instances()
+                    .find(|instance| instance.effect() == status)
+            })
+            .map(crate::damage::effects::EffectInstance::serial)
+            .collect(),
+        _ => Vec::new(),
+    };
+    for serial in held {
+        crate::damage::effects::end_effect_serial_quietly(world, holder, serial);
+    }
+    let state = world.get_mut::<SimState>(holder).expect("held");
+    state.space = None;
+    state.outdoors = false;
+}
+
+/// Forgets where each holder was checked last, so its next check places it
+/// though it has not moved: a run's end took each out of its space.
+pub(crate) fn check_again(world: &mut World) {
+    if let Some(index) = world.get_resource_mut::<SpaceIndex>() {
+        index.checked.clear();
+        index.floors.clear();
+    }
 }
 
 /// Applies each of `space`'s occupant statuses `entity` holds no instance

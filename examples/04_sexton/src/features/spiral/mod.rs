@@ -167,9 +167,7 @@ pub fn begin_run(world: &mut World) {
     world.insert_resource(Spiral::default());
     let seed = parish::data(world).map_or(0, |parish| parish.seed);
     if !start_storyteller(world, TELLER, seed) {
-        // None, then: the last run's would fire into this one.
         log::warn!("The spiral's storyteller `{TELLER}` did not start");
-        world.remove_resource::<Storyteller>();
     }
     if let Some(flags) = world.get_resource_mut::<Flags>() {
         flags.set(EDICT, false);

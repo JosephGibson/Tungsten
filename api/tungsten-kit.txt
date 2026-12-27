@@ -6729,11 +6729,13 @@ pub const tungsten_kit::sim::SPACE_MEMBERSHIP: &str
 pub const tungsten_kit::sim::STORYTELLER: &str
 pub const tungsten_kit::sim::TIERS: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
+pub fn tungsten_kit::sim::begin_run(&mut tungsten_core::ecs::world::World, core::option::Option<u64>)
 pub fn tungsten_kit::sim::belongs(&tungsten_core::ecs::world::World, &str, u64) -> core::option::Option<tungsten_kit::sim::Belongs>
 pub fn tungsten_kit::sim::block_at<'w>(&'w tungsten_core::ecs::world::World, &str, u64) -> core::option::Option<&'w tungsten_kit::sim::ScheduleBlock>
 pub fn tungsten_kit::sim::catch_up(&mut tungsten_core::ecs::world::World, &str)
 pub fn tungsten_kit::sim::changed(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::demote(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::sim::ResidentError>
+pub fn tungsten_kit::sim::end_run(&mut tungsten_core::ecs::world::World)
 pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::sim::explain_skip(&tungsten_core::ecs::world::World) -> core::option::Option<tungsten_kit::sim::SkipRecord>
 pub fn tungsten_kit::sim::promote(&mut tungsten_core::ecs::world::World, &str, &str) -> core::result::Result<tungsten_core::ecs::entity::Entity, tungsten_kit::sim::ResidentError>
