@@ -111,4 +111,34 @@ pub struct Offences {
     /// witnessing of it.
     #[serde(default)]
     pub confronted: Option<u64>,
+    /// The last time the stocks held them.
+    #[serde(default)]
+    pub stay: Option<Stay>,
+}
+
+/// A stay in the stocks: the world time it began at and the one it ended at,
+/// or will.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stay {
+    pub from: u64,
+    pub until: u64,
+}
+
+/// Where the law last knew an offender to be, saved with them: the place, the
+/// world time it knew them there, by a sight of its own or by the act it was
+/// told of, and whether a Warden has stood there since.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sought {
+    pub point: [f32; 2],
+    pub at: u64,
+    pub searched: bool,
+}
+
+/// One the stocks hold until world time `until`, saved with them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    pub until: u64,
 }

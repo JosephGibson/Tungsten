@@ -3209,7 +3209,9 @@
     "graft_drop": { "path": "prefabs/graft_drop.json" },
     "slab": { "path": "prefabs/slab.json" },
     "casks": { "path": "prefabs/casks.json" },
-    "scrap": { "path": "prefabs/scrap.json" }
+    "scrap": { "path": "prefabs/scrap.json" },
+    "seek": { "path": "prefabs/seek.json" },
+    "stocks": { "path": "prefabs/stocks.json" }
   },
   "tilesets": {
     "skeleton": {
@@ -3375,7 +3377,8 @@
       "hot_leg_right": { "path": "data/effects/hot_leg_right.json" },
       "heat_leg_left": { "path": "data/effects/heat_leg_left.json" },
       "hot_leg_left": { "path": "data/effects/hot_leg_left.json" },
-      "operating": { "path": "data/effects/operating.json" }
+      "operating": { "path": "data/effects/operating.json" },
+      "held": { "path": "data/effects/held.json" }
     },
     "schedules": {
       "townsfolk": {
@@ -3431,7 +3434,10 @@
       },
       "hunt": {
         "path": "data/behaviours/hunt.json"
-      }
+      },
+      "arrest": { "path": "data/behaviours/arrest.json" },
+      "seek": { "path": "data/behaviours/seek.json" },
+      "stand": { "path": "data/behaviours/stand.json" }
     },
     "damage_types": {
       "harm": {
@@ -3472,7 +3478,8 @@
       "left": { "path": "data/acts/left.json" },
       "machine": { "path": "data/acts/machine.json" },
       "marks": { "path": "data/acts/marks.json" },
-      "theft": { "path": "data/acts/theft.json" }
+      "theft": { "path": "data/acts/theft.json" },
+      "arrested": { "path": "data/acts/arrested.json" }
     },
     "cue_rules": {
       "warnings": { "path": "data/cue_rules/warnings.json" },

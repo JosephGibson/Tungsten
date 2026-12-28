@@ -28,7 +28,7 @@ use super::skills::{Watch, press};
 use super::{
     app, at, body_at, bystander_at, centre, harness_of, home, keep, offers, player_entity,
     press_at, quiet_site, room, set_value, sim_clock, skip_to, start, start_with, stays,
-    step_until, time_at, to_site, using, value, warden,
+    step_until, time_at, to_site, using, value, wardens,
 };
 
 /// Two corners of the town the lamps do not reach, far from everything here.
@@ -74,16 +74,16 @@ fn heard(harness: &UiHarness, act: &str, witness: Entity) -> Vec<(Entity, u64)> 
         .collect()
 }
 
-/// A run with everyone but him stood in a far corner, where they stay: the
+/// A run with everyone but him stood in a far corner, where they stay: a
 /// Warden, and the townsfolk.
 fn alone(harness: &mut UiHarness) -> (Entity, Vec<Entity>) {
-    let warden = warden(harness);
+    let law = wardens(harness);
     let all = still(harness);
-    for &body in all.iter().chain([&warden]) {
+    for &body in all.iter().chain(&law) {
         stays(harness, body);
         teleport(harness.world_mut(), body, FAR);
     }
-    (warden, all)
+    (law[0], all)
 }
 
 /// What he has done, oldest first.

@@ -1,0 +1,21 @@
+{
+  "sprite": { "asset_id": "board", "color": [120, 95, 80, 255] },
+  "scale": [1.1, 0.8],
+  "components": {
+    "stocks": { "heresy": 3, "leaves": 2, "food": 0.15, "better": 5, "home": 1 },
+    "depth_sort": {},
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "stocks",
+          "tags": ["advert.stocks"],
+          "behaviour": "stand",
+          "capacity": 4,
+          "hours": 0.5,
+          "spot": [[-30, 14], [-10, 14], [10, 14], [30, 14]],
+          "when": { "tags": { "all": ["state.held"], "target": "other" } }
+        }
+      ]
+    }
+  }
+}

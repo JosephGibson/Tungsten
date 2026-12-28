@@ -128,7 +128,20 @@
           "when": {
             "all": [
               { "tags": { "all": ["team.law"], "target": "other" } },
+              { "tags": { "all": ["law.seen"], "none": ["law.arrest"] } },
               { "counter": { "name": "offence", "min": 1 } }
+            ]
+          }
+        },
+        {
+          "id": "arrest",
+          "tags": ["advert.law"],
+          "behaviour": "arrest",
+          "spot": [0, 20],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.law"], "target": "other" } },
+              { "tags": { "all": ["law.seen", "law.arrest"] } }
             ]
           }
         },

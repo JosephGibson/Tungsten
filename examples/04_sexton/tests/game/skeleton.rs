@@ -116,6 +116,8 @@ fn the_manifest_loads_every_data_file() {
         "warden",
         "casks",
         "scrap",
+        "seek",
+        "stocks",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -187,6 +189,7 @@ fn the_manifest_loads_every_data_file() {
                 "machine",
                 "marks",
                 "theft",
+                "arrested",
             ],
         ),
         (
@@ -250,6 +253,7 @@ fn the_manifest_loads_every_data_file() {
                 "hot_arm_left",
                 "hot_leg_right",
                 "hot_leg_left",
+                "held",
             ],
         ),
         (
@@ -329,6 +333,9 @@ fn the_manifest_loads_every_data_file() {
                 "hunt",
                 "confront",
                 "beat",
+                "arrest",
+                "seek",
+                "stand",
             ],
         ),
         ("storytellers", &["spiral"]),

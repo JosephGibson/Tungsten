@@ -1,0 +1,21 @@
+{
+  "components": {
+    "counters": { "searched": 0 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "seek",
+          "tags": ["advert.search"],
+          "behaviour": "seek",
+          "spot": [0, 0],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.law"], "target": "other" } },
+              { "counter": { "name": "searched", "max": 0 } }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

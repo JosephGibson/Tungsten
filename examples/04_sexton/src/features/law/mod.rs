@@ -25,27 +25,36 @@
 //! penance by the sim's delta and records the `confrontation`. What stands
 //! of their heresy, a confrontation leaves. [`round`] starts his beat again
 //! once every lamp is walked.
+//!
+//! He knows no more than he saw or was told, so to act on an offender he has
+//! to see them, and else looks for them where the law last knew them to be
+//! ([`search`]). One with too much against them is not confronted but
+//! arrested, and stands in the [`stocks`].
 
 pub mod components;
 pub mod owned;
+pub mod search;
+pub mod stocks;
 pub mod watch;
 
 use serde::Deserialize;
 use tungsten::Plugin;
 use tungsten::core::save::Value;
 use tungsten::core::{DataRegistry, Entity, EventCursor, EventQueue, MissingAsset, Schedule};
-use tungsten::core::{World, system};
-use tungsten::kit::sim::SimClock;
+use tungsten::core::{Stage, World, system};
+use tungsten::kit::sim::{SIM_PASS, SimClock};
 use tungsten::kit::{
-    Counters, Damaged, Flags, Phase, RELATIONS, SmartObject, Tags, Witnessed, ensure_phases,
-    make_act, reservation_of,
+    Counters, Damaged, Flags, PERCEIVE, Phase, RELATIONS, SmartObject, Tags, Witnessed,
+    ensure_phases, make_act, reservation_of,
 };
 
-pub use components::{Deed, Deeds, Edict, EdictWords, Licence, Offence, Offences, Penance};
+pub use components::{
+    Deed, Deeds, Edict, EdictWords, Held, Licence, Offence, Offences, Penance, Sought, Stay,
+};
 pub use owned::{Owned, whose};
 
 use crate::features::annals::{self, ActRef, Annals, Cause, Draft, Kind};
-use crate::features::{graft, parish, people, sexton, spiral, stages};
+use crate::features::{graft, parish, people, sexton, spiral, stages, trip};
 
 /// The game's data kind of its laws.
 pub const KIND: &str = "edicts";
@@ -83,9 +92,12 @@ pub const WALKED: &str = "walked";
 /// The parish's word for a penance as the cause of what it takes.
 pub const PENANCE: &str = "cause.penance";
 
-/// The names a save holds [`Offences`] and [`Deeds`] under.
+/// The names a save holds [`Offences`], [`Deeds`], [`Sought`] and [`Held`]
+/// under.
 pub const SAVED: &str = "offences";
 pub const DEEDS: &str = "deeds";
+pub const SOUGHT: &str = "sought";
+pub const HELD: &str = "held";
 
 /// The script probe that reads the law.
 pub const PROBE: &str = "law";
@@ -95,6 +107,9 @@ pub const HEAR: &str = "law_hear";
 pub const ROUND: &str = "law_round";
 pub const WATCH: &str = "law_watch";
 pub const OWNED: &str = "law_owned";
+pub const LOOK: &str = "law_look";
+pub const RELEASE: &str = "law_release";
+pub const STAND: &str = "law_stand";
 
 /// The offences an actor keeps at most, and the hours after its act one
 /// that is answered is kept: as long as anyone remembers an act to tell the
@@ -112,13 +127,16 @@ struct ScriptEdict {
     edict: String,
 }
 
-/// Registers the `edicts` kind with its load check, the `owned` scene
-/// component with its own, and [`Offences`] and [`Deeds`] as saved
+/// Registers the `edicts` kind with its load check, the `owned` and `stocks`
+/// scene components with theirs, and what the law keeps of one as saved
 /// components, and adds to the tick phase [`watch::watch`] before the
 /// kit's relations, which find the witnesses of what it makes in the same
-/// step, [`hear`] after them, which send the step's witnessings, and
-/// [`round`], and to the react phase [`owned::owned`]; and the `enact` and
-/// `repeal` script actions with the [`PROBE`] probe.
+/// step, [`hear`] after them, which send the step's witnessings,
+/// [`search::look`] after it and everyone's looks, [`stocks::release`] and
+/// [`round`]; to the react phase [`owned::owned`]; and to the frame's update
+/// [`stocks::stand`], ahead of the sleep, the slab and the gate, since whom
+/// the law holds none of them has. And the `enact` and `repeal` script
+/// actions with the [`PROBE`] probe.
 pub struct LawPlugin;
 
 impl Plugin for LawPlugin {
@@ -127,10 +145,17 @@ impl Plugin for LawPlugin {
         world.register_data_kind_with_assets(KIND, check);
         world.register_saved::<Offences>(SAVED);
         world.register_saved::<Deeds>(DEEDS);
+        world.register_saved::<Sought>(SOUGHT);
+        world.register_saved::<Held>(HELD);
         world.register_component_with_assets(
             owned::OWNED,
             owned::check,
             |owned: Owned, _| (owned,),
+        );
+        world.register_component_with_assets(
+            stocks::STOCKS,
+            stocks::check,
+            |stocks: stocks::Stocks, _| (stocks,),
         );
         world.register_event::<Witnessed>();
         let mut last = watch::Last::default();
@@ -142,6 +167,15 @@ impl Plugin for LawPlugin {
         let mut seen = EventCursor::<Witnessed>::new();
         let hear = system(HEAR, move |world: &mut World| hear(world, &mut seen));
         schedule.add(Phase::Tick.stage(), Phase::Tick.join(hear).after(RELATIONS));
+        let look = Phase::Tick.join(system(LOOK, search::look));
+        schedule.add(Phase::Tick.stage(), look.after(HEAR).after(PERCEIVE));
+        let release = Phase::Tick.join(system(RELEASE, stocks::release));
+        schedule.add(Phase::Tick.stage(), release.after(SIM_PASS));
+        let stand = system(STAND, stocks::stand)
+            .before(sexton::SLEEP)
+            .before("slab_operate")
+            .before(trip::DEPART);
+        schedule.add(Stage::Update, stand);
         schedule.add(Phase::Tick.stage(), Phase::Tick.join(system(ROUND, round)));
         let mut hits = EventCursor::<Damaged>::new();
         let owned = system(OWNED, move |world: &mut World| {
@@ -168,7 +202,7 @@ impl Plugin for LawPlugin {
         );
         world.add_script_probe(
             PROBE,
-            "The law: `{in_force, offences, heresy}`, each edict by its ID with the world time it came at, null for one not in force; how many offences of his nothing has answered; and the heresy that stands against him.",
+            "The law: `{in_force, offences, heresy, held}`, each edict by its ID with the world time it came at, null for one not in force; how many offences of his nothing has answered; the heresy that stands against him; and the world time the stocks let him out at, null while they do not hold him.",
             probe,
         );
     }
@@ -338,11 +372,23 @@ fn bodies(world: &World) -> Vec<Entity> {
     sexton::entity(world).into_iter().chain(people).collect()
 }
 
+/// Whether the law lets one be, at world time `at`, for what they are and do
+/// not do, which `edict` is on: one it holds, and one it has just let out of
+/// the stocks, who has to get home.
+fn lets(world: &World, edict: &Edict, who: Entity, at: u64) -> bool {
+    edict.state.is_some() && stocks::lately(world, who, at)
+}
+
 /// Makes the act `act` by `actor`, against `victim` where it has one: each
 /// act the game's own Rust makes, whoever does it. Its witnesses are found at
 /// the kit's next pass. One of the Sexton's is a deed of his, seen or not
-/// ([`note`]). False for an act the data lacks.
+/// ([`note`]). False for an act the data lacks, and for one the law
+/// [`lets`] them be for.
 pub fn act(world: &mut World, act: &str, actor: Entity, victim: Option<Entity>) -> bool {
+    let now = now(world);
+    if edicts(world).any(|(_, edict)| edict.act == act && lets(world, edict, actor, now)) {
+        return false;
+    }
     let made = make_act(world, act, actor, victim);
     if made && Some(actor) == sexton::entity(world) {
         let of = victim.and_then(|victim| whose(world, victim));
@@ -383,18 +429,18 @@ fn made_at(world: &World, seen: &Witnessed) -> u64 {
 }
 
 /// `law_hear`, each step after the kit's relations: each witnessing sent
-/// since the last, a confrontation's to [`answer`] and any other to
-/// [`judge`].
+/// since the last, a confrontation's to [`answer`], an arrest's to
+/// [`stocks::arrest`] and any other to [`judge`].
 pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>) {
     let Some(queue) = world.get_resource::<EventQueue<Witnessed>>() else {
         return;
     };
     let heard: Vec<Witnessed> = seen.read(queue).cloned().collect();
     for witnessed in &heard {
-        if witnessed.act == CONFRONTED {
-            answer(world, witnessed);
-        } else {
-            judge(world, witnessed);
+        match witnessed.act.as_str() {
+            CONFRONTED => answer(world, witnessed),
+            stocks::ARRESTED => stocks::arrest(world, witnessed),
+            _ => judge(world, witnessed),
         }
     }
 }
@@ -429,7 +475,7 @@ fn keep(world: &mut World, actor: Entity, mut offences: Offences) {
 
 /// Whether the edict `id` has `act`, made by `actor` at world time `at`, to
 /// judge once `witness` knows of it: it forbids that act, is in force since
-/// before it was made, and nothing narrows it here.
+/// before it was made, [`lets`] nobody be for it, and nothing narrows it here.
 fn forbids(
     world: &World,
     (id, edict): (&str, &Edict),
@@ -437,11 +483,11 @@ fn forbids(
     actor: Entity,
     witness: Entity,
 ) -> bool {
-    let (actor, witness) = (Some(actor), Some(witness));
-    let narrowed = |when: &tungsten::kit::Condition| !when.holds(world, actor, witness);
+    let narrowed = |when: &tungsten::kit::Condition| !when.holds(world, Some(actor), Some(witness));
     edict.act == act
         && in_force(world, id)
         && since(world, id).is_none_or(|since| since <= at)
+        && !lets(world, edict, actor, at)
         && !edict.when.as_ref().is_some_and(narrowed)
 }
 
@@ -457,8 +503,9 @@ fn judged(offences: Option<&Offences>, id: &str) -> Option<u64> {
 /// that forbids it, the act kept in the actor's [`Offences`], so one more on
 /// their counter, and the edict's heresy on theirs. Once an act, by the
 /// world time it was made at, and once in the edict's own hours, by the
-/// acts' times, whoever brought it. Nothing for a witness who is not the
-/// law's.
+/// acts' times, whoever brought it. Where it was done is where the law looks
+/// for them, one more offence or not, until it knows of a later place
+/// ([`search::word`]). Nothing for a witness who is not the law's.
 pub fn judge(world: &mut World, seen: &Witnessed) {
     let law = world.get::<Tags>(seen.witness);
     if !law.is_some_and(|tags| tags.has(LAW)) || !world.is_alive(seen.actor) {
@@ -470,6 +517,9 @@ pub fn judge(world: &mut World, seen: &Witnessed) {
         .filter(|&edict| forbids(world, edict, act, seen.actor, seen.witness))
         .map(|(id, edict)| (id.to_owned(), edict.clone()))
         .collect();
+    if !broken.is_empty() {
+        search::word(world, seen.actor, seen.point, at);
+    }
     for (id, edict) in broken {
         let every = edict.every.map(|every| hours(world, every));
         let mut offences = world
@@ -500,23 +550,43 @@ pub fn judge(world: &mut World, seen: &Witnessed) {
     }
 }
 
-/// Answers a confrontation its victim witnessed: the witness whose
-/// `confront` advert the actor holds a place at. Their oldest offence not
-/// yet answered is, at the act's world time: off its counter, the edict's
+/// Whom an act of the law's own was done to: who saw it, where the actor holds
+/// a place at their `advert`. `None` for anyone else who saw or was told of it.
+fn done_to(world: &World, seen: &Witnessed, advert: &str) -> Option<Entity> {
+    let held = reservation_of(world, seen.actor).filter(|_| !seen.told)?;
+    (held.advert() == advert && held.object() == seen.witness).then_some(seen.witness)
+}
+
+/// What brought the law to `offence` of `subject`'s, as causes: the offence,
+/// with the event it came of, and how the law knew. `None` for one whose edict
+/// the data has lost.
+fn brought(world: &World, subject: &annals::Subject, offence: &Offence) -> Option<Vec<Cause>> {
+    let words = &edict(world, &offence.edict)?.words;
+    let how = if offence.told {
+        &words.told
+    } else {
+        &words.seen
+    };
+    let done = Cause {
+        word: words.offence.clone(),
+        amount: None,
+        event: cited(world, subject, offence),
+    };
+    Some(vec![done, Cause::word(how.clone())])
+}
+
+/// Answers a confrontation its victim witnessed ([`done_to`]). Their oldest
+/// offence not yet answered is, at the act's world time: off its counter, the
+/// edict's
 /// penance on each stat they simulate, by the sim's delta, and the
 /// `confrontation` in the annals, its causes the offence and how the law
 /// came by it. Once a confrontation: a second witnessing of it, or one
 /// with no offence left, changes nothing. An edict the data has lost
 /// costs nothing and records nothing, its offence answered all the same.
 pub fn answer(world: &mut World, seen: &Witnessed) {
-    if seen.act != CONFRONTED || seen.told {
+    let Some(offender) = done_to(world, seen, CONFRONT) else {
         return;
-    }
-    let held = reservation_of(world, seen.actor);
-    if !held.is_some_and(|held| held.advert() == CONFRONT && held.object() == seen.witness) {
-        return;
-    }
-    let offender = seen.witness;
+    };
     let at = made_at(world, seen);
     let Some(mut offences) = world.get::<Offences>(offender).cloned() else {
         return;
@@ -540,19 +610,7 @@ pub fn answer(world: &mut World, seen: &Witnessed) {
         annals::delta(world, offender, &penance.stat, penance.delta, PENANCE);
     }
     let subject = annals::subject(world, offender);
-    let how = if offence.told {
-        &edict.words.told
-    } else {
-        &edict.words.seen
-    };
-    let causes = vec![
-        Cause {
-            word: edict.words.offence.clone(),
-            amount: None,
-            event: cited(world, &subject, &offence),
-        },
-        Cause::word(how.clone()),
-    ];
+    let causes = brought(world, &subject, &offence).unwrap_or_default();
     let draft = Draft {
         at,
         kind: Kind::Confrontation,
@@ -616,7 +674,7 @@ pub fn round(world: &mut World) {
     }
 }
 
-/// The [`PROBE`] probe's value: `{in_force, offences, heresy}`.
+/// The [`PROBE`] probe's value: `{in_force, offences, heresy, held}`.
 ///
 /// # Errors
 ///
@@ -633,9 +691,12 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
     let open = kept.filter(|kept| kept.answered.is_none()).count();
     let counters = him.and_then(|him| world.get::<Counters>(him));
     let heresy = counters.map_or(0, |counters| counters.get(HERESY));
+    let held = him.and_then(|him| world.get::<Held>(him));
+    let held = held.map(|held| held.until);
     Ok(Value::from_iter([
         ("in_force", in_force),
         ("offences", Value::from(open)),
         ("heresy", Value::from(heresy)),
+        ("held", Value::from(held)),
     ]))
 }

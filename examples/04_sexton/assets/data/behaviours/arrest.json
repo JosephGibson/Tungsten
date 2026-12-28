@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "go": "spot" },
+    {
+      "cue": [
+        { "say": { "text": "Enough. To the stocks.", "seconds": 3 } },
+        { "act": { "name": "arrested", "actor": "self", "victim": "other" } }
+      ]
+    },
+    { "wait": 3 }
+  ]
+}

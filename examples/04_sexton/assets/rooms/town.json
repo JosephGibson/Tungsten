@@ -76,7 +76,9 @@
     { "id": "warden", "prefab": "warden", "at": [19.5, 16] },
     { "id": "slab", "prefab": "slab", "at": [10.75, 14] },
     { "id": "casks", "prefab": "casks", "at": [15.75, 15.75] },
-    { "id": "scrap", "prefab": "scrap", "at": [21.5, 17.5] }
+    { "id": "scrap", "prefab": "scrap", "at": [21.5, 17.5] },
+    { "id": "stocks", "prefab": "stocks", "at": [19.5, 18] },
+    { "id": "warden_chapel", "prefab": "warden", "at": [17, 12] }
   ],
   "places": [
     { "id": "start", "point": [24, 24] },

@@ -19,7 +19,8 @@
 //! discord by the hour and the dawn's reckoning, `edicts` the eight laws,
 //! enacted and lifted, and the acts and states they judge, `owned` what is
 //! somebody's, taken or struck, and what he did though nobody saw, `law` the
-//! judging, the Warden's beat and his confrontation, `notebook` what
+//! judging, the Wardens' beat, where they look and the confrontation, `stocks`
+//! the arrest and its six hours, `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `dark` the one
 //! rule by which what stands unlit goes unseen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `session`
@@ -66,6 +67,7 @@ mod skeleton;
 mod skill_page;
 mod skills;
 mod stages;
+mod stocks;
 mod ten_days;
 mod trip;
 mod view;
@@ -353,11 +355,16 @@ pub fn start(harness: &mut UiHarness) {
     start_at(harness, Difficulty::Normal);
 }
 
-/// The town's Warden.
+/// The town's Wardens, who walks the beat from the square first.
+pub fn wardens(harness: &UiHarness) -> Vec<Entity> {
+    let tagged = harness.world().query::<(Entity, &Tags)>();
+    let law = tagged.filter(|(_, tags)| tags.has(LAW));
+    law.map(|(warden, _)| warden).collect()
+}
+
+/// The first of the town's [`wardens`].
 pub fn warden(harness: &UiHarness) -> Entity {
-    let mut tagged = harness.world().query::<(Entity, &Tags)>();
-    let warden = tagged.find(|(_, tags)| tags.has(LAW));
-    warden.expect("the town's Warden").0
+    wardens(harness)[0]
 }
 
 /// Takes `who`'s mind and legs off, so they stand where they are put.

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "cue": [{ "sound": { "id": "bell", "at": "centre", "min_interval": 1 } }] },
+    { "go": "spot" },
+    { "wait": 2.5 },
+    { "cue": [{ "counter": { "name": "searched", "set": 1, "target": "other" } }] }
+  ]
+}
