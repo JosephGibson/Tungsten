@@ -59,6 +59,7 @@ mod packs;
 mod parts;
 mod people;
 mod probes;
+mod report;
 mod screens;
 mod session;
 mod site;

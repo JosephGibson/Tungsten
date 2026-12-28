@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use example_04_sexton::features::annals::{Annals, Event, Kind};
+use example_04_sexton::features::annals::{self, Annals, Event, Kind};
 use example_04_sexton::features::law::search::{self, Seeks};
 use example_04_sexton::features::law::{self, Offence, Offences, Sought};
 use example_04_sexton::features::people::Townsperson;
@@ -364,8 +364,8 @@ fn no_edict_no_offence_and_no_witness_no_offence() {
         (0, vec![])
     );
 
-    // A townsperson who sees it, 90 px from the Warden, tells him: one
-    // offence, told.
+    // A townsperson who sees it 90 px from the Warden, who does not, and then
+    // tells him: one offence, told.
     let mut harness = run(Some("pit"));
     let (sexton, warden) = (player_entity(&harness), self::warden(&harness));
     teleport(harness.world_mut(), sexton, corner);
@@ -381,6 +381,11 @@ fn no_edict_no_offence_and_no_witness_no_offence() {
         harness.step(1);
         saw.extend(witnessed(&harness, &mut seen));
     }
+    assert_eq!(saw.len(), 1, "nobody told yet: {saw:?}");
+    assert_eq!(offence(&harness, sexton), 0);
+    assert!(tell(harness.world_mut(), teller, warden, saw[0].number));
+    saw.extend(witnessed(&harness, &mut seen));
+    harness.step(2);
     let heard: Vec<(Entity, bool)> = saw.iter().map(|saw| (saw.witness, saw.told)).collect();
     assert_eq!(heard, [(teller, false), (warden, true)], "{saw:?}");
     assert_eq!(offence(&harness, sexton), 1);
@@ -398,7 +403,9 @@ fn no_edict_no_offence_and_no_witness_no_offence() {
 
     // And the confrontation that follows takes the penance once.
     let (event, before, after) = confronted(&mut harness, 1200, sexton, ["mood", "faith"]);
-    assert_eq!(event.causes[1].word, "told to the Warden");
+    let by = annals::subject(harness.world(), teller).name;
+    let word = format!("told to the Warden by {by}");
+    assert_eq!(event.causes[1].word, word);
     let fell = before[0] - after[0];
     assert!((fell - 0.3).abs() < 0.02, "his mood fell {fell}");
     assert_eq!(offence(&harness, sexton), 0);

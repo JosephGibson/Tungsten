@@ -23,6 +23,8 @@ pub struct Parish {
     pub posts: BTreeMap<String, u32>,
     /// The town's factions: a person is of the first that takes them.
     pub factions: Vec<Faction>,
+    /// What its people do about each other's acts.
+    pub law: LawRule,
     /// The Sexton's night.
     pub sleep: Sleep,
     /// What a starving body pays.
@@ -50,7 +52,8 @@ pub struct Parish {
 /// A faction: who has one of its `traits` or holds one of its `posts`, or
 /// with neither named everyone the ones before it left. `machine` is what
 /// each part of the Sexton turned machine adds to its people's opinion of
-/// him, and what each given up takes from it.
+/// him, and what each given up takes from it. Its people `report` an offence
+/// of one they think that of or worse.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Faction {
@@ -62,6 +65,22 @@ pub struct Faction {
     #[serde(default)]
     pub posts: Vec<String>,
     pub machine: i64,
+    pub report: i64,
+}
+
+/// What the town's people do about an act they know of. The law is `near` him
+/// within so many pixels, where it sees him. Whoever holds him hostile makes
+/// up the first of the acts `lies` that an edict in force forbids, and each
+/// kind thing they see him do `wins` as much of their opinion: neither more
+/// than once in `again` hours, nor does one's act of a kind make a second
+/// entry in them.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LawRule {
+    pub near: f32,
+    pub again: f64,
+    pub lies: Vec<String>,
+    pub wins: BTreeMap<String, i64>,
 }
 
 /// The HUD's rules and words. A word goes by what it names: `at`, `until`,

@@ -8,19 +8,26 @@
 //! the first cause that opens, and accept there follows it to its entry. Back
 //! returns along the causes he followed, then from the glass to the list,
 //! then closes the page.
+//!
+//! An entry about somebody whose act he knows of, and the law has yet to
+//! judge, has a deed under it: to tell the law ([`report`]), with the favour
+//! it is worth or why he cannot. Down from its causes, or right where none
+//! opens, goes to it; its own key does it from anywhere on the page.
 
 use std::cmp::Reverse;
 
 use tungsten::core::ui::{
     InputDevice, UiBindings, UiEvent, UiRouter, UiRow, UiTrack, UiTree, WidgetId, screen_build,
 };
-use tungsten::core::{Easing, World};
+use tungsten::core::{Easing, Entity, World};
 use tungsten::screens::ModalScreen;
 use tungsten::{GameState, StateContext, StateId};
 
 use super::causes::{Glass, Keys, causes};
 use super::{ACTION, DAY, Known, NONE, NOTEBOOK, Notebook};
-use super::{dated, given, known, named, way, what, when};
+use super::{dated, given, known, named, unseen, way, what, when};
+use crate::features::body::SECOND;
+use crate::features::law::report;
 use crate::features::rail::list::{Names, along, names_ways, node, parts, set_ways};
 use crate::features::{annals, hud, parish, rail};
 use crate::shell;
@@ -34,6 +41,10 @@ pub const SORT: &str = "page_sort";
 /// The parish's words for how the list is sorted.
 pub const BY_DAY: &str = "notebook.by_day";
 pub const BY_PERSON: &str = "notebook.by_person";
+
+/// And for the deed under an entry, and what it is worth.
+pub const TELL: &str = "deed.tell";
+pub const FAVOUR: &str = "deed.favour";
 
 /// The real seconds the glass's words take to come in, and those before.
 const COMES: f32 = 0.22;
@@ -132,11 +143,25 @@ fn on_glass(world: &World) -> Option<Known<'_>> {
     known(world, page(world)?.at?)
 }
 
+/// The deed of the entry on the glass, where it has one: whom he can tell the
+/// law's of its subject's act by, or the parish's word for why he cannot.
+/// Never of someone he could not see.
+fn deed(world: &World) -> Option<Result<Entity, &'static str>> {
+    let entry = on_glass(world).filter(|entry| !unseen(world, *entry))?;
+    report::deed(world, &entry.0.subject).map(|(_, law)| law)
+}
+
+/// Whether the deed can be done.
+fn can(world: &World) -> bool {
+    deed(world).is_some_and(|law| law.is_ok())
+}
+
 /// What `notebook.json` reads.
 pub(super) fn bind(bindings: &mut UiBindings) {
     bindings
         .rows("notebook_groups", group_rows)
         .rows("notebook_entries", entry_rows)
+        .rows("notebook_deeds", deed_rows)
         .mount("notebook_causes", |world, mount| {
             if let Some(page) = world.get_resource_mut::<Page>() {
                 page.glass.mount(mount);
@@ -170,6 +195,13 @@ pub(super) fn bind(bindings: &mut UiBindings) {
         .visible("notebook_opens", |world| {
             let opens = page(world).is_some_and(|page| page.glass.opens());
             opens && matches!(held(world), Some(Control::Entry(_) | Control::Cause(_)))
+        })
+        .text("notebook_deed", |world| {
+            annals::word(world, TELL).to_lowercase()
+        })
+        .visible("notebook_does", |world| held(world) == Some(Control::Deed))
+        .visible("notebook_seconds", |world| {
+            can(world) && held(world) != Some(Control::Deed)
         })
         .visible("notebook_goes_back", goes_back)
         .visible("notebook_closes", |world| !goes_back(world));
@@ -219,20 +251,35 @@ fn entry_rows(world: &World) -> Vec<UiRow> {
     entries.map(row).collect()
 }
 
+/// The deed's row: its `name`, its `price`, the favour or why not, and whether
+/// it `can` be done.
+fn deed_rows(world: &World) -> Vec<UiRow> {
+    let row = |law: Result<Entity, &'static str>| {
+        let price = match law {
+            Ok(_) => format!("+1 {}", annals::word(world, FAVOUR)),
+            Err(why) => annals::word(world, why),
+        };
+        let row = UiRow::new("tell").with("name", annals::word(world, TELL));
+        row.with("price", price).flag("can", law.is_ok())
+    };
+    deed(world).map(row).into_iter().collect()
+}
+
 /// Whether Back has a step to go before it closes the page.
 fn goes_back(world: &World) -> bool {
     let followed = page(world).is_some_and(|page| !page.trail.is_empty());
-    followed || matches!(held(world), Some(Control::Cause(_)))
+    followed || matches!(held(world), Some(Control::Cause(_) | Control::Deed))
 }
 
 /// One of the page's controls: an event's entry, a group by its key, the one
-/// that sorts, and a cause by the event it opens.
+/// that sorts, a cause by the event it opens, and the deed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Control {
     Entry(u32),
     Group(String),
     Sort,
     Cause(u32),
+    Deed,
 }
 
 /// What `widget` is of the page.
@@ -244,6 +291,7 @@ fn control(world: &World, widget: WidgetId) -> Option<Control> {
     match key.split_once('/') {
         Some(("entries", event)) => Some(Control::Entry(event.parse().ok()?)),
         Some(("groups", key)) => Some(Control::Group(key.to_owned())),
+        Some(("deeds", _)) => Some(Control::Deed),
         _ => (key == "sort").then_some(Control::Sort),
     }
 }
@@ -331,17 +379,29 @@ fn sort(world: &mut World, root: WidgetId) {
     }
 }
 
+/// Does the deed, where it can be done: he tells the law, who hears it once
+/// the page is closed. The keys go back to the list, for it is done.
+fn tell(world: &mut World, root: WidgetId) {
+    let subject = on_glass(world).map(|(event, _)| event.subject.clone());
+    let Some(subject) = subject.filter(|_| can(world)) else {
+        return;
+    };
+    report::ask(world, &subject);
+    screen_build::refresh(world, root);
+    to_list(world, root);
+}
+
 /// Back: to the entry he followed a cause from, on that cause, else from the
 /// glass to the list. False with neither left, which closes the page.
 fn back(world: &mut World, root: WidgetId) -> bool {
-    let on_cause = matches!(held(world), Some(Control::Cause(_)));
+    let in_glass = matches!(held(world), Some(Control::Cause(_) | Control::Deed));
     let page = world.resource_mut::<Page>();
     match (page.trail.pop(), page.at) {
         (Some(from), Some(to)) => {
             show(world, root, from, Keys::On(to));
             to_list(world, root);
         }
-        _ if on_cause => to_list(world, root),
+        _ if in_glass => to_list(world, root),
         _ => return false,
     }
     true
@@ -363,6 +423,9 @@ fn act(world: &mut World, root: WidgetId) {
     if sorts {
         return sort(world, root);
     }
+    if shell::pressed(world, SECOND, false) {
+        return tell(world, root);
+    }
     let points = device == InputDevice::Pointer;
     for event in shell::events(world) {
         let (widget, accepted) = match event {
@@ -376,6 +439,7 @@ fn act(world: &mut World, root: WidgetId) {
                 let picked = page(world).is_some_and(|page| page.at == Some(event));
                 pick(world, root, &[event]);
                 let first = page(world).and_then(|page| page.glass.first());
+                let first = first.or_else(|| can_focus(world.resource::<UiTree>(), root));
                 if let Some(first) = first.filter(|_| picked && accepted && !points) {
                     world.resource_mut::<UiTree>().focus(first);
                 }
@@ -389,6 +453,7 @@ fn act(world: &mut World, root: WidgetId) {
             }
             Some(Control::Sort) if accepted => sort(world, root),
             Some(Control::Cause(event)) if accepted => follow(world, root, event),
+            Some(Control::Deed) if accepted => return tell(world, root),
             _ => {}
         }
     }
@@ -430,21 +495,33 @@ fn turn(world: &mut World, root: WidgetId) {
     }
 }
 
+/// The deed's button, while the keys may stand on it.
+fn can_focus(tree: &UiTree, root: WidgetId) -> Option<WidgetId> {
+    let mut deeds = parts(tree, root, "deeds").into_iter();
+    deeds.find(|deed| tree.can_focus(*deed))
+}
+
 /// Sets where a press goes from what he may stand on: along the names shown
 /// and on to the control that sorts them, down from them to `entry`, the one
 /// on the glass; from that up and down the list, past its head to the group
-/// that is the `open`th, and right to the first cause that opens; and from a
-/// cause along the glass, or left to the list.
+/// that is the `open`th, and right to the first cause that opens, or with none
+/// to the deed; from a cause along the glass, down from the nearest to the
+/// deed, or left to the list; and from the deed up to the first cause, or left
+/// too.
 fn wire(tree: &mut UiTree, root: WidgetId, glass: &Glass, open: Option<usize>, entry: WidgetId) {
     let (mut names, list) = (parts(tree, root, "groups"), parts(tree, root, "entries"));
     let open = open.and_then(|open| names.get(open).copied());
     names.extend(node(tree, root, "sort"));
     let mut ways = names_ways(tree, names, entry);
     let [above, below] = along(&list, entry);
-    ways.push((entry, [above.or(open), below, None, glass.first()]));
+    let (first, deed) = (glass.first(), can_focus(tree, root));
+    ways.push((entry, [above.or(open), below, None, first.or(deed)]));
     for (pane, [up, down, right]) in glass.ways() {
+        // The nearest brought about the entry itself, which is no pane.
+        let down = deed.filter(|_| down == pane).unwrap_or(down);
         ways.push((pane, [Some(up), Some(down), Some(entry), Some(right)]));
     }
+    ways.extend(deed.map(|deed| (deed, [first, None, Some(entry), None])));
     set_ways(tree, ways);
 }
 

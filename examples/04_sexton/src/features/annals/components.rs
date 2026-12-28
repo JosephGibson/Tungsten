@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What went wrong, one of the seven kinds.
+/// What went wrong, one of the eight kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -13,11 +13,13 @@ pub enum Kind {
     Edict,
     Confrontation,
     Fuel,
+    /// What the Sexton learned that somebody else did.
+    Act,
 }
 
 impl Kind {
     /// Every kind, in the order the probe counts them.
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Death,
         Kind::Stage,
         Kind::Engine,
@@ -25,6 +27,7 @@ impl Kind {
         Kind::Edict,
         Kind::Confrontation,
         Kind::Fuel,
+        Kind::Act,
     ];
 
     /// The kind as data and the truth log write it.
@@ -38,6 +41,7 @@ impl Kind {
             Kind::Edict => "edict",
             Kind::Confrontation => "confrontation",
             Kind::Fuel => "fuel",
+            Kind::Act => "act",
         }
     }
 }

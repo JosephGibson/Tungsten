@@ -3437,7 +3437,8 @@
       },
       "arrest": { "path": "data/behaviours/arrest.json" },
       "seek": { "path": "data/behaviours/seek.json" },
-      "stand": { "path": "data/behaviours/stand.json" }
+      "stand": { "path": "data/behaviours/stand.json" },
+      "report": { "path": "data/behaviours/report.json" }
     },
     "damage_types": {
       "harm": {
@@ -3479,7 +3480,8 @@
       "machine": { "path": "data/acts/machine.json" },
       "marks": { "path": "data/acts/marks.json" },
       "theft": { "path": "data/acts/theft.json" },
-      "arrested": { "path": "data/acts/arrested.json" }
+      "arrested": { "path": "data/acts/arrested.json" },
+      "comforted": { "path": "data/acts/comforted.json" }
     },
     "cue_rules": {
       "warnings": { "path": "data/cue_rules/warnings.json" },
@@ -3565,6 +3567,11 @@
       "spiral_spoil": {
         "path": "data/world_cues/spiral_spoil.json"
       }
+    },
+    "factions": {
+      "hearth": { "path": "data/factions/hearth.json" },
+      "lychgate": { "path": "data/factions/lychgate.json" },
+      "stokehold": { "path": "data/factions/stokehold.json" }
     },
     "edicts": {
       "pit": {

@@ -66,8 +66,9 @@ pub struct EdictWords {
 /// One act judged against an edict: the edict and the counter it
 /// counts on, kept beside it so an edict the data has lost since still
 /// comes off its counter, the act and the world time the act was made at,
-/// whether the law was told of it and not shown it, and the world time it
-/// was answered at, by a confrontation or as its edict was lifted.
+/// whether the law was told of it and not shown it, and `by` whom, and the
+/// world time it was answered at, by a confrontation or as its edict was
+/// lifted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offence {
@@ -76,7 +77,40 @@ pub struct Offence {
     pub act: String,
     pub at: u64,
     pub told: bool,
+    #[serde(default)]
+    pub by: Option<String>,
     pub answered: Option<u64>,
+}
+
+/// An act one saw or was told of: its number in the kit's records, the act,
+/// the save ID of who did it, the world time it was made at, and whether they
+/// have `told` the law since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownAct {
+    pub number: u64,
+    pub act: String,
+    pub by: u64,
+    pub at: u64,
+    pub told: bool,
+}
+
+/// What a townsperson, or the Sexton, knows of what others did, saved with
+/// them: the `acts` the kit keeps of them, by number.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Known {
+    pub acts: Vec<KnownAct>,
+    /// When they last told the law of an act they made up.
+    #[serde(default)]
+    pub lied: Option<u64>,
+    /// Where they last saw the Sexton.
+    #[serde(default)]
+    pub saw: Option<[f32; 2]>,
+    /// By a kind thing the Sexton did, when a sight of it last won something of
+    /// a townsperson's opinion.
+    #[serde(default)]
+    pub kind: BTreeMap<String, u64>,
 }
 
 /// Something the Sexton did: the act and the world time he did it at, and

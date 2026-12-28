@@ -190,8 +190,10 @@ fn the_manifest_loads_every_data_file() {
                 "marks",
                 "theft",
                 "arrested",
+                "comforted",
             ],
         ),
+        ("factions", &["lychgate", "stokehold", "hearth"]),
         (
             "edicts",
             &[
@@ -336,6 +338,7 @@ fn the_manifest_loads_every_data_file() {
                 "arrest",
                 "seek",
                 "stand",
+                "report",
             ],
         ),
         ("storytellers", &["spiral"]),

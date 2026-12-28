@@ -673,14 +673,14 @@ fn shown(harness: &UiHarness, key: &str) -> Option<WidgetId> {
 }
 
 /// Clicks the control keyed `key`, and waits until the causes stand.
-fn press_key(harness: &mut UiHarness, key: &str) {
+pub(super) fn press_key(harness: &mut UiHarness, key: &str) {
     let node = shown(harness, key).unwrap_or_else(|| panic!("no '{key}'"));
     harness.click(node);
     harness.step(4);
 }
 
 /// The key of what holds the focus.
-fn on(harness: &UiHarness) -> String {
+pub(super) fn on(harness: &UiHarness) -> String {
     let tree = harness.tree();
     let key = tree.focused().and_then(|on| tree.key_name(on));
     key.expect("a keyed control").to_owned()
@@ -688,7 +688,7 @@ fn on(harness: &UiHarness) -> String {
 
 /// What the shown part keyed `key` reads, a text's lines joined by a space
 /// and a button's once.
-fn says(harness: &UiHarness, key: &str) -> Vec<String> {
+pub(super) fn says(harness: &UiHarness, key: &str) -> Vec<String> {
     let words = shown(harness, key).map_or_else(Vec::new, |node| reads(harness, node));
     let words = words.iter().map(|words| words.replace('\n', " "));
     let mut words: Vec<String> = words.collect();

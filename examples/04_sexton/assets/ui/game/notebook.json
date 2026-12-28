@@ -428,6 +428,49 @@
                   }
                 },
                 "style": "words"
+              },
+              {
+                "key": "deeds",
+                "kind": "repeat",
+                "layout": {
+                  "margin": {
+                    "left": 14,
+                    "right": 14
+                  },
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "field": "price",
+                      "kind": "label",
+                      "style": "price"
+                    }
+                  ],
+                  "enabled_field": "can",
+                  "field": "name",
+                  "kind": "button",
+                  "layout": {
+                    "align_items": "center",
+                    "columns": [
+                      "auto",
+                      "1fr"
+                    ],
+                    "gap": 8,
+                    "margin": {
+                      "top": 12
+                    },
+                    "min_height": 35,
+                    "padding": {
+                      "left": 12,
+                      "right": 12
+                    },
+                    "width": "fill"
+                  },
+                  "look": "deed",
+                  "style": "deed"
+                },
+                "rows": "notebook_deeds"
               }
             ],
             "key": "glass",
@@ -462,6 +505,43 @@
                 "kind": "label",
                 "style": "foot",
                 "text": "open the cause"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_does"
+                },
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
+              },
+              {
+                "bind": {
+                  "text": "notebook_deed",
+                  "visible": "notebook_does"
+                },
+                "kind": "label",
+                "style": "foot"
+              },
+              {
+                "bind": {
+                  "visible": "notebook_seconds"
+                },
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:page_deed}"
+              },
+              {
+                "bind": {
+                  "text": "notebook_deed",
+                  "visible": "notebook_seconds"
+                },
+                "kind": "label",
+                "style": "foot"
               },
               {
                 "kind": "prompt",

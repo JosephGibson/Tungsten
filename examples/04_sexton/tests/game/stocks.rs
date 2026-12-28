@@ -3,7 +3,7 @@
 //! nothing else and judged for nothing they are; and what is thought of them
 //! after.
 
-use example_04_sexton::features::annals::How;
+use example_04_sexton::features::annals::{self, How};
 use example_04_sexton::features::graft::{Deed, Operation, slab};
 use example_04_sexton::features::law::{self, Held, Offences, stocks};
 use example_04_sexton::features::notebook;
@@ -143,6 +143,8 @@ fn three_of_heresy_is_six_hours_in_the_stocks() {
     let (from, food) = arrested(&mut harness, sexton);
     let event = confrontations(&harness).pop().expect("in the annals");
     assert_eq!(event.subject.name, "the Sexton");
+    let told = annals::subject(harness.world(), teller).name;
+    let told = format!("told to the Warden by {told}");
     let causes: Vec<_> = event
         .causes
         .iter()
@@ -150,7 +152,7 @@ fn three_of_heresy_is_six_hours_in_the_stocks() {
         .collect();
     let wanted = [
         ("the rite", None),
-        ("told to the Warden", None),
+        (told.as_str(), None),
         ("counts of heresy", Some(7.0)),
     ];
     assert_eq!(causes, wanted);

@@ -17,7 +17,7 @@ use tungsten::testing::UiHarness;
 
 use super::{
     body, harness, harness_with, hud_part, hud_reads, notebook, offers, player_entity, press,
-    reads, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
+    reads, report, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -324,6 +324,26 @@ fn the_notebook_fits_with_its_causes_standing() {
                 tap(&mut harness, "page_sort");
             }
             tap(&mut harness, "notebook");
+        }
+    }
+}
+
+#[test]
+fn the_notebook_fits_with_its_deed() {
+    for (window, scales, ..) in MATRIX {
+        let (mut harness, ..) = report::seen_stealing();
+        set_scales(&mut harness, window, scales);
+        for price in ["only with a Warden by", "+1 favour"] {
+            notebook::opened(&mut harness);
+            // Until its cause is lit.
+            harness.step(60);
+            let what = format!("`{price}`, {window:?} at {scales:?}");
+            assert_eq!(notebook::says(&harness, "deeds"), ["Tell the law", price]);
+            harness.assert_fits(&what);
+            assert_lines_fit(&harness, &what);
+            assert!(notebook::causes_stand(&harness), "{what}");
+            tap(&mut harness, "notebook");
+            report::by_the_law(&mut harness);
         }
     }
 }

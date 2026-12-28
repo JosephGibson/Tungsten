@@ -78,7 +78,7 @@
     "effects": ["stamina_regen"],
     "sim": {},
     "body": { "plan": "humanoid" },
-    "relations": {},
+    "relations": { "acts": 64, "keep": 240 },
     "perception": {
       "sight": {
         "range": 240,
@@ -86,7 +86,7 @@
         "dark": { "below": 0.16, "range": 48 }
       }
     },
-    "counters": { "offence": 0 },
+    "counters": { "offence": 0, "favour": 0 },
     "smart_object": {
       "adverts": [
         {

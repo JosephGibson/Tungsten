@@ -4,7 +4,8 @@
 //! name and one or two traits drawn by its save ID from the parish's
 //! lists, so a run's people are the same people every time, and a post
 //! dealt from a deck of the parish's counts, so the counts hold. A post
-//! is a priority: Normal on its own job's adverts, Never on the others'.
+//! is a priority: Normal on its own job's adverts, Never on the others'. Their
+//! faction in the kit's relations is the parish's for the two.
 //! [`vacancies`] reads the posts with fewer holders than their count;
 //! nothing here fills one.
 
@@ -16,7 +17,7 @@ use tungsten::Plugin;
 use tungsten::core::save::{Saved, Value};
 use tungsten::core::{DataRef, Entity, Schedule, Stage, World, system};
 use tungsten::kit::sim::{Priority, SimClock, set_priority};
-use tungsten::kit::{EffectRequest, Tags, keyed_draw};
+use tungsten::kit::{EffectRequest, Relations, Tags, keyed_draw};
 
 pub use components::Townsperson;
 
@@ -248,8 +249,26 @@ pub fn roll(world: &mut World) {
             post,
         };
         taken.push(rolled.name());
+        let faction = faction(&parish, &rolled).map(|faction| faction.name.clone());
         world.insert(person, rolled);
+        if let Some(faction) = faction {
+            join(world, person, faction);
+        }
     }
+}
+
+/// Has `person` be of `faction` in the kit's relations, which then remember as
+/// much as they did. What they remembered goes: nobody has an opinion yet.
+fn join(world: &mut World, person: Entity, faction: String) {
+    let Some(held) = world.get::<Relations>(person) else {
+        return;
+    };
+    let joined = Relations::new(faction).with_most(held.most());
+    let mut joined = joined.with_acts(held.acts());
+    if let Some(hours) = held.keep() {
+        joined = joined.with_keep(hours);
+    }
+    world.insert(person, joined);
 }
 
 /// The [`PROBE`] probe's value: `{count, rolled, vacancies}`.

@@ -16,8 +16,8 @@
 //!   game second.
 //! - **told**: a meeting begun with him, whose other side tells the oldest
 //!   event he has not heard that anyone may tell, or their own whispers,
-//!   and is named for it; or a witnessing of his own that was told, whose
-//!   row names no teller.
+//!   and is named for it; or a witnessing of his own that was told, by
+//!   whoever told it.
 //!
 //! His last look outlives a skip. So what failed as he slept is no failure
 //! he saw, and what still stands waits half a second, for a look since.
@@ -231,7 +231,7 @@ pub fn reach(
     for (event, at) in unreached(world, |event| event.subject == him) {
         annals::reach(world, event, at, How::Felt, None);
     }
-    // A witnessing of his own: seen, or told with no teller named.
+    // A witnessing of his own: seen, or told by whoever told it.
     for seen in witnessed.iter().filter(|seen| seen.witness == sexton) {
         let act = Some(ActRef {
             id: seen.act.clone(),
@@ -254,7 +254,9 @@ pub fn reach(
                 (false, true) => How::Saw,
                 (false, false) => How::Felt,
             };
-            annals::reach(world, event, now, how, None);
+            let teller = seen.teller.filter(|_| seen.told);
+            let by = teller.map(|teller| annals::subject(world, teller).name);
+            annals::reach(world, event, now, how, by);
         }
     }
     // The engine or the lamps failing as he looked on: his last look held
@@ -487,10 +489,10 @@ fn given(name: &str) -> &str {
 
 /// The parish's sentence for what `event` was, of those that begin with
 /// `form`, and the edict it is of by its own word for the offence, `the rite`:
-/// what the law does has one sentence a kind, so an edict's file is all it
-/// takes to be told of.
+/// what the law does, and what it forbids that somebody did, has one sentence
+/// a kind, so an edict's file is all it takes to be told of.
 fn did<'w>(world: &'w World, form: &str, event: &'w Event) -> (String, &'w str) {
-    let law = matches!(event.kind, Kind::Edict | Kind::Confrontation);
+    let law = matches!(event.kind, Kind::Edict | Kind::Confrontation | Kind::Act);
     let named = event.detail.split_once('.').filter(|_| law);
     let (key, edict) = named.unwrap_or((&event.detail, ""));
     (

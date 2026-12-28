@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "go": "spot" },
+    {
+      "cue": [
+        { "say": { "text": "Warden. There is something you should know.", "seconds": 3 } },
+        { "counter": { "name": "telling", "set": 1 } }
+      ]
+    },
+    { "wait": 2 }
+  ]
+}

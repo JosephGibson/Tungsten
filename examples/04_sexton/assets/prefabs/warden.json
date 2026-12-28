@@ -8,6 +8,17 @@
     "relations": { "acts": 64, "keep": 240 },
     "perception": { "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] }, "dark": { "below": 0.16, "range": 48 } }, "memory": { "forget": 4, "slots": 16 } },
     "mind": { "mind": "warden" },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "report",
+          "tags": ["advert.report"],
+          "behaviour": "report",
+          "spot": [0, 20],
+          "when": { "tags": { "all": ["law.report"], "target": "other" } }
+        }
+      ]
+    },
     "depth_sort": {}
   }
 }

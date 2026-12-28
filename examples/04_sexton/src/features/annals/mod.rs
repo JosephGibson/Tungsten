@@ -1,9 +1,10 @@
 //! The annals (SX22's use, SX38): the truth of what went wrong. Each bad
 //! event of a run is recorded once in [`Annals`], saved with it: a death,
 //! a stage of corruption, the engine falling silent, the lamps going
-//! dark, an edict's coming or lifting, a confrontation, a fuel run out; each
-//! with its world time, who it is about and its causes, which are never
-//! empty: [`record`] refuses an event with none.
+//! dark, an edict's coming or lifting, a confrontation, a fuel run out, what
+//! the Sexton learned another did; each with its world time, who it is about
+//! and its causes, which are never empty: [`record`] refuses an event with
+//! none.
 //!
 //! The causes come from the record that raised the event, in the
 //! parish's words, the HUD's own ([`causes`]): a crossing's lines on the
@@ -78,7 +79,7 @@ impl Plugin for AnnalsPlugin {
         schedule.add(Phase::React.stage(), Phase::React.join(deaths));
         world.add_script_probe(
             PROBE,
-            "The annals: `{events, reached, by_kind}`, how many bad events the run has recorded, how many have reached the Sexton, and the count of each kind (`death`, `stage`, `engine`, `lamps`, `edict`, `confrontation`, `fuel`).",
+            "The annals: `{events, reached, by_kind}`, how many bad events the run has recorded, how many have reached the Sexton, and the count of each kind (`death`, `stage`, `engine`, `lamps`, `edict`, `confrontation`, `fuel`, `act`).",
             probe,
         );
     }
