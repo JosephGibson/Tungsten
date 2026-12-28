@@ -3206,6 +3206,7 @@
     "warden": {
       "path": "prefabs/warden.json"
     },
+    "prior": { "path": "prefabs/prior.json" },
     "graft_drop": { "path": "prefabs/graft_drop.json" },
     "slab": { "path": "prefabs/slab.json" },
     "casks": { "path": "prefabs/casks.json" },
@@ -3691,6 +3692,7 @@
       "path": "ui/screens/title.json"
     },
     "law": { "path": "ui/game/law.json" },
+    "confession": { "path": "ui/game/confession.json" },
     "skills": { "path": "ui/game/skills.json" },
     "windows": { "path": "ui/game/windows.json" },
     "body": { "path": "ui/game/body.json" }

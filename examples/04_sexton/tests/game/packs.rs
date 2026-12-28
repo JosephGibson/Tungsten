@@ -384,12 +384,13 @@ fn a_raider_reloads_behind_what_stands_there() {
     start(&mut harness);
     to_site(&mut harness);
     quiet_site(&mut harness);
-    // By one of the site's own blocks, him 110 px off it.
+    // By one of the site's own blocks, him 110 px off it and to one side, so
+    // that no cover there lies on the edge of what the block hides from him.
     let block = block(&harness);
     let sexton = player_entity(&harness);
-    teleport(harness.world_mut(), sexton, block - Vec2::new(120.0, 0.0));
+    teleport(harness.world_mut(), sexton, block - Vec2::new(120.0, 20.0));
     harness.step(1);
-    let raider = foe(&mut harness, "raider", Vec2::new(120.0, 60.0));
+    let raider = foe(&mut harness, "raider", Vec2::new(120.0, 80.0));
     let (mut used, mut shots, mut hidden) = (EventCursor::new(), 0, 0);
     let mut reloads = 0;
     for _ in 0..1200 {

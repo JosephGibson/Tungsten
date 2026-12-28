@@ -20,7 +20,8 @@
 //! enacted and lifted, and the acts and states they judge, `owned` what is
 //! somebody's, taken or struck, and what he did though nobody saw, `law` the
 //! judging, the Wardens' beat, where they look and the confrontation, `stocks`
-//! the arrest and its six hours, `notebook` what
+//! the arrest and its six hours, `confession` the Prior and what he is told,
+//! `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `dark` the one
 //! rule by which what stands unlit goes unseen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `session`
@@ -36,6 +37,7 @@ mod blight;
 mod body;
 mod boot;
 mod clock;
+mod confession;
 mod dark;
 mod dead;
 mod demons;

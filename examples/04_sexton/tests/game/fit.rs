@@ -7,7 +7,7 @@
 use example_04_sexton::features::hud::{Hud, SIGNS};
 use example_04_sexton::features::law::eye::EYE;
 use example_04_sexton::features::law::report::FAVOUR;
-use example_04_sexton::features::law::{HERESY, buy, in_force, near, page};
+use example_04_sexton::features::law::{HERESY, buy, confession, in_force, near, page};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::skills::page::listed;
 use example_04_sexton::shell::capturing;
@@ -20,8 +20,8 @@ use tungsten::testing::UiHarness;
 
 use super::{
     body, eye, harness, harness_with, hud_part, hud_reads, law, law_page, notebook, offers,
-    player_entity, press, reads, report, set_scales, settle, skill_page, skip_to, start, stat, tap,
-    user_folder, value, warden,
+    player_entity, press, reads, report, set_scales, set_value, settle, skill_page, skip_to, start,
+    stat, tap, user_folder, value, warden,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -464,6 +464,60 @@ fn the_law_page_fits_with_each_edict_on_its_glass() {
             }
             tap(&mut harness, "law");
             settle(&mut harness);
+        }
+    }
+}
+
+#[test]
+fn confession_fits_with_sixteen_sins() {
+    for (window, scales, ..) in MATRIX {
+        let mut harness = harness();
+        set_scales(&mut harness, window, scales);
+        start(&mut harness);
+        harness.step(2);
+        super::confession::sixteen(&mut harness);
+        let entry = format!("{window:?} at {scales:?}");
+        // Each on the glass, with none held back and then with every other,
+        // one of which was known.
+        for held in [false, true] {
+            super::confession::opened(&mut harness);
+            if held {
+                // It opens on the newest he has yet to answer for.
+                skill_page::go(&mut harness, KeyCode::ArrowUp);
+            }
+            for sin in confession::sins(harness.world()) {
+                // Until its words have come in.
+                harness.step(20);
+                let what = format!("{}, {held}, {entry}", sin.key());
+                assert_eq!(notebook::on(&harness), format!("entries/{}", sin.key()));
+                harness.assert_fits(&what);
+                assert_lines_fit(&harness, &what);
+                skill_page::go(&mut harness, KeyCode::ArrowDown);
+            }
+            tap(&mut harness, "ui_cancel");
+            if !held {
+                super::confession::known(&mut harness);
+                for sin in confession::sins(harness.world()).iter().step_by(2) {
+                    confession::hold_back(harness.world_mut(), sin);
+                }
+                assert_eq!(confession::stands(harness.world()), "caught");
+            }
+        }
+        // And with none left, however he stands.
+        for sin in confession::sins(harness.world()) {
+            assert!(confession::confess(harness.world_mut(), &sin));
+        }
+        skip_to(&mut harness, 2, 5.0);
+        for (bears, stands) in [(0.0, "none"), (0.6, "marks"), (0.4, "absolved")] {
+            let sexton = player_entity(&harness);
+            set_value(&mut harness, sexton, "corruption", bears);
+            super::confession::opened(&mut harness);
+            harness.step(20);
+            assert_eq!(confession::stands(harness.world()), stands);
+            let what = format!("{stands}, {entry}");
+            harness.assert_fits(&what);
+            assert_lines_fit(&harness, &what);
+            tap(&mut harness, "ui_cancel");
         }
     }
 }

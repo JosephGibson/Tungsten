@@ -118,6 +118,7 @@ fn the_manifest_loads_every_data_file() {
         "scrap",
         "seek",
         "stocks",
+        "prior",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }

@@ -4,7 +4,7 @@
 //! stood by as it began; and what the Sexton did, kept though nobody saw.
 
 use example_04_sexton::features::graft::{Deed as Work, slab};
-use example_04_sexton::features::law::{self, Deed, Deeds, Offences, owned};
+use example_04_sexton::features::law::{self, Deed, Deeds, Offences, owned, prior};
 use example_04_sexton::features::people::Townsperson;
 use example_04_sexton::features::skills::Refusal;
 use example_04_sexton::features::town::Town;
@@ -17,7 +17,7 @@ use tungsten::core::{
     Entity, EventCursor, EventQueue, Schedule, Transform, UserFolder, Vec2, World, system,
 };
 use tungsten::kit::sim::SimClock;
-use tungsten::kit::{DamageRequest, Health, Phase, RELATIONS, Witnessed};
+use tungsten::kit::{DamageRequest, Health, Perception, Phase, RELATIONS, Witnessed};
 use tungsten::testing::UiHarness;
 use tungsten::{Plugin, SceneEntity};
 
@@ -75,8 +75,11 @@ fn heard(harness: &UiHarness, act: &str, witness: Entity) -> Vec<(Entity, u64)> 
 }
 
 /// A run with everyone but him stood in a far corner, where they stay: a
-/// Warden, and the townsfolk.
+/// Warden, and the townsfolk. The Prior, whose place is his hours', sees
+/// nothing.
 fn alone(harness: &mut UiHarness) -> (Entity, Vec<Entity>) {
+    let prior = prior::entity(harness.world()).expect("the run's Prior");
+    harness.world_mut().remove_component::<Perception>(prior);
     let law = wardens(harness);
     let all = still(harness);
     for &body in all.iter().chain(&law) {

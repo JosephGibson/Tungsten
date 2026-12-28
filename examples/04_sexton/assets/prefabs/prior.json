@@ -1,0 +1,23 @@
+{
+  "sprite": { "asset_id": "person", "color": [130, 225, 150, 255] },
+  "scale": [1.1, 1.2],
+  "components": {
+    "tags": ["team.prior"],
+    "prior": { "from": 5, "to": 20, "by": [88, 0] },
+    "facing": { "snap": "eight" },
+    "relations": { "acts": 64, "keep": 240 },
+    "perception": { "sight": { "range": 240, "see": { "any": ["team.player", "team.town"] }, "dark": { "below": 0.16, "range": 48 } }, "memory": { "forget": 4, "slots": 16 } },
+    "interactable": { "verb": "Confess to the Prior", "who": { "all": ["team.player"] } },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "confess",
+          "behaviour": "use",
+          "spot": [0, 20],
+          "when": { "tags": { "all": ["team.player"], "target": "other" } }
+        }
+      ]
+    },
+    "depth_sort": {}
+  }
+}

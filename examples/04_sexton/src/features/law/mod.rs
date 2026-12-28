@@ -36,11 +36,17 @@
 //! for it, on the law's own [`page`]: while one runs its holder is let by for
 //! what that edict forbids, whenever the law comes to hear of it. It answers
 //! for nothing done before it, and stops no arrest.
+//!
+//! The [`prior`] hears what the Sexton did from himself, whom no confession
+//! goes past ([`confession`]): what he confesses costs him its edict's penance
+//! and is judged no more, whoever tells of it after.
 
 pub mod components;
+pub mod confession;
 pub mod eye;
 pub mod owned;
 pub mod page;
+pub mod prior;
 pub mod report;
 pub mod search;
 pub mod stocks;
@@ -53,16 +59,15 @@ use tungsten::core::{DataRegistry, Entity, EventCursor, EventQueue, MissingAsset
 use tungsten::core::{Stage, World, system};
 use tungsten::kit::sim::{SIM_PASS, SimClock};
 use tungsten::kit::{
-    Counters, Damaged, Flags, PERCEIVE, Phase, RELATIONS, SmartObject, Tags, Witnessed,
+    Counters, Damaged, Flags, NEIGHBOURS, PERCEIVE, Phase, RELATIONS, SmartObject, Tags, Witnessed,
     ensure_phases, make_act, reservation_of,
 };
 
 pub use components::{
-    Deed, Deeds, Edict, EdictWords, Held, Known, KnownAct, Licence, Licences, Licensed, Offence,
-    Offences, Penance, Sought, Stay,
+    Confession, Deed, Deeds, Edict, EdictWords, Held, Known, KnownAct, Licence, Licences, Licensed,
+    Offence, Offences, Penance, Shrift, Sought, Stay,
 };
 pub use owned::{Owned, whose};
-pub use report::near;
 
 use crate::features::annals::{self, ActRef, Annals, Cause, Draft, Kind};
 use crate::features::{graft, parish, people, sexton, spiral, stages, trip};
@@ -106,13 +111,14 @@ pub const PENANCE: &str = "cause.penance";
 pub const BY: &str = "cause.by";
 
 /// The names a save holds [`Offences`], [`Deeds`], [`Known`], [`Sought`],
-/// [`Held`] and [`Licences`] under.
+/// [`Held`], [`Licences`] and [`Confession`] under.
 pub const SAVED: &str = "offences";
 pub const DEEDS: &str = "deeds";
 pub const KNOWN: &str = "known";
 pub const SOUGHT: &str = "sought";
 pub const HELD: &str = "held";
 pub const LICENCES: &str = "licences";
+pub const CONFESSION: &str = "confession";
 
 /// The parish's words for why he can buy no licence, but for no Warden by,
 /// which is [`report::NO_LAW`].
@@ -124,6 +130,7 @@ pub const SHORT: &str = "law.short";
 pub const PROBE: &str = "law";
 
 /// The systems' names in the schedule.
+pub const PRIOR: &str = "law_prior";
 pub const HEAR: &str = "law_hear";
 pub const ROUND: &str = "law_round";
 pub const WATCH: &str = "law_watch";
@@ -150,10 +157,11 @@ struct ScriptEdict {
     edict: String,
 }
 
-/// Registers the `edicts` kind with its load check, the `owned` and `stocks`
-/// scene components with theirs, and what the law keeps of one as saved
-/// components, and adds to the tick phase [`watch::watch`] before the kit's
-/// relations, which find the witnesses of what it makes in the same step,
+/// Registers the `edicts` kind with its load check, the `owned`, `stocks` and
+/// `prior` scene components with theirs, and what the law keeps of one as saved
+/// components, and adds to the tick phase [`prior::prior`] before the kit finds
+/// who is near whom, [`watch::watch`] before its relations, which find the
+/// witnesses of what it makes in the same step,
 /// [`report::report`] after them, [`hear`] after both, which send the step's
 /// witnessings, [`search::look`] after it and everyone's looks,
 /// [`stocks::release`] and [`round`]; to the react phase [`owned::owned`] and
@@ -172,8 +180,10 @@ impl Plugin for LawPlugin {
         world.register_saved::<Sought>(SOUGHT);
         world.register_saved::<Held>(HELD);
         world.register_saved::<Licences>(LICENCES);
+        world.register_saved::<Confession>(CONFESSION);
         world.register_saved::<eye::Caught>(eye::CAUGHT);
         page::register(schedule, world);
+        confession::register(schedule, world);
         world.register_component_with_assets(
             owned::OWNED,
             owned::check,
@@ -184,7 +194,14 @@ impl Plugin for LawPlugin {
             stocks::check,
             |stocks: stocks::Stocks, _| (stocks,),
         );
+        world.register_component_with_assets(
+            prior::PRIOR,
+            prior::check,
+            |prior: components::Prior, _| (prior,),
+        );
         world.register_event::<Witnessed>();
+        let prior = Phase::Tick.join(system(PRIOR, prior::prior));
+        schedule.add(Phase::Tick.stage(), prior.before(NEIGHBOURS));
         let mut last = watch::Last::default();
         let watch = system(WATCH, move |world: &mut World| {
             watch::watch(world, &mut last);
@@ -418,11 +435,31 @@ fn bodies(world: &World) -> Vec<Entity> {
 }
 
 /// Whether the law lets one be, at world time `at`, for what `edict` is on: one
-/// with a licence for it; and for what they are and do not do, one it holds,
-/// and one it has just let out of the stocks, who has to get home.
+/// with a licence for it, and one who has confessed it; and for what they are
+/// and do not do, one it holds, and one it has just let out of the stocks, who
+/// has to get home.
 fn lets(world: &World, (id, edict): (&str, &Edict), who: Entity, at: u64) -> bool {
     let stocks = || edict.state.is_some() && stocks::lately(world, who, at);
-    licensed(world, id, who, at).is_some() || stocks()
+    let confessed = || confession::confessed(world, edict, who, at);
+    licensed(world, id, who, at).is_some() || confessed() || stocks()
+}
+
+/// Whether what was done at world times `a` and `b` is one thing to `edict`: in
+/// the hours it counts one offence in, or for one with none in the same step.
+fn one(world: &World, edict: &Edict, a: u64, b: u64) -> bool {
+    let apart = a.abs_diff(b);
+    let step = world.get_resource::<SimClock>();
+    let step = step.map_or(0, SimClock::step_ms);
+    edict
+        .every
+        .map_or_else(|| apart <= step, |every| apart < hours(world, every))
+}
+
+/// Whom the Sexton can go to with what he has for the law: the nearest of its
+/// Wardens who sees him near, and else the [`prior`].
+#[must_use]
+pub fn near(world: &World) -> Option<Entity> {
+    report::near(world).or_else(|| prior::near(world))
 }
 
 /// When the licence of `who`'s that runs at world time `at` for the edict `id`
@@ -448,7 +485,7 @@ pub fn sells(world: &World, id: &str) -> Option<(Licence, Result<(), &'static st
         () if held.is_some() => Err(LICENSED),
         () if !in_force(world, id) => Err(IDLE),
         () if favour < licence.favour => Err(SHORT),
-        () => report::near(world).map(|_| ()).ok_or(report::NO_LAW),
+        () => near(world).map(|_| ()).ok_or(report::NO_LAW),
     };
     Some((licence, may))
 }
@@ -498,7 +535,7 @@ pub fn act(world: &mut World, act: &str, actor: Entity, victim: Option<Entity>) 
 
 /// Keeps `act` among his [`Deeds`], done now, `of` whom: one that some edict
 /// names, in force or not. What each such edict counts once in its hours is
-/// one deed in them.
+/// one deed in them, and none where he has confessed it since.
 pub fn note(world: &mut World, act: &str, of: Option<String>) {
     let Some(him) = sexton::entity(world) else {
         return;
@@ -509,7 +546,8 @@ pub fn note(world: &mut World, act: &str, of: Option<String>) {
     let since = last.map(|deed| now.abs_diff(deed.at));
     let anew = |edict: &Edict| {
         let every = edict.every.map(|every| hours(world, every));
-        every.zip(since).is_none_or(|(every, since)| since >= every)
+        let later = every.zip(since).is_none_or(|(every, since)| since >= every);
+        later && !confession::confessed(world, edict, him, now)
     };
     if !edicts(world).any(|(_, edict)| edict.act == act && anew(edict)) {
         return;
@@ -530,8 +568,8 @@ fn made_at(world: &World, seen: &Witnessed) -> u64 {
 /// `law_hear`, each step after the kit's relations and what was told in it:
 /// each witnessing sent since the last, a confrontation's to [`answer`], an
 /// arrest's to [`stocks::arrest`] and any other to [`judge`]; and what a
-/// townsperson or he has of it, [`report::learn`] keeps, and [`eye::note`] what
-/// he saw them see of him.
+/// townsperson or he has of it, [`report::learn`] keeps, and [`prior::learn`]
+/// what the Prior has, and [`eye::note`] what he saw them see of him.
 pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>, waits: &mut eye::Waits) {
     let Some(queue) = world.get_resource::<EventQueue<Witnessed>>() else {
         return;
@@ -544,6 +582,7 @@ pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>, waits: &mut ey
             _ => judge(world, witnessed),
         }
         report::learn(world, witnessed);
+        prior::learn(world, witnessed);
     }
     eye::note(world, &heard, waits);
 }
@@ -684,7 +723,10 @@ pub fn judge(world: &mut World, seen: &Witnessed) {
     }
     broken.retain(|edict| !edict.counts(world, &offences, act));
     let teller = seen.teller.filter(|_| seen.told);
-    let by = teller.map(|teller| annals::subject(world, teller).name);
+    let by = teller.map(|teller| match prior::entity(world) {
+        Some(prior) if prior == teller => annals::word(world, prior::SUBJECT),
+        _ => annals::subject(world, teller).name,
+    });
     let judged: Vec<(Offence, i64)> = broken
         .iter()
         .map(|Standing { id, edict, .. }| {

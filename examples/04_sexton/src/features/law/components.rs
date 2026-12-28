@@ -144,6 +144,38 @@ pub struct Deed {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Deeds(pub Vec<Deed>);
 
+/// What the Sexton told the Prior of his [`Deeds`], saved with him.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Confession {
+    /// What he confessed, oldest first, each for as long as anyone may still
+    /// tell the law of it, which judges it no more.
+    pub confessed: Vec<Deed>,
+    /// The last day he answered for anything.
+    pub last: Shrift,
+}
+
+/// One day of his before the Prior, the run's `day`: what he `held` back,
+/// whether that was `known`, and whether he was absolved.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shrift {
+    pub day: u32,
+    pub held: Vec<Deed>,
+    pub known: bool,
+    pub absolved: bool,
+}
+
+/// On the Prior: the hours of the day he stands beside the engine, `from` up
+/// to `to`, and how far off it, in pixels of the ground.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prior {
+    pub from: f64,
+    pub to: f64,
+    pub by: [f32; 2],
+}
+
 /// What an actor has been judged for, saved with them, oldest first: an
 /// act kept here is judged no second time, though the kit sends its
 /// witness a second event for it. Their counters follow it: each stands
