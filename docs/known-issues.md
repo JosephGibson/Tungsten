@@ -204,6 +204,9 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- law's follow-ups (Sexton's step 12, 0.124, `D-352`):
+  - **Sight asks nothing of who looks.** A `Perception` filters whom it sees and reads no tag or stat of its own holder (`kit/ai/perception.rs`), so one asleep sees, witnesses and tells as one awake does: in Sexton all fifteen abed under the dormitory's lamp have an eye on him. A `when` on the sight, read from its holder, would close it.
+  - **A cover's spot at its shadow's edge.** A walker stops a few pixels short of the spot it goes to, so one whose cover lies on the edge of a block's shadow can stand in the sight it hides from (`kit/ai/cover.rs`): Sexton's raider, 4 px short at the most, was hidden for 0 to 324 of 576 frames by how it began. A spot chosen a stop's width inside the shadow would close it.
 - law-kit's follow-ups (Sexton's step 11, 0.124, `D-360`):
   - **A space despawned outright.** Its occupant statuses stay on whoever was in it, ticked and slept alike, since what would end them is read from the space (`change_space` in `kit/sim/spaces.rs`); a room's unload ends them. The space's list kept beside its occupants in the index would close it.
   - **A room's former parent.** A room whose parent changed, by a hall raised round it or taken away, reads the former one until its own next event, in live play and a skip alike, since nothing marks it (`kit/sim/spaces.rs`). One kept its gone hall's 30 °C for 59 minutes.
