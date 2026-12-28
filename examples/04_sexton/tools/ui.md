@@ -18,7 +18,7 @@ The pages are a cabinet of black iron, lit by tallow and by green glass. What a 
 
 ## The list
 
-Every screen and element the game's systems need, with the step that builds it. The bold names are [the parts](#the-parts).
+Every screen and element the game's systems need, with the step that builds it: those of Steps 8c to 12 are in the game. The bold names are [the parts](#the-parts).
 
 In the world, over the running game:
 
@@ -37,7 +37,7 @@ In the world, over the running game:
 | 10 | A foe's health | how much is left of the one he struck last, while he sees it | | **foe's health** |
 | 10 | A blow | what it took of whoever it landed on | | a **number** |
 | 10 | A foe's rank | which of a group is the hardest | | a **rank's mark** |
-| 12 | The law's eye | whether he stands in the dark or the light, who sees him, whether an offence was seen, whether he is sought | | a **mark**, and an **eye** over whoever sees him |
+| 12 | The law's eye | whether he stands in the light, who sees him, what offence was seen, and what he is sought for | | a **mark**, and an **eye** over whoever sees him |
 | 19 | A bark | what someone near him says | | a **bark** |
 
 Pages, over a world that stands still, and talk, over the world's foot:
@@ -50,8 +50,8 @@ Pages, over a world that stands still, and talk, over the world's foot:
 | 9 | Rendering | the dead he has, by name, post and traits, and what each would give | renders one, for hours, or gives it to the engine | the body's **page**: the dead at the slab as **slips**, the **cord** of the part each would be; the card, each **line** with the trait behind it; two **deeds** |
 | 9 | Surgery | the grafts on the bench against what he wears, and nothing in its place; the days it takes, what he cannot do until it heals, what each faction makes of it | begins, goes on, takes off what he wears, or scraps a graft for its supply | the body's **page**: the bench's grafts as **slips**, the **cord** of the part they are for; the card, each **line** with what it changes; **deed** |
 | 10 | Skills | the 12 skills and 4 forbidden powers by the fuel each burns, what each costs and does, and which four stand | sets his four, with no foe in his sight | the notebook's **page**: **groups** by fuel, an **entry** a skill, with its key where it stands; the **print** of the part it is done with, **title**, a sentence, **lines**, and his four **skills** at the glass's foot |
-| 12 | Law | the eight edicts, which are in force and why; his heresy, his favour | buys a licence | the notebook's **page**: an **entry** an edict; its **causes**, **title**, **lines**, **deed** |
-| 12 | Confession | what he has done that the Prior could hear, and the penance for each | confesses it or holds it back | the notebook's **page** without its rail: an **entry** a sin; **title**, **lines**, two **deeds** |
+| 12 | Law | the eight edicts, those in force first: what each forbids, what brought it about and when, what breaking it costs; how near he is to the stocks, in words, and his favour | buys a licence, with a Warden by | the notebook's **page**, with how he stands and his favour where its **groups** are: an **entry** an edict; its **causes**, **title**, **lines**, **deed** |
+| 12 | Confession | what he has done that the Prior could hear, the penance for each and what each way leads to; how much is unsaid, and what the Prior says to him | confesses it or holds it back | the notebook's **page** without its rail, with how much is unsaid where its **groups** are: an **entry** a sin; the Prior's words over the **title**, **lines**, two **deeds** |
 | 14d | Chest | what is in it and whose it is | takes, or puts back | the notebook's **page** without its rail: **groups** for the chest and for him, an **entry** a thing; **print**, **title**, **lines**, **deed** |
 | 15 | Talk | who speaks, what they think of him and what they say; what each answer needs or costs | answers | a **glass** along the world's foot: the speaker's **print**, **title**, their words, a **deed** an answer |
 | 15 | Requests | who asks at dawn, for what, by when, and what follows either way | accepts or refuses | the notebook's **page** without its rail: an **entry** a request; **title**, **lines**, two **deeds** |
@@ -100,12 +100,12 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **Foe's health** | A bar of 9 × 4 px for each point up to ten, over the foe he struck last. Of one with more health there are ten, and each stands for more than a point | **Struck:** shown while he sees it. **Hurt:** a bar goes dark for each point lost. **Dead**, **out of his sight**, or another struck: gone |
 | **Number** | What a blow took, to a tenth, alone and outlined, over whoever it landed on, seen or not: a shot into the dark says that it landed. Hunger and blight show none | **Over a foe:** bright. **Over him:** red. **Switched off** in the settings: none |
 | **Rank's mark** | A small mark over the head of a foe harder than its kind, one for each of the two ranks, for as long as it lives. It is drawn in the world, so the dark hides it with whoever wears it | One: **shown** |
-| **Mark** | A tile of 46 × 46 px with one sign, for one thing to mind. They stand in a column: the law first, then his body, his needs, his corruption. A mark's words stand beside it when it comes or worsens, and under the pointer: one mark's at a time, the one under the pointer first and the others in turn, in one panel that keeps 12 px inside the window | **Noted**, dim green: he stands in the light. **Mind it**, bright green: someone sees him, a need or his supply runs low, *whispers*. **Failing**, amber: a part is worn out or too hot, *marks*. **At once**, red: he bleeds, an offence was seen, he is sought, *turned*. **None:** nothing is wrong |
+| **Mark** | A tile of 46 × 46 px with one sign, for one thing to mind. They stand in a column: the law first, then his body, his needs, his corruption. A mark's words stand beside it when it comes or worsens, and under the pointer: one mark's at a time, the one under the pointer first and the others in turn, in one panel that keeps 12 px inside the window. The law's, an eye and a hand bell once he is sought, comes and goes all day, so it speaks only in red, again when its words change, and no longer than it stands | **Noted**, dim green: he stands in the light. **Mind it**, bright green: someone sees him, a need or his supply runs low, *whispers*. **Failing**, amber: a part is worn out or too hot, *marks*. **At once**, red: he bleeds, an offence was seen, he is sought, *turned*. **None:** nothing is wrong |
 | **The hour** | A tile 42 px high at the top right: the day, "day" or "night", and the time | **Day** and **night**, by the word alone |
 | **Sign** | One for each page, 42 × 42 px, down the left edge: a heart for Body, a hand for Skills, a book, a map, a pair of scales for Law | **At rest:** at 72 %, but for the heart, which is his health and never dims. **Something unread:** bright. **Under the pointer:** bright, with its name and its key beside it. **Not yet his:** at 42 %, and nothing opens |
 | **News** | A line beside the notebook's sign: its key, what was learned, how | **Shown**, for five seconds. **Gone:** the sign stays bright until the entry is read |
 | **Prompt** | A line on the thing it is about: the key, the deed underlined, the price | **Can.** **Cannot:** the key and the deed dim, no underline, the reason in red. **At it:** the deed alone, until he is done |
-| **Eye** | A sign over whoever sees him | **Sees him:** bright. **Saw an offence:** red. **Gone:** once they lose him, and once he is sought, when the mark alone says it |
+| **Eye** | A sign over whoever sees him and would tell the law, or is of it. A look he cannot see himself has none | **Sees him:** bright. **Saw an offence:** red, until it is judged or they forget it. **Gone:** once either loses the other, and once he is sought, when the mark alone says it |
 | **Bark** | Words over whoever speaks, set as a prompt's without its key | **Said:** shown. **Gone** |
 
 ### The pages
@@ -123,7 +123,7 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | Part | What it is | Its states |
 | --- | --- | --- |
 | **Slip** | 346 × 74 px, torn at the left, clipped and eyeleted at the right: the part and its state, the name of what it wears, the first of what that gives | **Under the pointer:** 4 px to the right and 13 % lighter. **Pressed:** back, and 14 % darker. **Chosen:** glass. **Hurt**, **failing** or **gone:** its state in bold red ink, amber once it is glass |
-| **Entry** | 572 × 58 px, eyeleted at the left, torn at the right: the hour, what happened, how he knows it | **New:** lit paper. **Read:** dark paper with its words in bone. **Two accounts:** it says so at the right, in red ink, or in amber on dark paper and on glass. **Under the pointer:** 3 px to the right and 13 % lighter, a read one 35 %. **Pressed** and **chosen** as a slip |
+| **Entry** | 572 × 58 px, eyeleted at the left, torn at the right: the hour, what happened, how he knows it | **New**, an edict in force, or a sin not held back: lit paper. **Read**, one not in force, or held back: dark paper with its words in bone. **Two accounts:** it says so at the right, in red ink, or in amber on dark paper and on glass. **Under the pointer:** 3 px to the right and 13 % lighter, a read one 35 %. **Pressed** and **chosen** as a slip |
 | **Cord** | A slack cord from a slip to a brass pin on the part it names. No two cross | **At rest:** drab. **Hurt** or **failing:** dull red. **Chosen:** brass, its pin lit |
 
 ### On the glass
@@ -297,6 +297,7 @@ The four grades of a mark, whose words' ground lets a twentieth of the world thr
 | A mark comes or worsens | Its words slide 6 px out of it, stay, and go; the next one's wait until they have | 0.2 s; 3.6 s |
 | The notebook learns something | The news slides 8 px out of its sign, stays, and goes | 0.2 s; 5.2 s |
 | A foe is struck; he loses sight of it, or it dies | Its health fades in; it fades out | 0.2 s |
+| Someone sees him, and they lose him | The eye fades in over them; it fades out | 0.2 s |
 | Anybody is struck | The number rises 10 px as it fades | 0.7 s |
 | A skill cools | Its sign is lit again from the foot up | as long as it cools |
 | The skills' row comes, with a foe in his sight, a blow, a skill's key or the pointer over its place; it goes, four seconds after the last of them | It rises 10 px as it fades in, and sinks as it fades out | 0.25 s |
@@ -316,7 +317,7 @@ Each move repeats what a colour, a shape or a word already says, so a screen rea
 - **Back** goes one step at a time: from a followed cause to the entry it was followed from, from the glass to the list, and then it closes the page. On a question it is the safe answer, on pause it goes on with the game, and on game over it does nothing.
 - **Every deed is in reach of both**, and each prompt names the key of the device he used last.
 - **Setting a skill:** right or accept goes from its entry to its window at the glass's foot, and accept there sets it; a click on the window does too. The lines are stops for the keys only while they scroll. With a foe in his sight nothing is set, and the foot of the glass says so: *Not with a foe in sight*.
-- **The keys** are these: Enter and Esc, or A and B, accept and go back; Q and E, or LB and RB, turn the page; B or View opens Body, K Skills, N or Y the notebook, and on the keyboard the same key closes it; T or Y sorts; X is the second deed, or an entry's one in the notebook, from the list; in a fight Q, the right button, R and F, or RB, RT, LB and LT. The key bindings list the fight's four by what each burns and the keys that open a page. The keys that turn a page and sort it are on no list: the list knows nothing of where a key counts, and would call Q and E, which mean two things, a clash.
+- **The keys** are these: Enter and Esc, or A and B, accept and go back; Q and E, or LB and RB, turn the page; B or View opens Body, K Skills, N or Y the notebook, L Law, and on the keyboard the same key closes it; T or Y sorts; X is the second deed, or the only one of an entry or an edict, from the list; in a fight Q, the right button, R and F, or RB, RT, LB and LT. The key bindings list the fight's four by what each burns and the keys that open a page. The keys that turn a page and sort it are on no list: the list knows nothing of where a key counts, and would call Q and E, which mean two things, a clash.
 
 ## What a screen never does
 
@@ -345,6 +346,6 @@ What the mockup did not show, each with the default its step starts from. A step
 | --- | --- | --- |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |
 | Talk, the map and a bark | As the list lays them out | 15, 17, 19 |
-| Every other page of the list, but for the body, the skills, the notebook and the menus | As the list lays them out, from these parts | its own |
+| Every other page of the list, but for those that are in the game | As the list lays them out, from these parts | its own |
 
 What a screen file cannot hold, and Rust draws on the UI tree: the tracery, and Step 9's cords with it, which are meshes; a window's light, cut at its fuel's height; where a press goes next when it is not to the nearest; the moves that answer play, a shake, a flash, a slide of words; frames that turn by a clock; and what hangs over a thing or a person in the world. Lists, pictures, the menus' rows, the corners and the opening moves are the files' and the theme's.

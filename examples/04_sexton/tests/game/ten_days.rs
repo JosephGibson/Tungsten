@@ -56,7 +56,7 @@ impl Run {
 
 /// Calls the script action `name` with no arguments, as a script's step
 /// does.
-fn act(harness: &mut UiHarness, name: &str) {
+pub fn act(harness: &mut UiHarness, name: &str) {
     ScriptHooks::call_action(harness.world_mut(), name, &Value::Null)
         .unwrap_or_else(|err| panic!("the `{name}` action: {err}"));
 }
@@ -77,6 +77,22 @@ fn tick(harness: &mut UiHarness, day: u32, hour: f64) {
     SimClock::set_speed(harness.world_mut(), 1.0);
 }
 
+/// His own `feed` begun at the engine on `day`'s dawn, until it has had enough
+/// of him, and back to the square.
+pub fn feed(harness: &mut UiHarness, day: u32) {
+    let engine = parish::engine(harness.world()).expect("the town's engine");
+    press_at(harness, engine, "feed");
+    assert_eq!(using(harness).as_deref(), Some("feed"), "day {day}");
+    let mut hour = 6.0;
+    while using(harness).as_deref() == Some("feed") {
+        hour += 0.5;
+        assert!(hour < 20.0, "day {day}: he feeds it still");
+        tick(harness, day, hour);
+    }
+    let sexton = player_entity(harness);
+    put(harness, sexton, "square");
+}
+
 /// Ten days from a New Game: him in the square, kept at dawn and at
 /// 20:00, each night slept from then on; with `fed`, his own `feed` begun
 /// at the engine each dawn, and back to the square once it is done.
@@ -92,17 +108,7 @@ fn ten_days(fed: bool) -> Run {
     for day in 1..=10 {
         act(&mut harness, "keep");
         if fed {
-            let engine = parish::engine(harness.world()).expect("the town's engine");
-            press_at(&mut harness, engine, "feed");
-            assert_eq!(using(&harness).as_deref(), Some("feed"), "day {day}");
-            // Until the engine has had enough of him.
-            let mut hour = 6.0;
-            while using(&harness).as_deref() == Some("feed") {
-                hour += 0.5;
-                assert!(hour < 20.0, "day {day}: he feeds it still");
-                tick(&mut harness, day, hour);
-            }
-            put(&mut harness, sexton, "square");
+            feed(&mut harness, day);
         }
         tick(&mut harness, day, 20.0);
         most = most.max(discord(&harness));

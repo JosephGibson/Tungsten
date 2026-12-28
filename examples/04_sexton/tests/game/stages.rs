@@ -115,18 +115,18 @@ fn a_body_darkens_by_night_and_mends_at_the_hymn() {
     assert_eq!(next.as_deref(), Some("whispers"));
 
     // At prayer by the singing engine no dark reaches it, and the hymn
-    // takes 0.008 an hour.
+    // takes 0.014 an hour.
     set_value(&mut harness, body, "corruption", 0.2);
     put(&mut harness, body, "chapel");
     step_until(&mut harness, 1000, "the hymn reaching it", |harness| {
         mirrored(harness, body, "heard") == 1.0 && mirrored(harness, body, "exposure") == 0.0
     });
     let lines = sources(&harness, body);
-    assert_eq!(lines, [("band:heard:above".to_owned(), -0.008)]);
+    assert_eq!(lines, [("band:heard:above".to_owned(), -0.014)]);
     assert_eq!(worded(&harness, body, "band:heard:above"), "the hymn");
     let mended = gained(&mut harness, body, 1.0);
     assert!(
-        (mended + 0.008).abs() < 0.001,
+        (mended + 0.014).abs() < 0.001,
         "an hour of the hymn: {mended}"
     );
 

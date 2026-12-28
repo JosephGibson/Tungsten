@@ -27,7 +27,8 @@
 //! rule by which what stands unlit goes unseen, `stages` a body's
 //! corruption, what drives it, its four stages and the turn, `session`
 //! the truth log and the tester's keys, `ten_days` ten days idle, again
-//! and fed, `view` the keys that step its zoom, `fit` every screen at the
+//! and fed, `thirty_days` the whole of the spiral, idle to its end and kept
+//! from it, `view` the keys that step its zoom, `fit` every screen at the
 //! windows and the words' extremes of its page, `screens` the shell's
 //! screen files, `parts` the parts of `tools/ui.md` in one file and `boot`
 //! the boot splash.
@@ -76,6 +77,7 @@ mod skills;
 mod stages;
 mod stocks;
 mod ten_days;
+mod thirty_days;
 mod trip;
 mod view;
 
