@@ -14,6 +14,7 @@ use example_04_sexton::features::hud::prompt::{Press, offer};
 use example_04_sexton::features::hud::systems::source_word;
 use example_04_sexton::features::law::{self, Offences};
 use example_04_sexton::features::people::{Townsperson, vacancies};
+use example_04_sexton::features::sexton::INTERACT;
 use example_04_sexton::features::site::state_of;
 use example_04_sexton::features::spiral::{self, Spiral};
 use example_04_sexton::features::stages::{self, Lost, Stages};
@@ -29,16 +30,19 @@ use tungsten::core::save::{Saved, Value};
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Sprite, Transform, Vec2};
 use tungsten::kit::build::explain_stat;
 use tungsten::kit::sim::{BandCrossed, CrossedBand, SimState, add_delta, explain_rate};
-use tungsten::kit::{Effects, Health, Hit, Level, LineOutcome, Modifier, Tags, kill, opinion};
+use tungsten::kit::{
+    Effects, Health, Hit, Level, LineOutcome, Modifier, Tags, centre_of, kill, opinion,
+};
 use tungsten::testing::UiHarness;
 
 use super::edicts::enact;
 use super::notebook::still;
 use super::skills::{Watch, level, press, set};
 use super::{
-    bystander, bystander_at, district, harness, holder_of, home, keep, mirrored, player_entity,
-    press_at, probe, put, quiet_site, saved_as, set_value, sim_clock, skip_hours, skip_to, start,
-    start_with, stays, step_until, tagged, tick_to, time_at, to_site, top, value, warden,
+    bystander, bystander_at, district, harness, holder_of, home, keep, mirrored, offers,
+    player_entity, press_at, probe, put, quiet_site, saved_as, set_value, sim_clock, skip_hours,
+    skip_to, start, start_with, stays, step_until, tagged, tick_to, time_at, to_site, top, using,
+    value, warden,
 };
 
 /// The sources of the lines that move `body`'s corruption rate now,
@@ -464,6 +468,12 @@ fn he_prays_with_who_whispers_for_his_own_faith() {
     assert!((left - 0.3).abs() < 0.001, "{left}");
     let said = skills::shown(harness.world());
     assert_eq!(said.as_deref(), Some("The prayer: too little faith"));
+    // The offer stands through a press.
+    harness.tap_action(INTERACT);
+    for _ in 0..3 {
+        harness.step(1);
+        assert_eq!(offered(&harness).as_ref(), Some(&can));
+    }
 
     // Nor one who sleeps, nor one who bears the marks.
     set(&mut harness, "faith", 0.5);
@@ -477,6 +487,26 @@ fn he_prays_with_who_whispers_for_his_own_faith() {
     press_at(&mut harness, cook, stages::ABSOLVE);
     assert_eq!(offered(&harness), None);
     assert_eq!(level(&harness, "faith"), 0.5);
+
+    // One who comes nearer takes him from no work and no meal, as they may
+    // from a seat, which gives nothing.
+    set_value(&mut harness, cook, "corruption", 0.3);
+    for (does, keeps) in [("feed", true), ("eat", true), ("sit", false)] {
+        teleport(harness.world_mut(), cook, OPEN);
+        let thing = offers(&harness, does);
+        press_at(&mut harness, thing, does);
+        assert_eq!(using(&harness).as_deref(), Some(does));
+        let him = centre_of(harness.world(), sexton).expect("placed");
+        teleport(harness.world_mut(), cook, him + Vec2::new(10.0, 0.0));
+        harness.step(30);
+        assert_eq!(using(&harness).is_some(), keeps, "{does}");
+        assert_eq!(offered(&harness).as_ref() == Some(&can), !keeps, "{does}");
+        if does == "eat" {
+            step_until(&mut harness, 900, "the meal's hour over", |harness| {
+                offered(harness).as_ref() == Some(&can)
+            });
+        }
+    }
 }
 
 /// The strength of the taint on `body`.

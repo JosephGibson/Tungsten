@@ -3,10 +3,13 @@
 
 use serde::Deserialize;
 use tungsten::areas;
-use tungsten::core::{DataRegistry, Entity, EventCursor, EventQueue, Time, World};
-use tungsten::kit::{Ability, AbilityRefused, AbilityUsed, Health, Intent, Tags, Used, Weapon};
+use tungsten::core::{DataRef, DataRegistry, Entity, EventCursor, EventQueue, Time, World};
+use tungsten::kit::{
+    Ability, AbilityRefused, AbilityUsed, Advert, Effects, Health, Intent, SmartObject, Tags, Used,
+    Weapon, reservation_of,
+};
 
-use super::{AWAY, Chosen, GIVEN, Refusal, chosen, family, slot_of};
+use super::{AWAY, BUSY, Chosen, GIVEN, Refusal, chosen, family, slot_of};
 use crate::features::graft::{self, GONE, OPEN, Operation};
 use crate::features::hud::{self, windows};
 use crate::features::parish::{self, Slot};
@@ -72,7 +75,8 @@ fn hand(world: &mut World, sexton: Entity) {
 /// `skills_given`, each step before the kit's `ability_tick`: hands on what
 /// he presses, and keeps [`AWAY`] on him unless gameplay is on top with no
 /// change running and he lives, [`GIVEN`] while his forbidden slot's fuel
-/// stands at its cap, and the tag of each part that is cut open or gone.
+/// stands at its cap, [`BUSY`] while the place he holds gives something, and
+/// the tag of each part that is cut open or gone.
 pub fn given(world: &mut World) {
     let Some(sexton) = sexton::entity(world) else {
         return;
@@ -94,7 +98,16 @@ pub fn given(world: &mut World) {
         .map(str::to_owned);
     let open = OPEN.map(|(slot, tag)| (tag, cut.as_deref() == Some(slot)));
     let gone = GONE.map(|(slot, tag)| (tag, graft::gone(world, sexton, slot).is_some()));
-    let own = [(AWAY, !free || dead), (GIVEN, spent)];
+    let busy = reservation_of(world, sexton).is_some_and(|held| {
+        let thing = world.get::<SmartObject>(held.object());
+        let advert = thing.and_then(|thing| thing.advert(held.advert()));
+        // A meal's status ends with its hours, though he keeps his place.
+        let status = advert.and_then(Advert::using).and_then(DataRef::id);
+        let effects = world.get::<Effects>(sexton);
+        advert.is_some_and(|advert| advert.work().is_some())
+            || status.is_some_and(|status| effects.is_some_and(|on| on.has(status)))
+    });
+    let own = [(AWAY, !free || dead), (GIVEN, spent), (BUSY, busy)];
     let Some(tags) = world.get_mut::<Tags>(sexton) else {
         return;
     };

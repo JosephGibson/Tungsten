@@ -7,7 +7,7 @@
 //! press of the slot's key goes to that one. Two tags on him block them,
 //! which [`systems::given`] keeps: [`AWAY`], while a press is not the game's
 //! to answer, and [`GIVEN`], the forbidden ones' alone, while his corruption
-//! stands at its cap.
+//! stands at its cap. A third, [`BUSY`], keeps him at his work.
 //!
 //! [`systems::told`] hears what each press did: [`Refusal`] keeps the last
 //! that did nothing, which its window in the HUD wears and a line over it
@@ -37,6 +37,11 @@ pub const SHOWN: f64 = 2.0;
 /// abilities' `blocked_by` name them.
 pub const AWAY: &str = "state.away";
 pub const GIVEN: &str = "state.given";
+
+/// The tag on him at work or at a meal. The kit ends a use once something
+/// else he could press stands nearer than it, so the people, who walk up to
+/// him, are not to be pressed meanwhile: `person.json`'s `who`.
+pub const BUSY: &str = "state.busy";
 
 /// [`systems::given`] and [`systems::told`]'s names in the schedule.
 pub const BEFORE: &str = "skills_given";

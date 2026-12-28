@@ -37,7 +37,7 @@
     ],
     "interactable": {
       "verb": "Pray with them",
-      "who": { "all": ["team.player"] },
+      "who": { "all": ["team.player"], "none": ["state.busy"] },
       "when": { "tags": { "all": ["stage.whispers"], "none": ["stage.marks", "state.asleep"] } }
     },
     "smart_object": {

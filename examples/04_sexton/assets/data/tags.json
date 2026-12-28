@@ -86,6 +86,7 @@
   "state.sprinting",
   "state.winded",
   "state.away",
+  "state.busy",
   "state.given",
   "state.vigil",
   "state.muttering",
