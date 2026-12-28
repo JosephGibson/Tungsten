@@ -1,0 +1,17 @@
+{
+  "name": "The edict on the dead",
+  "act": "desecration",
+  "counter": "offence",
+  "heresy": 2,
+  "penance": [
+    { "stat": "mood", "delta": -0.1 },
+    { "stat": "faith", "delta": -0.1 }
+  ],
+  "licence": { "favour": 3, "hours": 48 },
+  "words": {
+    "forbids": "Making a neighbour into a part of oneself",
+    "offence": "desecration",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

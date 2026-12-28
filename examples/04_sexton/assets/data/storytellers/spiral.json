@@ -3,13 +3,194 @@
   "points": { "per_day": 12 },
   "events": [
     {
-      "id": "edict_pit",
+      "id": "enact_theft",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.11, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.theft", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_damage",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.13, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.damage", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_curfew",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.16, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.curfew", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_pit",
       "cost": 8,
       "after": 1,
       "when": {
         "all": [
-          { "space": { "stat": "discord", "min": 0.2, "tag": "district" } },
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.20, "tag": "district" } },
           { "not": { "flag": { "name": "edict.pit", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_marks",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.21, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.marks", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_dead",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.23, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.dead", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_gate",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.25, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.gate", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "enact_machine",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.26, "tag": "district" } },
+          { "not": { "flag": { "name": "edict.machine", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_theft",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.08, "tag": "district" } },
+          { "flag": { "name": "edict.theft", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_damage",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.10, "tag": "district" } },
+          { "flag": { "name": "edict.damage", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_curfew",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.12, "tag": "district" } },
+          { "flag": { "name": "edict.curfew", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_pit",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.14, "tag": "district" } },
+          { "flag": { "name": "edict.pit", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_marks",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.16, "tag": "district" } },
+          { "flag": { "name": "edict.marks", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_dead",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.17, "tag": "district" } },
+          { "flag": { "name": "edict.dead", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_gate",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.19, "tag": "district" } },
+          { "flag": { "name": "edict.gate", "target": "game" } }
+        ]
+      },
+      "cue": "spiral_edict"
+    },
+    {
+      "id": "repeal_machine",
+      "cost": 0,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "max": 0.20, "tag": "district" } },
+          { "flag": { "name": "edict.machine", "target": "game" } }
         ]
       },
       "cue": "spiral_edict"

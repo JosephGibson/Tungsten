@@ -1,4 +1,5 @@
 {
   "intensity": { "max": 1, "rate": 0 },
+  "grant": ["state.asleep"],
   "modifiers": [{ "stat": "rest_rate", "modifier": { "add": 0.12 } }, { "stat": "food_rate", "modifier": { "add": 0.04 } }]
 }

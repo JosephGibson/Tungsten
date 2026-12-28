@@ -1,20 +1,22 @@
-//! Step 6 of the spiral: the edict's judging of an act the law saw or was
-//! told of, the Warden's beat and his confrontation, and what it costs.
+//! The law's judging of an act it saw or was told of, the Warden's beat and
+//! his confrontation, and what it costs: `edicts` holds what is in force.
 
 use std::collections::HashSet;
 
 use example_04_sexton::features::annals::{Annals, Event, Kind};
 use example_04_sexton::features::law::{self, Offence, Offences};
 use example_04_sexton::features::people::Townsperson;
-use example_04_sexton::features::spiral;
+use example_04_sexton::features::stages;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
 use tungsten::core::{Entity, EventCursor, EventQueue, Vec2};
-use tungsten::kit::{Counters, Flags, Tags, Witnessed, reservation_of};
+use tungsten::kit::{Counters, Tags, Witnessed, reservation_of};
 use tungsten::testing::UiHarness;
 
+use super::edicts::enact;
 use super::{
-    at, bystander_at, harness, holder_of, player_entity, probe, put, set_value, start, value,
+    at, bystander_at, harness, holder_of, player_entity, probe, put, set_value, start, step_until,
+    value,
 };
 
 /// The town's Warden.
@@ -24,13 +26,14 @@ fn warden(harness: &UiHarness) -> Entity {
     warden.expect("the town's Warden").0
 }
 
-/// A fresh run, two steps in, the edict standing or not.
-fn run(edict: bool) -> UiHarness {
+/// A fresh run, two steps in, `edict` in force or none.
+fn run(edict: Option<&str>) -> UiHarness {
     let mut harness = harness();
     start(&mut harness);
     harness.step(2);
-    let flags = harness.world_mut().resource_mut::<Flags>();
-    flags.set(spiral::EDICT, edict);
+    if let Some(edict) = edict {
+        enact(&mut harness, edict);
+    }
     harness
 }
 
@@ -98,7 +101,7 @@ fn confronted(
 
 #[test]
 fn the_warden_walks_his_beat() {
-    let mut harness = run(false);
+    let mut harness = run(None);
     let warden = warden(&harness);
     let mut lamps = HashSet::new();
     for _ in 0..3000 {
@@ -119,7 +122,7 @@ fn the_warden_walks_his_beat() {
 
 #[test]
 fn a_rite_he_sees_is_confronted_and_costs_what_the_edict_says() {
-    let mut harness = run(true);
+    let mut harness = run(Some("pit"));
     let (sexton, warden) = (player_entity(&harness), warden(&harness));
     let near = at(&harness) + Vec2::new(120.0, 0.0);
     teleport(harness.world_mut(), warden, near);
@@ -143,7 +146,7 @@ fn a_rite_he_sees_is_confronted_and_costs_what_the_edict_says() {
             judged.edict.as_str(),
             judged.act.as_str(),
             judged.told,
-            judged.confronted
+            judged.answered
         ),
         ("pit", "heresy", false, None)
     );
@@ -165,7 +168,7 @@ fn a_rite_he_sees_is_confronted_and_costs_what_the_edict_says() {
     assert!((fell[0] - 0.3).abs() < 0.02, "his mood fell {}", fell[0]);
     assert!((fell[1] - 0.25).abs() < 0.02, "his faith fell {}", fell[1]);
     assert_eq!(offence(&harness, sexton), 0);
-    assert_eq!(kept(&harness, sexton)[0].confronted, Some(event.at));
+    assert_eq!(kept(&harness, sexton)[0].answered, Some(event.at));
 
     // No second confrontation for the one offence.
     harness.step(600);
@@ -175,7 +178,7 @@ fn a_rite_he_sees_is_confronted_and_costs_what_the_edict_says() {
 
 #[test]
 fn the_edict_judges_a_townsperson_as_it_judges_him() {
-    let mut harness = run(true);
+    let mut harness = run(Some("marks"));
     let warden = warden(&harness);
     let (_, cook) = holder_of(&harness, "cook");
     put(&mut harness, cook, "square");
@@ -186,10 +189,12 @@ fn the_edict_judges_a_townsperson_as_it_judges_him() {
     set_value(&mut harness, cook, "mood", 0.8);
     harness.step(2);
 
-    // Past the marks in his sight: their stage's act, judged.
+    // Past the marks in his sight: the marks he sees on them, judged at the
+    // law's next look.
     set_value(&mut harness, cook, "corruption", 0.55);
-    harness.step(4);
-    assert_eq!(offence(&harness, cook), 1);
+    step_until(&mut harness, 40, "the marks judged", |harness| {
+        offence(harness, cook) == 1
+    });
     let offences = kept(&harness, cook);
     assert_eq!(offences.len(), 1, "{offences:?}");
     assert_eq!(
@@ -198,13 +203,21 @@ fn the_edict_judges_a_townsperson_as_it_judges_him() {
             offences[0].act.as_str(),
             offences[0].told
         ),
-        ("pit", "heresy", false)
+        ("marks", "marks", false)
     );
     let annals = harness.world().resource::<Annals>();
     let marks: Vec<Event> = annals.of(Kind::Stage).cloned().collect();
     assert_eq!(marks.len(), 1, "{marks:?}");
     let act = marks[0].act.clone().expect("the stage keeps its act");
-    assert_eq!((act.id.as_str(), act.at), ("heresy", offences[0].at));
+    assert_eq!(act.id, stages::CROSSED);
+    // Back from them and into them again before he comes: what he confronts
+    // is what he saw.
+    for to in [0.4, 0.55] {
+        set_value(&mut harness, cook, "corruption", to);
+        harness.step(3);
+    }
+    let annals = harness.world().resource::<Annals>();
+    assert_eq!(annals.of(Kind::Stage).count(), 2);
 
     // The confrontation names them and takes what it takes of him.
     let (event, before, after) = confronted(&mut harness, 1200, cook, ["mood", "corruption"]);
@@ -214,11 +227,11 @@ fn the_edict_judges_a_townsperson_as_it_judges_him() {
         .expect("rolled")
         .name();
     assert_eq!(event.subject.name, name);
-    assert_eq!(event.causes[0].word, "the rite");
+    assert_eq!(event.causes[0].word, "the marks");
     assert_eq!(event.causes[0].event, Some(marks[0].id));
     assert_eq!(event.causes[1].word, "seen by the Warden");
     let fell = before[0] - after[0];
-    assert!((fell - 0.3).abs() < 0.02, "their mood fell {fell}");
+    assert!((fell - 0.1).abs() < 0.02, "their mood fell {fell}");
     assert_eq!(offence(&harness, cook), 0);
     harness.step(600);
     assert_eq!(confrontations(&harness).len(), 1);
@@ -227,7 +240,7 @@ fn the_edict_judges_a_townsperson_as_it_judges_him() {
 #[test]
 fn no_edict_no_offence_and_no_witness_no_offence() {
     // With no edict in force, a rite the Warden sees judges nothing.
-    let mut harness = run(false);
+    let mut harness = run(None);
     let (sexton, warden) = (player_entity(&harness), self::warden(&harness));
     let near = at(&harness) + Vec2::new(120.0, 0.0);
     teleport(harness.world_mut(), warden, near);
@@ -253,7 +266,7 @@ fn no_edict_no_offence_and_no_witness_no_offence() {
 
     // With it in force and no one in sight: nothing.
     let corner = Vec2::new(112.0, 1424.0);
-    let mut harness = run(true);
+    let mut harness = run(Some("pit"));
     let sexton = player_entity(&harness);
     teleport(harness.world_mut(), sexton, corner);
     harness.step(2);
@@ -273,7 +286,7 @@ fn no_edict_no_offence_and_no_witness_no_offence() {
 
     // A townsperson who sees it, 90 px from the Warden, tells him: one
     // offence, told.
-    let mut harness = run(true);
+    let mut harness = run(Some("pit"));
     let (sexton, warden) = (player_entity(&harness), self::warden(&harness));
     teleport(harness.world_mut(), sexton, corner);
     let teller = bystander_at(&mut harness, corner + Vec2::new(200.0, 0.0));

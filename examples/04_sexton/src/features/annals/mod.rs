@@ -1,9 +1,9 @@
 //! The annals (SX22's use, SX38): the truth of what went wrong. Each bad
 //! event of a run is recorded once in [`Annals`], saved with it: a death,
 //! a stage of corruption, the engine falling silent, the lamps going
-//! dark, an edict, a confrontation, a fuel run out; each with its world
-//! time, who it is about and its causes, which are never empty:
-//! [`record`] refuses an event with none.
+//! dark, an edict's coming or lifting, a confrontation, a fuel run out; each
+//! with its world time, who it is about and its causes, which are never
+//! empty: [`record`] refuses an event with none.
 //!
 //! The causes come from the record that raised the event, in the
 //! parish's words, the HUD's own ([`causes`]): a crossing's lines on the

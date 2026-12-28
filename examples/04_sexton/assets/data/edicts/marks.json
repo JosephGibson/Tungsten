@@ -1,0 +1,18 @@
+{
+  "name": "The edict on the marks",
+  "act": "marks",
+  "state": { "tags": { "all": ["stage.marks"] } },
+  "every": 12,
+  "counter": "offence",
+  "heresy": 1,
+  "penance": [
+    { "stat": "mood", "delta": -0.1 },
+    { "stat": "faith", "delta": -0.1 }
+  ],
+  "words": {
+    "forbids": "Bearing corruption's marks in sight",
+    "offence": "the marks",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

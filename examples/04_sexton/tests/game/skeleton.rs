@@ -172,8 +172,27 @@ fn the_manifest_loads_every_data_file() {
                 "toll", "vigil", "maw", "rising", "veil", "grasp", "sprint",
             ],
         ),
-        ("acts", &["heresy", "confronted"]),
-        ("edicts", &["pit"]),
+        (
+            "acts",
+            &[
+                "heresy",
+                "confronted",
+                "abroad",
+                "crossed",
+                "damage",
+                "desecration",
+                "left",
+                "machine",
+                "marks",
+                "theft",
+            ],
+        ),
+        (
+            "edicts",
+            &[
+                "theft", "damage", "curfew", "pit", "marks", "dead", "gate", "machine",
+            ],
+        ),
         ("cue_rules", &["skills", "hits", "warnings"]),
         ("loot_tables", &["raider_drops", "demon_drops"]),
         (

@@ -1,0 +1,15 @@
+{
+  "name": "The edict on despair",
+  "act": "despair",
+  "state": { "stat": { "name": "mood", "max": 0.2 } },
+  "every": 6,
+  "counter": "offence",
+  "heresy": 2,
+  "penance": [{ "stat": "rest", "delta": -0.2 }],
+  "words": {
+    "forbids": "Despair where others see it",
+    "offence": "despair",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

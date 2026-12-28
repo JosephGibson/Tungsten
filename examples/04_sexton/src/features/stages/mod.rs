@@ -26,14 +26,14 @@ use tungsten::core::{
     CommandBuffer, Entity, EventCursor, EventQueue, Schedule, Sprite, Transform, World, system,
 };
 use tungsten::kit::sim::{BandCrossed, CrossedBand, SIM_PASS, STORYTELLER, SimClock, SimState};
-use tungsten::kit::{DamagePart, DamageRequest, Health, Phase, Tags, ensure_phases, make_act};
+use tungsten::kit::{DamagePart, DamageRequest, Health, Phase, Tags, ensure_phases};
 
 pub use components::{Silent, Stages};
 
 use crate::features::annals::{self, ActRef, Cause, Draft, Kind, Subject};
 use crate::features::people::{self, Townsperson};
 use crate::features::spiral::CORRUPTION;
-use crate::features::{parish, sexton};
+use crate::features::{law, parish, sexton};
 
 /// The name a save holds [`Stages`] under.
 pub const SAVED: &str = "stages";
@@ -53,10 +53,13 @@ pub const TALLOW: &str = "tallow";
 /// The tag a body at the second stage carries.
 pub const MARKS: &str = "stage.marks";
 
-/// The band of a body's corruption that tag is granted by, and the act a
-/// townsperson who enters it makes: the edict's, for whoever sees it.
+/// The band of a body's corruption that tag is granted by; the act a
+/// townsperson who enters it makes, once, for what those who see it think of
+/// them; and the act of whoever bears the marks where they are seen, the
+/// law's to judge.
 pub const MARKED: usize = 1;
-pub const HERESY: &str = "heresy";
+pub const CROSSED: &str = "crossed";
+pub const MARKS_ACT: &str = "marks";
 
 /// The index of the stage that turns a body.
 pub const TURN: usize = 2;
@@ -295,12 +298,13 @@ fn enter(
         stages.held.remove(&watch.key());
         return;
     }
-    // A townsperson at the marks is seen for what they are: the act, made
-    // now, which is later than a crossing slept through, kept on the event.
+    // A townsperson at the marks is seen for what they have become: the act,
+    // made now, which is later than a crossing slept through, kept on the
+    // event.
     let marked = kind == Kind::Stage && watch.band == MARKED && rolled.is_some();
     let now = world.get_resource::<SimClock>().map_or(at, SimClock::now);
-    let act = (marked && make_act(world, HERESY, holder, None)).then(|| ActRef {
-        id: HERESY.to_owned(),
+    let act = (marked && law::act(world, CROSSED, holder, None)).then(|| ActRef {
+        id: CROSSED.to_owned(),
         at: now,
     });
     let draft = Draft {
@@ -318,6 +322,18 @@ fn enter(
         Kind::Stage if turns && rolled.is_none() => fall(world, holder),
         _ => {}
     }
+}
+
+/// The event of `subject`'s last coming to the marks by world time `by`;
+/// `None` with none.
+#[must_use]
+pub fn marked(world: &World, subject: &Subject, by: u64) -> Option<u32> {
+    let came = format!("{CORRUPTION}.{MARKED}");
+    let annals = world.get_resource::<annals::Annals>()?;
+    let stages = annals.of(Kind::Stage);
+    let stages = stages.filter(|event| event.at <= by && event.detail == came);
+    let marked = stages.filter(|event| event.subject == *subject);
+    marked.last().map(|event| event.id)
 }
 
 /// The turn: `person` is replaced by the [`TURNED`] prefab where they

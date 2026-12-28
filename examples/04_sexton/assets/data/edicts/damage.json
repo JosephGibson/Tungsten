@@ -1,0 +1,17 @@
+{
+  "name": "The edict on wrecking",
+  "act": "damage",
+  "every": 1,
+  "counter": "offence",
+  "heresy": 1,
+  "penance": [
+    { "stat": "mood", "delta": -0.1 },
+    { "stat": "faith", "delta": -0.1 }
+  ],
+  "words": {
+    "forbids": "Breaking what is owned",
+    "offence": "wrecking",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

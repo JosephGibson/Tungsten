@@ -64,6 +64,8 @@
   "stimulus.hallow",
   "stimulus.maw",
   "stimulus.rise",
+  "state.asleep",
+  "state.held",
   "state.sprinting",
   "state.winded",
   "state.away",

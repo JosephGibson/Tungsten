@@ -1,7 +1,9 @@
-//! Step 5 of the spiral: the storyteller's three events, enacted at their
-//! firing through a ticked hour, a slept night and a road.
+//! The spiral's storyteller: an edict, the dread and the spoiled tallow, each
+//! enacted at its firing through a ticked hour, a slept night and a road.
+//! `edicts` holds the eight's coming and lifting.
 
 use example_04_sexton::features::annals::{Annals, Event, Kind};
+use example_04_sexton::features::law;
 use example_04_sexton::features::parish;
 use example_04_sexton::features::sexton::LastSleep;
 use example_04_sexton::features::sexton::sleep::SLEEP;
@@ -34,9 +36,24 @@ fn fired_as(harness: &UiHarness, event: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Whether the edict stands.
+/// The storyteller's firing of the edict on the forbidden powers, the one
+/// edict its points pay for.
+const EDICT: &str = "enact_pit";
+
+/// Whether that edict stands.
 fn edict(harness: &UiHarness) -> bool {
-    harness.world().resource::<Flags>().has(spiral::EDICT)
+    law::in_force(harness.world(), "pit")
+}
+
+/// Has every edict but `open` stand, by its flag alone, so no firing is
+/// theirs.
+fn stand(harness: &mut UiHarness, open: Option<&str>) {
+    let ids = law::edicts(harness.world()).map(|(id, _)| id.to_owned());
+    let ids: Vec<String> = ids.filter(|id| Some(id.as_str()) != open).collect();
+    let flags = harness.world_mut().resource_mut::<Flags>();
+    for id in ids {
+        flags.set(&law::flag(&id), true);
+    }
 }
 
 /// The annals' events of `kind`.
@@ -93,11 +110,12 @@ fn the_edict_is_enacted_once_the_district_darkens() {
     let mut harness = banked(3, 6.0);
     assert!(!edict(&harness));
     hold(&mut harness, 0.25);
+    stand(&mut harness, Some("pit"));
     let set = sim_clock(&harness).now();
     tick_until(&mut harness, 3, "the edict", edict);
     let log = fired(&harness);
     assert_eq!(log.len(), 1, "{log:?}");
-    assert_eq!(log[0].1, spiral::EDICT_PIT);
+    assert_eq!(log[0].1, EDICT);
     assert!(set < log[0].0 && log[0].0 <= set + 3 * hour(&harness));
     let edicts = events(&harness, Kind::Edict);
     assert_eq!(edicts.len(), 1, "{edicts:?}");
@@ -114,10 +132,9 @@ fn the_edict_is_enacted_once_the_district_darkens() {
     // Its cue has played, a step late: the probe counts it.
     harness.step(2);
     let read = probe(&harness, "spiral", Value::Null);
-    assert_eq!(
-        (&read["edict"], &read["fired"]["edict"]),
-        (&true.into(), &1.into())
-    );
+    assert_eq!(read["fired"]["edict"], 1);
+    let law = probe(&harness, "law", Value::Null);
+    assert_eq!(law["in_force"]["pit"], log[0].0);
     // No second firing in the next day: the flag holds the edict off.
     for _ in 0..2 {
         hold(&mut harness, 0.25);
@@ -128,27 +145,29 @@ fn the_edict_is_enacted_once_the_district_darkens() {
     assert_eq!(fired(&harness), log);
     assert_eq!(events(&harness, Kind::Edict).len(), 1);
 
-    // Slept through, with no step between: the flag is set inside the
+    // A day passed, with no step between: the flag is set inside the
     // pass, so the next check does not fire the edict again.
-    let mut harness = banked(4, 20.0);
+    let mut harness = banked(4, 6.0);
     hold(&mut harness, 0.25);
-    let dawn = time_at(&harness, 5, 6.0);
-    pass_to(&mut harness, dawn);
+    stand(&mut harness, Some("pit"));
+    let dusk = time_at(&harness, 4, 18.0);
+    pass_to(&mut harness, dusk);
     assert!(edict(&harness));
     let log = fired(&harness);
     assert_eq!(log.len(), 1, "{log:?}");
-    assert_eq!(log[0].1, spiral::EDICT_PIT);
-    assert!(log[0].0 < dawn);
+    assert_eq!(log[0].1, EDICT);
+    assert!(log[0].0 < dusk);
     assert_eq!(events(&harness, Kind::Edict).len(), 1);
 
     // A firing on the pass's own end is enacted before it returns.
     let mut harness = banked(3, 6.0);
     hold(&mut harness, 0.25);
+    stand(&mut harness, Some("pit"));
     let check = harness.world().resource::<Storyteller>().next_check();
     let passed = spiral::pass(harness.world_mut(), check, &[]).expect("the skip runs");
     assert_eq!((passed.reached, passed.reason), (check, SkipReason::Until));
     assert!(edict(&harness));
-    assert_eq!(fired(&harness), [(check, spiral::EDICT_PIT.to_owned())]);
+    assert_eq!(fired(&harness), [(check, EDICT.to_owned())]);
 
     // A New Game after it: no edict, no firing, nothing counted.
     let fresh = RunStart {
@@ -240,13 +259,14 @@ fn dread_comes_by_night_slept_or_ticked() {
     );
 }
 
-/// A run banked to day 6's 08:00, enough for the edict and the spoil both,
-/// then the district at a discord of 0.45 with no stoker at the engine and
-/// 2 tallow in it.
+/// A run banked to day 6's 08:00, enough for the spoil, then every edict
+/// in force and the district at a discord of 0.45 with no stoker at the
+/// engine and 2 tallow in it.
 fn spoiling() -> UiHarness {
     let mut harness = banked(6, 8.0);
     unpost(&mut harness, "stoker");
     hold(&mut harness, 0.45);
+    stand(&mut harness, None);
     let engine = parish::engine(harness.world()).expect("the town's engine");
     set_value(&mut harness, engine, "tallow", 2.0);
     harness

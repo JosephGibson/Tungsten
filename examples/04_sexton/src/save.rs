@@ -37,11 +37,13 @@ impl SaveData for SaveGame {
     /// townspeople their corruption and the town its district with no step
     /// from 7, whose people would carry none, and schema 9 the Sexton his
     /// sprint with no step from 8, whose Sexton would carry neither its
-    /// ability nor his `wind`, and schema 10 the site its packs with no step
-    /// from 9, whose site no longer lays as it did: an older save is
-    /// refused. A field that reads right where a save lacks it, as an
+    /// ability nor his `wind`, schema 10 the site its packs with no step
+    /// from 9, whose site no longer lays as it did, and schema 11 the law
+    /// its eight edicts, what each has been judged for and what the town
+    /// remembers with no step from 10, whose one edict kept neither: an older
+    /// save is refused. A field that reads right where a save lacks it, as an
     /// entry's `read`, needs neither.
-    const SCHEMA: u32 = 10;
+    const SCHEMA: u32 = 11;
 }
 
 /// The live run as a save; `None` with no run, no Sexton or a dead one.

@@ -424,9 +424,10 @@ fn a_save_that_counts_its_last_firing_loads() {
 
 #[test]
 fn a_save_from_before_the_fuels_is_refused() {
-    assert_eq!(SaveGame::SCHEMA, 10);
+    assert_eq!(SaveGame::SCHEMA, 11);
     assert!(SaveGame::migrate_step(6, Value::Null).is_err());
     assert!(SaveGame::migrate_step(7, Value::Null).is_err());
     assert!(SaveGame::migrate_step(8, Value::Null).is_err());
     assert!(SaveGame::migrate_step(9, Value::Null).is_err());
+    assert!(SaveGame::migrate_step(10, Value::Null).is_err());
 }

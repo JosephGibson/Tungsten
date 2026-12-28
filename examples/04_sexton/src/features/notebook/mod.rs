@@ -485,15 +485,32 @@ fn given(name: &str) -> &str {
     name.strip_prefix("the ").unwrap_or(person)
 }
 
+/// The parish's sentence for what `event` was, of those that begin with
+/// `form`, and the edict it is of by its own word for the offence, `the rite`:
+/// what the law does has one sentence a kind, so an edict's file is all it
+/// takes to be told of.
+fn did<'w>(world: &'w World, form: &str, event: &'w Event) -> (String, &'w str) {
+    let law = matches!(event.kind, Kind::Edict | Kind::Confrontation);
+    let named = event.detail.split_once('.').filter(|_| law);
+    let (key, edict) = named.unwrap_or((&event.detail, ""));
+    (
+        annals::word(world, &format!("{form}.{key}")),
+        law::offence(world, edict),
+    )
+}
+
 /// What happened, as `The engine fell silent`.
 fn what(world: &World, entry: Known) -> String {
-    let did = annals::word(world, &format!("event.{}", entry.0.detail));
+    let (did, edict) = did(world, "event", entry.0);
+    let did = did.replace("{what}", edict);
     capital(&format!("{} {did}", named(world, entry)))
 }
 
 /// The same in the few words a cause has room for, as `Berta marked`.
 fn short(world: &World, entry: Known) -> String {
-    let did = annals::word(world, &format!("short.{}", entry.0.detail));
+    let (did, edict) = did(world, "short", entry.0);
+    let edict = edict.strip_prefix("the ").unwrap_or(edict);
+    let did = did.replace("{what}", edict);
     did.replace("{}", given(&named(world, entry)))
 }
 

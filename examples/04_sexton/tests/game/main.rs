@@ -16,7 +16,8 @@
 //! tainting, kept to the district and off the lamps, `director` the
 //! spiral's storyteller, its three events enacted at their firing slept
 //! or ticked, `district` the district's
-//! discord by the hour and the dawn's reckoning, `law` the edict's
+//! discord by the hour and the dawn's reckoning, `edicts` the eight laws,
+//! enacted and lifted, and the acts and states they judge, `law` the
 //! judging, the Warden's beat and his confrontation, `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `dark` the one
 //! rule by which what stands unlit goes unseen, `stages` a body's
@@ -38,6 +39,7 @@ mod dead;
 mod demons;
 mod director;
 mod district;
+mod edicts;
 mod engine;
 mod fit;
 mod foes;

@@ -12,7 +12,7 @@ use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, people};
 use example_04_sexton::features::sexton::INTERACT;
 use example_04_sexton::features::sexton::sleep::{LastSleep, SLEEP};
-use example_04_sexton::features::spiral;
+use example_04_sexton::features::stages;
 use example_04_sexton::game::GAMEPLAY;
 use example_04_sexton::save::{self, SaveGame};
 use example_04_sexton::shell::RunStart;
@@ -77,7 +77,7 @@ fn stood(harness: &UiHarness, entity: Entity) -> Vec2 {
 /// Takes every townsperson's mind off, so each stands where they are put
 /// and none greets him of their own accord: the townspeople, in save
 /// order.
-fn still(harness: &mut UiHarness) -> Vec<Entity> {
+pub(super) fn still(harness: &mut UiHarness) -> Vec<Entity> {
     let all: Vec<Entity> = people(harness.world())
         .into_iter()
         .map(|(_, person)| person)
@@ -89,7 +89,7 @@ fn still(harness: &mut UiHarness) -> Vec<Entity> {
 }
 
 /// Steps `frames`, keeping each witnessing sent.
-fn gather(
+pub(super) fn gather(
     harness: &mut UiHarness,
     seen: &mut EventCursor<Witnessed>,
     into: &mut Vec<Witnessed>,
@@ -208,7 +208,7 @@ fn five(harness: &mut UiHarness) -> Five {
         warden.expect("the town's Warden").0
     };
     let flags = harness.world_mut().resource_mut::<Flags>();
-    flags.set(spiral::EDICT, true);
+    flags.set(&law::flag("marks"), true);
     teleport(harness.world_mut(), marked, SOUTH_WEST);
     let near = SOUTH_WEST + Vec2::new(100.0, 0.0);
     teleport(harness.world_mut(), warden, near);
@@ -226,10 +226,10 @@ fn five(harness: &mut UiHarness) -> Five {
         }
     }
     let flags = harness.world_mut().resource_mut::<Flags>();
-    flags.set(spiral::EDICT, false);
+    flags.set(&law::flag("marks"), false);
     let id = saved_id(harness, marked);
     let marks = event_of(harness, Kind::Stage, id, "corruption.1");
-    let confrontation = event_of(harness, Kind::Confrontation, id, "confronted.pit");
+    let confrontation = event_of(harness, Kind::Confrontation, id, "confronted.marks");
     assert_eq!(events(harness).len(), 3, "{:?}", events(harness));
     assert_eq!(entries(harness), seen, "neither has reached him");
 
@@ -321,7 +321,8 @@ fn five(harness: &mut UiHarness) -> Five {
     harness.harness_mut().press_action(INTERACT);
     gather(harness, &mut cursor, &mut waking, 1);
     harness.harness_mut().release_action(INTERACT);
-    let seen = |seen: &&Witnessed| seen.act == "heresy" && seen.actor == sleeper && !seen.told;
+    let seen =
+        |seen: &&Witnessed| seen.act == stages::CROSSED && seen.actor == sleeper && !seen.told;
     for _ in 0..60 {
         gather(harness, &mut cursor, &mut waking, 1);
         if waking.iter().find(seen).is_some() {
@@ -514,9 +515,9 @@ fn a_row_is_dated_sourced_and_has_its_causes() {
     assert!(rows[0].line.contains(seen), "{}", rows[0].line);
     let told = format!("· {marked} bears the marks · told by {teller}, day 1 ");
     assert!(rows[1].line.contains(&told), "{}", rows[1].line);
-    let heard = format!("· {marked} was confronted for the rite · heard said, day 1 ");
+    let heard = format!("· {marked} was confronted for the marks · heard said, day 1 ");
     assert!(rows[2].line.contains(&heard), "{}", rows[2].line);
-    assert_eq!(rows[2].because, "because: the rite · seen by the Warden");
+    assert_eq!(rows[2].because, "because: the marks · seen by the Warden");
     assert!(rows[3].line.starts_with("Day 2, 02:0"), "{}", rows[3].line);
     let slept = "bears the marks · heard said, day 2 06:";
     assert!(rows[3].line.contains(slept), "{}", rows[3].line);

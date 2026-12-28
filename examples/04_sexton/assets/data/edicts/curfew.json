@@ -1,0 +1,24 @@
+{
+  "name": "The curfew",
+  "act": "abroad",
+  "state": {
+    "all": [
+      { "hour": { "min": 23, "max": 5 } },
+      { "tags": { "none": ["state.asleep", "state.held"] } }
+    ]
+  },
+  "every": 4,
+  "counter": "offence",
+  "heresy": 1,
+  "penance": [
+    { "stat": "mood", "delta": -0.1 },
+    { "stat": "faith", "delta": -0.1 }
+  ],
+  "licence": { "favour": 1, "hours": 12 },
+  "words": {
+    "forbids": "Being abroad from 23:00 to 05:00",
+    "offence": "night walking",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

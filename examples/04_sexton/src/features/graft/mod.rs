@@ -18,8 +18,8 @@ use tungsten::core::{Entity, EventCursor, Schedule, Stage, World, system};
 use tungsten::kit::build::{ItemRoll, roll_item};
 use tungsten::kit::sim::{SIM_PASS, SimClock, SimState, explain_rate};
 use tungsten::kit::{
-    AbilityUsed, Damaged, Interacted, Inventory, Item, ItemPlace, KitRng, Modifier, Phase, Tags,
-    built, ensure_phases, set_item_data,
+    AbilityUsed, Counters, Damaged, Interacted, Inventory, Item, ItemPlace, KitRng, Modifier,
+    Phase, Tags, built, ensure_phases, set_item_data,
 };
 
 pub use components::{Deed, Donor, Operation};
@@ -87,6 +87,10 @@ pub const DAY: &str = "day";
 pub const LEFT: &str = "left";
 pub const SINCE: &str = "since";
 
+/// His counter of the parts of his six that are machine, for what reads him
+/// as data does: an edict's `state`.
+pub const MACHINE: &str = "machine";
+
 /// Registers the saved components and adds the grafts' systems.
 pub struct GraftPlugin;
 
@@ -98,6 +102,7 @@ impl Plugin for GraftPlugin {
         for (name, run) in [
             ("graft_claim", systems::claim as fn(&mut World)),
             ("graft_keep", systems::keep),
+            ("graft_count", count),
         ] {
             let join = Phase::Tick.join(system(name, run)).after(SIM_PASS);
             schedule.add(Phase::Tick.stage(), join);
@@ -397,6 +402,19 @@ pub fn state(world: &World, sexton: Entity, slot: &str) -> Option<State> {
 pub fn machine(world: &World, sexton: Entity) -> usize {
     let worn = |(slot, _): &&(&str, &str)| worn(world, sexton, slot).is_some();
     SLOTS.iter().filter(worn).count()
+}
+
+/// `graft_count`, each step: his [`MACHINE`] counter follows what he wears.
+fn count(world: &mut World) {
+    let Some(sexton) = sexton::entity(world) else {
+        return;
+    };
+    let parts = machine(world, sexton) as i64;
+    if let Some(counters) = world.get_mut::<Counters>(sexton)
+        && counters.get(MACHINE) != parts
+    {
+        counters.set(MACHINE, parts);
+    }
 }
 
 /// The world time a running `item` is at the share `to` of its use, a

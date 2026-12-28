@@ -3462,7 +3462,15 @@
       },
       "confronted": {
         "path": "data/acts/confronted.json"
-      }
+      },
+      "abroad": { "path": "data/acts/abroad.json" },
+      "crossed": { "path": "data/acts/crossed.json" },
+      "damage": { "path": "data/acts/damage.json" },
+      "desecration": { "path": "data/acts/desecration.json" },
+      "left": { "path": "data/acts/left.json" },
+      "machine": { "path": "data/acts/machine.json" },
+      "marks": { "path": "data/acts/marks.json" },
+      "theft": { "path": "data/acts/theft.json" }
     },
     "cue_rules": {
       "warnings": { "path": "data/cue_rules/warnings.json" },
@@ -3552,7 +3560,14 @@
     "edicts": {
       "pit": {
         "path": "data/edicts/pit.json"
-      }
+      },
+      "curfew": { "path": "data/edicts/curfew.json" },
+      "damage": { "path": "data/edicts/damage.json" },
+      "dead": { "path": "data/edicts/dead.json" },
+      "gate": { "path": "data/edicts/gate.json" },
+      "machine": { "path": "data/edicts/machine.json" },
+      "marks": { "path": "data/edicts/marks.json" },
+      "theft": { "path": "data/edicts/theft.json" }
     },
     "item_bases": {
       "two_lenses": { "path": "data/item_bases/two_lenses.json" },

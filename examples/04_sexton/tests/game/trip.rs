@@ -6,9 +6,9 @@
 //! run left in the site starts in town, whatever room the areas driver
 //! still names.
 
+use example_04_sexton::features::law;
 use example_04_sexton::features::sexton::{self, NAME};
 use example_04_sexton::features::skills::Refusal;
-use example_04_sexton::features::spiral;
 use example_04_sexton::features::town::{TOWN, Town};
 use example_04_sexton::features::trip::{SITES_AT, Trip, YARD};
 use example_04_sexton::save::{self, SaveGame};
@@ -18,9 +18,10 @@ use tungsten::core::assets::room::RoomRegistry;
 use tungsten::core::save::{SaveId, Saved};
 use tungsten::core::{Entity, Floors, Vec2, With, World, floor_of};
 use tungsten::kit::sim::{Storyteller, add_delta};
-use tungsten::kit::{Flags, Hit, Tags, Used, kill};
+use tungsten::kit::{Hit, Tags, Used, kill};
 use tungsten::testing::UiHarness;
 
+use super::edicts::enact;
 use super::site::first_demon;
 use super::{
     at, centre, district, find_named, harness, home, keep, live, player_entity, quiet_site, room,
@@ -168,13 +169,19 @@ fn refusal(harness: &UiHarness) -> Option<(String, String, Used)> {
 #[test]
 fn the_trip_moves_the_clock_and_the_supply_by_its_cost() {
     // A day on, the storyteller's points banked, and the district dark
-    // enough for its edict: a firing is due on the road.
+    // enough for the edict on the forbidden powers, the lesser three in
+    // force: one firing is due on the road.
     let mut harness = harness();
     start(&mut harness);
     skip_to(&mut harness, 2, 8.0);
     keep(&mut harness);
     let district = district(&harness);
-    set_value(&mut harness, district, "discord", 0.21);
+    set_value(&mut harness, district, "discord", 0.205);
+    for edict in ["theft", "damage", "curfew"] {
+        if !law::in_force(harness.world(), edict) {
+            enact(&mut harness, edict);
+        }
+    }
     let sexton = player_entity(&harness);
     let supply = |harness: &UiHarness| value(harness, sexton, "supply");
     assert!((supply(&harness) - 6.0).abs() < 1e-6);
@@ -191,14 +198,14 @@ fn the_trip_moves_the_clock_and_the_supply_by_its_cost() {
     let out = hours_since(&harness, left);
     assert!((2.0..2.3).contains(&out), "{out} hours out");
     let teller = harness.world().resource::<Storyteller>();
-    let fired: Vec<(u64, &str)> = teller
-        .log()
-        .map(|fired| (fired.at(), fired.event()))
-        .collect();
-    assert_eq!(fired.len(), 1, "{fired:?}");
     let road = left..left + 2 * (time_at(&harness, 1, 8.0) - time_at(&harness, 1, 7.0));
-    assert!(fired[0].1 == spiral::EDICT_PIT && road.contains(&fired[0].0));
-    assert!(harness.world().resource::<Flags>().has(spiral::EDICT));
+    let fired: Vec<&str> = teller
+        .log()
+        .filter(|fired| road.contains(&fired.at()))
+        .map(|fired| fired.event())
+        .collect();
+    assert_eq!(fired, ["enact_pit"]);
+    assert!(law::in_force(harness.world(), "pit"));
     assert!(
         (supply(&harness) - 4.0).abs() < 1e-6,
         "{}",

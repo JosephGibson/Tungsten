@@ -1,0 +1,19 @@
+{
+  "name": "The edict on machines",
+  "act": "machine",
+  "state": { "counter": { "name": "machine", "min": 4 } },
+  "every": 24,
+  "counter": "offence",
+  "heresy": 1,
+  "penance": [
+    { "stat": "mood", "delta": -0.1 },
+    { "stat": "faith", "delta": -0.1 }
+  ],
+  "licence": { "favour": 3, "hours": 72 },
+  "words": {
+    "forbids": "More than three parts of six machine",
+    "offence": "too much machine",
+    "seen": "seen by the Warden",
+    "told": "told to the Warden"
+  }
+}

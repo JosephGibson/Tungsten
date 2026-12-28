@@ -1,6 +1,6 @@
-# The law (`sexton` step 12) — draft
+# The law (`sexton` step 12) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give the town its law and corruption its stages (the roadmap's Step 12). Eight edicts as data, enacted and lifted by the director as the district darkens, that judge the Sexton and his neighbours by one path. Wardens who walk a beat, look for an offender where he was last seen or said to be, confront, arrest and hold him in the stocks. Neighbours who carry what they saw to a Warden, or a lie, by what they think of him, and he who can do the same. A stage of corruption that shows in what its bearer does, and an early cure. The Prior's confession, favour and the licences it buys. Censers who come at the director's call and burn corruption back, in the town and outside it, with causes he can read. Three screens' worth of it: the law's eye, the Law page and Confession.
 - **non-goals:**
   - The Knell, the end of a run by the law and the law's faces (Step 26). Here the law costs him penance, hours, parts of his standing and his health, never his run.
@@ -421,5 +421,6 @@ Every code step's done-when also holds `cargo fmt --all -- --check`, `just check
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-28 | Landed | `GAME` with the five after `edicts::` → `5 passed; 0 failed`; with the two after `ten_days::` → `2 passed; 0 failed` (94.75 s). `cargo fmt --all -- --check` exit 0; `just check` exit 0; `just repo-check` `0 error(s)`; `cargo test --locked -p example-04-sexton` `241 passed; 0 failed`; `CLI check` `no errors`; `SCRIPTS` all exit 0 (`ten-days` 4678 frames, 32 asserts). Off, each failed its test: the lifting, the day, a branch that spares him, the judged clock, one in its hours, the tag asleep, a new run's clearing, the lifting's answers, the edict's hour, the crossing before the offence. Differs from the plan: `scripts/ten-days.json`'s edict assert moved from frame 2463 to 2902, day 7's dawn, since the pit's edict comes by day only and the spoil had emptied the purse; `SCHEMA` 11. Review: three findings. A confrontation at the very time of a lifting was passed over, fixed (`Offences.confronted`); one for the marks could cite a crossing made after the offence, fixed and held by `law::the_edict_judges_a_townsperson_as_it_judges_him`; four acts are all a body remembers today, so an act made of a state can push a rite out, stands until Steps 3 and 4 set what each remembers | `target/sexton/law/logs/s1-checks.log`, `s1-game.log`, `s1-off.log`, `s1-off2.log` |
 
 ## Follow-ups
