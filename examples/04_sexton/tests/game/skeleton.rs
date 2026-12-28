@@ -119,6 +119,10 @@ fn the_manifest_loads_every_data_file() {
         "seek",
         "stocks",
         "prior",
+        "brand",
+        "cense_fire",
+        "censer",
+        "censer_out",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }
@@ -167,6 +171,11 @@ fn the_manifest_loads_every_data_file() {
                 "blow_stills",
                 "toll_stills",
                 "rise_lifts_the_dead",
+                "cense_burns_blight",
+                "cense_burns_the_turned",
+                "cense_burns_the_marked",
+                "cense_burns_him",
+                "cense_burns_demons",
             ],
         ),
         (
@@ -245,6 +254,7 @@ fn the_manifest_loads_every_data_file() {
                 "tainted",
                 "tainting",
                 "absolved",
+                "censing",
                 "operating",
                 "heat_head",
                 "heat_torso",
@@ -320,7 +330,10 @@ fn the_manifest_loads_every_data_file() {
             &["widows_eye", "martyrs_ribs", "hangmans_arm", "pilgrims_leg"],
         ),
         ("schedules", &["townsfolk"]),
-        ("minds", &["townsfolk", "demon", "raider", "warden"]),
+        (
+            "minds",
+            &["townsfolk", "demon", "raider", "warden", "censer"],
+        ),
         (
             "behaviours",
             &[
@@ -342,6 +355,7 @@ fn the_manifest_loads_every_data_file() {
                 "seek",
                 "stand",
                 "report",
+                "cense",
             ],
         ),
         ("storytellers", &["spiral"]),

@@ -30,7 +30,8 @@ struct Run {
     /// The run's day each event fell on.
     days: Vec<u32>,
     entries: Vec<Entry>,
-    /// The district's discord at the start and at the end.
+    /// The district's discord at the start, and the most it came to by a dusk
+    /// or a dawn: the last of it a purge may have burned back.
     discord: (f64, f64),
     /// The nights he slept, each from its 20:00 to its waking.
     nights: Vec<(u64, u64)>,
@@ -84,6 +85,7 @@ fn ten_days(fed: bool) -> Run {
     start(&mut harness);
     harness.step(2);
     let began = discord(&harness);
+    let mut most = began;
     let sexton = player_entity(&harness);
     put(&mut harness, sexton, "square");
     let mut nights = Vec::new();
@@ -103,12 +105,14 @@ fn ten_days(fed: bool) -> Run {
             put(&mut harness, sexton, "square");
         }
         tick(&mut harness, day, 20.0);
+        most = most.max(discord(&harness));
         act(&mut harness, "keep");
         let from = sim_clock(&harness).now();
         act(&mut harness, "night");
         let woke = sim_clock(&harness).now();
         assert_eq!(woke, time_at(&harness, day + 1, 6.0), "day {day}: woken");
         nights.push((from, woke));
+        most = most.max(discord(&harness));
         harness.step(1);
     }
     assert_eq!(top(&harness), Some(GAMEPLAY));
@@ -122,7 +126,7 @@ fn ten_days(fed: bool) -> Run {
             .collect(),
         events,
         entries: world.resource::<Notebook>().entries.clone(),
-        discord: (began, discord(&harness)),
+        discord: (began, most),
         nights,
         sexton: world.get::<Saved>(sexton).expect("saved").id().0,
         health: world.get::<Health>(sexton).expect("his health").current(),
@@ -138,14 +142,14 @@ fn idle() -> &'static Run {
 #[test]
 fn ten_idle_days_turn_the_spiral() {
     let run = idle();
-    let (began, ended) = run.discord;
+    let (began, most) = run.discord;
     let reached = run.reached();
     println!(
-        "ten idle days: discord {began:.3} to {ended:.3}, {} events, {} reached",
+        "ten idle days: discord {began:.3} to {most:.3}, {} events, {} reached",
         run.events.len(),
         reached.len()
     );
-    assert!(ended - began >= 0.1, "{began} to {ended}");
+    assert!(most - began >= 0.1, "{began} to {most}");
     assert!(run.health > 0.0, "he is alive");
 
     // A townsperson's stage changed and the engine fell silent, when the
@@ -185,7 +189,7 @@ fn one_seed_gives_one_digest() {
 fn feeding_the_engine_each_day_holds_the_district() {
     let (idle, fed) = (idle(), ten_days(true));
     let (left, held) = (idle.discord.1, fed.discord.1);
-    println!("ten fed days: discord {held:.3}, left idle {left:.3}");
+    println!("ten fed days: discord {held:.3} at most, left idle {left:.3}");
     assert!(left - held >= 0.05, "{held} fed, {left} idle");
     let silent = fed.first(|event| event.kind == Kind::Engine);
     assert_eq!(silent, None, "{:?}", fed.events);

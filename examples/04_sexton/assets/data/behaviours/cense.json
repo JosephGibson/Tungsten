@@ -1,0 +1,1 @@
+{ "steps": [{ "go": "spot" }, { "cue": [{ "prefab": "cense_fire" }] }, { "wait": 1.2 }] }

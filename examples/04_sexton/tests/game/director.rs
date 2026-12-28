@@ -5,6 +5,7 @@
 use example_04_sexton::features::annals::{Annals, Event, Kind};
 use example_04_sexton::features::law;
 use example_04_sexton::features::parish;
+use example_04_sexton::features::purge;
 use example_04_sexton::features::sexton::LastSleep;
 use example_04_sexton::features::sexton::sleep::SLEEP;
 use example_04_sexton::features::spiral;
@@ -29,7 +30,7 @@ fn fired(harness: &UiHarness) -> Vec<(u64, String)> {
 }
 
 /// The firings of `event`.
-fn fired_as(harness: &UiHarness, event: &str) -> Vec<u64> {
+pub fn fired_as(harness: &UiHarness, event: &str) -> Vec<u64> {
     let all = fired(harness).into_iter();
     all.filter(|(_, fired)| fired == event)
         .map(|(at, _)| at)
@@ -45,15 +46,16 @@ fn edict(harness: &UiHarness) -> bool {
     law::in_force(harness.world(), "pit")
 }
 
-/// Has every edict but `open` stand, by its flag alone, so no firing is
-/// theirs.
-fn stand(harness: &mut UiHarness, open: Option<&str>) {
+/// Has every edict but `open` stand and a purge called, each by its flag
+/// alone, so no firing is theirs.
+pub fn stand(harness: &mut UiHarness, open: Option<&str>) {
     let ids = law::edicts(harness.world()).map(|(id, _)| id.to_owned());
     let ids: Vec<String> = ids.filter(|id| Some(id.as_str()) != open).collect();
     let flags = harness.world_mut().resource_mut::<Flags>();
     for id in ids {
         flags.set(&law::flag(&id), true);
     }
+    flags.set(purge::CALLED, true);
 }
 
 /// The annals' events of `kind`.
@@ -68,7 +70,7 @@ fn hour(harness: &UiHarness) -> u64 {
 }
 
 /// The district's discord set to `to`, and the engine's tallow to full.
-fn hold(harness: &mut UiHarness, to: f64) {
+pub fn hold(harness: &mut UiHarness, to: f64) {
     let district = district(harness);
     set_value(harness, district, "discord", to);
     let engine = parish::engine(harness.world()).expect("the town's engine");
@@ -78,7 +80,7 @@ fn hold(harness: &mut UiHarness, to: f64) {
 /// A fresh run passed to `hour` on `day` half a day at a time, the
 /// district held at a discord of 0.1 and the engine fed at each stop: the
 /// storyteller banks its points, and nothing fires.
-fn banked(day: u32, hour: f64) -> UiHarness {
+pub fn banked(day: u32, hour: f64) -> UiHarness {
     let mut harness = super::harness();
     start(&mut harness);
     harness.step(2);
@@ -97,7 +99,12 @@ fn banked(day: u32, hour: f64) -> UiHarness {
 }
 
 /// Ticks at ten steps a frame until `done`, at most `hours` world hours.
-fn tick_until(harness: &mut UiHarness, hours: u64, what: &str, done: impl Fn(&UiHarness) -> bool) {
+pub fn tick_until(
+    harness: &mut UiHarness,
+    hours: u64,
+    what: &str,
+    done: impl Fn(&UiHarness) -> bool,
+) {
     let frames = (hours * hour(harness) / sim_clock(harness).step_ms() / 10) as u32 + 1;
     SimClock::set_speed(harness.world_mut(), 10.0);
     step_until(harness, frames, what, done);

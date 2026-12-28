@@ -1,0 +1,16 @@
+{
+  "components": {
+    "tags": ["brand"],
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "cense",
+          "tags": ["advert.cense"],
+          "behaviour": "cense",
+          "spot": [0, 0],
+          "when": { "tags": { "all": ["team.censer"], "target": "other" } }
+        }
+      ]
+    }
+  }
+}

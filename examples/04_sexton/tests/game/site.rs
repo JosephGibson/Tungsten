@@ -18,13 +18,13 @@ use super::{
 };
 
 /// Room `id`'s document.
-fn room_of<'a>(harness: &'a UiHarness, id: &str) -> &'a Room {
+pub fn room_of<'a>(harness: &'a UiHarness, id: &str) -> &'a Room {
     let rooms = harness.world().resource::<RoomRegistry>();
     rooms.room(id).unwrap_or_else(|| panic!("a room `{id}`"))
 }
 
 /// The seed [`YARD`] was generated on.
-fn seed(harness: &UiHarness) -> u64 {
+pub fn seed(harness: &UiHarness) -> u64 {
     let rooms = harness.world().resource::<RoomRegistry>();
     rooms.generation(YARD).expect("the site is generated").seed
 }
@@ -52,10 +52,10 @@ pub fn first_demon(harness: &UiHarness) -> String {
 }
 
 /// An object as a room lays it: its ID, its prefab and its cell point.
-type Laid = (String, String, [f32; 2]);
+pub type Laid = (String, String, [f32; 2]);
 
 /// What `room` lays: each block's rect, and each object.
-fn laid(room: &Room) -> (Vec<[u32; 4]>, Vec<Laid>) {
+pub fn laid(room: &Room) -> (Vec<[u32; 4]>, Vec<Laid>) {
     let blocks = room
         .shapes
         .iter()

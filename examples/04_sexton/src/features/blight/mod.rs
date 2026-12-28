@@ -13,9 +13,11 @@
 //! in and clears none.
 //!
 //! [`tick`] paints each world hour, at the first step after a skip or a
-//! continue, and when the engine falls silent or sings again. Nothing
-//! folds back: the town never unloads, and the picture holds no state the
-//! district lacks.
+//! continue, and when the engine falls silent or sings again. While a purge
+//! burns the picture is its Censers' to change: what they [`clear`] stays
+//! clear, and takes its share of the discord with it, so the next painting
+//! finds none to put back. Nothing else folds back: the town never unloads,
+//! and the picture holds no state the district lacks.
 
 use std::collections::BTreeSet;
 
@@ -30,7 +32,7 @@ use tungsten::kit::{
 
 use crate::features::town::TOWN;
 use crate::features::trip::{inside, live_place};
-use crate::features::{parish, spiral};
+use crate::features::{parish, purge, spiral};
 
 /// The effect a blighted cell carries.
 pub const STATUS: &str = "blight";
@@ -178,6 +180,30 @@ pub fn cells(world: &World) -> BTreeSet<(u32, u32)> {
         .collect()
 }
 
+/// The middle of the town's ground cell `cell`, a column and a row, in world
+/// px; `None` while the town is not live.
+#[must_use]
+pub fn centre(world: &World, (col, row): (u32, u32)) -> Option<Vec2> {
+    let (origin, .., cell) = ground(world)?;
+    Some(origin + (Vec2::new(col as f32, row as f32) + 0.5) * cell)
+}
+
+/// Ends the blight that the town's ground cell `cell` carries. Whether it
+/// carried any.
+pub fn clear(world: &mut World, (col, row): (u32, u32)) -> bool {
+    let Some((origin, layer, ..)) = ground(world) else {
+        return false;
+    };
+    let cell = TileCell {
+        map: TOWN,
+        origin,
+        layer,
+        col,
+        row,
+    };
+    end_tile_status(world, cell, STATUS)
+}
+
 /// Keeps the picture to the truth: [`wanted`]'s cells at a count of
 /// `round((discord − from) × cells)`, none under the rule's `from`, carry
 /// blight; each missing one takes it whole, and each other one's ends.
@@ -210,7 +236,8 @@ pub fn paint(world: &mut World) {
 
 /// `blight_paint`, each step after the sim's pass: paints when the world
 /// hour or the engine's silence is not the one last painted at, which a
-/// run's first step, a continue's and the step after a skip are too.
+/// run's first step, a continue's and the step after a skip are too; and
+/// never while a purge burns.
 pub fn tick(world: &mut World) {
     let Some(clock) = world
         .get_resource::<SimClock>()
@@ -224,7 +251,8 @@ pub fn tick(world: &mut World) {
         hour: Some(clock.now() / hour_ms),
         silent: Some(parish::silent(world)),
     };
-    if world.get_resource::<Painted>() == Some(&now) || ground(world).is_none() {
+    let painted = world.get_resource::<Painted>() == Some(&now);
+    if painted || purge::burning(world).is_some() || ground(world).is_none() {
         return;
     }
     paint(world);

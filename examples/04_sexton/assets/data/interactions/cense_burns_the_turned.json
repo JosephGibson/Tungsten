@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.cense",
+  "on": { "all": ["team.turned"] },
+  "outputs": [{ "damage": { "fire": 1 } }, { "handler": "cense" }]
+}

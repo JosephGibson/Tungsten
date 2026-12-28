@@ -21,6 +21,7 @@
 //! somebody's, taken or struck, and what he did though nobody saw, `law` the
 //! judging, the Wardens' beat, where they look and the confrontation, `stocks`
 //! the arrest and its six hours, `confession` the Prior and what he is told,
+//! `purge` the Censers, their call, their fire and the pair at a site,
 //! `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `dark` the one
 //! rule by which what stands unlit goes unseen, `stages` a body's
@@ -63,6 +64,7 @@ mod packs;
 mod parts;
 mod people;
 mod probes;
+mod purge;
 mod report;
 mod screens;
 mod session;

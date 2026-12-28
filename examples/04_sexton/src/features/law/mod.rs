@@ -429,7 +429,7 @@ pub fn begin_run(world: &mut World) {
 }
 
 /// Who the law judges: the Sexton and each townsperson.
-fn bodies(world: &World) -> Vec<Entity> {
+pub fn bodies(world: &World) -> Vec<Entity> {
     let people = people::people(world).into_iter().map(|(_, person)| person);
     sexton::entity(world).into_iter().chain(people).collect()
 }

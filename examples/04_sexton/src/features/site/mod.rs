@@ -22,7 +22,8 @@
 //! [`meet`] stands up to [`MOST_LOST`] of [`Stages`]' there, each a demon of
 //! the kind their own draw gives, saved with the site. One he strikes down
 //! leaves the body they were ([`fell`]); one he does not is at the next day's
-//! site again.
+//! site again. And one site in three has two Censers, whom the
+//! [purge](crate::features::purge::meet) stands there after them.
 
 use std::collections::BTreeMap;
 
@@ -311,10 +312,11 @@ pub fn meet(world: &mut World, changes: &mut EventCursor<AreaChanged>) {
     }
 }
 
-/// What [`meet`] stands the lost on: the site's seed, the prefabs of the
-/// template's demons, and in world px the middle of each cell with room for
-/// one more, none beside what the generator laid. `None` with no site live.
-fn ground(world: &World) -> Option<(u64, Vec<String>, Vec<Vec2>)> {
+/// What [`meet`] stands the lost on, and the purge its Censers: the site's
+/// seed, the prefabs of the template's demons, and in world px the middle of
+/// each cell with room for one more, none beside what the generator laid.
+/// `None` with no site live.
+pub fn ground(world: &World) -> Option<(u64, Vec<String>, Vec<Vec2>)> {
     let rooms = world.get_resource::<RoomRegistry>()?;
     let seed = rooms.generation(YARD)?.seed;
     let corner = world.get::<TilemapInstance>(rooms.live(YARD)?)?.origin;

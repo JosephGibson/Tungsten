@@ -1,0 +1,9 @@
+{
+  "sprite": { "asset_id": "flare" },
+  "components": {
+    "effects": ["censing"],
+    "light": { "kind": "point", "radius": 120, "color": [1.0, 0.55, 0.22], "intensity": 0.9 },
+    "lifetime": { "seconds": 1.6, "blink": { "last": 0.4 } },
+    "depth_sort": {}
+  }
+}

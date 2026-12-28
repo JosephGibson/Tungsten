@@ -1,0 +1,4 @@
+{
+  "considerations": [{ "input": "distance", "curve": [[0, 1], [1600, 0.2]], "with": { "all": ["advert.cense"] } }],
+  "search": 2400
+}

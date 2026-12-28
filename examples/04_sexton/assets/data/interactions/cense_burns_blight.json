@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.cense",
+  "on": { "all": ["blighted"] },
+  "outputs": [{ "remove": "blight" }, { "handler": "cense" }]
+}

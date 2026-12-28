@@ -18,7 +18,8 @@
 //!
 //! The director (SX24) is the kit's storyteller on the entry [`TELLER`]:
 //! its points grow by the day, and its checks fire the edicts' coming and
-//! lifting, the dread and the spoiled tallow by how dark the district is.
+//! lifting, the dread, the spoiled tallow and the call for a purge by how
+//! dark the district is.
 //! [`enact`] is the game's rule for a firing, which the kit runs at the
 //! firing's own time, ticked or inside a skip, and the skip goes on: so a
 //! consequence lands at its firing, slept through or ticked.
@@ -33,11 +34,13 @@ use tungsten::kit::sim::{
     BandCrossed, Firing, SIM_PASS, STORYTELLER, SimClock, SimState, SkipError, SkipReason, Skipped,
     Space, add_delta, on_firing, start_storyteller,
 };
-use tungsten::kit::{Acts, Counters, Phase, Tags, TileStatuses, ensure_phases};
+use tungsten::kit::{Acts, Counters, Health, Phase, Tags, TileStatuses, ensure_phases};
 
 pub use components::{Reckoning, Spiral};
 
-use crate::features::{annals, blight, graft, law, notebook, parish, people, sexton, site, stages};
+use crate::features::{
+    annals, blight, graft, law, notebook, parish, people, purge, sexton, site, stages,
+};
 
 /// The tag the district's space carries, and its stat.
 pub const DISTRICT: &str = "district";
@@ -62,8 +65,9 @@ pub const DREAD: &str = "dread";
 pub const SPOIL: &str = "spoil";
 
 /// The game counters the events' world cues add to, each under the name
-/// the probe gives it: `edict` for one enacted and one lifted alike. Nothing
-/// else reads them: a cue plays a step late.
+/// the probe gives it: `edict` for whatever the law gives out, an edict
+/// enacted, one lifted and a purge called alike. Nothing else reads them: a
+/// cue plays a step late.
 pub const FIRED: [(&str, &str); 3] = [
     ("edict", "spiral.edict"),
     ("dread", "spiral.dread"),
@@ -158,7 +162,7 @@ impl Plugin for SpiralPlugin {
         );
         world.add_script_probe(
             PROBE,
-            "The district: `{day, discord, threat, silent_hours, turned, fired, last}`, the run's day, the district's discord now and the site's threat it gives, the engine's silent hours since the last dawn, the turned, the storyteller's firings played as `{edict, dread, spoil}`, the edicts enacted and lifted under one name, and the last dawn's reckoning as `{day, silent_hours, turned, delta}` (null before one).",
+            "The district: `{day, discord, threat, silent_hours, turned, fired, last}`, the run's day, the district's discord now and the site's threat it gives, the engine's silent hours since the last dawn, the turned, the storyteller's firings played as `{edict, dread, spoil}`, the edicts enacted and lifted and the purges called under one name, and the last dawn's reckoning as `{day, silent_hours, turned, delta}` (null before one).",
             probe,
         );
     }
@@ -166,9 +170,9 @@ impl Plugin for SpiralPlugin {
 
 /// Starts a run's spiral, in [`parish::begin_run`]: no tile carries a
 /// status of the last run's, the reckoning starts from nothing, the
-/// storyteller starts on the parish's seed with no edict in force, the
-/// annals are empty, no stage is answered and the blight is unpainted. A
-/// continue's restore then puts the save's over each saved one.
+/// storyteller starts on the parish's seed with no edict in force and no
+/// purge called, the annals are empty, no stage is answered and the blight is
+/// unpainted. A continue's restore then puts the save's over each saved one.
 pub fn begin_run(world: &mut World) {
     world.insert_resource(TileStatuses::default());
     world.insert_resource(Spiral::default());
@@ -177,6 +181,7 @@ pub fn begin_run(world: &mut World) {
         log::warn!("The spiral's storyteller `{TELLER}` did not start");
     }
     law::begin_run(world);
+    purge::begin_run(world);
     if let Some(counters) = world.get_resource_mut::<Counters>() {
         for (_, counter) in FIRED {
             counters.set(counter, 0);
@@ -213,11 +218,13 @@ pub fn threat(world: &World) -> u32 {
     ((discord * 4.0).floor().max(0.0) as u32).min(3)
 }
 
-/// How many turned bodies stand in the World.
+/// How many turned bodies stand in the World, those alive.
 #[must_use]
 pub fn turned(world: &World) -> u32 {
-    let turned = world.query::<&Tags>().filter(|tags| tags.has(TURNED));
-    turned.count() as u32
+    let turned = world.query::<(Entity, &Tags)>();
+    let turned = turned.filter(|(_, tags)| tags.has(TURNED));
+    let dead = |body: Entity| world.get::<Health>(body).is_some_and(Health::is_dead);
+    turned.filter(|&(body, _)| !dead(body)).count() as u32
 }
 
 /// The engine's silent hours since the last dawn reckoned, as the sim
@@ -343,6 +350,8 @@ pub fn enact(world: &mut World, firing: &Firing) -> bool {
         law::enact(world, edict, at)
     } else if let Some(edict) = event.strip_prefix(REPEALS) {
         law::repeal(world, edict, at)
+    } else if event == purge::PURGE {
+        purge::call(world, at)
     } else if event == DREAD {
         dread(world);
         true
@@ -359,19 +368,22 @@ pub fn enact(world: &mut World, firing: &Firing) -> bool {
 }
 
 /// Whether a skip of the game's may begin: no act waits for its witnesses,
-/// whom the kit finds at its next step by where everyone stands then. Asked
-/// before he or the clock moves, or those who stand about once the hours are
-/// over would have seen it.
+/// whom the kit finds at its next step by where everyone stands then, or those
+/// who stand about once the hours are over would have seen it; and no purge
+/// burns, which has what is left burn at once as soon as it sees hours wait for
+/// it ([`purge::tick`]). Asked before he or the clock moves.
 #[must_use]
 pub fn ready(world: &World) -> bool {
-    world.get_resource::<Acts>().is_none_or(Acts::is_empty)
+    let acts = world.get_resource::<Acts>();
+    acts.is_none_or(Acts::is_empty) && purge::burning(world).is_none()
 }
 
 /// The game's skip: the kit's, to `until` or the first wake of `watch`,
 /// stopped at each dawn, [`reckon`] run there, and on while `until` is
 /// ahead. So a dawn's reckoning lands at its own time through a night slept
 /// or a road walked, as a firing's consequence does inside the kit's skip
-/// ([`enact`]). His heat is gone before it, and where a worn graft starts to
+/// ([`enact`]). His heat is gone before it, and so are the Censers on their
+/// way out ([`purge::gone`]); and where a worn graft starts to
 /// fail, seizes or goes dark the skip stops too, for [`graft::keep`]. Each
 /// stop uses up its dawn or its change, so it ends.
 ///
@@ -380,6 +392,7 @@ pub fn ready(world: &World) -> bool {
 /// The kit's skip's, of the piece refused.
 pub fn pass(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, SkipError> {
     graft::cool(world);
+    purge::gone(world);
     graft::keep(world);
     loop {
         let flips = sexton::entity(world).and_then(|sexton| graft::next(world, sexton));

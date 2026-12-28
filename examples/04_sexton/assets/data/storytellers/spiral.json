@@ -210,6 +210,19 @@
       "cooldown": 3,
       "when": { "space": { "stat": "discord", "min": 0.16, "tag": "district" } },
       "cue": "spiral_spoil"
+    },
+    {
+      "id": "purge",
+      "cost": 20,
+      "cooldown": 4,
+      "when": {
+        "all": [
+          { "phase": "day" },
+          { "space": { "stat": "discord", "min": 0.28, "tag": "district" } },
+          { "not": { "flag": { "name": "purge.called", "target": "game" } } }
+        ]
+      },
+      "cue": "spiral_edict"
     }
   ]
 }

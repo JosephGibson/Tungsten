@@ -15,6 +15,7 @@ pub mod look;
 pub mod notebook;
 pub mod parish;
 pub mod people;
+pub mod purge;
 pub mod rail;
 pub mod session;
 pub mod sexton;

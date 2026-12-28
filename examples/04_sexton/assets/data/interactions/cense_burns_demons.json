@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.cense",
+  "on": { "all": ["kind.demon"] },
+  "outputs": [{ "damage": { "fire": 1 } }]
+}

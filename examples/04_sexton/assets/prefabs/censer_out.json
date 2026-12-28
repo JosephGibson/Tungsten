@@ -1,0 +1,8 @@
+{
+  "extends": "censer",
+  "components": {
+    "tags": ["team.censer"],
+    "top_down_mover": { "speed": 95 },
+    "perception": { "sight": { "range": 240, "see": { "any": ["team.player"] }, "dark": { "below": 0.16, "range": 48 } } }
+  }
+}

@@ -4,9 +4,9 @@
 //! holds the rest of it.
 
 use tungsten::areas::AreasPlugin;
-use tungsten::kit::KitPlugins;
 use tungsten::kit::build::{ItemGenPlugin, MonsterRarityPlugin};
 use tungsten::kit::sim::SimPlugins;
+use tungsten::kit::{ChemistryPlugin, KitPlugins};
 use tungsten::{App, GameState, SceneEntity, StateId};
 
 use crate::features::annals::AnnalsPlugin;
@@ -21,6 +21,7 @@ use crate::features::look::LookPlugin;
 use crate::features::notebook::NotebookPlugin;
 use crate::features::parish::ParishPlugin;
 use crate::features::people::PeoplePlugin;
+use crate::features::purge::{self, PurgePlugin};
 use crate::features::rail::RailPlugin;
 use crate::features::session::SessionPlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
@@ -56,12 +57,14 @@ pub fn difficulty_note(difficulty: Difficulty) -> String {
     format!("{} health", max_health(difficulty))
 }
 
-/// Registers the game with `app`: the kit's plugins and the sim's, which
-/// the Sexton's `sim` and `body` need, the shell, the areas driver, whose
-/// rooms spawn at [`SITES_AT`] owned by gameplay, then the game's features
-/// with the site's generator, and the shell's boot splash.
+/// Registers the game with `app`: the kit's plugins, its chemistry with the
+/// purge's handler, and the sim's, which the Sexton's `sim` and `body` need,
+/// the shell, the areas driver, whose rooms spawn at [`SITES_AT`] owned by
+/// gameplay, then the game's features with the site's generator, and the
+/// shell's boot splash.
 pub fn register(app: &mut App, info: GameInfo) {
-    app.add_plugins(KitPlugins::set());
+    let chemistry = ChemistryPlugin::new().with_handler(purge::CENSE, purge::cense);
+    app.add_plugins(KitPlugins::set().with(chemistry));
     app.add_plugins(SimPlugins::set());
     app.add_plugin(ItemGenPlugin);
     app.add_plugin(MonsterRarityPlugin);
@@ -84,6 +87,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(StagesPlugin);
     app.add_plugin(BlightPlugin);
     app.add_plugin(LawPlugin);
+    app.add_plugin(PurgePlugin);
     app.add_plugin(RailPlugin);
     app.add_plugin(NotebookPlugin);
     app.add_plugin(BodyPlugin);

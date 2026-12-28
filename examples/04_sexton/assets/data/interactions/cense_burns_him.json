@@ -1,0 +1,5 @@
+{
+  "stimulus": "stimulus.cense",
+  "on": { "all": ["team.player", "stage.marks"], "none": ["purge.burned"] },
+  "outputs": [{ "delta": { "stat": "corruption", "amount": -0.05 } }, { "handler": "cense" }]
+}

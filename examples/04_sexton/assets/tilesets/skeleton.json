@@ -2,10 +2,10 @@
   "version": 1,
   "texels": 3,
   "tiles": [
-    { "sprite": "town_ground" },
+    { "sprite": "town_ground", "material": "earth" },
     { "sprite": "town_wall" },
     { "sprite": "site_ground" },
     { "sprite": "site_wall" },
-    { "sprite": "town_blight" }
+    { "sprite": "town_blight", "material": "earth" }
   ]
 }

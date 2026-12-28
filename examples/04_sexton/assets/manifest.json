@@ -3212,7 +3212,11 @@
     "casks": { "path": "prefabs/casks.json" },
     "scrap": { "path": "prefabs/scrap.json" },
     "seek": { "path": "prefabs/seek.json" },
-    "stocks": { "path": "prefabs/stocks.json" }
+    "stocks": { "path": "prefabs/stocks.json" },
+    "brand": { "path": "prefabs/brand.json" },
+    "cense_fire": { "path": "prefabs/cense_fire.json" },
+    "censer": { "path": "prefabs/censer.json" },
+    "censer_out": { "path": "prefabs/censer_out.json" }
   },
   "tilesets": {
     "skeleton": {
@@ -3381,7 +3385,8 @@
       "operating": { "path": "data/effects/operating.json" },
       "held": { "path": "data/effects/held.json" },
       "tainting": { "path": "data/effects/tainting.json" },
-      "absolved": { "path": "data/effects/absolved.json" }
+      "absolved": { "path": "data/effects/absolved.json" },
+      "censing": { "path": "data/effects/censing.json" }
     },
     "schedules": {
       "townsfolk": {
@@ -3405,7 +3410,8 @@
       },
       "warden": {
         "path": "data/minds/warden.json"
-      }
+      },
+      "censer": { "path": "data/minds/censer.json" }
     },
     "behaviours": {
       "take_cover": { "path": "data/behaviours/take_cover.json" },
@@ -3441,7 +3447,8 @@
       "arrest": { "path": "data/behaviours/arrest.json" },
       "seek": { "path": "data/behaviours/seek.json" },
       "stand": { "path": "data/behaviours/stand.json" },
-      "report": { "path": "data/behaviours/report.json" }
+      "report": { "path": "data/behaviours/report.json" },
+      "cense": { "path": "data/behaviours/cense.json" }
     },
     "damage_types": {
       "harm": {
@@ -3466,7 +3473,12 @@
       "cut_wounds_flesh": { "path": "data/interactions/cut_wounds_flesh.json" },
       "blight_taints": {
         "path": "data/interactions/blight_taints.json"
-      }
+      },
+      "cense_burns_blight": { "path": "data/interactions/cense_burns_blight.json" },
+      "cense_burns_the_turned": { "path": "data/interactions/cense_burns_the_turned.json" },
+      "cense_burns_the_marked": { "path": "data/interactions/cense_burns_the_marked.json" },
+      "cense_burns_him": { "path": "data/interactions/cense_burns_him.json" },
+      "cense_burns_demons": { "path": "data/interactions/cense_burns_demons.json" }
     },
     "acts": {
       "heresy": {

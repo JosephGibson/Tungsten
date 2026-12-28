@@ -2,16 +2,17 @@
 //! event of a run is recorded once in [`Annals`], saved with it: a death,
 //! a stage of corruption, the engine falling silent, the lamps going
 //! dark, an edict's coming or lifting, a confrontation, a fuel run out, what
-//! the Sexton learned another did; each with its world time, who it is about
-//! and its causes, which are never empty: [`record`] refuses an event with
-//! none.
+//! the Sexton learned another did, a purge called and ended; each with its
+//! world time, who it is about and its causes, which are never empty:
+//! [`record`] refuses an event with none.
 //!
 //! The causes come from the record that raised the event, in the
 //! parish's words, the HUD's own ([`causes`]): a crossing's lines on the
 //! inputs of the motion that carried it, strongest first, and before them
 //! the delta that took it across, by the word the game kept for the last
 //! delta it made on that holder's stat ([`delta`], [`note`]). A death's
-//! are its hit's damage types and what dealt it ([`deaths`]).
+//! are its hit's damage types and what dealt it, and by the Censers' fire in
+//! town the purge that lit it ([`deaths`]).
 //!
 //! Nothing here shows an event: the notebook holds what reached the
 //! Sexton, each entry made by [`reach`], which marks the event in the
@@ -33,7 +34,8 @@ use crate::features::hud::systems::source_word;
 use crate::features::notebook::{self, Entry, Notebook};
 use crate::features::parish::{self, HudWords};
 use crate::features::people::Townsperson;
-use crate::features::sexton;
+use crate::features::trip::YARD;
+use crate::features::{purge, sexton};
 
 /// The name a save holds [`Annals`] under.
 pub const SAVED: &str = "annals";
@@ -79,7 +81,7 @@ impl Plugin for AnnalsPlugin {
         schedule.add(Phase::React.stage(), Phase::React.join(deaths));
         world.add_script_probe(
             PROBE,
-            "The annals: `{events, reached, by_kind}`, how many bad events the run has recorded, how many have reached the Sexton, and the count of each kind (`death`, `stage`, `engine`, `lamps`, `edict`, `confrontation`, `fuel`, `act`).",
+            "The annals: `{events, reached, by_kind}`, how many bad events the run has recorded, how many have reached the Sexton, and the count of each kind (`death`, `stage`, `engine`, `lamps`, `edict`, `confrontation`, `fuel`, `act`, `purge`).",
             probe,
         );
     }
@@ -298,8 +300,9 @@ pub fn reach(world: &mut World, id: u32, at: u64, how: How, by: Option<String>) 
 /// `annals_deaths`, each step in the react phase: a hit that killed a
 /// townsperson is their `death`, once, at the clock's now: its causes
 /// the hit's damage types and the kind of what dealt it, as the HUD
-/// words a harm. The notebook keeps where the body fell, for the sight of
-/// it.
+/// words a harm; the Censers' fire cites the purge it was, but for one lit at
+/// the site, which is none of it. The notebook keeps where the body fell, for
+/// the sight of it.
 pub fn deaths(world: &mut World, hits: &mut EventCursor<Damaged>) {
     let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
         return;
@@ -330,7 +333,12 @@ pub fn deaths(world: &mut World, hits: &mut EventCursor<Damaged>) {
         if keys.is_empty() {
             keys.push(DELTA.to_owned());
         }
-        let causes = keys.iter().map(|key| Cause::word(word(world, key)));
+        let area = world.get::<Saved>(hit.entity).and_then(Saved::area);
+        let purge = purge::cited(world).filter(|_| area != Some(YARD));
+        let causes = keys.iter().map(|key| Cause {
+            event: purge.filter(|_| key.strip_prefix("harm.") == Some(purge::FIRE)),
+            ..Cause::word(word(world, key))
+        });
         let draft = Draft {
             at: now,
             kind: Kind::Death,
