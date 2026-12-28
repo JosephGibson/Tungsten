@@ -7,9 +7,9 @@
 
 use tungsten::core::save::Saved;
 use tungsten::core::{Entity, EventCursor, EventQueue, Position, Transform, Vec2, World};
-use tungsten::kit::sim::{Body, SimClock, add_delta};
+use tungsten::kit::sim::{Body, SimClock, add_delta, explain_rate};
 use tungsten::kit::{
-    Counters, Effects, Interacted, Inventory, Item, ItemPlace, Tags, add_opinion, built,
+    Counters, Effects, Interacted, Inventory, Item, ItemPlace, Modifier, Tags, add_opinion, built,
     carried_by, end_effect_serial, give_item, move_item, release_place, take, use_advert,
 };
 
@@ -163,6 +163,44 @@ pub fn price(world: &World, deed: &Deed) -> Price {
             supply: 0.0,
         },
     }
+}
+
+/// What the engine burns of its tallow while he lies here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Burn {
+    /// All that it burns, and what it holds.
+    pub burns: f64,
+    pub holds: f64,
+    /// The world time by which what it holds is gone, where that is before he
+    /// rises.
+    pub out: Option<u64>,
+}
+
+/// What the town's engine burns in the `hours` that `deed` takes from now, or
+/// has left, as it burns now and with none to feed it meanwhile. `None` with
+/// no engine.
+#[must_use]
+pub fn burn(world: &World, deed: &Deed) -> Option<Burn> {
+    let left = open(world).filter(|open| open.deed == *deed);
+    let hours = left.map_or_else(|| price(world, deed).hours, |open| open.left);
+    let record = explain_rate(world, parish::engine(world)?, dead::TALLOW)?;
+    let rate = record.inputs.iter().find(|input| input.role == "rate")?;
+    // Who feeds it now adds to its rate, until they leave.
+    let fed = rate.lines.iter().filter_map(|line| match line.modifier {
+        Modifier::Add(by) if by > 0.0 => Some(f64::from(by)),
+        _ => None,
+    });
+    let hourly = fed.sum::<f64>() - rate.value;
+    if hourly <= 0.0 {
+        return None;
+    }
+    let (burns, holds) = (hourly * hours, record.value);
+    let lasts = || (holds / hourly * hour_ms(world)) as u64;
+    Some(Burn {
+        burns,
+        holds,
+        out: (holds < burns).then(|| record.at + lasts()),
+    })
 }
 
 /// The deed begun and not done, with its hours left. A rendering whose body

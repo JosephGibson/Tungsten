@@ -3690,6 +3690,7 @@
     "title": {
       "path": "ui/screens/title.json"
     },
+    "law": { "path": "ui/game/law.json" },
     "skills": { "path": "ui/game/skills.json" },
     "windows": { "path": "ui/game/windows.json" },
     "body": { "path": "ui/game/body.json" }

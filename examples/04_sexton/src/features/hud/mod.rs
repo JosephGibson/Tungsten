@@ -148,7 +148,7 @@ fn bind(bindings: &mut UiBindings) {
             sign(world, "notebook", ["_rest", ""][usize::from(unread)])
         })
         .image("hud_map", |world| sign(world, "map", "_shut"))
-        .image("hud_law", |world| sign(world, "law", "_shut"))
+        .image("hud_law", |world| sign(world, "law", "_rest"))
         .text("hud_news", |world| {
             notebook::news(world).map_or_else(String::new, |(what, _)| what)
         })

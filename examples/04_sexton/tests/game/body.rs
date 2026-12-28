@@ -8,6 +8,7 @@ use example_04_sexton::features::body::cords::{PINS, Tone};
 use example_04_sexton::features::body::page::Page;
 use example_04_sexton::features::body::{self, BODY};
 use example_04_sexton::features::graft::{self, Operation, SLOTS, State, slab};
+use example_04_sexton::features::law::{self, page::LAW};
 use example_04_sexton::features::notebook::{self, NOTEBOOK};
 use example_04_sexton::features::skills::page::{self, SKILLS};
 use example_04_sexton::features::{harm, rail, spiral};
@@ -104,7 +105,7 @@ fn leave(harness: &mut UiHarness, base: &str, slot: &str) {
 }
 
 /// Lays a graft of `base` on his bench.
-fn bench(harness: &mut UiHarness, base: &str) {
+pub(super) fn bench(harness: &mut UiHarness, base: &str) {
     let sexton = player_entity(harness);
     let roll = ItemRoll::new(1)
         .with_base(base)
@@ -196,13 +197,13 @@ fn at_slab(harness: &mut UiHarness) {
     harness.step(2);
 }
 
-fn open(harness: &mut UiHarness) {
+pub(super) fn open(harness: &mut UiHarness) {
     tap(harness, body::ACTION);
     assert_eq!(top(harness), Some(BODY));
     harness.step(40);
 }
 
-fn page(harness: &UiHarness) -> &Page {
+pub(super) fn page(harness: &UiHarness) -> &Page {
     harness.world().resource::<Page>()
 }
 
@@ -253,8 +254,8 @@ fn stand(harness: &mut UiHarness, slot: &str) {
     harness.step(30);
 }
 
-/// The card's lines, as `what | why | how much`, a heading alone.
-fn lines(card: &Card) -> Vec<String> {
+/// Every line of the card, as `what | why | how much`, a heading alone.
+pub(super) fn every(card: &Card) -> Vec<String> {
     let line = |row: &Row| match row {
         Row::Band(what) => what.clone(),
         Row::Line {
@@ -269,6 +270,18 @@ fn lines(card: &Card) -> Vec<String> {
     card.rows.iter().map(line).collect()
 }
 
+/// The heading of what the engine burns while he lies on the slab, two lines.
+pub(super) const HERE: &str = "While you lie here";
+
+/// The card's lines but those of [`HERE`], which `law_page` holds.
+fn lines(card: &Card) -> Vec<String> {
+    let mut lines = every(card);
+    if let Some(at) = lines.iter().position(|line| line == HERE) {
+        lines.drain(at..at + 3);
+    }
+    lines
+}
+
 /// The card's deeds, as `name | price`, or what is against it.
 fn deeds(card: &Card) -> Vec<String> {
     let deed = |deed: &Deed| {
@@ -279,7 +292,7 @@ fn deeds(card: &Card) -> Vec<String> {
 }
 
 /// What the card of `slot` says, picked: the card, its lines and its deeds.
-fn told(harness: &mut UiHarness, slot: &str) -> (Card, Vec<String>, Vec<String>) {
+pub(super) fn told(harness: &mut UiHarness, slot: &str) -> (Card, Vec<String>, Vec<String>) {
     stand(harness, slot);
     let card = page(harness).card().clone();
     let (lines, deeds) = (lines(&card), deeds(&card));
@@ -288,7 +301,7 @@ fn told(harness: &mut UiHarness, slot: &str) -> (Card, Vec<String>, Vec<String>)
 
 /// Opens the bench for `slot` from its card: its first graft's lines and
 /// deeds.
-fn to_bench(harness: &mut UiHarness, slot: &str) -> (Vec<String>, Vec<String>) {
+pub(super) fn to_bench(harness: &mut UiHarness, slot: &str) -> (Vec<String>, Vec<String>) {
     stand(harness, slot);
     tap(harness, body::SECOND);
     harness.step(30);
@@ -894,7 +907,7 @@ fn the_page_opens_over_the_title_with_no_run() {
 fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
     let mut harness = begun();
     open(&mut harness);
-    let turns: [(&str, Press, &str); 10] = [
+    let turns: [(&str, Press, &str); 13] = [
         (
             "Notebook's name",
             |harness| click(harness, "page_notebook"),
@@ -914,6 +927,13 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
             NOTEBOOK,
         ),
         (
+            "E again",
+            |harness| {
+                harness.tap_key(KeyCode::KeyE);
+            },
+            LAW,
+        ),
+        (
             "E past the end",
             |harness| {
                 harness.tap_key(KeyCode::KeyE);
@@ -925,13 +945,19 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
             |harness| {
                 harness.tap_key(KeyCode::KeyQ);
             },
-            NOTEBOOK,
+            LAW,
         ),
         (
             "Q",
             |harness| {
                 harness.tap_key(KeyCode::KeyQ);
             },
+            NOTEBOOK,
+        ),
+        ("the Law's name", |harness| click(harness, "page_law"), LAW),
+        (
+            "Skills' name again",
+            |harness| click(harness, "page_skills"),
             SKILLS,
         ),
         (
@@ -991,15 +1017,13 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
             .iter()
             .filter(|(words, ..)| ["Q", "E", "LB", "RB"].contains(&words.as_str()));
         assert_eq!(ends.count(), 2, "{way}: a key at each end");
-        // The two that are not built take no press.
-        for name in ["map", "law"] {
-            let tab = key(&harness, &format!("page_{name}"));
-            assert!(!harness.tree().can_focus(tab));
-            harness.click(tab);
-            harness.step(2);
-            settle(&mut harness);
-            assert_eq!(top(&harness), Some(to), "{name}");
-        }
+        // The one that is not built takes no press.
+        let map = key(&harness, "page_map");
+        assert!(!harness.tree().can_focus(map));
+        harness.click(map);
+        harness.step(2);
+        settle(&mut harness);
+        assert_eq!(top(&harness), Some(to), "the map");
     }
     tap(&mut harness, "ui_cancel");
     assert_eq!(
@@ -1009,7 +1033,13 @@ fn the_rail_turns_both_ways_by_its_names_its_keys_and_the_shoulders() {
     );
 
     // A page's own key closes it, one a player gave the turning as well too.
-    for action in [body::ACTION, page::ACTION, notebook::ACTION] {
+    let own = [
+        body::ACTION,
+        page::ACTION,
+        notebook::ACTION,
+        law::page::ACTION,
+    ];
+    for action in own {
         let map = harness.world_mut().resource_mut::<ActionMap>();
         let (own, turns) = (map.bindings(action)[0], map.bindings(rail::PREV)[0]);
         map.set_binding_at(action, turns.device(), 0, turns);

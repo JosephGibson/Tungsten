@@ -5,22 +5,23 @@
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
 use example_04_sexton::features::hud::{Hud, SIGNS};
-use example_04_sexton::features::law::HERESY;
 use example_04_sexton::features::law::eye::EYE;
+use example_04_sexton::features::law::report::FAVOUR;
+use example_04_sexton::features::law::{HERESY, buy, in_force, near, page};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::skills::page::listed;
 use example_04_sexton::shell::capturing;
 use tungsten::core::physics::teleport;
 use tungsten::core::ui::{UiKey, Visibility};
-use tungsten::core::{ScaleFactor, TextNodeStore, UserFolder, Vec2};
+use tungsten::core::{KeyCode, ScaleFactor, TextNodeStore, UserFolder, Vec2};
 use tungsten::kit::sim::add_delta;
 use tungsten::kit::{Counters, centre_of, damage, tell};
 use tungsten::testing::UiHarness;
 
 use super::{
-    body, eye, harness, harness_with, hud_part, hud_reads, law, notebook, offers, player_entity,
-    press, reads, report, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
-    warden,
+    body, eye, harness, harness_with, hud_part, hud_reads, law, law_page, notebook, offers,
+    player_entity, press, reads, report, set_scales, settle, skill_page, skip_to, start, stat, tap,
+    user_folder, value, warden,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -422,6 +423,47 @@ fn the_skills_page_fits_with_each_skill_on_its_glass() {
                 harness.assert_fits(&what);
                 assert_lines_fit(&harness, &what);
             }
+        }
+    }
+}
+
+#[test]
+fn the_law_page_fits_with_each_edict_on_its_glass() {
+    for (window, scales, ..) in MATRIX {
+        let mut harness = harness();
+        set_scales(&mut harness, window, scales);
+        start(&mut harness);
+        harness.step(2);
+        // Half of them in force, one with a licence of his for it, and all but
+        // enough held against him.
+        for edict in ["marks", "gate", "machine", "curfew"] {
+            super::edicts::enact(&mut harness, edict);
+        }
+        let warden = report::by_the_law(&mut harness);
+        law_page::owed(&mut harness, FAVOUR, 13);
+        law_page::owed(&mut harness, HERESY, 2);
+        assert!(buy(harness.world_mut(), "machine"));
+        for law_near in [true, false] {
+            if !law_near {
+                let far = super::at(&harness) + Vec2::new(400.0, 0.0);
+                teleport(harness.world_mut(), warden, far);
+                harness.step(30);
+                assert_eq!(near(harness.world()), None);
+            }
+            law_page::opened(&mut harness);
+            for id in page::listed(harness.world()) {
+                // Until its cause is lit.
+                harness.step(60);
+                let what = format!("{id}, {window:?} at {scales:?}");
+                assert_eq!(notebook::on(&harness), format!("entries/{id}"));
+                harness.assert_fits(&what);
+                assert_lines_fit(&harness, &what);
+                let stands = in_force(harness.world(), &id);
+                assert_eq!(notebook::causes_stand(&harness), stands, "{what}");
+                skill_page::go(&mut harness, KeyCode::ArrowDown);
+            }
+            tap(&mut harness, "law");
+            settle(&mut harness);
         }
     }
 }

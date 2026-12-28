@@ -31,10 +31,16 @@
 //! and else looks for them where the law last knew them to be ([`search`]). One
 //! with too much against them is not confronted but arrested, and stands in the
 //! [`stocks`]. What of all that the Sexton can tell is the law's [`eye`] on him.
+//!
+//! Who tells the law of others is owed favour, and four edicts sell a licence
+//! for it, on the law's own [`page`]: while one runs its holder is let by for
+//! what that edict forbids, whenever the law comes to hear of it. It answers
+//! for nothing done before it, and stops no arrest.
 
 pub mod components;
 pub mod eye;
 pub mod owned;
+pub mod page;
 pub mod report;
 pub mod search;
 pub mod stocks;
@@ -52,8 +58,8 @@ use tungsten::kit::{
 };
 
 pub use components::{
-    Deed, Deeds, Edict, EdictWords, Held, Known, KnownAct, Licence, Offence, Offences, Penance,
-    Sought, Stay,
+    Deed, Deeds, Edict, EdictWords, Held, Known, KnownAct, Licence, Licences, Licensed, Offence,
+    Offences, Penance, Sought, Stay,
 };
 pub use owned::{Owned, whose};
 pub use report::near;
@@ -99,13 +105,20 @@ pub const WALKED: &str = "walked";
 pub const PENANCE: &str = "cause.penance";
 pub const BY: &str = "cause.by";
 
-/// The names a save holds [`Offences`], [`Deeds`], [`Known`], [`Sought`] and
-/// [`Held`] under.
+/// The names a save holds [`Offences`], [`Deeds`], [`Known`], [`Sought`],
+/// [`Held`] and [`Licences`] under.
 pub const SAVED: &str = "offences";
 pub const DEEDS: &str = "deeds";
 pub const KNOWN: &str = "known";
 pub const SOUGHT: &str = "sought";
 pub const HELD: &str = "held";
+pub const LICENCES: &str = "licences";
+
+/// The parish's words for why he can buy no licence, but for no Warden by,
+/// which is [`report::NO_LAW`].
+pub const LICENSED: &str = "law.licensed";
+pub const IDLE: &str = "law.idle";
+pub const SHORT: &str = "law.short";
 
 /// The script probe that reads the law.
 pub const PROBE: &str = "law";
@@ -158,7 +171,9 @@ impl Plugin for LawPlugin {
         world.register_saved::<Known>(KNOWN);
         world.register_saved::<Sought>(SOUGHT);
         world.register_saved::<Held>(HELD);
+        world.register_saved::<Licences>(LICENCES);
         world.register_saved::<eye::Caught>(eye::CAUGHT);
+        page::register(schedule, world);
         world.register_component_with_assets(
             owned::OWNED,
             owned::check,
@@ -226,7 +241,7 @@ impl Plugin for LawPlugin {
         );
         world.add_script_probe(
             PROBE,
-            "The law: `{in_force, offences, heresy, favour, held}`, each edict by its ID with the world time it came at, null for one not in force; how many offences of his nothing has answered; the heresy that stands against him; the favour the law owes him; and the world time the stocks let him out at, null while they do not hold him.",
+            "The law: `{in_force, offences, heresy, favour, held, licences}`, each edict by its ID with the world time it came at, null for one not in force; how many offences of his nothing has answered; the heresy that stands against him; the favour the law owes him; the world time the stocks let him out at, null while they do not hold him; and each edict he has a licence for now, by its ID, with the world time that ends at.",
             probe,
         );
     }
@@ -402,21 +417,75 @@ fn bodies(world: &World) -> Vec<Entity> {
     sexton::entity(world).into_iter().chain(people).collect()
 }
 
-/// Whether the law lets one be, at world time `at`, for what they are and do
-/// not do, which `edict` is on: one it holds, and one it has just let out of
-/// the stocks, who has to get home.
-fn lets(world: &World, edict: &Edict, who: Entity, at: u64) -> bool {
-    edict.state.is_some() && stocks::lately(world, who, at)
+/// Whether the law lets one be, at world time `at`, for what `edict` is on: one
+/// with a licence for it; and for what they are and do not do, one it holds,
+/// and one it has just let out of the stocks, who has to get home.
+fn lets(world: &World, (id, edict): (&str, &Edict), who: Entity, at: u64) -> bool {
+    let stocks = || edict.state.is_some() && stocks::lately(world, who, at);
+    licensed(world, id, who, at).is_some() || stocks()
+}
+
+/// When the licence of `who`'s that runs at world time `at` for the edict `id`
+/// ends; `None` with none.
+#[must_use]
+pub fn licensed(world: &World, id: &str, who: Entity, at: u64) -> Option<u64> {
+    let licences = world.get::<Licences>(who).into_iter();
+    let mut licences = licences.flat_map(|Licences(licences)| licences);
+    let runs = |held: &&Licensed| held.edict == id && (held.from..held.until).contains(&at);
+    licences.find(runs).map(|held| held.until)
+}
+
+/// The licence the edict `id` sells, and whether the Sexton can buy it now, or
+/// the parish's word for why he cannot. `None` for one that sells none.
+#[must_use]
+pub fn sells(world: &World, id: &str) -> Option<(Licence, Result<(), &'static str>)> {
+    let licence = edict(world, id)?.licence?;
+    let him = sexton::entity(world);
+    let counters = him.and_then(|him| world.get::<Counters>(him));
+    let favour = counters.map_or(0, |counters| counters.get(report::FAVOUR));
+    let held = him.and_then(|him| licensed(world, id, him, now(world)));
+    let may = match () {
+        () if held.is_some() => Err(LICENSED),
+        () if !in_force(world, id) => Err(IDLE),
+        () if favour < licence.favour => Err(SHORT),
+        () => report::near(world).map(|_| ()).ok_or(report::NO_LAW),
+    };
+    Some((licence, may))
+}
+
+/// Buys the Sexton a licence for what the edict `id` forbids, from now and for
+/// its hours: its price is off the favour the law owes him. False where
+/// [`sells`] says he cannot. What was done before it, it says nothing of.
+pub fn buy(world: &mut World, id: &str) -> bool {
+    let sold = sells(world, id).and_then(|(licence, may)| may.ok().map(|()| licence));
+    let (Some(him), Some(licence)) = (sexton::entity(world), sold) else {
+        return false;
+    };
+    let from = now(world);
+    let mut licences = world.get::<Licences>(him).cloned().unwrap_or_default();
+    let forgotten = from.saturating_sub(hours(world, KEPT));
+    licences.0.retain(|held| held.until >= forgotten);
+    licences.0.push(Licensed {
+        edict: id.to_owned(),
+        from,
+        until: from + hours(world, licence.hours),
+    });
+    world.insert(him, licences);
+    if let Some(counters) = world.get_mut::<Counters>(him) {
+        counters.add(report::FAVOUR, -licence.favour);
+    }
+    true
 }
 
 /// Makes the act `act` by `actor`, against `victim` where it has one: each
 /// act the game's own Rust makes, whoever does it. Its witnesses are found at
 /// the kit's next pass. One of the Sexton's is a deed of his, seen or not
-/// ([`note`]). False for an act the data lacks, and for one the law
-/// [`lets`] them be for.
+/// ([`note`]). False for an act the data lacks, and for a state seen that the
+/// law [`lets`] them be for.
 pub fn act(world: &mut World, act: &str, actor: Entity, victim: Option<Entity>) -> bool {
     let now = now(world);
-    if edicts(world).any(|(_, edict)| edict.act == act && lets(world, edict, actor, now)) {
+    let state = |edict: &Edict| edict.act == act && edict.state.is_some();
+    if edicts(world).any(|edict| state(edict.1) && lets(world, edict, actor, now)) {
         return false;
     }
     let made = make_act(world, act, actor, victim);
@@ -541,7 +610,7 @@ impl<'w> Standing<'w> {
             |when: &tungsten::kit::Condition| !when.holds(world, Some(actor), Some(witness));
         self.edict.act == act
             && self.since.is_none_or(|since| since <= at)
-            && !lets(world, self.edict, actor, at)
+            && !lets(world, (self.id, self.edict), actor, at)
             && !self.edict.when.as_ref().is_some_and(narrowed)
     }
 
@@ -770,7 +839,8 @@ pub fn round(world: &mut World) {
     }
 }
 
-/// The [`PROBE`] probe's value: `{in_force, offences, heresy, favour, held}`.
+/// The [`PROBE`] probe's value: `{in_force, offences, heresy, favour, held,
+/// licences}`.
 ///
 /// # Errors
 ///
@@ -789,11 +859,14 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
     let count = |name: &str| counters.map_or(0, |counters| counters.get(name));
     let held = him.and_then(|him| world.get::<Held>(him));
     let held = held.map(|held| held.until);
+    let ends = |id: &str| him.and_then(|him| licensed(world, id, him, now(world)));
+    let licences = edicts(world).filter_map(|(id, _)| Some((id, Value::from(ends(id)?))));
     Ok(Value::from_iter([
         ("in_force", in_force),
         ("offences", Value::from(open)),
         ("heresy", Value::from(count(HERESY))),
         ("favour", Value::from(count(report::FAVOUR))),
         ("held", Value::from(held)),
+        ("licences", licences.collect()),
     ]))
 }

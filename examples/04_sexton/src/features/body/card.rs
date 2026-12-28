@@ -465,10 +465,12 @@ fn whose(world: &World, item: &Item) -> (String, String, String) {
     (name, with, from)
 }
 
-/// The card of what `on` stands for.
+/// The card of what `on` stands for, and what the engine burns while he lies
+/// there for it: last, but where its tallow runs out ahead of all but what the
+/// part is, since a long card's end is out of sight.
 #[must_use]
 pub fn card(world: &World, on: On) -> Card {
-    match on {
+    let mut card = match on {
         On::Part(slot) => match part(world, slot) {
             Part::Flesh(wound) => flesh(world, slot, wound),
             Part::Graft(item, state) => worn(world, slot, item, state),
@@ -479,7 +481,71 @@ pub fn card(world: &World, on: On) -> Card {
             lies(world, uid).map_or_else(Card::default, |item| benched(world, slot, item))
         }
         On::Body(id) => rendered(world, id),
+    };
+    let burns = meanwhile(world, on);
+    let short = burns
+        .iter()
+        .any(|row| matches!(row, Row::Line { bad: true, .. }));
+    let is = Row::Band(word(world, "body.is"));
+    let bands = card.rows.iter().enumerate().skip(1);
+    let mut bands = bands.filter(|(_, row)| matches!(row, Row::Band(_)));
+    let at = match card.rows.first() {
+        _ if !short => card.rows.len(),
+        Some(first) if *first == is => bands.next().map_or(card.rows.len(), |(at, _)| at),
+        _ => 0,
+    };
+    card.rows.splice(at..at, burns);
+    card
+}
+
+/// The deed of `on`'s card that he lies down for: the one broken off there, or
+/// its own.
+fn lies_for(world: &World, on: On) -> Job {
+    let slot = |slot: &str| slot.to_owned();
+    match on {
+        On::Part(at) => {
+            let open = slab::open(world).filter(|open| open.slot() == Some(at));
+            open.map_or_else(|| Job::Mend { slot: slot(at) }, |open| open.deed.clone())
+        }
+        On::Nothing(at) => Job::TakeOff { slot: slot(at) },
+        On::Graft(graft, at) => Job::Wear {
+            slot: slot(at),
+            graft,
+        },
+        On::Body(body) => Job::Render { body },
     }
+}
+
+/// What the engine burns while he lies on the slab for `on`, where he can now,
+/// and whether what it holds lasts until he rises: the slab says so, and he
+/// chooses.
+fn meanwhile(world: &World, on: On) -> Vec<Row> {
+    let job = lies_for(world, on);
+    let can = slab::may(world, &job).is_ok();
+    let Some(burn) = slab::burn(world, &job).filter(|_| can) else {
+        return Vec::new();
+    };
+    let tenths = |tallow: f64| ((tallow * 10.0).round() / 10.0).to_string();
+    let lasts = match burn.out {
+        None => word(world, "body.enough"),
+        Some(_) if burn.holds <= 0.0 => word(world, "body.silent"),
+        Some(at) => {
+            let [out, unfed] = ["body.out", "body.unfed"].map(|key| word(world, key));
+            format!("{out} {} {unfed}", when(world, at))
+        }
+    };
+    let line = |what: &str, why: String, much: f64, bad: bool| Row::Line {
+        what: word(world, what),
+        why,
+        much: tenths(much),
+        bad,
+    };
+    let of = word(world, "body.of_tallow");
+    vec![
+        Row::Band(word(world, "body.meanwhile")),
+        line("body.burns", of, burn.burns, false),
+        line("body.holds", lasts, burn.holds, burn.out.is_some()),
+    ]
 }
 
 /// What each faction of the town would think of `turned` parts more of him

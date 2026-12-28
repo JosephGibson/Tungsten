@@ -171,7 +171,6 @@
           },
           {
             "bind": {
-              "enabled": "rail_shut",
               "look": "rail_law"
             },
             "children": [
@@ -190,8 +189,7 @@
                   },
                   "height": 28,
                   "width": 28
-                },
-                "tint": "#ffffff6b"
+                }
               }
             ],
             "key": "page_law",

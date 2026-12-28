@@ -6,7 +6,7 @@
 //! that a click goes through all of them but the signs.
 
 use example_04_sexton::features::hud::{Hud, SIGNS, marks::Mark, prompt::Press};
-use example_04_sexton::features::law::eye::EYE;
+use example_04_sexton::features::law::{eye::EYE, page::LAW};
 use example_04_sexton::features::notebook::{self, NOTEBOOK, Notebook};
 use example_04_sexton::features::sexton::MOVE_TO;
 use example_04_sexton::game;
@@ -369,15 +369,13 @@ fn a_click_goes_through_to_the_ground_but_on_a_sign() {
     }
     assert!(at > 60, "every part of it: {at}");
 
-    // Two of them open nothing yet, and none walks him.
+    // The map's opens nothing yet, and none walks him.
     let sign = |page: &str| signs[SIGNS.iter().position(|own| *own == page).unwrap()];
-    for page in ["map", "law"] {
-        harness.click(sign(page));
-        harness.step(12);
-        assert_eq!(top(&harness), Some("gameplay"), "{page}");
-        assert_eq!(shown(&harness, &format!("name_{page}")), 1.0);
-    }
-    for (page, state) in [("skills", "skills"), ("notebook", NOTEBOOK)] {
+    harness.click(sign("map"));
+    harness.step(12);
+    assert_eq!(top(&harness), Some("gameplay"));
+    assert_eq!(shown(&harness, "name_map"), 1.0);
+    for (page, state) in [("skills", "skills"), ("notebook", NOTEBOOK), ("law", LAW)] {
         harness.click(sign(page));
         harness.step(2);
         settle(&mut harness);

@@ -52,6 +52,21 @@ pub struct Licence {
     pub hours: f64,
 }
 
+/// A licence of the Sexton's: the edict it is for, and the world times it runs
+/// from and ends at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Licensed {
+    pub edict: String,
+    pub from: u64,
+    pub until: u64,
+}
+
+/// The licences the Sexton bought, saved with him, oldest first: each for as
+/// long after its end as anyone may tell the law of what he did by it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Licences(pub Vec<Licensed>);
+
 /// What an edict is called: what it `forbids`, a line of its own; the
 /// `offence` in the few words a sentence takes; and how the law came by it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

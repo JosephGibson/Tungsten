@@ -1,5 +1,5 @@
 //! The rail of a page (`tools/ui.md`): the strip that names his five pages,
-//! three of which stand yet. `rail.json` holds it, with the keys at its ends and
+//! four of which stand yet. `rail.json` holds it, with the keys at its ends and
 //! the hour, and each page's file includes it. A page opens over gameplay by
 //! its own key or its sign on the HUD ([`asked`]), and turns to another by a
 //! name on the strip or by the keys at its ends ([`turn`]).
@@ -12,6 +12,7 @@ use tungsten::{GameState, Plugin};
 
 use crate::features::body::{self, BodyState};
 use crate::features::hud;
+use crate::features::law::page::{LAW, LawState};
 use crate::features::notebook::{self, NotebookState};
 use crate::features::skills::page::{SKILLS, SkillsState};
 use crate::game::GAMEPLAY;
@@ -25,10 +26,11 @@ pub const NEXT: &str = "page_next";
 type Turn = fn(&mut World);
 
 /// The pages that stand, in the rail's order, with what turns to each.
-const PAGES: [(&str, Turn); 3] = [
+const PAGES: [(&str, Turn); 4] = [
     (body::BODY, turn_to::<BodyState>),
     (SKILLS, turn_to::<SkillsState>),
     (notebook::NOTEBOOK, turn_to::<NotebookState>),
+    (LAW, turn_to::<LawState>),
 ];
 
 /// The page the rail stands over: a resource its state owns.
@@ -46,14 +48,14 @@ impl Plugin for RailPlugin {
             .look("rail_skills", |world| look(world, SKILLS))
             .look("rail_notebook", |world| look(world, notebook::NOTEBOOK))
             .look("rail_map", |world| look(world, "map"))
-            .look("rail_law", |world| look(world, "law"))
+            .look("rail_law", |world| look(world, LAW))
             .image("rail_body_sign", |world| sign(world, body::BODY))
             .image("rail_skills_sign", |world| sign(world, SKILLS))
             .image("rail_notebook_sign", |world| {
                 sign(world, notebook::NOTEBOOK)
             })
             .image("rail_map_sign", |world| sign(world, "map"))
-            .image("rail_law_sign", |world| sign(world, "law"))
+            .image("rail_law_sign", |world| sign(world, LAW))
             // No such page is there to turn to yet.
             .enabled("rail_shut", |_| false);
     }

@@ -1,0 +1,543 @@
+{
+  "root": {
+    "children": [
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "top_start",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": "100%",
+          "width": "100%"
+        },
+        "look": "iron"
+      },
+      {
+        "children": [
+          {
+            "kind": "include",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  0,
+                  0
+                ]
+              },
+              "height": 60,
+              "width": 1280
+            },
+            "screen": "rail"
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "text": "law_against"
+                },
+                "key": "against",
+                "kind": "label",
+                "layout": {
+                  "width": "fill"
+                },
+                "style": "words_line"
+              },
+              {
+                "bind": {
+                  "text": "law_favour"
+                },
+                "key": "favour",
+                "kind": "label",
+                "layout": {
+                  "min_width": 110
+                },
+                "style": "number"
+              }
+            ],
+            "key": "line",
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  22,
+                  72
+                ]
+              },
+              "gap": 10,
+              "height": 36,
+              "width": 574
+            }
+          },
+          {
+            "children": [
+              {
+                "key": "entries",
+                "kind": "repeat",
+                "layout": {
+                  "gap": 8,
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "field": "how",
+                      "kind": "label",
+                      "layout": {
+                        "margin": {
+                          "top": -4.225
+                        }
+                      },
+                      "overrides": {
+                        "text": {
+                          "line_height": 24.5
+                        }
+                      },
+                      "style": "how"
+                    },
+                    {
+                      "field": "when",
+                      "kind": "label",
+                      "layout": {
+                        "anchor": {
+                          "corner": "top_start",
+                          "offset": [
+                            32,
+                            4
+                          ]
+                        },
+                        "height": 29.75,
+                        "width": 66
+                      },
+                      "overrides": {
+                        "text": {
+                          "align": "start"
+                        }
+                      },
+                      "style": "number"
+                    },
+                    {
+                      "kind": "image",
+                      "layout": {
+                        "anchor": {
+                          "corner": "center_start",
+                          "offset": [
+                            8,
+                            0
+                          ]
+                        },
+                        "height": 13,
+                        "width": 13
+                      },
+                      "sprite": "ui_eyelet"
+                    }
+                  ],
+                  "enter": {
+                    "fade": true,
+                    "from": [
+                      -14,
+                      0
+                    ],
+                    "secs": 0.2,
+                    "stagger": 0.022
+                  },
+                  "field": "what",
+                  "kind": "button",
+                  "layout": {
+                    "gap": 0,
+                    "justify_content": "start",
+                    "min_height": 58,
+                    "padding": {
+                      "bottom": 3.95,
+                      "left": 100.25,
+                      "right": 22,
+                      "top": 4.025
+                    },
+                    "width": "fill"
+                  },
+                  "look_field": "look",
+                  "style": "said"
+                },
+                "rows": "law_entries"
+              }
+            ],
+            "key": "list",
+            "kind": "scroll",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  10,
+                  110
+                ]
+              },
+              "height": 572,
+              "padding": {
+                "bottom": 10,
+                "left": 8,
+                "right": 14,
+                "top": 10
+              },
+              "width": 594
+            },
+            "look": "list_iron"
+          },
+          {
+            "kind": "panel",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  0,
+                  107
+                ]
+              },
+              "height": 1,
+              "width": 608
+            },
+            "look": "seam"
+          },
+          {
+            "kind": "panel",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  0,
+                  108
+                ]
+              },
+              "height": 4,
+              "width": 608
+            },
+            "look": "lip"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "key": "causes",
+                    "kind": "mount",
+                    "layout": {
+                      "height": "fill",
+                      "min_height": 104,
+                      "width": "fill"
+                    },
+                    "mount": "law_causes"
+                  },
+                  {
+                    "bind": {
+                      "text": "law_title"
+                    },
+                    "key": "title",
+                    "kind": "label",
+                    "layout": {
+                      "margin": {
+                        "left": 14,
+                        "right": 14
+                      },
+                      "width": "fill"
+                    },
+                    "overrides": {
+                      "text": {
+                        "align": "center"
+                      }
+                    },
+                    "style": "thing_line"
+                  },
+                  {
+                    "children": [
+                      {
+                        "bind": {
+                          "text": "law_forbids"
+                        },
+                        "key": "forbids",
+                        "kind": "label",
+                        "layout": {
+                          "margin": {
+                            "bottom": 6,
+                            "left": 14,
+                            "right": 14
+                          },
+                          "width": "fill"
+                        },
+                        "overrides": {
+                          "text": {
+                            "align": "center",
+                            "color": "#639b69"
+                          }
+                        },
+                        "style": "words"
+                      },
+                      {
+                        "key": "rows",
+                        "kind": "repeat",
+                        "layout": {
+                          "gap": 0,
+                          "width": "fill"
+                        },
+                        "row": {
+                          "children": [
+                            {
+                              "field": "what",
+                              "kind": "label",
+                              "overrides": {
+                                "text": {
+                                  "line_height": 28
+                                }
+                              },
+                              "style": "words_line"
+                            },
+                            {
+                              "field": "why",
+                              "kind": "label",
+                              "overrides": {
+                                "text": {
+                                  "line_height": 28
+                                }
+                              },
+                              "style": "why"
+                            },
+                            {
+                              "field": "much",
+                              "kind": "label",
+                              "overrides": {
+                                "text": {
+                                  "line_height": 28
+                                }
+                              },
+                              "style": "number"
+                            }
+                          ],
+                          "kind": "panel",
+                          "layout": {
+                            "align_items": "center",
+                            "columns": [
+                              150,
+                              "1fr",
+                              110
+                            ],
+                            "gap": 8,
+                            "margin": {
+                              "left": 44,
+                              "right": 44
+                            },
+                            "width": "fill"
+                          },
+                          "look": "card_row"
+                        },
+                        "rows": "law_lines"
+                      }
+                    ],
+                    "key": "lines",
+                    "kind": "scroll",
+                    "layout": {
+                      "gap": 0,
+                      "width": "fill"
+                    },
+                    "look": "card_lines"
+                  }
+                ],
+                "key": "upper",
+                "kind": "column",
+                "layout": {
+                  "gap": 0,
+                  "height": "fill",
+                  "min_height": 0,
+                  "width": "fill"
+                }
+              },
+              {
+                "key": "deeds",
+                "kind": "repeat",
+                "layout": {
+                  "margin": {
+                    "left": 14,
+                    "right": 14
+                  },
+                  "width": "fill"
+                },
+                "row": {
+                  "children": [
+                    {
+                      "field": "price",
+                      "kind": "label",
+                      "style": "price"
+                    }
+                  ],
+                  "enabled_field": "can",
+                  "field": "name",
+                  "kind": "button",
+                  "layout": {
+                    "align_items": "center",
+                    "columns": [
+                      "auto",
+                      "1fr"
+                    ],
+                    "gap": 8,
+                    "margin": {
+                      "top": 12
+                    },
+                    "min_height": 35,
+                    "padding": {
+                      "left": 12,
+                      "right": 12
+                    },
+                    "width": "fill"
+                  },
+                  "look": "deed",
+                  "style": "deed"
+                },
+                "rows": "law_deeds"
+              }
+            ],
+            "key": "glass",
+            "kind": "column",
+            "layout": {
+              "anchor": {
+                "corner": "top_start",
+                "offset": [
+                  646,
+                  112
+                ]
+              },
+              "gap": 0,
+              "height": 534,
+              "width": 600
+            }
+          },
+          {
+            "children": [
+              {
+                "bind": {
+                  "visible": "law_does"
+                },
+                "kind": "prompt",
+                "style": "foot_key",
+                "template": "{action:ui_accept}"
+              },
+              {
+                "bind": {
+                  "text": "law_deed",
+                  "visible": "law_does"
+                },
+                "kind": "label",
+                "style": "foot"
+              },
+              {
+                "bind": {
+                  "visible": "law_seconds"
+                },
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:page_deed}"
+              },
+              {
+                "bind": {
+                  "text": "law_deed",
+                  "visible": "law_seconds"
+                },
+                "kind": "label",
+                "style": "foot"
+              },
+              {
+                "kind": "prompt",
+                "layout": {
+                  "margin": {
+                    "left": 20
+                  }
+                },
+                "style": "foot_key",
+                "template": "{action:ui_cancel}"
+              },
+              {
+                "bind": {
+                  "text": "law_backs"
+                },
+                "kind": "label",
+                "style": "foot"
+              }
+            ],
+            "key": "foot",
+            "kind": "row",
+            "layout": {
+              "align_items": "center",
+              "anchor": {
+                "corner": "bottom_end",
+                "offset": [
+                  20,
+                  0
+                ]
+              },
+              "gap": 9,
+              "height": 34
+            }
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              0
+            ]
+          },
+          "height": 720,
+          "width": 1280
+        },
+        "look": "page_notebook"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              -298.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      },
+      {
+        "kind": "panel",
+        "layout": {
+          "anchor": {
+            "corner": "center",
+            "offset": [
+              0,
+              325.5
+            ]
+          },
+          "height": 1,
+          "width": "100%"
+        },
+        "look": "brass"
+      }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "height": "100%",
+      "width": "100%"
+    },
+    "look": "clear",
+    "modal": true
+  },
+  "version": 1
+}

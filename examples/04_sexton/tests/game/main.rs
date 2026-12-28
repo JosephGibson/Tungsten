@@ -52,6 +52,7 @@ mod harm;
 mod hits;
 mod hud;
 mod law;
+mod law_page;
 mod menus;
 mod night;
 mod notebook;

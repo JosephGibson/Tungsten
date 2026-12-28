@@ -13,7 +13,7 @@ use tungsten::testing::UiHarness;
 
 use super::skills::{Watch, press as fire, set as fill};
 use super::{
-    at, by_pad, foe, harness, player_entity, probe, quiet_site, reads, set_scales, settle, start,
+    at, foe, harness, player_entity, probe, quiet_site, reads, set_scales, settle, start,
     step_until, tap, to_site, top,
 };
 
@@ -25,7 +25,7 @@ fn node(harness: &UiHarness, key: &str) -> WidgetId {
 }
 
 /// The keys of the rows in the page's `list`, in its order.
-fn rows(harness: &UiHarness, list: &str) -> Vec<String> {
+pub(super) fn rows(harness: &UiHarness, list: &str) -> Vec<String> {
     let tree = harness.tree();
     let rows = tree.children(node(harness, list)).iter();
     let keys = rows.map(|row| tree.key_name(*row).expect("keyed").to_owned());
@@ -58,7 +58,7 @@ fn his(harness: &UiHarness) -> Vec<String> {
 }
 
 /// A press of `key`, and the page's turn on it.
-fn go(harness: &mut UiHarness, key: KeyCode) {
+pub(super) fn go(harness: &mut UiHarness, key: KeyCode) {
     harness.tap_key(key);
     harness.step(1);
 }
@@ -355,22 +355,10 @@ fn nothing_is_set_with_a_foe_in_his_sight_and_the_page_says_so() {
 }
 
 #[test]
-fn the_rail_turns_through_his_three_pages_by_keys_and_pad() {
+fn back_from_a_window_is_to_the_list_and_from_there_out() {
     let mut harness = harness();
     start(&mut harness);
-    tap(&mut harness, "body");
-    settle(&mut harness);
-    for page in ["skills", "notebook", "body"] {
-        tap(&mut harness, "page_next");
-        settle(&mut harness);
-        assert_eq!(top(&harness), Some(page));
-    }
-    by_pad(&mut harness, |harness| {
-        harness.tap_action("page_next");
-    });
-    settle(&mut harness);
-    assert_eq!(top(&harness), Some(SKILLS));
-    // Back from a window goes to the list, and from there closes.
+    open(&mut harness);
     go(&mut harness, KeyCode::ArrowRight);
     tap(&mut harness, "ui_cancel");
     settle(&mut harness);
