@@ -3378,7 +3378,9 @@
       "heat_leg_left": { "path": "data/effects/heat_leg_left.json" },
       "hot_leg_left": { "path": "data/effects/hot_leg_left.json" },
       "operating": { "path": "data/effects/operating.json" },
-      "held": { "path": "data/effects/held.json" }
+      "held": { "path": "data/effects/held.json" },
+      "tainting": { "path": "data/effects/tainting.json" },
+      "absolved": { "path": "data/effects/absolved.json" }
     },
     "schedules": {
       "townsfolk": {

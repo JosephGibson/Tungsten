@@ -260,11 +260,13 @@ fn next_dawn(world: &World) -> Option<u64> {
 }
 
 /// `spiral_reckon`, each step after the sim's pass, and at each stop of
-/// [`pass`]: closes every dawn from the last reckoned up to now. Each takes the engine's silent
-/// hours as they stand, back to none, and adds them and the turned by the
-/// parish's rule to the district, kept as the last [`Reckoning`] with
-/// what the district took. A run's first step only marks the dawn its
-/// days count from.
+/// [`pass`]: closes every dawn from the last reckoned up to now. Each takes the
+/// engine's silent hours as they stand, back to none, and the turned, those
+/// gone who were to leave in the night ([`stages::gone_by`]), and adds both by
+/// the parish's rule to the district, kept as the last [`Reckoning`] with
+/// what the district took; then the emptiest post is filled
+/// ([`people::even`]). A run's first step only marks the dawn its days count
+/// from.
 pub fn reckon(world: &mut World) {
     let Some(rule) = parish::data(world).map(|parish| parish.spiral) else {
         return;
@@ -290,6 +292,7 @@ pub fn reckon(world: &mut World) {
         {
             add_delta(world, engine, SILENCE, -silent_hours);
         }
+        stages::gone_by(world, dawn);
         let turned = turned(world);
         let delta = silent_hours * rule.silent + f64::from(turned) * rule.turned;
         let taken = delta > 0.0
@@ -300,6 +303,7 @@ pub fn reckon(world: &mut World) {
             turned,
             delta: if taken { delta } else { 0.0 },
         });
+        people::even(world);
         reckoned = dawn;
     }
     spiral.reckoned = Some(reckoned);

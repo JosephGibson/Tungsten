@@ -1,7 +1,8 @@
 //! The town's people: the roster's roll, the same people every run and
-//! through a save, the posts' counts and their vacancies, and a day,
-//! ticked whole, in which every person's needs are met and the engine
-//! never stops, while the Sexton, who eats and sleeps nothing, goes hungry.
+//! through a save, the posts' counts and their vacancies, a post filled at
+//! the dawn after it emptied, and a day, ticked whole, in which every
+//! person's needs are met and the engine never stops, while the Sexton, who
+//! eats and sleeps nothing, goes hungry.
 
 use std::collections::BTreeMap;
 
@@ -15,8 +16,8 @@ use tungsten::kit::{Effects, Modifier, Stats, reservation_of};
 use tungsten::testing::UiHarness;
 
 use super::{
-    harness, player_entity, settle, sim_clock, start, start_with, step_until, tagged, time_at,
-    value,
+    harness, player_entity, settle, sim_clock, skip_to, start, start_with, step_until, tagged,
+    time_at, value,
 };
 
 /// The roster by save ID.
@@ -138,6 +139,58 @@ fn fifteen_people_have_a_name_traits_and_a_post() {
         people::vacancies(harness.world()),
         [("stoker".to_owned(), 1)]
     );
+}
+
+/// How many living hold each post, in the posts' order: cook, mender, stoker.
+fn held(harness: &UiHarness) -> [usize; 3] {
+    let roster = roster(harness);
+    ["cook", "mender", "stoker"].map(|post| {
+        let posts = roster.values().filter_map(|person| person.post.as_deref());
+        posts.filter(|&held| held == post).count()
+    })
+}
+
+#[test]
+fn an_empty_post_is_filled_from_the_fullest_at_dawn() {
+    let mut harness = harness();
+    start(&mut harness);
+    harness.step(2);
+    let first = roster(&harness);
+    let cooks: Vec<Entity> = people::people(harness.world())
+        .into_iter()
+        .filter(|(id, _)| first[id].post.as_deref() == Some("cook"))
+        .map(|(_, person)| person)
+        .collect();
+    for &cook in &cooks[1..] {
+        harness.world_mut().despawn(cook);
+    }
+    assert_eq!(held(&harness), [1, 4, 5]);
+
+    // Nothing by day; at each dawn one from the fullest, until the cooks have
+    // half the share of whoever has the most: three of six by four of five.
+    skip_to(&mut harness, 1, 20.0);
+    assert_eq!(held(&harness), [1, 4, 5]);
+    for (day, posts) in [(2, [2, 4, 4]), (3, [3, 3, 4]), (4, [3, 3, 4])] {
+        skip_to(&mut harness, day, 6.1);
+        assert_eq!(held(&harness), posts, "day {day}");
+    }
+
+    // Who moved does the one job and not the other, a stoker first.
+    let moved: Vec<(u64, Entity)> = people::people(harness.world())
+        .into_iter()
+        .filter(|(id, _)| first[id].post != roster(&harness)[id].post)
+        .collect();
+    let from: Vec<&str> = moved
+        .iter()
+        .map(|(id, _)| first[id].post.as_deref().expect("a post"))
+        .collect();
+    assert_eq!(from.len(), 2);
+    assert!(from.contains(&"stoker") && from.contains(&"mender"));
+    for ((_, person), from) in moved.iter().zip(from) {
+        let of = |job| priority(&harness, *person, job);
+        assert_eq!(of("cook"), Some(Priority::Normal.factor()));
+        assert_eq!(of(from), Some(Priority::Never.factor()));
+    }
 }
 
 #[test]

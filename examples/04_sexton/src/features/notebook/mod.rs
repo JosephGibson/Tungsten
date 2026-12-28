@@ -11,9 +11,9 @@
 //!   event that keeps that act and its time; the engine or the lamps
 //!   failing this step, his last look on the engine or a lamp the step
 //!   before; or, for an event whose state still stands (the engine silent,
-//!   the lamps dark by night, a townsperson at the marks or turned, the
-//!   body a death left), his last look saw its subject, checked twice a
-//!   game second.
+//!   the lamps dark by night, a townsperson muttering near him, at the
+//!   marks or turned, the body a death left), his last look saw its subject,
+//!   checked twice a game second.
 //! - **told**: a meeting begun with him, whose other side tells the oldest
 //!   event he has not heard that anyone may tell, or their own whispers,
 //!   and is named for it; or a witnessing of his own that was told, by
@@ -339,9 +339,9 @@ fn tell(world: &mut World, partner: Entity, now: u64) {
 
 /// Whether `event`'s state still stands and `sexton`'s last look saw its
 /// subject: the engine while this silence lasts, a lamp while the lamps
-/// of this night are dark, a townsperson while they bear the marks, their
-/// turned body, a body where the death left it. Nothing else is seen so:
-/// whispers show on no one.
+/// of this night are dark, a townsperson who whispers while he can make out
+/// their muttering, or while they bear the marks, their turned body, a body
+/// where the death left it. Nothing else is seen so.
 fn stands_seen(world: &World, sexton: Entity, event: &Event) -> bool {
     let Some(perception) = world.get::<Perception>(sexton) else {
         return false;
@@ -370,6 +370,10 @@ fn stands_seen(world: &World, sexton: Entity, event: &Event) -> bool {
                 && parish::silent(world)
                 && night(world)
                 && tagged(parish::LAMP).into_iter().any(sees)
+        }
+        Kind::Stage if event.detail == format!("{}.{}", spiral::CORRUPTION, stages::WHISPERED) => {
+            let muttering = tagged(stages::MUTTERING).into_iter();
+            muttering.filter(subject).any(sees)
         }
         Kind::Stage if event.detail == format!("{}.{}", spiral::CORRUPTION, stages::MARKED) => {
             let marked = tagged(stages::MARKS).into_iter();

@@ -242,6 +242,8 @@ fn the_manifest_loads_every_data_file() {
                 "salvaged",
                 "blight",
                 "tainted",
+                "tainting",
+                "absolved",
                 "operating",
                 "heat_head",
                 "heat_torso",

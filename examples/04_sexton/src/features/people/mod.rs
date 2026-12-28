@@ -5,9 +5,9 @@
 //! lists, so a run's people are the same people every time, and a post
 //! dealt from a deck of the parish's counts, so the counts hold. A post
 //! is a priority: Normal on its own job's adverts, Never on the others'. Their
-//! faction in the kit's relations is the parish's for the two.
-//! [`vacancies`] reads the posts with fewer holders than their count;
-//! nothing here fills one.
+//! faction in the kit's relations is the parish's for the two, as rolled.
+//! [`vacancies`] reads the posts with fewer holders than their count, and
+//! [`even`] moves one a dawn from the fullest to the emptiest.
 
 pub mod components;
 
@@ -129,6 +129,40 @@ pub fn vacancies(world: &World) -> Vec<(String, u32)> {
             (lacking > 0).then(|| (post.clone(), lacking))
         })
         .collect()
+}
+
+/// Fills the emptiest post from the fullest, at a dawn's reckoning: when a
+/// post holds under half the share of its count that the fullest does, the
+/// first of the fullest's living holders, in save order, takes it, unless
+/// they are the last there. The one who moved. Their faction in the kit's
+/// relations stays as rolled: a new one would forget all they think and saw.
+pub fn even(world: &mut World) -> Option<Entity> {
+    let parish = parish::data(world)?;
+    let held = holders(world);
+    let share = |post: &str| {
+        let holds = held.get(post).copied().unwrap_or(0);
+        f64::from(holds) / f64::from(parish.posts.get(post).copied().unwrap_or(1).max(1))
+    };
+    let posts = parish.posts.iter().filter(|&(_, &count)| count > 0);
+    let posts: Vec<&str> = posts.map(|(post, _)| post.as_str()).collect();
+    let by_share = |a: &&&str, b: &&&str| share(a).total_cmp(&share(b));
+    let least = (*posts.iter().min_by(by_share)?).to_owned();
+    let most = (*posts.iter().max_by(by_share)?).to_owned();
+    let alone = held.get(&most).is_none_or(|&holds| holds < 2);
+    if alone || share(&least) * 2.0 >= share(&most) {
+        return None;
+    }
+    let holds = |&(_, person): &(u64, Entity)| {
+        let who = world.get::<Townsperson>(person);
+        who.is_some_and(|who| who.post.as_deref() == Some(&most))
+    };
+    let (_, moved) = people(world).into_iter().find(holds)?;
+    if !set_priority(world, moved, &least, Priority::Normal) {
+        return None;
+    }
+    set_priority(world, moved, &most, Priority::Never);
+    world.get_mut::<Townsperson>(moved)?.post = Some(least);
+    Some(moved)
 }
 
 /// The posts no living person holds yet, each as often as the parish

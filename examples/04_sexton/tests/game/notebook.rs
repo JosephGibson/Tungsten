@@ -1085,3 +1085,55 @@ fn glass(harness: &mut UiHarness) {
     harness.tap_action("ui_left");
     harness.step(1);
 }
+
+#[test]
+fn a_mutter_he_sees_tells_him_who_whispers() {
+    let mut harness = harness();
+    start(&mut harness);
+    skip_to(&mut harness, 1, 8.0);
+    still(&mut harness);
+    let sexton = player_entity(&harness);
+    let (id, cook) = holder_of(&harness, "cook");
+    let square = Vec2::new(720.0, 560.0);
+    teleport(harness.world_mut(), sexton, square);
+    teleport(harness.world_mut(), cook, square + Vec2::new(200.0, 0.0));
+    set_value(&mut harness, cook, "corruption", 0.3);
+    harness.step(2);
+    let whispers = event_of(&harness, Kind::Stage, id, "corruption.0");
+
+    // Across the square, in his sight for a round of theirs and more: they
+    // mutter, and he makes nothing out.
+    for _ in 0..700 {
+        harness.step(1);
+        assert!(!tagged(&harness, cook, stages::MUTTERING));
+    }
+    assert!(sees(&harness, cook));
+    assert_eq!(entries(&harness), []);
+
+    // Near: the mark is over them now and then, and the look is his entry,
+    // once.
+    teleport(harness.world_mut(), sexton, square + Vec2::new(100.0, 0.0));
+    let mutters = |harness: &UiHarness| tagged(harness, cook, stages::MUTTERING);
+    step_until(&mut harness, 700, "a mutter", mutters);
+    harness.step(40);
+    let entry = [Entry {
+        event: whispers.id,
+        at: entries(&harness).first().expect("an entry").at,
+        how: How::Saw,
+        by: None,
+        read: false,
+    }];
+    assert_eq!(entries(&harness), entry);
+    step_until(&mut harness, 300, "a silence", |harness| !mutters(harness));
+    step_until(&mut harness, 700, "another", mutters);
+    harness.step(40);
+    assert_eq!(entries(&harness), entry);
+
+    // Told so, he can do something about it, and then no one mutters.
+    assert!(stages::absolve(harness.world_mut(), cook));
+    for _ in 0..700 {
+        harness.step(1);
+        assert!(!mutters(&harness) || value(&harness, cook, "corruption") > 0.22);
+    }
+    assert!(!mutters(&harness));
+}

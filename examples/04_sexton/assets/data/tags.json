@@ -78,6 +78,7 @@
   "state.away",
   "state.given",
   "state.vigil",
+  "state.muttering",
   "state.veiled",
   "state.stilled",
   "state.roused",

@@ -1,0 +1,5 @@
+{
+  "intensity": { "max": 1, "rate": -1 },
+  "blocked_by": ["stage.marks", "team.turned"],
+  "bands": [{ "at": 1, "enter": [{ "delta": { "stat": "corruption", "amount": -0.2 } }] }]
+}

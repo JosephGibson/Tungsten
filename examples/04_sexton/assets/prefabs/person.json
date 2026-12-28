@@ -32,6 +32,14 @@
       "share": { "radius": 120, "with": { "any": ["team.town"] } }
     },
     "counters": { "offence": 0, "telling": 0 },
+    "looks": [
+      { "when": { "all": ["state.muttering"] }, "look": { "overlay": { "sprite": "ui_sign_corruption_mind", "offset": [0, -30], "scale": [0.5, 0.5], "bob": { "height": 2, "seconds": 1.2 }, "flip": false } } }
+    ],
+    "interactable": {
+      "verb": "Pray with them",
+      "who": { "all": ["team.player"] },
+      "when": { "tags": { "all": ["stage.whispers"], "none": ["stage.marks", "state.asleep"] } }
+    },
     "smart_object": {
       "adverts": [
         {
@@ -56,6 +64,17 @@
             "all": [
               { "tags": { "all": ["team.law"], "target": "other" } },
               { "tags": { "all": ["law.seen", "law.arrest"] } }
+            ]
+          }
+        },
+        {
+          "id": "absolve",
+          "behaviour": "use",
+          "spot": [0, 12],
+          "when": {
+            "all": [
+              { "tags": { "all": ["team.player"], "target": "other" } },
+              { "tags": { "all": ["stage.whispers"], "none": ["stage.marks", "state.asleep"] } }
             ]
           }
         }

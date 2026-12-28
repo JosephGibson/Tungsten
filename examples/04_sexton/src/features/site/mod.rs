@@ -17,18 +17,34 @@
 //! seed; [`day_of`] and [`state_of`] read them back. One site stands a
 //! day, the day he reaches it: [`prepare`] keeps that day's and replaces
 //! another's, and the game holds no seed of its own.
+//!
+//! The town's lost come over that, since no seed names them: as he enters,
+//! [`meet`] stands up to [`MOST_LOST`] of [`Stages`]' there, each a demon of
+//! the kind their own draw gives, saved with the site. One he strikes down
+//! leaves the body they were ([`fell`]); one he does not is at the next day's
+//! site again.
 
 use std::collections::BTreeMap;
 
+use tungsten::areas::{AREAS_TRAVEL, AreaChanged};
 use tungsten::core::assets::room::{RoomObject, RoomRegistry};
 use tungsten::core::assets::{Generate, RoomGenerator};
 use tungsten::core::save::{Saved, Value};
-use tungsten::core::{Entity, World};
+use tungsten::core::{
+    CommandBuffer, Entity, EventCursor, EventQueue, Schedule, Stage, TilemapInstance, Vec2, World,
+    system,
+};
 use tungsten::kit::sim::SimClock;
-use tungsten::kit::{GroundItem, Health, Pickup, Tags, keyed_draw};
+use tungsten::kit::{
+    Damaged, GroundItem, Health, Level, Phase, Pickup, Tags, centre_of, ensure_phases, keyed_draw,
+};
+use tungsten::{Plugin, SceneEntity};
 
+use crate::features::people::Townsperson;
+use crate::features::stages::{Lost, Stages};
 use crate::features::trip::{SITE, SITES_AT, YARD};
-use crate::features::{parish, spiral};
+use crate::features::{dead, parish, spiral};
+use crate::game::GAMEPLAY;
 
 /// The generator's ID, the prefix of its rooms and its one room's own
 /// name: [`YARD`] is `<PREFIX>_<LOCAL>`.
@@ -203,6 +219,155 @@ pub fn remove(world: &mut World) {
     }
 }
 
+/// The most of the lost that stand in one day's site, those who fell there
+/// counted.
+pub const MOST_LOST: usize = 3;
+
+/// What one of the lost is drawn by, beside the save ID they had in town: the
+/// kind they are, one for good, and the cell they stand in, by the site.
+const KIND: u64 = 0x4c4f_5354;
+const CELL: u64 = 0x4345_4c4c;
+
+/// How far apart one of the lost and what stands there already are at the
+/// least, in px: a cell between them.
+const APART: f32 = 48.0;
+
+/// The tag of whatever a site holds against him.
+const FOE: &str = "team.foe";
+
+/// [`meet`] and [`fell`]'s names in the schedule.
+pub const MEET: &str = "site_meet";
+pub const FELL: &str = "site_fell";
+
+/// Adds [`meet`] to the frame's pre-update, after the areas driver's system,
+/// which says when he has entered, and [`fell`] to the react phase, after the
+/// step's hits have landed.
+pub struct SitePlugin;
+
+impl Plugin for SitePlugin {
+    fn build(&self, schedule: &mut Schedule, _: &mut World) {
+        ensure_phases(schedule);
+        let mut changes = EventCursor::<AreaChanged>::new();
+        let meet = system(MEET, move |world: &mut World| meet(world, &mut changes));
+        schedule.add(Stage::PreUpdate, meet.after(AREAS_TRAVEL));
+        let mut hits = EventCursor::<Damaged>::new();
+        let fell = system(FELL, move |world: &mut World| fell(world, &mut hits));
+        schedule.add(Phase::React.stage(), Phase::React.join(fell));
+    }
+}
+
+/// `site_meet`, in the frame's pre-update, once he has entered [`YARD`]: each
+/// of the lost not met there yet, oldest first and [`MOST_LOST`] a site at
+/// most, stands in it as a demon at the site's level, where [`ground`] has
+/// room.
+pub fn meet(world: &mut World, changes: &mut EventCursor<AreaChanged>) {
+    let Some(queue) = world.get_resource::<EventQueue<AreaChanged>>() else {
+        return;
+    };
+    let mut entered = false;
+    for change in changes.read(queue) {
+        entered = change.to.as_deref() == Some(YARD);
+    }
+    let Some(stages) = world.get_resource::<Stages>().filter(|_| entered) else {
+        return;
+    };
+    let Some((seed, kinds, mut free)) = ground(world) else {
+        return;
+    };
+    let day = day_of(seed);
+    let (last, met) = stages.met;
+    let mut met = if last == day { met } else { 0 };
+    let coming = stages.lost.iter().filter(|lost| lost.met != Some(day));
+    let coming = coming.take(MOST_LOST.saturating_sub(met));
+    let coming: Vec<Lost> = coming.cloned().collect();
+    let parish = parish::data(world).map_or(0, |parish| parish.seed);
+    let level = Level::fixed(state_of(seed).level(day));
+    for Lost { id, who, .. } in coming {
+        let name = who.name();
+        if free.is_empty() || kinds.is_empty() {
+            log::warn!("The site has no room for {name}");
+            return;
+        }
+        let pick = |seed: u64, key: u64, from: usize| keyed_draw(seed, id, key) as usize % from;
+        let at = free[pick(seed, CELL, free.len())];
+        let prepared = world.prepare_prefab(&kinds[pick(parish, KIND, kinds.len())], at);
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                log::warn!("{name} is not at the site: {err}");
+                continue;
+            }
+        };
+        free.retain(|cell| cell.distance(at) > APART);
+        let scene = SceneEntity { state_id: GAMEPLAY };
+        let prepared = prepared.with((scene, level.clone(), who));
+        prepared.saved(world, Some(YARD)).spawn(world);
+        let stages = world.resource_mut::<Stages>();
+        if let Some(lost) = stages.lost.iter_mut().find(|lost| lost.id == id) {
+            lost.met = Some(day);
+        }
+        met += 1;
+        stages.met = (day, met);
+    }
+}
+
+/// What [`meet`] stands the lost on: the site's seed, the prefabs of the
+/// template's demons, and in world px the middle of each cell with room for
+/// one more, none beside what the generator laid. `None` with no site live.
+fn ground(world: &World) -> Option<(u64, Vec<String>, Vec<Vec2>)> {
+    let rooms = world.get_resource::<RoomRegistry>()?;
+    let seed = rooms.generation(YARD)?.seed;
+    let corner = world.get::<TilemapInstance>(rooms.live(YARD)?)?.origin;
+    let others = [RAIDER, REMAINS, CACHE];
+    let demons = rooms.room(SITE)?.objects.iter();
+    let demons = demons.filter(|object| !others.contains(&object.id.as_str()));
+    let kinds = demons.map(|object| object.prefab.clone()).collect();
+    let room = rooms.room(YARD)?;
+    let blocks = room
+        .shapes
+        .iter()
+        .filter(|shape| shape.id.starts_with(BLOCK));
+    let blocks: Vec<[u32; 2]> = blocks
+        .filter_map(|shape| shape.rect.map(|[x, y, ..]| [x, y]))
+        .collect();
+    let cell = Vec2::new(room.cell[0] as f32, room.cell[1] as f32);
+    let on = |at: [f32; 2]| corner + Vec2::from_array(at) * cell;
+    let laid: Vec<Vec2> = room.objects.iter().map(|object| on(object.at)).collect();
+    let open = standing(room.size, &blocks).into_iter();
+    let open = open.map(|[x, y]| on([x as f32 + 0.5, y as f32 + 0.5]));
+    let free = open.filter(|at| laid.iter().all(|laid| laid.distance(*at) > APART));
+    Some((seed, kinds, free.collect()))
+}
+
+/// `site_fell`, each step in the react phase: one of the lost struck down
+/// leaves the body they were where they fell, which the grafts' claim names,
+/// and is among the [`Lost`] no more.
+pub fn fell(world: &mut World, hits: &mut EventCursor<Damaged>) {
+    let Some(queue) = world.get_resource::<EventQueue<Damaged>>() else {
+        return;
+    };
+    let killed: Vec<Damaged> = hits.read(queue).filter(|hit| hit.killed).copied().collect();
+    for hit in killed {
+        let foe = world.get::<Tags>(hit.entity).is_some_and(|it| it.has(FOE));
+        let who = world.get::<Townsperson>(hit.entity).filter(|_| foe);
+        let Some(name) = who.map(Townsperson::name) else {
+            continue;
+        };
+        let at = hit.position.or_else(|| centre_of(world, hit.entity));
+        match world.prepare_prefab(dead::REMAINS, at.unwrap_or_default()) {
+            Ok(remains) => {
+                let mut commands = CommandBuffer::new();
+                commands.spawn_prefab_from(hit.entity, remains);
+                world.flush(commands);
+            }
+            Err(err) => log::warn!("{name} leaves no body: {err}"),
+        }
+        if let Some(stages) = world.get_resource_mut::<Stages>() {
+            stages.lost.retain(|lost| lost.who.name() != name);
+        }
+    }
+}
+
 /// The site's probe, by its name in a script.
 pub const PROBE: &str = "site";
 
@@ -274,6 +439,19 @@ pub fn probe(world: &World, _: &Value) -> Result<Value, String> {
 fn take<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool) -> Option<T> {
     let at = list.iter().position(is)?;
     Some(list.remove(at))
+}
+
+/// The cells a body may stand on: from column [`OBJECTS_FROM`] on, off the
+/// walls round the room, the [`LANE`] and the `blocks`, each by its corner.
+fn standing([width, height]: [u32; 2], blocks: &[[u32; 2]]) -> Vec<[u32; 2]> {
+    let walled = |x: u32, y: u32| {
+        let holds = |&[bx, by]: &[u32; 2]| (bx..bx + 2).contains(&x) && (by..by + 2).contains(&y);
+        blocks.iter().any(holds)
+    };
+    (OBJECTS_FROM..width.saturating_sub(1))
+        .flat_map(|x| (1..height.saturating_sub(1)).map(move |y| [x, y]))
+        .filter(|&[x, y]| !LANE.contains(&y) && !walled(x, y))
+        .collect()
 }
 
 /// The cells still free, none beside what is laid.
@@ -364,17 +542,7 @@ impl RoomGenerator for Site {
             blocks.push([x, y]);
         }
 
-        let walled = |x: u32, y: u32| {
-            let holds =
-                |&[bx, by]: &[u32; 2]| (bx..bx + 2).contains(&x) && (by..by + 2).contains(&y);
-            blocks.iter().any(holds)
-        };
-        let mut free = Free(
-            (OBJECTS_FROM..width.saturating_sub(1))
-                .flat_map(|x| (1..height.saturating_sub(1)).map(move |y| [x, y]))
-                .filter(|&[x, y]| !LANE.contains(&y) && !walled(x, y))
-                .collect(),
-        );
+        let mut free = Free(standing(room.size, &blocks));
         let mut groups = Vec::new();
         for (n, count) in state.packs().into_iter().enumerate() {
             groups.push(Group {

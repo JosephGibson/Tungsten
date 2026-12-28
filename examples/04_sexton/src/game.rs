@@ -24,7 +24,7 @@ use crate::features::people::PeoplePlugin;
 use crate::features::rail::RailPlugin;
 use crate::features::session::SessionPlugin;
 use crate::features::sexton::{SextonPlugin, max_health};
-use crate::features::site;
+use crate::features::site::{self, SitePlugin};
 use crate::features::skills::SkillsPlugin;
 use crate::features::spiral::SpiralPlugin;
 use crate::features::stages::StagesPlugin;
@@ -73,6 +73,7 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugin(SextonPlugin);
     app.add_plugin(ViewPlugin);
     app.add_plugin(TripPlugin);
+    app.add_plugin(SitePlugin);
     app.register_generator(site::GENERATOR, site::Site);
     app.add_plugin(HarmPlugin);
     app.add_plugin(DeadPlugin);
