@@ -4,9 +4,9 @@
 //! with him ([`marks`]), at the foot come the windows of his skills, lit as
 //! high as their fuels, with his health in beads over them ([`windows`]) while
 //! there is a use for them, beside the notebook's sign what he has just
-//! learned, by a thing in his reach what a press would do ([`prompt`]), and
-//! over whoever is struck by how much, with the health of the foe he struck
-//! last ([`struck`]).
+//! learned, by a thing in his reach what a press would do ([`prompt`]), over
+//! whoever is struck by how much, with the health of the foe he struck last
+//! ([`struck`]), and over each one he sees with an eye on him that eye.
 //!
 //! Its three files, [`SCREEN`], [`PROMPT`] and [`FOE`], hold what it is made
 //! of, and the bindings [`HudPlugin`] registers what they read, [`EVERY`] so
@@ -35,6 +35,7 @@ use tungsten::kit::{Damaged, Health};
 use tungsten::{Plugin, RootCover, StateStack};
 
 use crate::features::harm::LastHarm;
+use crate::features::law::eye::EYE;
 use crate::features::notebook::{self, Notebook, dated};
 use crate::features::parish::{self, Grade};
 use crate::features::skills::Refusal;
@@ -102,6 +103,8 @@ pub struct Hud {
     pub foe: Option<Entity>,
     pub bar: WidgetId,
     bars: Showing,
+    /// The eyes that stand over people, or wait to.
+    pub eyes: Vec<marks::Eye>,
     /// How many entries the notebook held at the last look.
     known: usize,
     /// When the harm and the refusal it last showed were.
@@ -260,6 +263,8 @@ pub fn opened(world: &mut World) {
 /// roots and itself to the state entering, gameplay. Its first read waits for
 /// the clock's first step.
 pub fn build(world: &mut World) {
+    // Under the HUD's own parts.
+    let eyes = marks::eyes(world);
     let [root, prompt, bar] = [SCREEN, PROMPT, FOE].map(|file| {
         let built = screen_build::build(world, file).map(|built| built.root);
         built.unwrap_or_else(|| {
@@ -284,6 +289,7 @@ pub fn build(world: &mut World) {
         foe: None,
         bar,
         bars: Showing::default(),
+        eyes,
         known,
         harmed: world.get_resource::<LastHarm>().map(|harm| harm.at),
         refused: None,
@@ -295,6 +301,9 @@ pub fn build(world: &mut World) {
     let stack = world.resource_mut::<StateStack>();
     stack.own_root(prompt, RootCover::Hide);
     stack.own_root(bar, RootCover::Hide);
+    for eye in &hud.eyes {
+        stack.own_root(eye.root, RootCover::Hide);
+    }
     stack.own_resource::<Hud>();
 }
 
@@ -339,6 +348,7 @@ pub fn update(world: &mut World, heard: &mut EventCursor<Damaged>) {
     windows::play(world, &mut hud, sexton, struck);
     play(world, &hud, sexton);
     struck::play(world, &hud);
+    marks::play(world, &hud);
     world.insert_resource(hud);
 }
 
@@ -392,12 +402,21 @@ fn look(world: &World, hud: &mut Hud, sexton: Entity) -> bool {
         hud.foot.show(now, STAYS);
     }
     hud.offer = prompt::offer(world, sexton);
+    marks::look(world, hud, sexton);
     if let Some(marks) = marks::read(world, sexton) {
-        for mark in &marks {
+        // The law's eye goes on and off all day: it speaks of an offence
+        // alone, again when that changes, and no longer than it stands.
+        let calls = |mark: &&Mark| mark.stat != EYE || mark.grade == Grade::Once;
+        for mark in marks.iter().filter(calls) {
             let was = hud.marks.iter().find(|was| was.stat == mark.stat);
-            if !first && was.is_none_or(|was| was.grade < mark.grade) {
+            let news = |was: &Mark| mark.stat == EYE && was.words != mark.words;
+            if !first && was.is_none_or(|was| was.grade < mark.grade || news(was)) {
                 hud.turns.add(&mark.stat, now, SAID);
             }
+        }
+        let red = |marks: &[Mark]| marks.iter().any(|mark| mark.stat == EYE && calls(&mark));
+        if red(&hud.marks) && !red(&marks) {
+            hud.turns.pass(now, SAID, |who| who != EYE);
         }
         (hud.marks, hud.since) = (marks, 0.0);
         hud.speaks = turn(hud);

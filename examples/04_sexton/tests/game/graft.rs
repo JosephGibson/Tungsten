@@ -9,6 +9,7 @@ use example_04_sexton::features::dead::{HOLD, Lays, lays};
 use example_04_sexton::features::graft::slab::{self, Why};
 use example_04_sexton::features::graft::{self, Deed, Donor, GONE, OPEN, Operation, SLOTS, State};
 use example_04_sexton::features::hud::{marks, prompt::offer};
+use example_04_sexton::features::law::eye::EYE;
 use example_04_sexton::features::trip::SITES_AT;
 use example_04_sexton::features::{harm, parish, people, site, skills, spiral};
 use example_04_sexton::save::{self, SaveGame};
@@ -1845,8 +1846,10 @@ fn his_bodys_marks_hang_over_his_needs() {
     keep(&mut harness);
     let hangs = |harness: &UiHarness| {
         let read = marks::read(harness.world(), player_entity(harness)).unwrap_or_default();
+        // Under the law's eye, which hangs over them all.
+        let read = read.into_iter().filter(|mark| mark.stat != EYE);
         let of = |mark: marks::Mark| format!("{} {:?}: {}", mark.sign, mark.grade, mark.words);
-        read.into_iter().map(of).collect::<Vec<_>>()
+        read.map(of).collect::<Vec<_>>()
     };
     assert_eq!(hangs(&harness), [""; 0], "what is well has none");
     claws_until(&mut harness, "leg.left");

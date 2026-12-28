@@ -30,9 +30,10 @@
 //! or by the Sexton ([`report`]), so to act on an offender he has to see them,
 //! and else looks for them where the law last knew them to be ([`search`]). One
 //! with too much against them is not confronted but arrested, and stands in the
-//! [`stocks`].
+//! [`stocks`]. What of all that the Sexton can tell is the law's [`eye`] on him.
 
 pub mod components;
+pub mod eye;
 pub mod owned;
 pub mod report;
 pub mod search;
@@ -157,6 +158,7 @@ impl Plugin for LawPlugin {
         world.register_saved::<Known>(KNOWN);
         world.register_saved::<Sought>(SOUGHT);
         world.register_saved::<Held>(HELD);
+        world.register_saved::<eye::Caught>(eye::CAUGHT);
         world.register_component_with_assets(
             owned::OWNED,
             owned::check,
@@ -181,7 +183,10 @@ impl Plugin for LawPlugin {
         let report = Phase::Tick.join(report).after(RELATIONS);
         schedule.add(Phase::Tick.stage(), report);
         let mut seen = EventCursor::<Witnessed>::new();
-        let hear = system(HEAR, move |world: &mut World| hear(world, &mut seen));
+        let mut waits = eye::Waits::default();
+        let hear = system(HEAR, move |world: &mut World| {
+            hear(world, &mut seen, &mut waits);
+        });
         let hear = Phase::Tick.join(hear).after(RELATIONS).after(REPORT);
         schedule.add(Phase::Tick.stage(), hear);
         let look = Phase::Tick.join(system(LOOK, search::look));
@@ -456,8 +461,9 @@ fn made_at(world: &World, seen: &Witnessed) -> u64 {
 /// `law_hear`, each step after the kit's relations and what was told in it:
 /// each witnessing sent since the last, a confrontation's to [`answer`], an
 /// arrest's to [`stocks::arrest`] and any other to [`judge`]; and what a
-/// townsperson or he has of it, [`report::learn`] keeps.
-pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>) {
+/// townsperson or he has of it, [`report::learn`] keeps, and [`eye::note`] what
+/// he saw them see of him.
+pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>, waits: &mut eye::Waits) {
     let Some(queue) = world.get_resource::<EventQueue<Witnessed>>() else {
         return;
     };
@@ -470,6 +476,7 @@ pub fn hear(world: &mut World, seen: &mut EventCursor<Witnessed>) {
         }
         report::learn(world, witnessed);
     }
+    eye::note(world, &heard, waits);
 }
 
 /// Writes `offences` to `actor`, those answered and [`KEPT`] hours old left

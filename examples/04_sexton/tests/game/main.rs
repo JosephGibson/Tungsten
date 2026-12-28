@@ -43,6 +43,7 @@ mod director;
 mod district;
 mod edicts;
 mod engine;
+mod eye;
 mod fit;
 mod foes;
 mod fuels;

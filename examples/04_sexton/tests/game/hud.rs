@@ -6,6 +6,7 @@
 //! that a click goes through all of them but the signs.
 
 use example_04_sexton::features::hud::{Hud, SIGNS, marks::Mark, prompt::Press};
+use example_04_sexton::features::law::eye::EYE;
 use example_04_sexton::features::notebook::{self, NOTEBOOK, Notebook};
 use example_04_sexton::features::sexton::MOVE_TO;
 use example_04_sexton::game;
@@ -25,7 +26,7 @@ use super::{
 };
 
 /// The name of the picture in the HUD's part `key`: its own or its first.
-fn picture(harness: &UiHarness, key: &str) -> String {
+pub(super) fn picture(harness: &UiHarness, key: &str) -> String {
     let tree = harness.tree();
     let mut stack = vec![hud_part(harness, key).unwrap_or_else(|| panic!("no `{key}`"))];
     while let Some(id) = stack.pop() {
@@ -39,7 +40,7 @@ fn picture(harness: &UiHarness, key: &str) -> String {
 }
 
 /// The look the HUD's part `key` wears.
-fn look(harness: &UiHarness, key: &str) -> String {
+pub(super) fn look(harness: &UiHarness, key: &str) -> String {
     let id = hud_part(harness, key).unwrap_or_else(|| panic!("no `{key}`"));
     harness.tree().look(id).unwrap_or_default().to_owned()
 }
@@ -68,18 +69,20 @@ fn middle(harness: &UiHarness, key: &str) -> Vec2 {
     (rect.min + rect.max) * 0.5
 }
 
-/// The marks that hang: each one's stat, its tile's look and its words.
+/// The marks that hang under the law's eye, which has tests of its own: each
+/// one's stat, its tile's look and its words.
 fn marks(harness: &UiHarness) -> Vec<(String, String, String)> {
-    let marks = &harness.world().resource::<Hud>().marks;
+    let marks = harness.world().resource::<Hud>().marks.iter();
+    let marks = marks.filter(|mark| mark.stat != EYE);
     let row = |mark: &Mark| {
         let tile = look(harness, &format!("marks/{}/tile", mark.stat));
         (mark.stat.clone(), tile, mark.words.clone())
     };
-    marks.iter().map(row).collect()
+    marks.map(row).collect()
 }
 
 /// The words beside a mark, once they stand there whole.
-fn said(harness: &UiHarness) -> Option<String> {
+pub(super) fn said(harness: &UiHarness) -> Option<String> {
     let words = hud_part(harness, "said").expect("the words");
     let words = harness.tree().children(words)[0];
     (shown(harness, "said") == 1.0).then(|| harness.tree().plain_text(words))

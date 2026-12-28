@@ -5,6 +5,8 @@
 //! inside it. Then a matrix of eight windows and scale extremes, box by box.
 
 use example_04_sexton::features::hud::{Hud, SIGNS};
+use example_04_sexton::features::law::HERESY;
+use example_04_sexton::features::law::eye::EYE;
 use example_04_sexton::features::parish;
 use example_04_sexton::features::skills::page::listed;
 use example_04_sexton::shell::capturing;
@@ -12,12 +14,13 @@ use tungsten::core::physics::teleport;
 use tungsten::core::ui::{UiKey, Visibility};
 use tungsten::core::{ScaleFactor, TextNodeStore, UserFolder, Vec2};
 use tungsten::kit::sim::add_delta;
-use tungsten::kit::{centre_of, damage};
+use tungsten::kit::{Counters, centre_of, damage, tell};
 use tungsten::testing::UiHarness;
 
 use super::{
-    body, harness, harness_with, hud_part, hud_reads, notebook, offers, player_entity, press,
-    reads, report, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
+    body, eye, harness, harness_with, hud_part, hud_reads, law, notebook, offers, player_entity,
+    press, reads, report, set_scales, settle, skip_to, start, stat, tap, user_folder, value,
+    warden,
 };
 
 const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
@@ -235,9 +238,9 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
         let mut harness = harness();
         set_scales(&mut harness, window, scales);
         start(&mut harness);
-        // His body with one of each mark of its own, every need in its first
-        // band, with the time of its second, his corruption at its cap, and
-        // a board in his reach.
+        // The law's eye on him, his body with one of each mark of its own,
+        // every need in its first band, with the time of its second, his
+        // corruption at its cap, and a board in his reach.
         skip_to(&mut harness, 2, 6.0);
         body::ails(&mut harness);
         let sexton = player_entity(&harness);
@@ -268,7 +271,8 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
         for words in ["The wrack: nothing left to give", "Eat at the board"] {
             says(&harness, words);
         }
-        assert_eq!(hud.marks.len(), 8, "{:?}", hud.marks);
+        assert_eq!(hud.marks.len(), 9, "{:?}", hud.marks);
+        assert_eq!(hud.marks[0].stat, EYE, "the law's over them all");
         assert_ne!(hud_reads(&harness, "news"), [""; 0]);
         harness.assert_fits(&format!("the HUD, {entry}"));
         assert_lines_fit(&harness, &format!("the HUD, {entry}"));
@@ -300,6 +304,43 @@ fn the_hud_and_the_prompt_fit_with_all_of_them_shown() {
             assert_ne!(hud_reads(&harness, &format!("name_{page}")), [""; 0]);
             harness.assert_fits(&format!("the HUD, over `{page}`, {entry}"));
             assert_lines_fit(&harness, &format!("the HUD, over `{page}`, {entry}"));
+        }
+    }
+}
+
+#[test]
+fn the_laws_mark_fits_with_its_words() {
+    for (window, scales, ..) in MATRIX {
+        let entry = format!("{window:?} at {scales:?}");
+        let (mut harness, seer) = eye::watched("machine");
+        set_scales(&mut harness, window, scales);
+        // The longest offence, seen and then sought for, and an arrest's words.
+        let sexton = player_entity(&harness);
+        let number = law::act_seen(&mut harness, "machine", sexton, seer);
+        for says in [
+            "Seen: too much machine",
+            "Sought for too much machine",
+            "Sought for the stocks",
+        ] {
+            harness.step(20);
+            let tile = hud_part(&harness, "marks/eye/tile").expect("the law's mark");
+            harness.hover(tile);
+            harness.step(12);
+            let what = format!("`{says}`, {entry}");
+            assert_eq!(hud_reads(&harness, "said"), [says], "{entry}");
+            harness.assert_fits(&what);
+            assert_lines_fit(&harness, &what);
+            let said = hud_part(&harness, "said").expect("its words");
+            let (at, by) = (harness.rect(said), harness.tree().translation(said));
+            let (at, by) = (at.expect("laid"), by.unwrap_or_default().y);
+            assert!(at.min.y + by >= 12.0, "{what}: {at:?} by {by}");
+            if says.starts_with("Seen") {
+                let warden = warden(&harness);
+                assert!(tell(harness.world_mut(), seer, warden, number));
+            } else {
+                let counters = harness.world_mut().get_mut::<Counters>(sexton);
+                counters.expect("counters").set(HERESY, 3);
+            }
         }
     }
 }
