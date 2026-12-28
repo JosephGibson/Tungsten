@@ -6,7 +6,7 @@
   "cooldown": 0.7,
   "payload": [
     { "impulse": 220 },
-    { "cone": { "reach": 54, "half_angle": 14, "rays": 5, "damage": { "cut": 3 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] } } }
+    { "cone": { "reach": 54, "half_angle": 14, "rays": 5, "damage": { "cut": 3 }, "filter": { "any": ["team.foe", "team.player", "team.thrall", "team.turned", "owned"] } } }
   ],
   "tags": ["skill.saw"],
   "skill": { "bases": { "damage": { "cut": [3, 3] } } }

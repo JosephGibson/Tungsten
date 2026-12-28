@@ -3207,7 +3207,9 @@
       "path": "prefabs/warden.json"
     },
     "graft_drop": { "path": "prefabs/graft_drop.json" },
-    "slab": { "path": "prefabs/slab.json" }
+    "slab": { "path": "prefabs/slab.json" },
+    "casks": { "path": "prefabs/casks.json" },
+    "scrap": { "path": "prefabs/scrap.json" }
   },
   "tilesets": {
     "skeleton": {

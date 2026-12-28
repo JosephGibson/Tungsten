@@ -11,11 +11,13 @@ use tungsten::core::{
 };
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    Advert, Health, Interactor, PressUse, UseRefused, carried_by, centre_of, press_use,
+    Advert, Health, Interactable, Interactor, PressUse, UseRefused, carried_by, centre_of,
+    press_use,
 };
 
 use crate::features::dead;
 use crate::features::graft::slab;
+use crate::features::law::{self, owned};
 use crate::features::notebook::dated;
 use crate::features::parish::{self, HudWords};
 use crate::features::sexton::sleep::{SLEEP, next_wake};
@@ -87,6 +89,19 @@ pub fn offer(world: &World, sexton: Entity) -> Option<Offer> {
         PressUse::Refused(advert, why) => (advert, reason(words, advert, why), Press::Cannot),
         _ => return None,
     };
+    // What is owned says so, and what is taken in its own words.
+    if advert.id() == owned::TAKE
+        && let Some(whose) = law::whose(world, on)
+    {
+        let verb = world.get::<Interactable>(on).map(Interactable::verb);
+        let parts = [whose, price].into_iter().filter(|part| !part.is_empty());
+        return Some(Offer {
+            on,
+            deed: verb.unwrap_or_default().to_owned(),
+            price: parts.collect::<Vec<_>>().join(", "),
+            press,
+        });
+    }
     Some(Offer {
         price,
         press,

@@ -17,7 +17,8 @@
 //! spiral's storyteller, its three events enacted at their firing slept
 //! or ticked, `district` the district's
 //! discord by the hour and the dawn's reckoning, `edicts` the eight laws,
-//! enacted and lifted, and the acts and states they judge, `law` the
+//! enacted and lifted, and the acts and states they judge, `owned` what is
+//! somebody's, taken or struck, and what he did though nobody saw, `law` the
 //! judging, the Warden's beat and his confrontation, `notebook` what
 //! reaches him, by sight, telling or feeling, and its screen, `dark` the one
 //! rule by which what stands unlit goes unseen, `stages` a body's
@@ -52,6 +53,7 @@ mod law;
 mod menus;
 mod night;
 mod notebook;
+mod owned;
 mod packs;
 mod parts;
 mod people;
@@ -72,6 +74,7 @@ use std::path::PathBuf;
 
 use example_04_sexton::features::dead::REMAINS;
 use example_04_sexton::features::hud::Hud;
+use example_04_sexton::features::law::LAW;
 use example_04_sexton::features::people::{Townsperson, people as townspeople};
 use example_04_sexton::features::sexton::{self, INTERACT, MOVE_TO};
 use example_04_sexton::features::spiral;
@@ -90,7 +93,9 @@ use tungsten::core::{
     Config, Entity, Position, ScaleFactor, Settings, Transform, UserFolder, Vec2, World,
 };
 use tungsten::kit::sim::{Priority, SimClock, SimState, SkipReason, add_delta, set_priority};
-use tungsten::kit::{Health, Mind, SmartObject, Stats, Tags, reservation_of};
+use tungsten::kit::{
+    Health, Mind, Navigator, SmartObject, Stats, Tags, TopDownMover, reservation_of,
+};
 use tungsten::testing::UiHarness;
 use tungsten::{App, SceneEntity, StateId, WindowSize};
 
@@ -346,6 +351,21 @@ pub fn start_at(harness: &mut UiHarness, difficulty: Difficulty) {
 
 pub fn start(harness: &mut UiHarness) {
     start_at(harness, Difficulty::Normal);
+}
+
+/// The town's Warden.
+pub fn warden(harness: &UiHarness) -> Entity {
+    let mut tagged = harness.world().query::<(Entity, &Tags)>();
+    let warden = tagged.find(|(_, tags)| tags.has(LAW));
+    warden.expect("the town's Warden").0
+}
+
+/// Takes `who`'s mind and legs off, so they stand where they are put.
+pub fn stays(harness: &mut UiHarness, who: Entity) {
+    let world = harness.world_mut();
+    world.remove_component::<Mind>(who);
+    world.remove_component::<Navigator>(who);
+    world.remove_component::<TopDownMover>(who);
 }
 
 /// The run's Sexton, the player.

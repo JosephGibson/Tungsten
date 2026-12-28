@@ -79,6 +79,22 @@ pub struct Offence {
     pub answered: Option<u64>,
 }
 
+/// Something the Sexton did: the act and the world time he did it at, and
+/// `of` whom, in words, where it was done to somebody or to what is theirs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deed {
+    pub act: String,
+    pub at: u64,
+    pub of: Option<String>,
+}
+
+/// What the Sexton has done that some edict names, whoever saw it and
+/// whether or not it was in force, oldest first: saved with him, since he
+/// knows it when nobody else does.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Deeds(pub Vec<Deed>);
+
 /// What an actor has been judged for, saved with them, oldest first: an
 /// act kept here is judged no second time, though the kit sends its
 /// witness a second event for it. Their counters follow it: each stands

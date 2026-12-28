@@ -5,7 +5,7 @@
   "cost": { "stat": "stamina", "amount": 3 },
   "cooldown": 0.35,
   "payload": [
-    { "cone": { "reach": 34, "half_angle": 50, "damage": { "cut": 2 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] } } }
+    { "cone": { "reach": 34, "half_angle": 50, "damage": { "cut": 2 }, "filter": { "any": ["team.foe", "team.player", "team.thrall", "team.turned", "owned"] } } }
   ],
   "tags": ["skill.saw"],
   "skill": { "bases": { "damage": { "cut": [2, 2] } } }

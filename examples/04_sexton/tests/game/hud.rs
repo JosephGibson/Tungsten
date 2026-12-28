@@ -14,7 +14,7 @@ use example_04_sexton::shell::title::{TITLE, TitleState};
 use tungsten::core::assets::AssetRegistry;
 use tungsten::core::physics::teleport;
 use tungsten::core::ui::{Visibility, WidgetId};
-use tungsten::core::{Entity, Vec2, WorldLabel, WorldLabels};
+use tungsten::core::{Entity, Transform, Vec2, WorldLabel, WorldLabels};
 use tungsten::kit::sim::{add_delta, explain_rate};
 use tungsten::kit::{Navigator, Perception, damage};
 use tungsten::testing::UiHarness;
@@ -443,6 +443,19 @@ fn the_prompt_says_the_deed_and_its_price_or_why_not() {
     teleport(harness.world_mut(), sexton, to);
     harness.step(12);
     assert_eq!(prompt(&harness), ["E", "Feed the engine", "2 hours"]);
+
+    // What is owned says whose it is before he takes it.
+    let casks = offers(&harness, "take");
+    let to = harness.world().get::<Transform>(casks).expect("placed");
+    let to = to.position + Vec2::new(0.0, 12.0);
+    teleport(harness.world_mut(), sexton, to);
+    harness.step(12);
+    let take = "Take the engine's tallow";
+    assert_eq!(prompt(&harness), ["E", take, "the parish's, 3 supply"]);
+    assert!(add_delta(harness.world_mut(), casks, "supply", -4.0));
+    harness.step(12);
+    let left = ["E", take, "the parish's, nothing is left"];
+    assert_eq!(prompt(&harness), left);
     let away = at(&harness) + Vec2::new(300.0, 0.0);
     teleport(harness.world_mut(), sexton, away);
     harness.step(12);

@@ -33,7 +33,7 @@ use tungsten::kit::sim::{
     BandCrossed, Firing, SIM_PASS, STORYTELLER, SimClock, SimState, SkipError, SkipReason, Skipped,
     Space, add_delta, on_firing, start_storyteller,
 };
-use tungsten::kit::{Counters, Phase, Tags, TileStatuses, ensure_phases};
+use tungsten::kit::{Acts, Counters, Phase, Tags, TileStatuses, ensure_phases};
 
 pub use components::{Reckoning, Spiral};
 
@@ -352,6 +352,15 @@ pub fn enact(world: &mut World, firing: &Firing) -> bool {
         log::warn!("The spiral's storyteller fired `{event}`, which changes nothing");
     }
     true
+}
+
+/// Whether a skip of the game's may begin: no act waits for its witnesses,
+/// whom the kit finds at its next step by where everyone stands then. Asked
+/// before he or the clock moves, or those who stand about once the hours are
+/// over would have seen it.
+#[must_use]
+pub fn ready(world: &World) -> bool {
+    world.get_resource::<Acts>().is_none_or(Acts::is_empty)
 }
 
 /// The game's skip: the kit's, to `until` or the first wake of `watch`,

@@ -8,7 +8,7 @@ use tungsten::kit::{Health, Stats, TravelError, Used};
 use super::{ENTRY, EXIT, Leg, Trip, YARD, inside, live_place, room};
 use crate::features::skills::Refusal;
 use crate::features::town::Town;
-use crate::features::{annals, dead, hud, parish, sexton, site, spiral};
+use crate::features::{annals, dead, hud, law, parish, sexton, site, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -53,13 +53,14 @@ fn standing(world: &World) -> Option<Leg> {
 /// `trip_cross`, in the react phase after the movers: records the leg the
 /// place he stands in asks for, which [`depart`] carries out, and none
 /// once the place has had its answer, until he has left it. Nothing while
-/// a change runs.
+/// a change runs, nor once the gate has taken him.
 pub fn cross(world: &mut World) {
     if areas::changing(world) {
         return;
     }
     let standing = standing(world);
-    let Some(trip) = world.get_resource_mut::<Trip>() else {
+    let trip = world.get_resource_mut::<Trip>();
+    let Some(trip) = trip.filter(|trip| !trip.held) else {
         return;
     };
     if standing.is_none() {
@@ -71,7 +72,7 @@ pub fn cross(world: &mut World) {
 /// The place he stands in has its answer.
 fn answer(world: &mut World) {
     let trip = world.resource_mut::<Trip>();
-    (trip.want, trip.asked) = (None, true);
+    (trip.want, trip.asked, trip.held) = (None, true, false);
 }
 
 /// `holder`'s supply now, as the sim holds it.
@@ -88,8 +89,11 @@ fn supply(world: &World, holder: Entity) -> f64 {
 /// Out, with his supply under the parish's `trip` cost, is refused, kept
 /// as the run's [`Refusal`] of the [`ROAD`], which the supply's HUD row
 /// shows; else the site of the day he reaches it is made
-/// ([`site::prepare`]) and the driver asked for its entry. Back asks the
-/// driver to leave for the gate's return. A leg the driver takes then
+/// ([`site::prepare`]), and the gate takes him: he has done [`law::LEFT`],
+/// once, and goes, wherever he steps until then. Who saw it is found at the
+/// next step, before the driver or the clock moves ([`spiral::ready`]); then
+/// the driver is asked for the site's entry. Back asks it to leave for the
+/// gate's return. A leg the driver takes then
 /// costs its hours times his [`ROAD`], skipped, watching no one, and the
 /// way out the supply, the whole trip's; one it has no room for yet waits
 /// a frame, nothing paid, and any other answer is the place's last until
@@ -125,7 +129,7 @@ pub fn depart(world: &mut World) {
     let road = world.get::<Stats>(sexton).and_then(|stats| stats.get(ROAD));
     let hours = cost.hours * f64::from(road.unwrap_or(1.0));
     let until = now + (hours * hour_ms).round() as u64;
-    if leg == Leg::Out {
+    if leg == Leg::Out && !world.resource::<Trip>().held {
         if supply(world, sexton) < cost.supply - EDGE {
             let at = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
             world.insert_resource(Refusal {
@@ -145,6 +149,11 @@ pub fn depart(world: &mut World) {
             answer(world);
             return;
         }
+        world.resource_mut::<Trip>().held = true;
+        law::act(world, law::LEFT, sexton, None);
+    }
+    if !spiral::ready(world) {
+        return;
     }
     // The driver first: a leg it does not take costs him nothing.
     let waits = |err: &TravelError| matches!(err, TravelError::Waiting | TravelError::Cutscene);

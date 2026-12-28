@@ -3,7 +3,7 @@
   "components": {
     "linear_motion": { "velocity": [400, 0] },
     "projectile": { "range": 240 },
-    "hitbox": { "shape": { "circle": 2 }, "damage": { "shot": 1 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] } },
+    "hitbox": { "shape": { "circle": 2 }, "damage": { "shot": 1 }, "filter": { "any": ["team.foe", "team.player", "team.thrall", "team.turned", "owned"] } },
     "depth_sort": {}
   }
 }

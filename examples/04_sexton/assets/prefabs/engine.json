@@ -2,7 +2,11 @@
   "sprite": { "asset_id": "engine_run_0" },
   "scale": [0.33333334, 0.33333334],
   "components": {
-    "tags": ["machine"],
+    "tags": ["machine", "owned"],
+    "owned": { "by": "parish", "blow": 0.02 },
+    "health": { "max": 50 },
+    "hurtbox": { "shape": { "circle": 22 } },
+    "hit_flash": {},
     "depth_sort": {},
     "character_animator": { "idle": "engine_run", "rules": [{ "when": { "all": ["engine.silent"] }, "clip": "engine_silent" }] },
     "sim": {},

@@ -21,7 +21,7 @@ use crate::features::harm::Starving;
 use crate::features::notebook::dated;
 use crate::features::people::Townsperson;
 use crate::features::trip::room;
-use crate::features::{annals, dead, parish, people, sexton, spiral};
+use crate::features::{annals, dead, law, parish, people, sexton, spiral};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -230,7 +230,8 @@ pub fn may(world: &World, deed: &Deed) -> Result<(), Why> {
 }
 
 /// Pays for `deed` and leaves it on him to be done, or takes up the one that
-/// was broken off.
+/// was broken off. A neighbour's body rendered is an act of his as it begins,
+/// when who is in the chapel can see it: [`law::DESECRATION`].
 ///
 /// # Errors
 ///
@@ -247,6 +248,17 @@ pub fn begin(world: &mut World, deed: Deed) -> Result<(), Why> {
     let price = price(world, &deed);
     if price.supply > 0.0 {
         annals::delta(world, sexton, SUPPLY, -price.supply, MENDED);
+    }
+    if let Deed::Render { body } = &deed {
+        let mut waiting = waiting(world).into_iter();
+        let body = waiting.find(|(id, _)| id == body).map(|(_, body)| body);
+        let known = |body: &Entity| {
+            let tags = world.get::<Tags>(*body);
+            tags.is_some_and(|tags| tags.has(dead::KNOWN))
+        };
+        if let Some(body) = body.filter(known) {
+            law::act(world, law::DESECRATION, sexton, Some(body));
+        }
     }
     world.insert(
         sexton,
@@ -288,7 +300,8 @@ pub fn scrap(world: &mut World, uid: u32) -> bool {
 }
 
 /// `slab_operate`, each frame's update, with gameplay on top, the screens
-/// idle and no change running: an [`Operation`] he lies down to runs its
+/// idle, no change running and who saw his last act found
+/// ([`spiral::ready`]): an [`Operation`] he lies down to runs its
 /// hours, a skip watching him on the slab's advert, and ends in its deed;
 /// one a wake breaks off keeps the hours left.
 pub fn operate(world: &mut World) {
@@ -302,7 +315,8 @@ pub fn operate(world: &mut World) {
     let free = shell::top(world) == Some(GAMEPLAY)
         && shell::idle(world)
         && tungsten::screens::idle(world)
-        && !tungsten::areas::changing(world);
+        && !tungsten::areas::changing(world)
+        && spiral::ready(world);
     let (Some(left), Some(slab), true) = (left, slab(world), free) else {
         return;
     };

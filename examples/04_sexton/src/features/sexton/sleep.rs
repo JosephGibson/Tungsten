@@ -51,7 +51,8 @@ pub fn next_wake(world: &World) -> Option<u64> {
 /// again, so its status runs its hours from now whenever the place was
 /// taken, then a skip watching him to the next waking hour, or to the
 /// use's end if that is sooner, his place let go and the skip kept as
-/// [`LastSleep`]. Under a menu or a screen change it waits.
+/// [`LastSleep`]. Under a menu or a screen change it waits, as it does for
+/// who saw his last act ([`spiral::ready`]).
 pub fn sleep(world: &mut World) {
     let Some(sexton) = entity(world) else {
         return;
@@ -79,7 +80,7 @@ pub fn sleep(world: &mut World) {
     else {
         return;
     };
-    if !night.holds(clock.calendar().hour) {
+    if !night.holds(clock.calendar().hour) || !spiral::ready(world) {
         return;
     }
     let (end, wake) = ahead(clock, hours, night.wake);

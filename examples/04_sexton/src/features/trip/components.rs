@@ -22,4 +22,7 @@ pub struct Trip {
     /// Whether the answer was a leg the driver took: he is on the road
     /// until he stands outside the place.
     pub leaving: bool,
+    /// Whether the gate has taken him, the driver not yet: the leg he wants
+    /// stays wanted, wherever he steps, until it has its answer.
+    pub held: bool,
 }

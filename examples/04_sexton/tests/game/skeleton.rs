@@ -114,6 +114,8 @@ fn the_manifest_loads_every_data_file() {
         "district",
         "turned",
         "warden",
+        "casks",
+        "scrap",
     ] {
         assert!(manifest.prefabs.contains_key(prefab), "prefab {prefab}");
     }

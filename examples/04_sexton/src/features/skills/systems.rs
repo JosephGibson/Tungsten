@@ -10,7 +10,7 @@ use super::{AWAY, Chosen, GIVEN, Refusal, chosen, family, slot_of};
 use crate::features::graft::{self, GONE, OPEN, Operation};
 use crate::features::hud::{self, windows};
 use crate::features::parish::{self, Slot};
-use crate::features::{annals, sexton};
+use crate::features::{annals, law, sexton};
 use crate::game::GAMEPLAY;
 use crate::shell;
 
@@ -175,6 +175,10 @@ pub fn told(world: &mut World, heard: &mut Heard) {
                 format!("{SKILL}{what}")
             };
             annals::note(world, sexton, &slot.fuel, &word);
+            // Its act is its cue rule's; that he did it, he knows himself.
+            if slot.cap.is_some() {
+                law::note(world, law::POWERS, None);
+            }
             hud::used(world, &slot.slot);
             if heard.strikes(world, &what) {
                 sexton::systems::strike(world);

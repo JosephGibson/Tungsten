@@ -5,7 +5,7 @@
   "cost": { "stat": "faith", "amount": 0.35 },
   "cooldown": 6,
   "payload": [
-    { "cone": { "reach": 96, "half_angle": 180, "rays": 72, "sweep": 480, "damage": { "toll": 0.5 }, "filter": { "any": ["team.foe", "team.player", "team.thrall"] }, "knockback": 220 } }
+    { "cone": { "reach": 96, "half_angle": 180, "rays": 72, "sweep": 480, "damage": { "toll": 0.5 }, "filter": { "any": ["team.foe", "team.player", "team.thrall", "team.turned", "owned"] }, "knockback": 220 } }
   ],
   "tags": ["skill.rite"],
   "skill": { "bases": { "damage": { "toll": [0.5, 0.5] } } }

@@ -9,7 +9,8 @@
 //!
 //! What an edict forbids is an act, and an act is judged only by who saw it
 //! or was told. How one is, abroad by night or marked, becomes an act once
-//! somebody sees it ([`watch`]). [`judge`] hears each act a witness of the
+//! somebody sees it ([`watch`]), and what is taken of what is [`owned`], or
+//! done to it, as it is. [`judge`] hears each act a witness of the
 //! law's saw or was told of: for each edict in force that forbids it, the
 //! actor's own counter goes up by one, their [`HERESY`] by what the edict
 //! says, and their saved [`Offences`] keep the act, so nothing later reads a
@@ -26,6 +27,7 @@
 //! once every lamp is walked.
 
 pub mod components;
+pub mod owned;
 pub mod watch;
 
 use serde::Deserialize;
@@ -35,14 +37,15 @@ use tungsten::core::{DataRegistry, Entity, EventCursor, EventQueue, MissingAsset
 use tungsten::core::{World, system};
 use tungsten::kit::sim::SimClock;
 use tungsten::kit::{
-    Counters, Flags, Phase, RELATIONS, SmartObject, Tags, Witnessed, ensure_phases, make_act,
-    reservation_of,
+    Counters, Damaged, Flags, Phase, RELATIONS, SmartObject, Tags, Witnessed, ensure_phases,
+    make_act, reservation_of,
 };
 
-pub use components::{Edict, EdictWords, Licence, Offence, Offences, Penance};
+pub use components::{Deed, Deeds, Edict, EdictWords, Licence, Offence, Offences, Penance};
+pub use owned::{Owned, whose};
 
 use crate::features::annals::{self, ActRef, Annals, Cause, Draft, Kind};
-use crate::features::{graft, parish, sexton, spiral, stages};
+use crate::features::{graft, parish, people, sexton, spiral, stages};
 
 /// The game's data kind of its laws.
 pub const KIND: &str = "edicts";
@@ -66,6 +69,12 @@ pub const HERESY: &str = "heresy";
 pub const CONFRONTED: &str = "confronted";
 pub const CONFRONT: &str = "confront";
 
+/// The acts of leaving by the gate and of rendering a neighbour into a
+/// graft; and the forbidden powers', which their cue rule makes.
+pub const LEFT: &str = "left";
+pub const DESECRATION: &str = "desecration";
+pub const POWERS: &str = "heresy";
+
 /// A lamp's advert the Warden's beat is made of, and the lamp's counter
 /// its behaviour sets once he has stood there.
 pub const BEAT: &str = "beat";
@@ -74,8 +83,9 @@ pub const WALKED: &str = "walked";
 /// The parish's word for a penance as the cause of what it takes.
 pub const PENANCE: &str = "cause.penance";
 
-/// The name a save holds [`Offences`] under.
+/// The names a save holds [`Offences`] and [`Deeds`] under.
 pub const SAVED: &str = "offences";
+pub const DEEDS: &str = "deeds";
 
 /// The script probe that reads the law.
 pub const PROBE: &str = "law";
@@ -84,12 +94,16 @@ pub const PROBE: &str = "law";
 pub const HEAR: &str = "law_hear";
 pub const ROUND: &str = "law_round";
 pub const WATCH: &str = "law_watch";
+pub const OWNED: &str = "law_owned";
 
 /// The offences an actor keeps at most, and the hours after its act one
 /// that is answered is kept: as long as anyone remembers an act to tell the
 /// law of it, so none is judged twice.
 const MOST: usize = 256;
 const KEPT: f64 = 240.0;
+
+/// The deeds of his kept at most, the oldest going first.
+const MOST_DEEDS: usize = 16;
 
 /// The `enact` and `repeal` script actions' argument.
 #[derive(Default, Deserialize)]
@@ -98,12 +112,13 @@ struct ScriptEdict {
     edict: String,
 }
 
-/// Registers the `edicts` kind with its load check and [`Offences`] as a
-/// saved component, and adds to the tick phase [`watch::watch`] before the
+/// Registers the `edicts` kind with its load check, the `owned` scene
+/// component with its own, and [`Offences`] and [`Deeds`] as saved
+/// components, and adds to the tick phase [`watch::watch`] before the
 /// kit's relations, which find the witnesses of what it makes in the same
 /// step, [`hear`] after them, which send the step's witnessings, and
-/// [`round`]; and the `enact` and `repeal` script actions with the
-/// [`PROBE`] probe.
+/// [`round`], and to the react phase [`owned::owned`]; and the `enact` and
+/// `repeal` script actions with the [`PROBE`] probe.
 pub struct LawPlugin;
 
 impl Plugin for LawPlugin {
@@ -111,6 +126,12 @@ impl Plugin for LawPlugin {
         ensure_phases(schedule);
         world.register_data_kind_with_assets(KIND, check);
         world.register_saved::<Offences>(SAVED);
+        world.register_saved::<Deeds>(DEEDS);
+        world.register_component_with_assets(
+            owned::OWNED,
+            owned::check,
+            |owned: Owned, _| (owned,),
+        );
         world.register_event::<Witnessed>();
         let mut last = watch::Last::default();
         let watch = system(WATCH, move |world: &mut World| {
@@ -122,6 +143,11 @@ impl Plugin for LawPlugin {
         let hear = system(HEAR, move |world: &mut World| hear(world, &mut seen));
         schedule.add(Phase::Tick.stage(), Phase::Tick.join(hear).after(RELATIONS));
         schedule.add(Phase::Tick.stage(), Phase::Tick.join(system(ROUND, round)));
+        let mut hits = EventCursor::<Damaged>::new();
+        let owned = system(OWNED, move |world: &mut World| {
+            owned::owned(world, &mut hits);
+        });
+        schedule.add(Phase::React.stage(), Phase::React.join(owned));
         world.add_script_action_typed(
             "enact",
             "Puts an edict in force, as the director does: `{\"edict\": id}`.",
@@ -306,11 +332,49 @@ pub fn begin_run(world: &mut World) {
     }
 }
 
+/// Who the law judges: the Sexton and each townsperson.
+fn bodies(world: &World) -> Vec<Entity> {
+    let people = people::people(world).into_iter().map(|(_, person)| person);
+    sexton::entity(world).into_iter().chain(people).collect()
+}
+
 /// Makes the act `act` by `actor`, against `victim` where it has one: each
 /// act the game's own Rust makes, whoever does it. Its witnesses are found at
-/// the kit's next pass. False for an act the data lacks.
+/// the kit's next pass. One of the Sexton's is a deed of his, seen or not
+/// ([`note`]). False for an act the data lacks.
 pub fn act(world: &mut World, act: &str, actor: Entity, victim: Option<Entity>) -> bool {
-    make_act(world, act, actor, victim)
+    let made = make_act(world, act, actor, victim);
+    if made && Some(actor) == sexton::entity(world) {
+        let of = victim.and_then(|victim| whose(world, victim));
+        note(world, act, of);
+    }
+    made
+}
+
+/// Keeps `act` among his [`Deeds`], done now, `of` whom: one that some edict
+/// names, in force or not. What each such edict counts once in its hours is
+/// one deed in them.
+pub fn note(world: &mut World, act: &str, of: Option<String>) {
+    let Some(him) = sexton::entity(world) else {
+        return;
+    };
+    let mut deeds = world.get::<Deeds>(him).cloned().unwrap_or_default();
+    let now = now(world);
+    let last = deeds.0.iter().rev().find(|deed| deed.act == act);
+    let since = last.map(|deed| now.abs_diff(deed.at));
+    let anew = |edict: &Edict| {
+        let every = edict.every.map(|every| hours(world, every));
+        every.zip(since).is_none_or(|(every, since)| since >= every)
+    };
+    if !edicts(world).any(|(_, edict)| edict.act == act && anew(edict)) {
+        return;
+    }
+    let act = act.to_owned();
+    deeds.0.push(Deed { act, at: now, of });
+    if deeds.0.len() > MOST_DEEDS {
+        deeds.0.remove(0);
+    }
+    world.insert(him, deeds);
 }
 
 /// The world time an act was made at: the kit's, or the clock's now.

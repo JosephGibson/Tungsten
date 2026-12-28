@@ -150,7 +150,7 @@ fn set(harness: &mut UiHarness, stats: &[(&str, f64)]) {
     harness.step(1);
 }
 
-fn at_slab(harness: &mut UiHarness) {
+pub(super) fn at_slab(harness: &mut UiHarness) {
     let slab = slab::slab(harness.world()).expect("the slab");
     let to = harness.world().get::<Transform>(slab).unwrap().position + Vec2::new(0.0, 20.0);
     let sexton = player_entity(harness);
@@ -170,7 +170,7 @@ fn saved_foe(harness: &mut UiHarness, prefab: &str) -> Entity {
 
 /// One of the town, dead by the slab: the body's save ID, the body, and who
 /// they were.
-fn dead_by_the_slab(harness: &mut UiHarness) -> (u64, Entity, Townsperson) {
+pub(super) fn dead_by_the_slab(harness: &mut UiHarness) -> (u64, Entity, Townsperson) {
     let (_, person) = townspeople(harness.world())[0];
     let who = harness.world().get::<Townsperson>(person).unwrap().clone();
     let slab = slab::slab(harness.world()).expect("the slab");
