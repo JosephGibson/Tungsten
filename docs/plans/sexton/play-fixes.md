@@ -1,6 +1,6 @@
-# Sexton's play fixes (`sexton`, Step 12a) — draft
+# Sexton's play fixes (`sexton`, Step 12a) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** What the owner's play check and the second session review settled on 2026-12-28: the Prior serves the law in the notebook and under an eye, and the tools and the plan skill take the review's changes.
 - **non-goals:**
   - The town after thirty days: the owner keeps it as it is.

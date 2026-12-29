@@ -39,7 +39,8 @@
 //!
 //! The [`prior`] hears what the Sexton did from himself, whom no confession
 //! goes past ([`confession`]): what he confesses costs him its edict's penance
-//! and is judged no more, whoever tells of it after.
+//! and is judged no more, whoever tells of it after. What he tells him of
+//! another goes to the next Warden, and is worth the same favour.
 
 pub mod components;
 pub mod confession;
@@ -120,8 +121,8 @@ pub const HELD: &str = "held";
 pub const LICENCES: &str = "licences";
 pub const CONFESSION: &str = "confession";
 
-/// The parish's words for why he can buy no licence, but for no Warden by,
-/// which is [`report::NO_LAW`].
+/// The parish's words for why he can buy no licence, but for nobody by to buy
+/// it of ([`near`]), which is [`report::NO_LAW`].
 pub const LICENSED: &str = "law.licensed";
 pub const IDLE: &str = "law.idle";
 pub const SHORT: &str = "law.short";

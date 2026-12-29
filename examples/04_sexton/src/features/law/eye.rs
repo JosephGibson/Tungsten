@@ -14,7 +14,8 @@ use tungsten::core::{AmbientLight, Entity, PrefabRegistry, Time, World};
 use tungsten::kit::{Health, Perception, Relations, Tags, Witnessed, centre_of};
 
 use super::search::{self, Want};
-use super::{Known, KnownAct, LAW, Offences, Standing, edicts, hours, now, offence, standing};
+use super::{Known, KnownAct, LAW, Offences, Standing};
+use super::{edicts, hours, now, offence, prior, standing};
 use crate::features::hud::marks::Mark;
 use crate::features::parish::{self, Grade, capital};
 use crate::features::{people, sexton};
@@ -28,7 +29,7 @@ const BELL: &str = "sought";
 pub const CAUGHT: &str = "caught";
 
 /// Who sees for the law, or would tell it.
-const WATCHERS: [&str; 2] = [people::TEAM, LAW];
+const WATCHERS: [&str; 3] = [people::TEAM, LAW, prior::TEAM];
 
 /// The prefab whose sight says what the dark is: the law's own, whose rule
 /// every sight in the game has.
@@ -90,8 +91,8 @@ fn catch(world: &mut World, seen: &Witnessed) {
     world.insert(seen.witness, Caught(caught));
 }
 
-/// Each of the town and of the law who sees `him` now, as he can see for
-/// himself. Nobody once the law is after him, nor once he is dead.
+/// Each of the town and of the law, and the Prior, who sees `him` now, as he
+/// can see for himself. Nobody once the law is after him, nor once he is dead.
 #[must_use]
 pub fn looks(world: &World, him: Entity) -> Vec<Look> {
     let sight = world.get::<Perception>(him);

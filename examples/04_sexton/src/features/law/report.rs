@@ -14,9 +14,9 @@
 //! [`report`] tells the Warden they stand by. He cannot know a lie from a true
 //! word, and nor can the law: the two are judged alike.
 //!
-//! The Sexton tells from the notebook, where the law is [`near`]: his [`deed`]
-//! names the newest act of somebody's that it has yet to judge, and one it
-//! judges after is a [`favour`] to him.
+//! The Sexton tells from the notebook, to a Warden or the Prior by him
+//! ([`super::near`]): his [`deed`] names the newest act of somebody's that the
+//! law has yet to judge, and one it judges after is a [`favour`] to him.
 
 use tungsten::core::save::Saved;
 use tungsten::core::{Entity, Time, Vec2, World};
@@ -78,7 +78,7 @@ pub struct Bound {
 }
 
 /// On the Sexton, what he has just said he will tell: each act's number, and
-/// the one of the law's who stands by. The world stands still under the page
+/// the Warden or the Prior who stands by. The world stands still under the page
 /// he says it on, so the next step tells it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Asked(Vec<(u64, Entity)>);
@@ -368,7 +368,8 @@ pub fn unbind(world: &mut World) {
     }
 }
 
-/// Tells what the Sexton asked to.
+/// Tells what the Sexton asked to. An act the Prior has yet to carry, for he saw
+/// it too, is no news to him and told all the same.
 fn asked(world: &mut World) {
     let Some(him) = sexton::entity(world) else {
         return;
@@ -376,15 +377,17 @@ fn asked(world: &mut World) {
     let Some(Asked(asked)) = world.remove_component::<Asked>(him) else {
         return;
     };
-    let mut known = known(world, him);
+    let mut own = known(world, him);
     for (number, law) in asked {
-        let told = tell(world, him, law, number);
-        let mut acts = known.acts.iter_mut();
-        if let Some(act) = acts.find(|act| told && act.number == number) {
+        let it = |act: &KnownAct| act.number == number;
+        let carries = |act: &KnownAct| it(act) && !act.told;
+        let told = tell(world, him, law, number) || known(world, law).acts.iter().any(carries);
+        let mut acts = own.acts.iter_mut();
+        if let Some(act) = acts.find(|act| told && it(act)) {
             act.told = true;
         }
     }
-    world.insert(him, known);
+    world.insert(him, own);
 }
 
 /// Has each townsperson whose behaviour just had them say it tell the Warden
@@ -477,8 +480,8 @@ fn find(world: &World, people: Vec<Entity>) -> Vec<Entity> {
     people.into_iter().filter(bound).collect()
 }
 
-/// The one of the law's near the Sexton who sees him, the nearest: whom he can
-/// tell.
+/// The nearest Warden near the Sexton who sees him: the Wardens' half of
+/// [`super::near`].
 #[must_use]
 pub fn near(world: &World) -> Option<Entity> {
     let him = sexton::entity(world)?;
@@ -510,7 +513,7 @@ pub fn deed(world: &World, subject: &Subject) -> Option<(u64, Result<Entity, &'s
     let act = acts.max_by_key(|act| (!told(act), act.number))?;
     let law = match told(act) {
         true => Err(TOLD),
-        false => near(world).ok_or(NO_LAW),
+        false => super::near(world).ok_or(NO_LAW),
     };
     Some((act.number, law))
 }

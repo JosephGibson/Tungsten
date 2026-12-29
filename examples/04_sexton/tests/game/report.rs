@@ -3,7 +3,9 @@
 //! is owed for it, and what wins an opinion back.
 
 use example_04_sexton::features::annals::{self, Annals, How, Kind};
-use example_04_sexton::features::law::{self, Known, Offence, Offences, report};
+use example_04_sexton::features::law::{
+    self, Deed, Deeds, Known, Offence, Offences, confession, prior, report,
+};
 use example_04_sexton::features::notebook::{self, NOTEBOOK};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::{Townsperson, factions};
@@ -11,7 +13,7 @@ use example_04_sexton::save;
 use example_04_sexton::shell::RunStart;
 use tungsten::core::physics::teleport;
 use tungsten::core::save::Value;
-use tungsten::core::{Entity, EventCursor, EventQueue, Vec2};
+use tungsten::core::{Entity, EventCursor, EventQueue, Transform, Vec2};
 use tungsten::kit::{
     Counters, Mind, Relations, Stance, Witnessed, make_act, opinion, stance, tell,
 };
@@ -451,11 +453,11 @@ fn he_tells_with_the_law_near_and_is_favoured_once_it_judges() {
     let (sexton, law) = (player_entity(&harness), wardens(&harness));
     let subject = annals::subject(harness.world(), thief);
 
-    // No Warden by, and the reason stands in the price's place.
+    // Nobody of the law's by, and the reason stands in the price's place.
     opened(&mut harness);
     assert_eq!(
         says(&harness, "deeds"),
-        ["Tell the law", "only with a Warden by"]
+        ["Tell the law", "only with the law by"]
     );
     tap(&mut harness, "page_deed");
     tap(&mut harness, notebook::ACTION);
@@ -529,6 +531,75 @@ fn he_tells_with_the_law_near_and_is_favoured_once_it_judges() {
     let after = kept(&harness, thief);
     assert_eq!((after.len(), favour(&harness)), (before + 1, 2));
     assert_eq!(after.last().map(|offence| offence.at), Some(made.at));
+}
+
+#[test]
+fn a_neighbour_told_on_to_the_prior_is_judged_by_the_next_warden() {
+    let (mut harness, thief, _) = seen_stealing();
+    let (sexton, law) = (player_entity(&harness), wardens(&harness));
+    let at = knows(&harness, sexton).acts[0].at;
+    let acts = harness.world().resource::<Annals>().of(Kind::Act);
+    let entry = acts.last().expect("what he saw").id;
+    // He stole at the same moment and has confessed it, which is his own to
+    // have kept quiet.
+    let own = Deed {
+        act: "theft".to_owned(),
+        at,
+        of: None,
+    };
+    harness.world_mut().insert(sexton, Deeds(vec![own]));
+    let sin = confession::sins(harness.world()).remove(0);
+    assert!(confession::confess(harness.world_mut(), &sin));
+
+    // By day with no Warden by, the Prior is told.
+    for &warden in &law {
+        stays(&mut harness, warden);
+        teleport(harness.world_mut(), warden, OTHER);
+    }
+    let prior = prior::entity(harness.world()).expect("the run's Prior");
+    let placed = harness.world().get::<Transform>(prior);
+    let beside = placed.expect("placed").position;
+    teleport(harness.world_mut(), sexton, beside + Vec2::new(0.0, 40.0));
+    harness.step(30);
+    assert_eq!(law::near(harness.world()), Some(prior));
+    newest(&mut harness, entry);
+    opened(&mut harness);
+    assert_eq!(says(&harness, "deeds"), ["Tell the law", "+1 favour"]);
+    tap(&mut harness, "page_deed");
+    assert_eq!(says(&harness, "deeds"), ["Tell the law", "told already"]);
+    tap(&mut harness, notebook::ACTION);
+    harness.step(120);
+    assert_eq!((kept(&harness, thief), favour(&harness)), (vec![], 0));
+
+    // The next Warden to come near him hears of it, once.
+    teleport(harness.world_mut(), law[0], beside + Vec2::new(0.0, 110.0));
+    harness.step(120);
+    let judged = kept(&harness, thief);
+    assert_eq!(judged.len(), 1, "{judged:?}");
+    let by = judged[0].by.as_deref();
+    assert_eq!(
+        (judged[0].at, judged[0].told, by),
+        (at, true, Some("the Prior"))
+    );
+    assert_eq!((kept(&harness, sexton), favour(&harness)), (vec![], 1));
+
+    // One the Prior saw himself is told all the same, and owed as much.
+    teleport(harness.world_mut(), law[0], OTHER);
+    teleport(harness.world_mut(), thief, beside + Vec2::new(60.0, 60.0));
+    harness.step(30);
+    let number = act_seen(&mut harness, "theft", thief, sexton);
+    let saw = knows(&harness, prior).acts;
+    assert!(saw.iter().any(|act| act.number == number), "{saw:?}");
+    let subject = annals::subject(harness.world(), thief);
+    let deed = |harness: &UiHarness| report::deed(harness.world(), &subject);
+    assert_eq!(deed(&harness), Some((number, Ok(prior))));
+    assert!(report::ask(harness.world_mut(), &subject));
+    harness.step(2);
+    assert_eq!(deed(&harness), Some((number, Err(report::TOLD))));
+    assert_eq!((kept(&harness, thief).len(), favour(&harness)), (1, 1));
+    teleport(harness.world_mut(), law[0], beside + Vec2::new(0.0, 110.0));
+    harness.step(120);
+    assert_eq!((kept(&harness, thief).len(), favour(&harness)), (2, 2));
 }
 
 #[test]

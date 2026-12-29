@@ -4,7 +4,7 @@
 
 use example_04_sexton::features::hud::Hud;
 use example_04_sexton::features::law::eye::EYE;
-use example_04_sexton::features::law::{HERESY, POWERS};
+use example_04_sexton::features::law::{HERESY, POWERS, prior};
 use example_04_sexton::features::parish;
 use example_04_sexton::features::people::TEAM;
 use example_04_sexton::features::stages::MUTTERING;
@@ -258,6 +258,35 @@ fn an_eye_stands_over_who_sees_him_and_goes_when_they_do_not() {
     assert!(sees(&harness, seer, sexton) && sees(&harness, sexton, seer));
     assert_eq!(eyes(&harness), []);
     assert_eq!(said(&harness).as_deref(), Some("Sought for the rite"));
+}
+
+#[test]
+fn an_eye_stands_over_the_prior_who_sees_him() {
+    let mut harness = alone("pit");
+    let sexton = player_entity(&harness);
+    let prior = prior::entity(harness.world()).expect("the run's Prior");
+    let id = harness
+        .world()
+        .get::<Saved>(prior)
+        .map(|saved| saved.id().0);
+    skip_to(&mut harness, 1, 19.7);
+    let beside = centre_of(harness.world(), prior).expect("he stands there");
+    teleport(harness.world_mut(), sexton, beside + Vec2::new(0.0, 40.0));
+    harness.step(40);
+    assert_eq!(eyes(&harness), [(id, false)]);
+    assert_eq!(mark(&harness), hangs("eye_mind", "mind", "Seen"));
+
+    // He sees the rite, and at eight takes the eye away with him.
+    act_seen(&mut harness, POWERS, sexton, prior);
+    harness.step(20);
+    assert_eq!(eyes(&harness), [(id, true)]);
+    let saw = hangs("eye_once", "once", "Seen: the rite");
+    assert_eq!(mark(&harness), saw);
+    let gone = |harness: &UiHarness| centre_of(harness.world(), prior) == Some(prior::AWAY);
+    step_until(&mut harness, 240, "eight o'clock", gone);
+    harness.step(40);
+    assert_eq!(eyes(&harness), []);
+    assert_ne!(mark(&harness), saw);
 }
 
 #[test]

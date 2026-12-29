@@ -370,7 +370,7 @@ fn a_licence_is_bought_with_the_law_near_and_refused_with_its_reason() {
     let held = |harness: &UiHarness| (favour(harness), licence(harness, "gate").is_some());
 
     // Too little favour, and then nobody to buy it of: its key does nothing.
-    for (owes, why) in [(1, "too little favour"), (2, "only with a Warden by")] {
+    for (owes, why) in [(1, "too little favour"), (2, "only with the law by")] {
         owed(&mut harness, report::FAVOUR, owes);
         opened(&mut harness);
         assert_eq!(on(&harness), "entries/gate");

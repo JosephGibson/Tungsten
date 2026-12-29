@@ -375,7 +375,7 @@ fn the_notebook_fits_with_its_deed() {
     for (window, scales, ..) in MATRIX {
         let (mut harness, ..) = report::seen_stealing();
         set_scales(&mut harness, window, scales);
-        for price in ["only with a Warden by", "+1 favour"] {
+        for price in ["only with the law by", "+1 favour"] {
             notebook::opened(&mut harness);
             // Until its cause is lit.
             harness.step(60);

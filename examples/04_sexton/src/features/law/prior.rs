@@ -1,4 +1,5 @@
-//! The Prior (SX36), who hears what the Sexton confesses ([`super::confession`]).
+//! The Prior (SX36), who hears what the Sexton confesses ([`super::confession`])
+//! and what he tells of others ([`super::report`]).
 //!
 //! By day he stands beside the engine, on a team of his own: he sees as a
 //! Warden does and judges nobody. What he saw or was told of he keeps for as
@@ -20,6 +21,9 @@ use crate::game::GAMEPLAY;
 
 /// His prefab, by its manifest ID, and the scene component on it.
 pub const PRIOR: &str = "prior";
+
+/// His team, apart from the law's: he judges nobody.
+pub const TEAM: &str = "team.prior";
 
 /// The parish's word for him.
 pub const SUBJECT: &str = "subject.prior";
@@ -142,13 +146,15 @@ pub(super) fn learn(world: &mut World, seen: &Witnessed) {
         at: made_at(world, seen),
         told: false,
     });
+    // As the kit drops them: one he was told of late is an old one all the same.
+    known.acts.sort_unstable_by_key(|act| act.number);
     let over = known.acts.len().saturating_sub(most);
     known.acts.drain(..over);
     world.insert(prior, known);
 }
 
 /// The Prior, where he stands near the Sexton and sees him: one of those he can
-/// go to for what the law sells ([`super::near`]).
+/// go to with what he has for the law ([`super::near`]).
 #[must_use]
 pub fn near(world: &World) -> Option<Entity> {
     let (him, prior) = (sexton::entity(world)?, entity(world)?);
