@@ -133,7 +133,7 @@ sexton-check:
 capped *args:
     python3 -B "{{ justfile_directory() }}/scripts/capped.py" "$@"
 
-# What a phase's sessions cost, a row a step, from the transcripts on this machine: weighted tokens, the text a call brought back, compactions, scopes typed and capped, refused pushes, cut outputs, then the forced-change log by status, e.g. `just session-review --since 2026-12-17`; `--until DATE` closes the range, `--sessions` adds a row a session. It writes nothing.
+# What a phase's sessions cost, a row a step, from the transcripts on this machine: weighted tokens, the share of them that writing its plan took, the text a call brought back, compactions, scopes typed and capped, refused pushes, cut outputs, then the forced-change log by status, e.g. `just session-review --since 2026-12-17`; `--until DATE` closes the range, `--sessions` adds a row a session. It writes nothing.
 session-review *args:
     python3 -B scripts/session-review.py "$@"
 

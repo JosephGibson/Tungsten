@@ -101,13 +101,25 @@ class SessionReview(unittest.TestCase):
         self.assertEqual(rows["1"][:2] + rows["1"][3:4], ["1", "1", "47.4%"])
         self.assertEqual((rows["2a"][3], rows["other"][3]), ("35.1%", "17.5%"))
         # Five calls brought back 20,183 characters; the 30 minutes' pause counts five.
-        self.assertEqual(rows["1"][4:6], ["1009", "99%"])
-        self.assertEqual(rows["1"][7], "0.2")
-        self.assertEqual(rows["1"][8:], ["2", "1", "2", "1", "1"])
+        self.assertEqual(rows["1"][5:7], ["1009", "99%"])
+        self.assertEqual(rows["1"][8], "0.2")
+        self.assertEqual(rows["1"][9:], ["2", "1", "2", "1", "1"])
         self.assertIn("refused 1: git push -q origin 0.1 2>&1\n", text)
         self.assertIn("refused 1: no push, a text that names one\n", text)
         self.assertIn("forced-change log: 2 landed, 1 worked around", text)
         self.assertEqual(rows["all"][:2], ["3", "1"])
+
+    def test_a_plan_session_and_its_subagent_count_to_the_plan_and_a_run_does_not(self):
+        self.write("bbbb/subagents/agent-1", asked("Look at it."), said(5, "s1", (0, 0, 0, 100)))
+        # A run that quotes the words is a run; a plan written again, pasted, is a plan.
+        self.write("eeee", asked(f"Read {self.phase}/beta.md and run it. End with: Write the plan for step 3."),
+                   said(1, "m1", (500, 0, 0, 0)))
+        self.write("ffff", asked(f'<pasted_content id="1a2b">\nUse the tungsten-plan skill. Rewrite {self.phase}/alpha.md for my pick.'),
+                   said(1, "m1", (1350, 0, 0, 0)))
+        _, rows = self.table("--since", "2026-01-02", "--sessions")
+        # Of step 2a's 2,000 weighted tokens the plan's session took 1,000, its subagent 500 and the run the rest.
+        self.assertEqual([rows[name][5] for name in ("bbbb", "eeee", "ffff", "aaaa")], ["100%", "0%", "100%", "0%"])
+        self.assertEqual((rows["2a"][4], rows["1"][4], rows["all"][4]), ("75%", "50%", "55%"))
 
     def test_a_command_counts_where_a_shell_would_run_it(self):
         scope, capped = "systemd-run --user --scope x", "just capped just check"

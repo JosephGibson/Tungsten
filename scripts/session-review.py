@@ -4,12 +4,14 @@
   session-review.py --since DATE [--until DATE] [--sessions] [--phase FOLDER] [--dir DIR]
 
 One row a step: its sessions and their subagents; their cost in weighted tokens
-(asset-session.py's weights) and its share; the text a call brought back, in tokens of four
-characters, and the share of it in outputs over 16,000 characters; compactions an active hour (a
-pause counts five minutes at most); builds typed into a scope by hand, and through `just capped`;
-commands the push guard refused; and outputs cut to a file, with the later calls that name one.
-Then what was refused and the phase's forced-change log by status. Calls, text and hours are the
-sessions' own; a subagent adds to the cost and to the counts after the hours.
+(asset-session.py's weights) and its share; `plan`, the share of that cost in the sessions whose
+first prompt opens with "Write the plan" or "Rewrite <file>.md", their subagents with them; the
+text a call brought back, in tokens of four characters, and the share of it in outputs over 16,000
+characters; compactions an active hour (a pause counts five minutes at most); builds typed into a
+scope by hand, and through `just capped`; commands the push guard refused; and outputs cut to a
+file, with the later calls that name one. Then what was refused and the phase's forced-change log
+by status. Calls, text and hours are the sessions' own; a subagent adds to the cost and to the
+counts after the hours.
 
 A session belongs to the step whose plan its first prompt names (`<phase>/<topic>.md`, by the
 roadmap's `- **Plan:**` lines), else to the first `step <N>` of a prompt that names the phase's
@@ -34,7 +36,9 @@ transcripts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(transcripts)
 
 PAUSE = 300.0  # seconds, the most a pause counts as active
-LONG = 16000  # characters: `bashOutputMaxChars`, .claude/settings.json's trial
+LONG = 16000  # characters: .claude/settings.json's `bashOutputMaxChars`
+# How a plan session's first prompt opens, past a paste's tag and the skill's name.
+PLANS = re.compile(r"(?:<pasted_content[^>]*>\s*)?(?:Use the tungsten-plan skill\.\s*)?(?:Write the plan|Rewrite \S+\.md)\b")
 PLAN = re.compile(r"^### Step (\w+):[^\n]*\n\n- \*\*Plan:\*\* `(?:[\w/]*/)?([\w-]+?)(?:\.md)?`", re.M)
 PUSH = re.compile(r"git push(?:2>&1|[^\n;&|])*")
 HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(?:([\"'])([^\n]+?)\1|\\?([\w.-]+))([^\n]*)\n.*?^[ \t]*(?:\2|\3)[ \t]*$", re.S | re.M)
@@ -45,7 +49,7 @@ TAKES = (r"(?:^|[;&|({])\s*(?:(?:!|if|elif|then|else|while|until|do|time|nohup|e
 SCOPED, CAPPED = r"systemd-run\s+-", r"just capped\s+\S"
 READERS = ("Bash", "Read", "Grep")
 OWN = ("chars", "long", "compactions", "active", "calls")  # counted in a session's own thread
-ALL = ("cost", "scopes", "capped", "refused", "cut", "reread")
+ALL = ("cost", "plan", "scopes", "capped", "refused", "cut", "reread")
 
 
 def bare(command):
@@ -134,7 +138,7 @@ def order(step):
 def shown(name, q, total, sessions, subagents):
     hours = q["active"] / 3600
     return (f"{name:6}{sessions:9}{subagents:6}{q['cost'] / 1e6:8.1f}{100 * q['cost'] / max(total, 1):6.1f}%"
-            f"{q['chars'] / 4 / max(q['calls'], 1):9.0f}{100 * q['long'] / max(q['chars'], 1):5.0f}%"
+            f"{100 * q['plan'] / max(q['cost'], 1):5.0f}%{q['chars'] / 4 / max(q['calls'], 1):9.0f}{100 * q['long'] / max(q['chars'], 1):5.0f}%"
             f"{q['compactions'] / hours if hours else 0:10.2f}{hours:7.1f}"
             f"{q['scopes']:7}{q['capped']:7}{q['refused']:8}{q['cut']:5}{q['reread']:7}")
 
@@ -168,13 +172,14 @@ def main(argv=None, out=sys.stdout):
             continue
         step, (_, row, refused) = step_of(held[path], phase, plans), got[file]
         own = file == str(path)
+        row["plan"] = row["cost"] if PLANS.match(held[path]) else 0
         (sessions if own else subagents)[step] += 1
         for name in ALL + (OWN if own else ()):
             steps[step][name] += row[name]
             each[path][name] += row[name]
         pushes.update(refused)
     total = sum(q["cost"] for q in steps.values())
-    print("step   sessions  subs  cost M  share tok/call  long compact/h  hours scopes capped refused  cut reread", file=out)
+    print("step   sessions  subs  cost M  share  plan tok/call  long compact/h  hours scopes capped refused  cut reread", file=out)
     for step in sorted(steps, key=order):
         print(shown(step, steps[step], total, sessions[step], subagents[step]), file=out)
     print(shown("all", sum(steps.values(), collections.Counter()), total, sum(sessions.values()), sum(subagents.values())), file=out)
