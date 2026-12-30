@@ -1,6 +1,6 @@
 # Sexton: concept (working title)
 
-The concept for the engine's second proof game, settled in a design dialogue with the owner on 2026-12-17 (branch 0.124), to run in place of starting Phase 9. Its pillars, hook, scope and cut list are settled; every name is a working name. The owner amended it on 2026-12-22: the dark, grafts that show, and props in Must.
+The concept for the engine's second proof game, settled in a design dialogue with the owner on 2026-12-17 (branch 0.124), to run in place of starting Phase 9. Its pillars, hook, scope and cut list are settled; every name is a working name. The owner amended it on 2026-12-22 (the dark, grafts that show, and props in Must) and on 2026-12-30 (a Sexton the player makes and names, bodies and heights, and sneaking).
 
 Files in this folder: this README, the concept; [roadmap.md](roadmap.md), the phase plan that builds the game a step at a time (`D-352`), with its build sheet against the engine, its evidence log and the log of every engine change the game forces; and each step's plan, `<topic>.md`, from its writing to its close.
 
@@ -29,13 +29,14 @@ An isometric action RPG with a simulated town, single-player. Runs are endless a
 
 ## Systems
 
+- **Who you are.** As each run starts you make and name your Sexton from the bodies, faces, hair and scars every neighbour has, in the red habit and with no iron in you yet. It is a look and changes no rule.
 - **The body is the build.** Ten slots. Grafts are items: a base, rolled stats from the donor's traits or the salvage's past, rarity, and modules as supports. Grafts take maintenance, draw power and make heat; installing one takes days of surgery. The flesh that remains keeps its needs, and people react to how much of you is machine.
 - **Four fuels.** Supply (machines, guns, grafts), flesh (stamina, wounds), faith (rites through the Choir) and corruption (forbidden powers drawing on the Pit directly: stronger, and heresy if anyone sees).
 - **The town.** 30–50 individual agents with needs, traits, jobs, schedules, factions, families and memories. The machines bear the skulls of their dead. A Prior (an NPC like any other: pious or venal, reportable, mortal, replaceable) runs the parish under the Assize's law, and the Sexton serves beneath both. Storylets and barks give them voices, and a 30-day pre-history means each run starts mid-story.
 - **Corruption.** One substance on tiles, machines and bodies. In people it moves through stages: whispers → marks → turned → lost. Light and rites hold it; darkness and despair spread it; only the early stages can be cured.
 - **The law.** The Assize's edicts are data, judged the same for everyone. Wardens patrol the town, Censers purge the outside, and the Knell comes when discord or your heresy climbs. Confession, indulgences and purges. You can side with the law: favour buys licences, never immunity.
 - **Time.** A calendar, day and night, schedules, holy days (feasts, fasts, vigils) and the tithe.
-- **What you know.** Only what your character has seen or been told, dated and sourced in the Sexton's notebook, and nobody sees far in the dark. The region map is fogged, and people lie.
+- **What you know.** Only what your character has seen or been told, dated and sourced in the Sexton's notebook, and nobody sees far in the dark. Go low and slow and nobody hears you, and you are seen from less far. The region map is fogged, and people lie.
 - **Things.** A prop behaves as what it is made of: what one person could shift can be pushed, carried or thrown, what would burn burns, and the townsfolk use it as you do. Some are owned, and the law judges whoever is seen to take or break one.
 - **The outside.** Sites generated from the region's state: demons, raiders, cultists, and mercenaries for hire. Travel costs time and supply.
 - **Hired help.** Townsfolk or mercenaries, no cap. Each costs pay, food, morale, an empty job and the law's attention.
@@ -50,7 +51,7 @@ An isometric action RPG with a simulated town, single-player. Runs are endless a
 
 ## Cut list
 
-- **Must** (the playable game the grey box grows into). 30 people and one town layout. 12 skills and 4 forbidden powers. 4 demon kinds, raiders, Wardens and Censers. 6 body slots and 15 graft bases, with stats from donors' traits, each showing on him. Corruption's stages and the spiral. 8 edicts, the purge and confession. The calendar, day and night, and schedules. The notebook. 3 site kinds and 2 outside terrains. About 100 props to use, move and break. One save per run, and the chronicle. 80 storylets.
+- **Must** (the playable game the grey box grows into). 30 people and one town layout. A Sexton the player makes and names. 12 skills and 4 forbidden powers. 4 demon kinds, raiders, Wardens and Censers. 6 body slots and 15 graft bases, with stats from donors' traits, each showing on whoever wears it. Corruption's stages and the spiral. 8 edicts, the purge and confession. The calendar, day and night, and schedules. The notebook. Sneaking. 3 site kinds and 2 outside terrains. About 100 props to use, move and break. One save per run, and the chronicle. 80 storylets.
 - **Should.** 50 people, 2 town layouts, and neighbouring settlements run as background rows. The pre-history. Hired help. The Knell. The faith tree (about 60 blessings) and saints across runs. Indulgences. 8 demon kinds and 3 human bands. 10 slots, 30 graft bases, 60 affixes and 12 modules. 6 site kinds and 3 terrains. 200 storylets.
 - **Could.** Rising to Prior. A secret-cantor path. Chains of apocryphal texts. Weather events.
 
