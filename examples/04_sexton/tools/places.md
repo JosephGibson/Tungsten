@@ -237,7 +237,7 @@ In MiB with its maps, at the 16 bytes a texel the game packs today:
 | The wasteland | 246 | 83 | 52 | 55 | 1 | 0 |
 | **All of it** | **1,180** | **456** | **260** | **228** | **77** | **24** |
 
-That is 708 MiB of the 1,024 all the art may take (Q18 of the roadmap). The light in the windows is not counted: Step 14e draws the first of it. Nor are each material's pieces.
+That is 708 MiB of the 1,024 all the art could take when this was counted. The limit is 2,048 since 2026-12-30 (Q18 of the roadmap), so each number left below is 1,024 more. The light in the windows is not counted: Step 14e draws the first of it. Nor are each material's pieces.
 
 What this replaces is small, under 4 MiB. The rest of today's art stays: the Sexton 151 MiB, the screens 100, the chapel's engine 8. So for the people, the demons, the fight's effects, Step 18's machines and the icons there is left:
 

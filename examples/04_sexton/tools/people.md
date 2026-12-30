@@ -290,7 +290,7 @@ The whole library, from the trial's own pictures by what is drawn in each, scale
 | The paths of blows, flashes and dust | – | 18.2 | 13.7 |
 | **All of it** | – | **400.1** | **300.1** |
 
-Against Q18's 1,024 MiB, in which `places.md` leaves the people, the demons, the fight's effects, Step 18's machines and the icons 181 with the plain copy and 392 without it:
+Q18's limit was 1,024 MiB when this was counted and is 2,048 since 2026-12-30, so what is left is 1,024 more than it says here. Against the 1,024, in which `places.md` leaves the people, the demons, the fight's effects, Step 18's machines and the icons 181 with the plain copy and 392 without it:
 
 - **With the plain copy it does not fit**, not even one build: 273 of 181.
 - **Without it, it fits**: 300 of 392. That leaves about 92 for the demons, the other effects, the machines and the icons.
