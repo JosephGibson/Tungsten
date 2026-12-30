@@ -32,7 +32,7 @@ The owner accepted it on 2026-12-29, over a mockup that stays on the machine it 
 - **Painted in blocks.** A ground is one picture over 4 × 4 cells, cut into sixteen, so that its stones cross the cells. Any block of a kind fits beside any other.
 - **Laid turn about.** A block may be mirrored. The commonest grounds have two blocks, so four looks; the rest have one, so two. No look lies beside itself. A wall has at least three blocks, and a worn one.
 - **Tinted.** The cells drift a little warmer, cooler or darker across a place, on the same picture.
-- **Marked.** Puddles, soot, moss, litter and loose pages fall at random over all of it.
+- **Marked.** Puddles, soot, moss, crumbs and loose pages fall at random over all of it. [Litter](props.md#litter) does not: it is laid at the foot of walls and in corners.
 
 A tile layer can do neither the second nor the third yet: it draws every cell the same way round and in its layer's one tint. Step 14c adds both beside the block (SX61). Without the mirror each block of ground needs a twin, about 82 MiB more. `t_slabs_varied.png` in `round5/b/` is the square laid by all four habits, and `t_slabs_plain.png` the same block over and over.
 
@@ -54,7 +54,7 @@ The streets, the lanes, the yards, the square and the town's own wall. Step 14e 
 | **Roofs** | Copper gone green for the parish, burnt tile and slate for homes. Each with a spiked ridge, a gable, a dormer and a flue. | 18 | 12.7 |
 | **Works** | A brass main along the walls, with its bends and valves. Cords from hook to hook overhead. Gratings with the fire under them, and channels of gaze set in the paving. | 24 | 6.8 |
 | **Landmark** | The chapel's front: two dark towers, the rose, the door, and organ pipes four men high. One building, in strips a cell wide. | 48 | 40.5 |
-| **Worn** | Each roof with its slates slipped. Over anything, marks laid at random: pages pasted up, red seals on what is shut, runs of soot, rust and lime, moss, puddles, litter, tin edicts, wall anchors, a niche with a skull. | 59 | 10.0 |
+| **Worn** | Each roof with its slates slipped. Over anything, marks laid at random: pages pasted up, red seals on what is shut, runs of soot, rust and lime, moss, puddles, crumbs, tin edicts, wall anchors, a niche with a skull. | 59 | 10.0 |
 | **Corrupted** | Slabs, setts, brick and mud in black glass with the oil-slick sheen; other grounds take the nearest. Walls, stairs and roofs take the sheen and need no picture. | 64 | 18.0 |
 | **Lights** | Prayer-lamps, gaze, 160 px, far enough apart that the dark stands between two. Fire baskets, amber, 120 px. A saint's candles, 40 px. Green glass, 30 to 70 px by its size. With the engine silent only the flames are left. | – | – |
 | **Props** | Those tagged `street` or `square`. | – | – |
@@ -231,21 +231,28 @@ In MiB with its maps, at the 16 bytes a texel the game packs today:
 
 | Place | Tiles | MiB | Its props | MiB | Their lights | MiB |
 | --- | --- | --- | --- | --- | --- | --- |
-| The streets and the square | 499 | 203 | 66 | 59 | 23 | 8 |
-| A tenement's inside | 200 | 76 | 65 | 41 | 19 | 4 |
-| The chapel, its bell tower and the ossuary | 235 | 93 | 77 | 74 | 34 | 12 |
-| The wasteland | 246 | 83 | 52 | 55 | 1 | 0 |
-| **All of it** | **1,180** | **456** | **260** | **228** | **77** | **24** |
+| The streets and the square | 499 | 203 | 66 | 57 | 30 | 5 |
+| A tenement's inside | 200 | 76 | 65 | 41 | 19 | 3 |
+| The chapel, its bell tower and the ossuary | 235 | 93 | 77 | 74 | 37 | 10 |
+| The wasteland | 246 | 83 | 52 | 56 | 1 | 0 |
+| **All of it** | **1,180** | **456** | **260** | **228** | **87** | **18** |
 
-That is 708 MiB of the 1,024 all the art could take when this was counted. The limit is 2,048 since 2026-12-30 (Q18 of the roadmap), so each number left below is 1,024 more. The light in the windows is not counted: Step 14e draws the first of it. Nor are each material's pieces.
+Two more serve every place, counted apart:
+
+| For all of them | Pictures | MiB |
+| --- | --- | --- |
+| [Litter](props.md#litter) | 80 | 6.7 |
+| [Variants](props.md#variants) of nine props | 13 | 4.6 |
+
+That is 714 MiB in all, of the 1,024 the art could take when this was first counted. The limit is 2,048 since 2026-12-30 (Q18 of the roadmap), so each number left below is 1,024 more. The props, their lights, the litter and the variants are counted from the pictures accepted on 2026-12-30. What a broken thing leaves is litter, so it is in the sum. The light in the windows is not: Step 14e draws the first of it.
 
 What this replaces is small, under 4 MiB. The rest of today's art stays: the Sexton 151 MiB, the screens 100, the chapel's engine 8. So for the people, the demons, the fight's effects, Step 18's machines and the icons there is left:
 
 | Packed | Left, MiB |
 | --- | --- |
-| As the game packs today | 57 |
-| Each frame by what is drawn in it, as Step 12d will, which takes the Sexton to 35 | 181 |
-| And without the plain copy of the albedo, which Step 12d may drop | 392 |
+| As the game packs today | 52 |
+| Each frame by what is drawn in it, as Step 12d will, which takes the Sexton to 35 | 176 |
+| And without the plain copy of the albedo, which Step 12d may drop | 388 |
 
 Step 12c weighs the people against that. The largest single lines here are the streets' grounds, the chapel's front, and the streets' walls.
 
