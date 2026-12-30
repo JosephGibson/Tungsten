@@ -174,8 +174,9 @@ struct GpuTexture {
 
 /// M29 lit-texture pool entry: parallel albedo / normal / emissive views all
 /// keyed by the same atlas page handle, sharing one filter and one sampler.
+/// The albedo view is the plain pool's own texture, which `bind_group` keeps
+/// alive, so a lit page holds its picture once.
 struct GpuLitTextures {
-    albedo: wgpu::Texture,
     normal: wgpu::Texture,
     emissive: wgpu::Texture,
     bind_group: wgpu::BindGroup,
@@ -737,7 +738,9 @@ impl SpritePipeline {
         self.textures.remove(&handle);
     }
 
-    /// Upload RGBA texture; sampler filter baked into bind group.
+    /// Upload RGBA texture; sampler filter baked into bind group. On a live
+    /// handle it drops the handle's lit bundle, which holds the texture it
+    /// replaces: a lit page uploads its maps again after its picture.
     ///
     /// # Panics
     /// Panics on zero dimensions or RGBA length mismatch.
@@ -831,6 +834,7 @@ impl SpritePipeline {
                 filter,
             },
         );
+        self.lit_textures.remove(&handle);
     }
 
     /// Copy RGBA rectangle into existing atlas page.
@@ -887,23 +891,24 @@ impl SpritePipeline {
         );
     }
 
-    /// M29 upload albedo + normal + emissive RGBA pages under one
-    /// `TextureHandle`. The lit texture pool reuses the same handle as the
-    /// regular `upload_texture` call so atlas-shared sprites keep one packed
-    /// rect and the renderer can pick the lit pipeline by batch flag.
+    /// M29 upload the normal + emissive RGBA pages of the page `handle`,
+    /// whose picture `upload_texture` holds: the lit bundle samples that
+    /// texture, so it goes up first and once. The lit pool shares its handle
+    /// so atlas-shared sprites keep one packed rect and the renderer can pick
+    /// the lit pipeline by batch flag.
     ///
-    /// Albedo is `Rgba8UnormSrgb`, normal/emissive are `Rgba8Unorm` (linear)
-    /// so normal vectors and mask intensities are not gamma-decoded.
+    /// The picture is `Rgba8UnormSrgb`, normal/emissive are `Rgba8Unorm`
+    /// (linear) so normal vectors and mask intensities are not gamma-decoded.
     ///
     /// # Panics
-    /// Panics on zero dimensions or RGBA length mismatch.
+    /// Panics on zero dimensions, RGBA length mismatch, or a page whose
+    /// picture is not uploaded at `width` × `height`.
     #[allow(clippy::too_many_arguments)]
     pub fn upload_lit_texture(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         handle: TextureHandle,
-        albedo_rgba: &[u8],
         normal_rgba: &[u8],
         emissive_rgba: &[u8],
         width: u32,
@@ -915,7 +920,6 @@ impl SpritePipeline {
             "lit texture dimensions must be non-zero"
         );
         let expected = (width as usize) * (height as usize) * 4;
-        assert_eq!(albedo_rgba.len(), expected, "albedo length mismatch");
         assert_eq!(normal_rgba.len(), expected, "normal length mismatch");
         assert_eq!(emissive_rgba.len(), expected, "emissive length mismatch");
 
@@ -924,17 +928,17 @@ impl SpritePipeline {
             height,
             depth_or_array_layers: 1,
         };
-
-        let albedo = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(&format!("lit_albedo_{}", handle.0)),
+        let picture = &self
+            .textures
+            .get(&handle)
+            .expect("upload_lit_texture: the page's picture is not in the pool")
+            .texture;
+        assert_eq!(
+            picture.size(),
             size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+            "upload_lit_texture: the maps are not the size of the page's picture"
+        );
+
         let normal = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("lit_normal_{}", handle.0)),
             size,
@@ -955,11 +959,7 @@ impl SpritePipeline {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        for (tex, src) in [
-            (&albedo, albedo_rgba),
-            (&normal, normal_rgba),
-            (&emissive, emissive_rgba),
-        ] {
+        for (tex, src) in [(&normal, normal_rgba), (&emissive, emissive_rgba)] {
             counters::write_texture(
                 &self.counts,
                 queue,
@@ -978,7 +978,7 @@ impl SpritePipeline {
                 size,
             );
         }
-        let albedo_view = albedo.create_view(&wgpu::TextureViewDescriptor::default());
+        let albedo_view = picture.create_view(&wgpu::TextureViewDescriptor::default());
         let normal_view = normal.create_view(&wgpu::TextureViewDescriptor::default());
         let emissive_view = emissive.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = match filter {
@@ -1010,7 +1010,6 @@ impl SpritePipeline {
         self.lit_textures.insert(
             handle,
             GpuLitTextures {
-                albedo,
                 normal,
                 emissive,
                 bind_group,
@@ -1019,9 +1018,10 @@ impl SpritePipeline {
         );
     }
 
-    /// M29 copy a packed cell into the lit texture bundle (albedo + normal +
-    /// emissive). Mirrors `write_subtexture` for hot-reload + in-place
-    /// updates of a single sprite cell on a shared atlas page.
+    /// M29 copy a packed cell's normal + emissive maps into the lit texture
+    /// bundle, whose picture `write_subtexture` writes. Mirrors it for
+    /// hot-reload + in-place updates of a single sprite cell on a shared
+    /// atlas page.
     ///
     /// # Panics
     /// Panics on missing handle, escaped rect, or length mismatch.
@@ -1030,7 +1030,6 @@ impl SpritePipeline {
         &self,
         queue: &wgpu::Queue,
         handle: TextureHandle,
-        albedo_rgba: &[u8],
         normal_rgba: &[u8],
         emissive_rgba: &[u8],
         x: u32,
@@ -1043,21 +1042,16 @@ impl SpritePipeline {
             .get(&handle)
             .expect("write_subtexture_lit: handle not in lit pool");
         let expected = (width as usize) * (height as usize) * 4;
-        assert_eq!(albedo_rgba.len(), expected, "albedo length mismatch");
         assert_eq!(normal_rgba.len(), expected, "normal length mismatch");
         assert_eq!(emissive_rgba.len(), expected, "emissive length mismatch");
-        let tex_size = lit.albedo.size();
+        let tex_size = lit.normal.size();
         assert!(
             x + width <= tex_size.width && y + height <= tex_size.height,
             "write_subtexture_lit: rect ({x},{y},{width},{height}) escapes texture {}x{}",
             tex_size.width,
             tex_size.height
         );
-        for (tex, src) in [
-            (&lit.albedo, albedo_rgba),
-            (&lit.normal, normal_rgba),
-            (&lit.emissive, emissive_rgba),
-        ] {
+        for (tex, src) in [(&lit.normal, normal_rgba), (&lit.emissive, emissive_rgba)] {
             counters::write_texture(
                 &self.counts,
                 queue,

@@ -823,7 +823,9 @@ impl Renderer {
         self.depth_sort
     }
 
-    /// Upload RGBA texture; sampler filter is baked into bind group.
+    /// Upload RGBA texture; sampler filter is baked into bind group. On a
+    /// live handle it drops the page's lit maps, which `upload_lit_texture`
+    /// uploads again after it.
     pub fn upload_texture(
         &mut self,
         handle: TextureHandle,
@@ -869,13 +871,18 @@ impl Renderer {
         self.sprite_pipeline.drop_lit_texture(handle);
     }
 
-    /// M29 upload albedo + normal + emissive RGBA pages keyed by the same
-    /// page handle as the regular albedo upload.
+    /// M29 upload the normal + emissive RGBA maps of page `handle`, whose
+    /// picture `upload_texture` uploaded first, at the same size: the lit
+    /// pipeline samples that one.
+    ///
+    /// # Panics
+    ///
+    /// When the page's picture is not uploaded, or the maps differ from it in
+    /// size.
     #[allow(clippy::too_many_arguments)]
     pub fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         width: u32,
@@ -886,7 +893,6 @@ impl Renderer {
             &self.device,
             &self.queue,
             handle,
-            albedo,
             normal,
             emissive,
             width,
@@ -895,12 +901,12 @@ impl Renderer {
         );
     }
 
-    /// M29 copy a packed cell into the lit texture bundle.
+    /// M29 copy a packed cell's normal + emissive maps into the lit texture
+    /// bundle; `write_subtexture` writes its picture.
     #[allow(clippy::too_many_arguments)]
     pub fn write_subtexture_lit(
         &self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         x: u32,
@@ -911,7 +917,6 @@ impl Renderer {
         self.sprite_pipeline.write_subtexture_lit(
             &self.queue,
             handle,
-            albedo,
             normal,
             emissive,
             x,

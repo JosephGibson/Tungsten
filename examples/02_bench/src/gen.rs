@@ -22,11 +22,10 @@ pub(crate) trait TextureSink {
         height: u32,
         filter: FilterMode,
     );
-    #[allow(clippy::too_many_arguments)] // Mirrors `Renderer::upload_lit_texture`.
+    /// The maps of a page `upload_texture` uploaded.
     fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         width: u32,
@@ -54,16 +53,13 @@ impl TextureSink for Renderer {
     fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         width: u32,
         height: u32,
         filter: FilterMode,
     ) {
-        Renderer::upload_lit_texture(
-            self, handle, albedo, normal, emissive, width, height, filter,
-        );
+        Renderer::upload_lit_texture(self, handle, normal, emissive, width, height, filter);
     }
 }
 
@@ -209,7 +205,7 @@ pub(crate) fn register_atlas(
 
 /// Upload an albedo, normal and emissive set under one handle and register
 /// it as lit sprite `id` (`D-061`).
-#[allow(clippy::too_many_arguments)] // Mirrors `Renderer::upload_lit_texture`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn register_lit(
     world: &mut World,
     textures: &mut dyn TextureSink,
@@ -222,7 +218,7 @@ pub(crate) fn register_lit(
 ) {
     let handle = textures.allocate_texture_handle();
     textures.upload_texture(handle, albedo, size, size, filter);
-    textures.upload_lit_texture(handle, albedo, normal, emissive, size, size, filter);
+    textures.upload_lit_texture(handle, normal, emissive, size, size, filter);
     world
         .get_resource_mut::<AssetRegistry>()
         .expect("AssetRegistry resource missing")

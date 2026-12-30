@@ -900,11 +900,10 @@ pub(crate) trait LoadTarget {
         height: u32,
         filter: FilterMode,
     );
-    #[allow(clippy::too_many_arguments)] // `Renderer::upload_lit_texture`'s
+    /// The maps of the page `upload_texture` put `handle`'s picture on.
     fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         width: u32,
@@ -962,16 +961,13 @@ impl LoadTarget for Renderer {
     fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
-        albedo: &[u8],
         normal: &[u8],
         emissive: &[u8],
         width: u32,
         height: u32,
         filter: FilterMode,
     ) {
-        Renderer::upload_lit_texture(
-            self, handle, albedo, normal, emissive, width, height, filter,
-        );
+        Renderer::upload_lit_texture(self, handle, normal, emissive, width, height, filter);
     }
     fn load_font(&mut self, id: &str, data: Vec<u8>) {
         Renderer::load_font(self, id, data);
@@ -1040,7 +1036,6 @@ impl LoadTarget for NoDevice {
         _: TextureHandle,
         _: &[u8],
         _: &[u8],
-        _: &[u8],
         _: u32,
         _: u32,
         _: FilterMode,
@@ -1090,6 +1085,8 @@ pub(crate) struct HeadlessTarget {
     shader_ids: HashMap<String, ShaderAssetId>,
     /// The handles uploaded to, in order.
     pub(crate) uploads: Vec<TextureHandle>,
+    /// The bytes the pages of each handle took, its picture's and its maps'.
+    pub(crate) bytes: HashMap<TextureHandle, usize>,
 }
 
 #[cfg(test)]
@@ -1100,20 +1097,32 @@ impl LoadTarget for HeadlessTarget {
     fn allocate_texture_handle(&mut self) -> TextureHandle {
         self.handles.allocate()
     }
-    fn upload_texture(&mut self, handle: TextureHandle, _: &[u8], _: u32, _: u32, _: FilterMode) {
-        self.uploads.push(handle);
-    }
-    fn upload_lit_texture(
+    fn upload_texture(
         &mut self,
         handle: TextureHandle,
-        _: &[u8],
-        _: &[u8],
-        _: &[u8],
+        rgba: &[u8],
         _: u32,
         _: u32,
         _: FilterMode,
     ) {
         self.uploads.push(handle);
+        self.bytes.insert(handle, rgba.len());
+    }
+    fn upload_lit_texture(
+        &mut self,
+        handle: TextureHandle,
+        normal: &[u8],
+        emissive: &[u8],
+        _: u32,
+        _: u32,
+        _: FilterMode,
+    ) {
+        self.uploads.push(handle);
+        *self
+            .bytes
+            .get_mut(&handle)
+            .expect("a lit page's picture goes up before its maps") +=
+            normal.len() + emissive.len();
     }
     fn load_font(&mut self, _: &str, _: Vec<u8>) {}
     fn set_font_families(&mut self, _: &HashMap<String, ResolvedFontFamily>, _: &[String]) {}

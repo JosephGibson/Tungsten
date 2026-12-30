@@ -81,7 +81,6 @@ impl TextureSink for HeadlessTextures {
         _: TextureHandle,
         _: &[u8],
         _: &[u8],
-        _: &[u8],
         _: u32,
         _: u32,
         _: FilterMode,

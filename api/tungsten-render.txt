@@ -623,7 +623,7 @@ pub fn tungsten_render::renderer::Renderer::text_stats(&self) -> tungsten_render
 pub fn tungsten_render::renderer::Renderer::update_lights(&mut self, &tungsten_render::lighting::FrameLights)
 pub fn tungsten_render::renderer::Renderer::update_mesh_particles(&mut self, &[tungsten_render::mesh_particle::MeshParticleBatch])
 pub fn tungsten_render::renderer::Renderer::update_world_labels(&mut self, &[tungsten_render::text::WorldLabelRun])
-pub fn tungsten_render::renderer::Renderer::upload_lit_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
+pub fn tungsten_render::renderer::Renderer::upload_lit_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::renderer::Renderer::upload_material(&mut self, tungsten_core::assets::material::MaterialAssetId, &str, &str, tungsten_core::assets::material::MaterialUniformDefaults) -> core::result::Result<(), tungsten_render::renderer::RenderError>
 pub fn tungsten_render::renderer::Renderer::upload_particle_mesh(&mut self, tungsten_core::assets::particle::ParticleMeshAssetId, &[[f32; 2]], &[u16])
 pub fn tungsten_render::renderer::Renderer::upload_post_effect(&mut self, tungsten_core::assets::post_effect::PostEffectId, &str, &str) -> core::result::Result<(), tungsten_render::renderer::RenderError>
@@ -631,7 +631,7 @@ pub fn tungsten_render::renderer::Renderer::upload_shader(&mut self, &str, alloc
 pub fn tungsten_render::renderer::Renderer::upload_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::renderer::Renderer::white_texture(&mut self) -> tungsten_core::assets::registry::TextureHandle
 pub fn tungsten_render::renderer::Renderer::write_subtexture(&self, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, u32, u32)
-pub fn tungsten_render::renderer::Renderer::write_subtexture_lit(&self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, u32, u32)
+pub fn tungsten_render::renderer::Renderer::write_subtexture_lit(&self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, u32, u32)
 impl tungsten_render::renderer::Renderer
 pub fn tungsten_render::renderer::Renderer::capture_frame(&mut self, &std::path::Path)
 pub fn tungsten_render::renderer::Renderer::capture_frame_direct(&mut self, &std::path::Path)
@@ -790,11 +790,11 @@ pub fn tungsten_render::sprite::SpritePipeline::new(&wgpu::api::device::Device, 
 pub fn tungsten_render::sprite::SpritePipeline::rebuild_with_shader(&mut self, &wgpu::api::device::Device, &wgpu::api::shader_module::ShaderModule, wgpu_types::texture::format::TextureFormat, u32, bool) -> core::result::Result<(), alloc::string::String>
 pub fn tungsten_render::sprite::SpritePipeline::texture_bind_group_layout(&self) -> &wgpu::api::bind_group_layout::BindGroupLayout
 pub fn tungsten_render::sprite::SpritePipeline::update_camera(&mut self, &wgpu::api::queue::Queue, &glam::f32::sse2::mat4::Mat4)
-pub fn tungsten_render::sprite::SpritePipeline::upload_lit_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
+pub fn tungsten_render::sprite::SpritePipeline::upload_lit_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::sprite::SpritePipeline::upload_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::sprite::SpritePipeline::vertex_layouts() -> [core::option::Option<wgpu::api::render_pipeline::VertexBufferLayout<'static>>; 2]
 pub fn tungsten_render::sprite::SpritePipeline::write_subtexture(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, u32, u32)
-pub fn tungsten_render::sprite::SpritePipeline::write_subtexture_lit(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, u32, u32)
+pub fn tungsten_render::sprite::SpritePipeline::write_subtexture_lit(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, u32, u32)
 impl core::marker::Freeze for tungsten_render::sprite::SpritePipeline
 impl core::marker::Send for tungsten_render::sprite::SpritePipeline
 impl core::marker::Sync for tungsten_render::sprite::SpritePipeline
@@ -1586,7 +1586,7 @@ pub fn tungsten_render::renderer::Renderer::text_stats(&self) -> tungsten_render
 pub fn tungsten_render::renderer::Renderer::update_lights(&mut self, &tungsten_render::lighting::FrameLights)
 pub fn tungsten_render::renderer::Renderer::update_mesh_particles(&mut self, &[tungsten_render::mesh_particle::MeshParticleBatch])
 pub fn tungsten_render::renderer::Renderer::update_world_labels(&mut self, &[tungsten_render::text::WorldLabelRun])
-pub fn tungsten_render::renderer::Renderer::upload_lit_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
+pub fn tungsten_render::renderer::Renderer::upload_lit_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::renderer::Renderer::upload_material(&mut self, tungsten_core::assets::material::MaterialAssetId, &str, &str, tungsten_core::assets::material::MaterialUniformDefaults) -> core::result::Result<(), tungsten_render::renderer::RenderError>
 pub fn tungsten_render::renderer::Renderer::upload_particle_mesh(&mut self, tungsten_core::assets::particle::ParticleMeshAssetId, &[[f32; 2]], &[u16])
 pub fn tungsten_render::renderer::Renderer::upload_post_effect(&mut self, tungsten_core::assets::post_effect::PostEffectId, &str, &str) -> core::result::Result<(), tungsten_render::renderer::RenderError>
@@ -1594,7 +1594,7 @@ pub fn tungsten_render::renderer::Renderer::upload_shader(&mut self, &str, alloc
 pub fn tungsten_render::renderer::Renderer::upload_texture(&mut self, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::renderer::Renderer::white_texture(&mut self) -> tungsten_core::assets::registry::TextureHandle
 pub fn tungsten_render::renderer::Renderer::write_subtexture(&self, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, u32, u32)
-pub fn tungsten_render::renderer::Renderer::write_subtexture_lit(&self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, u32, u32)
+pub fn tungsten_render::renderer::Renderer::write_subtexture_lit(&self, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, u32, u32)
 impl tungsten_render::renderer::Renderer
 pub fn tungsten_render::renderer::Renderer::capture_frame(&mut self, &std::path::Path)
 pub fn tungsten_render::renderer::Renderer::capture_frame_direct(&mut self, &std::path::Path)
@@ -1763,11 +1763,11 @@ pub fn tungsten_render::sprite::SpritePipeline::new(&wgpu::api::device::Device, 
 pub fn tungsten_render::sprite::SpritePipeline::rebuild_with_shader(&mut self, &wgpu::api::device::Device, &wgpu::api::shader_module::ShaderModule, wgpu_types::texture::format::TextureFormat, u32, bool) -> core::result::Result<(), alloc::string::String>
 pub fn tungsten_render::sprite::SpritePipeline::texture_bind_group_layout(&self) -> &wgpu::api::bind_group_layout::BindGroupLayout
 pub fn tungsten_render::sprite::SpritePipeline::update_camera(&mut self, &wgpu::api::queue::Queue, &glam::f32::sse2::mat4::Mat4)
-pub fn tungsten_render::sprite::SpritePipeline::upload_lit_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
+pub fn tungsten_render::sprite::SpritePipeline::upload_lit_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::sprite::SpritePipeline::upload_texture(&mut self, &wgpu::api::device::Device, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, tungsten_core::assets::manifest::FilterMode)
 pub fn tungsten_render::sprite::SpritePipeline::vertex_layouts() -> [core::option::Option<wgpu::api::render_pipeline::VertexBufferLayout<'static>>; 2]
 pub fn tungsten_render::sprite::SpritePipeline::write_subtexture(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], u32, u32, u32, u32)
-pub fn tungsten_render::sprite::SpritePipeline::write_subtexture_lit(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], &[u8], u32, u32, u32, u32)
+pub fn tungsten_render::sprite::SpritePipeline::write_subtexture_lit(&self, &wgpu::api::queue::Queue, tungsten_core::assets::registry::TextureHandle, &[u8], &[u8], u32, u32, u32, u32)
 impl core::marker::Freeze for tungsten_render::sprite::SpritePipeline
 impl core::marker::Send for tungsten_render::sprite::SpritePipeline
 impl core::marker::Sync for tungsten_render::sprite::SpritePipeline

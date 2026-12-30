@@ -2823,6 +2823,36 @@ fn a_recipe_sprite_loads_lit_with_the_maps_its_files_would_give() {
 }
 
 #[test]
+fn a_lit_page_takes_twelve_bytes_a_texel() {
+    let dir = tempdir();
+    write_half_drawn(&dir.join("lamp.png"));
+    let manifest_path = dir.join("manifest.json");
+    // One lit sprite makes the nearest page a lit one; the linear page has
+    // no maps.
+    write(
+        &manifest_path,
+        r#"{"sprites": {
+            "lamp": {"path": "lamp.png", "normal_map": {"derive": "bevel"}},
+            "hill": {"path": "lamp.png", "filter": "linear"}
+        }}"#,
+    );
+    let mut world = load_world();
+    let mut target = HeadlessTarget::default();
+    let mut plan = LoadPlan::new(ResolvedManifest::load(&manifest_path).unwrap(), &mut world);
+    while plan.run_next_into(&mut world, &mut target).unwrap() {}
+    let atlas = world.resource::<AtlasRegistry>();
+    let bytes_a_texel = |page: TextureHandle| {
+        let size = atlas.page_sizes[&page];
+        let texels = size.width as usize * size.height as usize;
+        assert_eq!(target.bytes[&page] % texels, 0);
+        target.bytes[&page] / texels
+    };
+    // The picture once, for both pipelines, and its two maps.
+    assert_eq!(bytes_a_texel(atlas.nearest_pages[0]), 12);
+    assert_eq!(bytes_a_texel(atlas.linear_pages[0]), 4);
+}
+
+#[test]
 fn a_sheet_cell_and_an_aseprite_frame_derive_apart_from_their_neighbours() {
     use crate::aseprite_writer::{Ase, Cel, Frame, Layer};
     use tungsten_core::assets::derive::{bevel, relief};

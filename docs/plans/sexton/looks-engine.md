@@ -1,6 +1,6 @@
-# Engine and kit: people in layers (`sexton` step 12d) — draft
+# Engine and kit: people in layers (`sexton` step 12d) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Give the engine, the kit and the toolkit what Step 13's people stand on: a person of five to eighteen pictures that sort, step, flash and tint as one body, in the order their data gives; frames packed by what is drawn in them, so the library fits the art's limit; a hung piece at its holder's depth; an item that shows while it is worn; a layer cut by the body it lies on; and a test that holds the limit.
 - **non-goals:**
   - Any art, and the game's `assets/**`, Rust and families. Step 13 draws the library and turns the packing on, Step 15 dresses the town.
@@ -360,6 +360,7 @@ Round 2, 2026-12-30, on the plan as round 1 left it, without this section and th
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-30 | landed | `UMB a_lit_page_takes_twelve_bytes_a_texel` → `1 passed`; with the second upload put back in a scratch copy it fails: `left: 16 right: 12`. `rg -q 'albedo_rgba' …; test $? -eq 1` → exit 0. `just visual` → exit 0, `a_flipped_lit_sprite_keeps_its_lit_side ... ok`, `an_unlit_sprite_ignores_the_light ... ok`, no golden retaken; `just smoke` → exit 0, `Benchmarks passed: 65/65`. MOVED → nothing. fmt, `just check` (434 s), `just repo-check`, `just ctx`, `just api-check` → exit 0 each; `just api` moved `api/tungsten-render.txt` alone. `/code-review medium`: no finding. An upload on a live handle dropping its maps was read in that review, not run: it needs a device | `render/sprite.rs`, `renderer.rs`; `umb/asset_loader/{mod,atlas}.rs`; 02's `gen.rs` and `guards.rs` |
 
 ## Follow-ups
 

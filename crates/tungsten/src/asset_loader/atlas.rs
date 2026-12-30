@@ -532,8 +532,8 @@ fn blit_pages(pack: &PackResult, by_id: &HashMap<&str, &Decoded>, any_lit: bool)
     canvases
 }
 
-/// Upload each page canvas under its handle, plus the lit bundle when the
-/// pack has lit sprites.
+/// Upload each page canvas under its handle, then its maps when the pack has
+/// lit sprites; the lit pipeline samples the picture already there.
 fn upload_pages(
     target: &mut dyn LoadTarget,
     handles: &[TextureHandle],
@@ -542,12 +542,16 @@ fn upload_pages(
     filter: FilterMode,
 ) {
     for (index, page) in pack.pages.iter().enumerate() {
-        let albedo = &canvases.albedo[index];
-        target.upload_texture(handles[index], albedo, page.width, page.height, filter);
+        target.upload_texture(
+            handles[index],
+            &canvases.albedo[index],
+            page.width,
+            page.height,
+            filter,
+        );
         if !canvases.normal.is_empty() {
             target.upload_lit_texture(
                 handles[index],
-                albedo,
                 &canvases.normal[index],
                 &canvases.emissive[index],
                 page.width,
@@ -1035,7 +1039,7 @@ fn write_in_place(
         if let Some(emissive) = &cut.emissive {
             blit_rows(&mut emissive_cell, cell_w, (0, 0), emissive, nw, nh);
         }
-        renderer.write_subtexture_lit(atlas, &canvas, &normal_cell, &emissive_cell, px, py, pw, ph);
+        renderer.write_subtexture_lit(atlas, &normal_cell, &emissive_cell, px, py, pw, ph);
     }
 }
 
