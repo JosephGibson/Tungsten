@@ -16,10 +16,11 @@ use tungsten_core::ui::{
 use tungsten_core::{ActionMap, ActionMapError, AssetRegistry, World};
 use tungsten_render::Renderer;
 
+use super::atlas::repack_filter;
 use super::prefab::{MANIFEST_HINT, failure, reload_prefabs_and_data};
 use super::{
-    AtlasRegistry, UiScreenPaths, UiThemePaths, allocate_post_effects, diff_particle_meshes,
-    missing_particle_render_ref, rebuild_atlas_for_filter, warn_unknown_font_tokens,
+    AtlasRegistry, LoadTarget, UiScreenPaths, UiThemePaths, allocate_post_effects,
+    diff_particle_meshes, missing_particle_render_ref, warn_unknown_font_tokens,
 };
 
 /// Hot-reload one `ui_themes` file (M46, `D-148`): the registry entry is
@@ -1002,6 +1003,28 @@ pub(crate) fn stage_manifest_sprites(
     [gained_nearest, gained_linear]
 }
 
+/// The manifest reload's sprites on any load target: staged, then each
+/// filter class repacked that they need it for, or that an earlier failure
+/// left owing one.
+pub(crate) fn reload_manifest_sprites(
+    new_manifest: &ResolvedManifest,
+    world: &mut World,
+    target: &mut dyn LoadTarget,
+) {
+    let staged = stage_manifest_sprites(new_manifest, world);
+    let filters = [FilterMode::Nearest, FilterMode::Linear];
+    for (filter, gained) in filters.into_iter().zip(staged) {
+        let owed = world
+            .get_resource::<AtlasRegistry>()
+            .is_some_and(|atlas| atlas.owed(filter).is_some());
+        if (gained || owed)
+            && let Err(e) = repack_filter(filter, world, target)
+        {
+            log::error!("Manifest reload: {filter:?} atlas rebuild failed: {e}");
+        }
+    }
+}
+
 /// The manifest reload's animations (redo 8.3): each added animation file
 /// loaded, and every Aseprite clip registered again as its file now reads;
 /// an ID the manifest no longer lists is warned about and kept stale.
@@ -1080,19 +1103,7 @@ pub fn reload_manifest(
         }
     };
 
-    {
-        let [gained_nearest, gained_linear] = stage_manifest_sprites(&new_manifest, world);
-        if gained_nearest
-            && let Err(e) = rebuild_atlas_for_filter(FilterMode::Nearest, world, renderer)
-        {
-            log::error!("Manifest reload: nearest atlas rebuild failed: {e}");
-        }
-        if gained_linear
-            && let Err(e) = rebuild_atlas_for_filter(FilterMode::Linear, world, renderer)
-        {
-            log::error!("Manifest reload: linear atlas rebuild failed: {e}");
-        }
-    }
+    reload_manifest_sprites(&new_manifest, world, renderer);
 
     reload_manifest_animations(&new_manifest, world);
 

@@ -42,7 +42,9 @@ pub use reload::{
     reload_ui_screens_from_manifest, reload_ui_theme, reload_ui_themes_from_manifest,
 };
 #[cfg(test)]
-pub(crate) use reload::{reload_manifest_animations, stage_manifest_sprites};
+pub(crate) use reload::{
+    reload_manifest_animations, reload_manifest_sprites, stage_manifest_sprites,
+};
 pub use scene::{load_scene, spawn_scene};
 pub(crate) use scene::{
     register_extract_components, register_particle_emitter, register_squash_stretch,
@@ -910,6 +912,29 @@ pub(crate) trait LoadTarget {
         height: u32,
         filter: FilterMode,
     );
+    /// A cell of the page `handle` written in place: its picture.
+    fn write_subtexture(
+        &mut self,
+        handle: TextureHandle,
+        rgba: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    );
+    /// The same cell's maps, on a page that has them.
+    #[allow(clippy::too_many_arguments)] // `Renderer::write_subtexture_lit`'s
+    fn write_subtexture_lit(
+        &mut self,
+        handle: TextureHandle,
+        normal: &[u8],
+        emissive: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    );
+    fn drop_texture(&mut self, handle: TextureHandle);
     fn load_font(&mut self, id: &str, data: Vec<u8>);
     fn set_font_families(
         &mut self,
@@ -968,6 +993,32 @@ impl LoadTarget for Renderer {
         filter: FilterMode,
     ) {
         Renderer::upload_lit_texture(self, handle, normal, emissive, width, height, filter);
+    }
+    fn write_subtexture(
+        &mut self,
+        handle: TextureHandle,
+        rgba: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        Renderer::write_subtexture(self, handle, rgba, x, y, width, height);
+    }
+    fn write_subtexture_lit(
+        &mut self,
+        handle: TextureHandle,
+        normal: &[u8],
+        emissive: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        Renderer::write_subtexture_lit(self, handle, normal, emissive, x, y, width, height);
+    }
+    fn drop_texture(&mut self, handle: TextureHandle) {
+        Renderer::drop_texture(self, handle);
     }
     fn load_font(&mut self, id: &str, data: Vec<u8>) {
         Renderer::load_font(self, id, data);
@@ -1042,6 +1093,24 @@ impl LoadTarget for NoDevice {
     ) {
         unreachable!("a headless load uploads nothing")
     }
+    fn write_subtexture(&mut self, _: TextureHandle, _: &[u8], _: u32, _: u32, _: u32, _: u32) {
+        unreachable!("a headless load uploads nothing")
+    }
+    fn write_subtexture_lit(
+        &mut self,
+        _: TextureHandle,
+        _: &[u8],
+        _: &[u8],
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+    ) {
+        unreachable!("a headless load uploads nothing")
+    }
+    fn drop_texture(&mut self, _: TextureHandle) {
+        unreachable!("a headless load packs nothing")
+    }
     fn load_font(&mut self, _: &str, _: Vec<u8>) {
         unreachable!("a headless load loads no font")
     }
@@ -1074,9 +1143,27 @@ impl LoadTarget for NoDevice {
     }
 }
 
+/// A page a [`HeadlessTarget`] holds, as a device would.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HeadlessPage {
+    pub(crate) size: [u32; 2],
+    pub(crate) picture: Vec<u8>,
+    /// Its normal and emissive maps, on a lit page.
+    pub(crate) maps: Option<[Vec<u8>; 2]>,
+}
+
+#[cfg(test)]
+impl HeadlessPage {
+    /// The bytes it takes, its picture's and its maps'.
+    pub(crate) fn bytes(&self) -> usize {
+        self.picture.len() + self.maps.iter().flatten().map(Vec::len).sum::<usize>()
+    }
+}
+
 /// A load target with no device (redo 7.9): handles from a counter at 0,
-/// as a renderer's, shader IDs by name, and every upload counted, not
-/// made.
+/// as a renderer's, shader IDs by name, and every upload counted and its
+/// page kept here.
 #[cfg(test)]
 #[derive(Debug, Default)]
 pub(crate) struct HeadlessTarget {
@@ -1085,8 +1172,8 @@ pub(crate) struct HeadlessTarget {
     shader_ids: HashMap<String, ShaderAssetId>,
     /// The handles uploaded to, in order.
     pub(crate) uploads: Vec<TextureHandle>,
-    /// The bytes the pages of each handle took, its picture's and its maps'.
-    pub(crate) bytes: HashMap<TextureHandle, usize>,
+    /// The live pages by handle; `engine_white`'s texel is not one.
+    pub(crate) pages: HashMap<TextureHandle, HeadlessPage>,
 }
 
 #[cfg(test)]
@@ -1101,28 +1188,66 @@ impl LoadTarget for HeadlessTarget {
         &mut self,
         handle: TextureHandle,
         rgba: &[u8],
-        _: u32,
-        _: u32,
+        width: u32,
+        height: u32,
         _: FilterMode,
     ) {
         self.uploads.push(handle);
-        self.bytes.insert(handle, rgba.len());
+        // Its old maps go with its old picture, as the renderer drops them.
+        let page = HeadlessPage {
+            size: [width, height],
+            picture: rgba.to_vec(),
+            maps: None,
+        };
+        self.pages.insert(handle, page);
     }
     fn upload_lit_texture(
         &mut self,
         handle: TextureHandle,
         normal: &[u8],
         emissive: &[u8],
-        _: u32,
-        _: u32,
+        width: u32,
+        height: u32,
         _: FilterMode,
     ) {
         self.uploads.push(handle);
-        *self
-            .bytes
+        let page = self
+            .pages
             .get_mut(&handle)
-            .expect("a lit page's picture goes up before its maps") +=
-            normal.len() + emissive.len();
+            .expect("a lit page's picture goes up before its maps");
+        assert_eq!(page.size, [width, height], "maps of the picture's size");
+        page.maps = Some([normal.to_vec(), emissive.to_vec()]);
+    }
+    fn write_subtexture(
+        &mut self,
+        handle: TextureHandle,
+        rgba: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        let page = self.pages.get_mut(&handle).expect("a live page");
+        write_cell(&mut page.picture, page.size, rgba, [x, y, width, height]);
+    }
+    fn write_subtexture_lit(
+        &mut self,
+        handle: TextureHandle,
+        normal: &[u8],
+        emissive: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        let page = self.pages.get_mut(&handle).expect("a live page");
+        let maps = page.maps.as_mut().expect("a lit page");
+        for (map, cell) in maps.iter_mut().zip([normal, emissive]) {
+            write_cell(map, page.size, cell, [x, y, width, height]);
+        }
+    }
+    fn drop_texture(&mut self, handle: TextureHandle) {
+        self.pages.remove(&handle);
     }
     fn load_font(&mut self, _: &str, _: Vec<u8>) {}
     fn set_font_families(&mut self, _: &HashMap<String, ResolvedFontFamily>, _: &[String]) {}
@@ -1155,6 +1280,18 @@ impl LoadTarget for HeadlessTarget {
         Ok(())
     }
     fn upload_particle_mesh(&mut self, _: ParticleMeshAssetId, _: &[[f32; 2]], _: &[u16]) {}
+}
+
+/// Writes `cell`, RGBA of `[x, y, width, height]` on a page of `size`, into
+/// the page's `rgba`.
+#[cfg(test)]
+fn write_cell(rgba: &mut [u8], size: [u32; 2], cell: &[u8], [x, y, width, height]: [u32; 4]) {
+    assert!(x + width <= size[0] && y + height <= size[1], "on the page");
+    assert_eq!(cell.len(), (width * height * 4) as usize);
+    for (row, texels) in cell.chunks_exact(width as usize * 4).enumerate() {
+        let start = ((y as usize + row) * size[0] as usize + x as usize) * 4;
+        rgba[start..start + texels.len()].copy_from_slice(texels);
+    }
 }
 
 /// One unit of a [`LoadPlan`] (redo 7.9), in `load_all`'s order.

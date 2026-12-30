@@ -2844,8 +2844,8 @@ fn a_lit_page_takes_twelve_bytes_a_texel() {
     let bytes_a_texel = |page: TextureHandle| {
         let size = atlas.page_sizes[&page];
         let texels = size.width as usize * size.height as usize;
-        assert_eq!(target.bytes[&page] % texels, 0);
-        target.bytes[&page] / texels
+        assert_eq!(target.pages[&page].bytes() % texels, 0);
+        target.pages[&page].bytes() / texels
     };
     // The picture once, for both pipelines, and its two maps.
     assert_eq!(bytes_a_texel(atlas.nearest_pages[0]), 12);
@@ -2934,11 +2934,16 @@ fn lamp_manifest(dir: &Path, rest: &str) -> ResolvedManifest {
 
 /// A world with `manifest` loaded headless.
 fn headless(manifest: &ResolvedManifest) -> World {
+    whole_load(manifest).0
+}
+
+/// A world with `manifest` loaded whole, and the target that holds its pages.
+fn whole_load(manifest: &ResolvedManifest) -> (World, HeadlessTarget) {
     let mut world = load_world();
     let mut target = HeadlessTarget::default();
     let mut plan = LoadPlan::new(manifest.clone(), &mut world);
     while plan.run_next_into(&mut world, &mut target).unwrap() {}
-    world
+    (world, target)
 }
 
 /// The recipes `world` holds for `lamp`.
@@ -3042,4 +3047,228 @@ fn an_in_place_reload_lights_each_sprite_on_a_file_by_its_own_state() {
     let (target, cut) = &prepared.sprites[0];
     assert!(target.lit);
     assert_eq!(cut.as_ref().unwrap().normal, Some(relief(&rgba, 4, 2, 1.1)));
+}
+
+/// `dir/<name>.png`, `size` texels of one colour, red at `shade`; its path as
+/// the registry names it.
+fn write_flat(dir: &Path, name: &str, [width, height]: [u32; 2], shade: u8) -> PathBuf {
+    let path = dir.join(format!("{name}.png"));
+    image::RgbaImage::from_pixel(width, height, image::Rgba([shade, 40, 60, 255]))
+        .save(&path)
+        .unwrap();
+    path.canonicalize().unwrap()
+}
+
+/// `dir/manifest.json` with a nearest sprite for each of `names`, on the file
+/// of its name, loaded.
+fn flat_manifest(dir: &Path, names: &[&str]) -> ResolvedManifest {
+    let entries: Vec<String> = names
+        .iter()
+        .map(|name| format!(r#""{name}": {{"path": "{name}.png"}}"#))
+        .collect();
+    let path = dir.join("manifest.json");
+    write(
+        &path,
+        &format!(r#"{{"sprites": {{{}}}}}"#, entries.join(", ")),
+    );
+    ResolvedManifest::load(&path).unwrap()
+}
+
+/// Sprite `id` as the registry sizes it and the shade its cell holds on its
+/// page, one over all of it; no shade without a cell.
+fn on_its_page(world: &World, target: &HeadlessTarget, id: &str) -> ([u32; 2], Option<u8>) {
+    let asset = world
+        .resource::<AssetRegistry>()
+        .get_sprite(id)
+        .expect("a registered sprite");
+    let shade = world
+        .resource::<AtlasRegistry>()
+        .packed
+        .get(id)
+        .map(|cell| {
+            let page = &target.pages[&asset.atlas];
+            let at = [cell.x, cell.y, asset.width, asset.height];
+            let texels = crop(&page.picture, page.size[0], at);
+            assert!(texels.chunks(4).all(|texel| texel == &texels[..4]), "{id}");
+            texels[0]
+        });
+    ([asset.width, asset.height], shade)
+}
+
+#[test]
+fn a_nearest_class_repacks_after_a_start() {
+    let dir = tempdir();
+    write_flat(&dir, "barrel", [8, 8], 50);
+    write_flat(&dir, "crate", [8, 8], 100);
+    // The whole load, as a game's start: it registers `engine_white`, which
+    // is nearest and has no file.
+    let (mut world, mut target) = whole_load(&flat_manifest(&dir, &["barrel", "crate"]));
+    let sprite = |world: &World, id: &str| {
+        let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+        (
+            asset.atlas,
+            asset.uv,
+            asset.width,
+            asset.height,
+            asset.alpha,
+        )
+    };
+    let (page, white) = (
+        sprite(&world, "crate").0,
+        sprite(&world, super::ENGINE_WHITE),
+    );
+
+    let grown = write_flat(&dir, "crate", [16, 12], 200);
+    super::atlas::reload_file(&grown, &mut world, &mut target).unwrap();
+    assert_eq!(
+        on_its_page(&world, &target, "crate"),
+        ([16, 12], Some(200)),
+        "its new size and cell"
+    );
+    let cell = &world.resource::<AtlasRegistry>().packed["crate"];
+    assert_eq!([cell.width, cell.height], [16, 12]);
+    assert_eq!(on_its_page(&world, &target, "barrel"), ([8, 8], Some(50)));
+    assert_eq!(sprite(&world, "crate").0, page, "the page's handle is kept");
+    assert_eq!(sprite(&world, super::ENGINE_WHITE), white);
+}
+
+#[test]
+fn a_failed_repack_is_owed_until_it_finishes() {
+    let dir = tempdir();
+    let broken = write_flat(&dir, "barrel", [8, 8], 50);
+    write_flat(&dir, "crate", [8, 8], 100);
+    let manifest = flat_manifest(&dir, &["barrel", "crate"]);
+    let (mut world, mut target) = whole_load(&manifest);
+
+    // A picture that no longer decodes stops the repack another's growth
+    // asks for, and the one a new sprite does: both wait.
+    fs::write(&broken, "half saved").unwrap();
+    let grown = write_flat(&dir, "crate", [16, 16], 200);
+    super::atlas::reload_file(&grown, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "crate"), ([8, 8], Some(100)));
+    write_flat(&dir, "lamp", [6, 6], 150);
+    let more = flat_manifest(&dir, &["barrel", "crate", "lamp"]);
+    reload_manifest_sprites(&more, &mut world, &mut target);
+    assert_eq!(on_its_page(&world, &target, "lamp"), ([0, 0], None));
+    // Mended, it fits its cell, and all three are in.
+    write_flat(&dir, "barrel", [8, 8], 70);
+    super::atlas::reload_file(&broken, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "barrel"), ([8, 8], Some(70)));
+    assert_eq!(on_its_page(&world, &target, "crate"), ([16, 16], Some(200)));
+    assert_eq!(on_its_page(&world, &target, "lamp"), ([6, 6], Some(150)));
+    // Nothing is owed once it ended: a file that fits is written in place.
+    let uploads = target.uploads.len();
+    super::atlas::reload_file(&broken, &mut world, &mut target).unwrap();
+    assert_eq!(target.uploads.len(), uploads);
+
+    // What stopped it is mended in its own file: another's reload, or the new
+    // sprite's, does not read the class again.
+    fs::write(&broken, "half saved").unwrap();
+    let new = write_flat(&dir, "stool", [4, 4], 30);
+    let more = flat_manifest(&dir, &["barrel", "crate", "lamp", "stool"]);
+    reload_manifest_sprites(&more, &mut world, &mut target);
+    write_flat(&dir, "barrel", [8, 8], 90);
+    for path in [&grown, &new] {
+        super::atlas::reload_file(path, &mut world, &mut target).unwrap();
+        assert_eq!(on_its_page(&world, &target, "stool"), ([0, 0], None));
+    }
+    super::atlas::reload_file(&broken, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "stool"), ([4, 4], Some(30)));
+    assert_eq!(on_its_page(&world, &target, "barrel"), ([8, 8], Some(90)));
+
+    // A picture no page holds stops it as well, until it is smaller.
+    write_flat(&dir, "crate", [8192, 1], 210);
+    super::atlas::reload_file(&grown, &mut world, &mut target).unwrap();
+    write_flat(&dir, "stool", [5, 5], 32);
+    super::atlas::reload_file(&new, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "crate"), ([16, 16], Some(200)));
+    assert_eq!(on_its_page(&world, &target, "stool"), ([4, 4], Some(30)));
+    write_flat(&dir, "crate", [16, 16], 220);
+    super::atlas::reload_file(&grown, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "crate"), ([16, 16], Some(220)));
+    assert_eq!(on_its_page(&world, &target, "stool"), ([5, 5], Some(32)));
+
+    // Or by the manifest, saved again as it was.
+    fs::write(&broken, "half saved").unwrap();
+    write_flat(&dir, "stool", [9, 9], 35);
+    super::atlas::reload_file(&new, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "stool"), ([5, 5], Some(32)));
+    write_flat(&dir, "barrel", [8, 8], 95);
+    reload_manifest_sprites(&more, &mut world, &mut target);
+    assert_eq!(on_its_page(&world, &target, "stool"), ([9, 9], Some(35)));
+    assert_eq!(on_its_page(&world, &target, "barrel"), ([8, 8], Some(95)));
+}
+
+#[test]
+fn a_mended_file_repacks_though_its_maps_are_no_longer_its_cells() {
+    let dir = tempdir();
+    let lamp = write_flat(&dir, "lamp", [8, 8], 100);
+    let path = dir.join("manifest.json");
+    let manifest = |maps: &str| {
+        let json = format!(
+            r#"{{"sprites": {{
+                "lamp": {{"path": "lamp.png"{maps}}},
+                "lamp_smooth": {{"path": "lamp.png", "filter": "linear"}}
+            }}}}"#
+        );
+        write(&path, &json);
+        ResolvedManifest::load(&path).unwrap()
+    };
+    let lit = manifest(r#", "normal_map": {"derive": "bevel"}"#);
+    let (mut world, mut target) = whole_load(&lit);
+    let is_lit = |world: &World| {
+        let assets = world.resource::<AssetRegistry>();
+        assets.get_sprite("lamp").unwrap().lit_atlas.is_some()
+    };
+    assert!(is_lit(&world));
+
+    // Its recipe goes while its file is half saved: the repack that would
+    // unlight it stops there, its cell still lit.
+    fs::write(&lamp, "half saved").unwrap();
+    reload_manifest_sprites(&manifest(""), &mut world, &mut target);
+    assert!(is_lit(&world));
+    // Mended, its new picture shows on every sprite of the file, the other
+    // class's too.
+    write_flat(&dir, "lamp", [8, 8], 200);
+    super::atlas::reload_file(&lamp, &mut world, &mut target).unwrap();
+    assert!(!is_lit(&world));
+    for id in ["lamp", "lamp_smooth"] {
+        assert_eq!(
+            on_its_page(&world, &target, id),
+            ([8, 8], Some(200)),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn one_class_repacks_though_the_other_is_stopped() {
+    let dir = tempdir();
+    write_flat(&dir, "crate", [8, 8], 100);
+    write_half_drawn(&dir.join("lamp.png"));
+    let normal = dir.join("lamp_n.png");
+    write_half_drawn(&normal);
+    let path = dir.join("manifest.json");
+    write(
+        &path,
+        r#"{"sprites": {
+            "crate": {"path": "crate.png"},
+            "crate_smooth": {"path": "crate.png", "filter": "linear"},
+            "lamp": {"path": "lamp.png", "normal_map": "lamp_n.png"}
+        }}"#,
+    );
+    let (mut world, mut target) = whole_load(&ResolvedManifest::load(&path).unwrap());
+
+    // The crate grows on both, and a map of the nearest class is broken.
+    let normal = normal.canonicalize().unwrap();
+    fs::write(&normal, "half saved").unwrap();
+    let grown = write_flat(&dir, "crate", [16, 16], 200);
+    assert!(super::atlas::reload_file(&grown, &mut world, &mut target).is_err());
+    assert_eq!(on_its_page(&world, &target, "crate"), ([8, 8], Some(100)));
+    let smooth = on_its_page(&world, &target, "crate_smooth");
+    assert_eq!(smooth, ([16, 16], Some(200)));
+    // The map mended, the nearest class has it too.
+    write_half_drawn(&normal);
+    super::atlas::reload_file(&normal, &mut world, &mut target).unwrap();
+    assert_eq!(on_its_page(&world, &target, "crate"), ([16, 16], Some(200)));
 }

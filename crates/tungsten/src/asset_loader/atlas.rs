@@ -32,9 +32,23 @@ pub struct AtlasRegistry {
     /// Each sprite's derived-map recipes by ID, where its entry gives one
     /// (redo 8.3): a reload and a repack derive its maps by them.
     pub recipes: HashMap<String, MapRecipes>,
+    /// The sprite that stopped the nearest and the linear class's last
+    /// repack, while the class is owed it: it kept the pages of before, and
+    /// a reload of that sprite's files, or of the manifest, tries again.
+    owed: [Option<String>; 2],
 }
 
 impl AtlasRegistry {
+    /// The sprite that stopped the last repack of `filter`'s class, while
+    /// the class is owed it.
+    pub(super) fn owed(&self, filter: FilterMode) -> Option<&str> {
+        self.owed[usize::from(filter == FilterMode::Linear)].as_deref()
+    }
+
+    fn set_owed(&mut self, filter: FilterMode, stopped_by: Option<String>) {
+        self.owed[usize::from(filter == FilterMode::Linear)] = stopped_by;
+    }
+
     #[must_use]
     pub fn page_handles(&self, filter: FilterMode) -> &[TextureHandle] {
         match filter {
@@ -562,9 +576,10 @@ fn upload_pages(
     }
 }
 
-/// The pack inputs of `decoded`, and why they cannot pack when one is larger
-/// than a page of `max_dim` with the 1 px padding holds.
-fn pack_inputs(decoded: &[Decoded], max_dim: u32) -> (Vec<PackInput<'_>>, Option<String>) {
+/// The pack inputs of `decoded`, and the sprite that keeps them from packing,
+/// with why, when one is larger than a page of `max_dim` with the 1 px
+/// padding holds.
+fn pack_inputs(decoded: &[Decoded], max_dim: u32) -> (Vec<PackInput<'_>>, Option<(&str, String)>) {
     let inputs: Vec<PackInput<'_>> = decoded
         .iter()
         .map(|d| PackInput {
@@ -575,10 +590,11 @@ fn pack_inputs(decoded: &[Decoded], max_dim: u32) -> (Vec<PackInput<'_>>, Option
         .collect();
     let too_large = oversized(&inputs, max_dim, 1).map(|input| {
         let side = max_dim.saturating_sub(2);
-        format!(
+        let why = format!(
             "sprite '{}' ({}x{}) is larger than an atlas page holds ({side}x{side} px)",
             input.id, input.width, input.height
-        )
+        );
+        (input.id, why)
     });
     (inputs, too_large)
 }
@@ -715,7 +731,7 @@ pub fn load_sprites(
     let [decoded_nearest, decoded_linear] = decode_sprites(manifest)?;
     let max_dim = renderer.max_2d_texture_dimension();
     for decoded in [&decoded_nearest, &decoded_linear] {
-        if let (_, Some(why)) = pack_inputs(decoded, max_dim) {
+        if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
             anyhow::bail!("Failed to pack sprites: {why}");
         }
     }
@@ -745,7 +761,7 @@ pub(super) fn pack_filter(
     target: &mut dyn LoadTarget,
 ) -> anyhow::Result<usize> {
     let max_dim = target.max_2d_texture_dimension();
-    if let (_, Some(why)) = pack_inputs(decoded, max_dim) {
+    if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
         anyhow::bail!("Failed to pack sprites: {why}");
     }
     // Borrow split: `AtlasRegistry` plus `AssetRegistry`.
@@ -932,23 +948,66 @@ pub(super) fn prepare_reload(path: &Path, world: &World) -> anyhow::Result<Optio
 
 /// Hot-reloads every sprite on the file `path` (an albedo, normal map or
 /// emissive mask) from one decode (redo 7.9): each sprite, or sheet frame,
-/// that still fits its packed cell is written in place; when one grew, its
-/// filter class repacks. The registry's metadata decides which siblings
-/// decode, so the lit bundle stays consistent; a failed decode or an
-/// invalid lit sibling keeps the previous pixels. Each sprite is lit, or
-/// not, by its own state, and a recipe derives its maps from its new
-/// pixels where its file would decode (redo 8.3).
+/// that still fits its packed cell is written in place; when one grew, or
+/// stopped its filter class's last repack, the class repacks. The registry's
+/// metadata decides which siblings decode, so the lit bundle stays
+/// consistent; a failed decode or an invalid lit sibling keeps the previous
+/// pixels. Each sprite is lit, or not, by its own state, and a recipe
+/// derives its maps from its new pixels where its file would decode (redo
+/// 8.3).
 pub fn reload_sprite_file(
     path: &Path,
     world: &mut World,
     renderer: &mut Renderer,
 ) -> anyhow::Result<()> {
-    let Some(PreparedReload { albedo, sprites }) = prepare_reload(path, world)? else {
-        return Ok(());
+    reload_file(path, world, renderer)
+}
+
+/// [`reload_sprite_file`] on any load target.
+pub(super) fn reload_file(
+    path: &Path,
+    world: &mut World,
+    target: &mut dyn LoadTarget,
+) -> anyhow::Result<()> {
+    // What stopped a class's repack is mended in its files, or nowhere:
+    // while they are as they were, another file's reload does not read the
+    // class again.
+    let (mut repack, classes): (Vec<FilterMode>, Vec<FilterMode>) = {
+        let assets = world
+            .get_resource::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        let on_file = assets.sprite_ids_for_path(path);
+        let holds = |filter: &FilterMode| {
+            let sprites = on_file.iter().filter_map(|&id| assets.sprite(id));
+            sprites.into_iter().any(|sprite| sprite.filter == *filter)
+        };
+        let stopped = |filter: &FilterMode| {
+            world
+                .get_resource::<AtlasRegistry>()
+                .and_then(|atlas| assets.sprite_id(atlas.owed(*filter)?))
+                .is_some_and(|sprite| on_file.contains(&sprite))
+        };
+        let filters = [FilterMode::Nearest, FilterMode::Linear];
+        (
+            filters.into_iter().filter(stopped).collect(),
+            filters.into_iter().filter(holds).collect(),
+        )
     };
-    let mut grew = Vec::new();
-    for (target, cut) in sprites {
-        let id = target.id.as_str();
+    let (albedo, sprites) = match prepare_reload(path, world) {
+        Ok(Some(PreparedReload { albedo, sprites })) => (albedo, sprites),
+        Ok(None) => return Ok(()),
+        // Its maps are not what its cell was packed with. A repack reads
+        // them as the manifest has them since, so every class with a sprite
+        // on the file has one.
+        Err(why) if !repack.is_empty() => {
+            log::info!("{why:#}; repacking its file's sprites instead");
+            repack = classes;
+            (path.to_path_buf(), Vec::new())
+        }
+        Err(e) => return Err(e),
+    };
+    for (sprite, cut) in sprites {
+        let id = sprite.id.as_str();
         let Some(cut) = cut else {
             log::error!(
                 "Hot reload sprite '{id}': its frame leaves '{}'",
@@ -956,19 +1015,30 @@ pub fn reload_sprite_file(
             );
             continue;
         };
-        let Some((cell, page)) = &target.cell else {
-            log::error!(
-                "Hot reload sprite '{id}': no atlas-registry entry; keeping previous state"
-            );
+        let Some((cell, page)) = &sprite.cell else {
+            // A sprite the manifest added gets its first cell from the
+            // repack its class is owed.
+            let owed = world
+                .get_resource::<AtlasRegistry>()
+                .and_then(|atlas| atlas.owed(sprite.filter));
+            if let Some(stopped_by) = owed {
+                log::warn!(
+                    "Hot reload sprite '{id}': in no atlas until '{stopped_by}' lets its class repack"
+                );
+            } else {
+                log::error!(
+                    "Hot reload sprite '{id}': no atlas-registry entry; keeping previous state"
+                );
+            }
             continue;
         };
         if cut.width <= cell.width && cut.height <= cell.height {
-            write_in_place(renderer, target.atlas, cell, &cut, target.lit);
+            write_in_place(target, sprite.atlas, cell, &cut, sprite.lit);
             let (uv, width, height) = shrink_entry(cell, *page, cut.width, cut.height);
             let registry = world
                 .get_resource_mut::<AssetRegistry>()
                 .expect("AssetRegistry resource missing");
-            registry.update_sprite_entry(id, target.atlas, uv, width, height);
+            registry.update_sprite_entry(id, sprite.atlas, uv, width, height);
             // The new pixels' alpha, measured again (redo 7.15).
             registry.set_sprite_alpha(id, SpriteAlpha::measure(&cut.rgba));
             registry.set_sprite_drawn(id, drawn_box(&cut.rgba, cut.width));
@@ -976,25 +1046,27 @@ pub fn reload_sprite_file(
                 "Hot-reloaded sprite '{id}' ({}x{}, {:?}) in-place",
                 cut.width,
                 cut.height,
-                target.filter
+                sprite.filter
             );
         } else {
-            let (old_w, old_h) = target.size;
+            let (old_w, old_h) = sprite.size;
             log::warn!(
                 "Sprite '{id}' grew ({old_w}x{old_h} → {}x{}); rebuilding {:?} atlas",
                 cut.width,
                 cut.height,
-                target.filter
+                sprite.filter
             );
-            if !grew.contains(&target.filter) {
-                grew.push(target.filter);
+            if !repack.contains(&sprite.filter) {
+                repack.push(sprite.filter);
             }
         }
     }
-    for filter in grew {
-        rebuild_atlas_for_filter(filter, world, renderer)?;
+    // Each, whatever the one before came to.
+    let mut done = Ok(());
+    for filter in repack {
+        done = done.and(repack_filter(filter, world, target));
     }
-    Ok(())
+    done
 }
 
 /// The reload's half before the upload (redo 7.9): the file at `path`
@@ -1016,7 +1088,7 @@ pub(crate) fn reload_cuts(
 /// cell's top-left and a transparent tail (`shrink_entry`), and with
 /// `lit`, flat-default normal and zero emissive cells under the siblings.
 fn write_in_place(
-    renderer: &mut Renderer,
+    target: &mut dyn LoadTarget,
     atlas: TextureHandle,
     cell: &PackedSprite,
     cut: &Cut,
@@ -1029,7 +1101,7 @@ fn write_in_place(
     let nh = cut.height as usize;
     let mut canvas = vec![0u8; cell_w * cell_h * 4];
     blit_rows(&mut canvas, cell_w, (0, 0), &cut.rgba, nw, nh);
-    renderer.write_subtexture(atlas, &canvas, px, py, pw, ph);
+    target.write_subtexture(atlas, &canvas, px, py, pw, ph);
     if lit {
         let mut normal_cell = flat_normal_canvas(cell_w * cell_h);
         let mut emissive_cell = vec![0u8; cell_w * cell_h * 4];
@@ -1039,7 +1111,7 @@ fn write_in_place(
         if let Some(emissive) = &cut.emissive {
             blit_rows(&mut emissive_cell, cell_w, (0, 0), emissive, nw, nh);
         }
-        renderer.write_subtexture_lit(atlas, &normal_cell, &emissive_cell, px, py, pw, ph);
+        target.write_subtexture_lit(atlas, &normal_cell, &emissive_cell, px, py, pw, ph);
     }
 }
 
@@ -1054,13 +1126,33 @@ struct RepackEntry {
     recipes: MapRecipes,
 }
 
-/// Repack one filter class; decode failure keeps last-known-good atlas.
-/// A sprite with a recipe derives its maps again from its cut (redo 8.3).
+/// Repack one filter class; decode failure keeps last-known-good atlas, and
+/// the class is owed the repack: the next reload of the files of the sprite
+/// that stopped it, or of the manifest, tries again. A sprite with a recipe
+/// derives its maps again from its cut (redo 8.3); one without a file,
+/// `engine_white`, is on no page of the class and stays as it is.
 pub fn rebuild_atlas_for_filter(
     filter: FilterMode,
     world: &mut World,
     renderer: &mut Renderer,
 ) -> anyhow::Result<()> {
+    repack_filter(filter, world, renderer)
+}
+
+/// [`rebuild_atlas_for_filter`] on any load target.
+pub(super) fn repack_filter(
+    filter: FilterMode,
+    world: &mut World,
+    target: &mut dyn LoadTarget,
+) -> anyhow::Result<()> {
+    if world.get_resource::<AtlasRegistry>().is_none() {
+        world.insert_resource(AtlasRegistry::default());
+    }
+    let owe = |world: &mut World, stopped_by: String| {
+        world
+            .resource_mut::<AtlasRegistry>()
+            .set_owed(filter, Some(stopped_by));
+    };
     let entries: Vec<RepackEntry> = {
         let registry = world
             .get_resource::<AssetRegistry>()
@@ -1070,7 +1162,7 @@ pub fn rebuild_atlas_for_filter(
             .sprite_names()
             .filter_map(|id| {
                 let asset = registry.get_sprite(id)?;
-                if asset.filter == filter {
+                if asset.filter == filter && !asset.path.as_os_str().is_empty() {
                     let recipes: MapRecipes = atlas_reg
                         .and_then(|ar| ar.recipes.get(id).cloned())
                         .unwrap_or_default();
@@ -1105,11 +1197,12 @@ pub fn rebuild_atlas_for_filter(
                 for h in &stale {
                     ar.page_sizes.remove(h);
                 }
+                ar.set_owed(filter, None);
                 stale
             })
             .unwrap_or_default();
         for h in stale {
-            renderer.drop_texture(h);
+            target.drop_texture(h);
         }
         return Ok(());
     }
@@ -1147,6 +1240,7 @@ pub fn rebuild_atlas_for_filter(
                         id,
                         path.display()
                     );
+                    owe(world, id);
                     return Ok(());
                 }
             };
@@ -1173,6 +1267,7 @@ pub fn rebuild_atlas_for_filter(
         if (normal_path.is_some() && cut.normal.is_none())
             || (emissive_path.is_some() && cut.emissive.is_none())
         {
+            owe(world, id.clone());
             anyhow::bail!(
                 "Rebuild {filter:?} atlas: sprite '{id}' has an invalid lit sibling; keeping previous atlas"
             );
@@ -1200,10 +1295,11 @@ pub fn rebuild_atlas_for_filter(
     }
     drop(files);
 
-    let max_dim = renderer.max_2d_texture_dimension();
+    let max_dim = target.max_2d_texture_dimension();
     let (inputs, too_large) = pack_inputs(&decoded, max_dim);
-    if let Some(why) = too_large {
+    if let Some((id, why)) = too_large {
         log::error!("Rebuild {filter:?} atlas: {why}; keeping previous atlas");
+        owe(world, id.to_string());
         return Ok(());
     }
     let pack = pack_shelf(&inputs, max_dim, 1);
@@ -1219,11 +1315,11 @@ pub fn rebuild_atlas_for_filter(
         if i < old_handles.len() {
             new_handles.push(old_handles[i]);
         } else {
-            new_handles.push(renderer.allocate_texture_handle());
+            new_handles.push(target.allocate_texture_handle());
         }
     }
     for &h in old_handles.iter().skip(new_handles.len()) {
-        renderer.drop_texture(h);
+        target.drop_texture(h);
         atlas_registry.page_sizes.remove(&h);
     }
 
@@ -1231,7 +1327,7 @@ pub fn rebuild_atlas_for_filter(
 
     let any_lit = decoded.iter().any(|d| d.normal_rgba.is_some());
     let canvases = blit_pages(&pack, &by_id, any_lit);
-    upload_pages(renderer, &new_handles, &pack, &canvases, filter);
+    upload_pages(target, &new_handles, &pack, &canvases, filter);
 
     {
         let registry = world
@@ -1268,6 +1364,7 @@ pub fn rebuild_atlas_for_filter(
         atlas_registry.page_sizes.insert(*handle, *page);
     }
     *atlas_registry.page_handles_mut(filter) = new_handles;
+    atlas_registry.set_owed(filter, None);
 
     world.insert_resource(atlas_registry);
     Ok(())
