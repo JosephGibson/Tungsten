@@ -1,0 +1,19 @@
+{
+  "sprite": "shield",
+  "limb": "left",
+  "at": "shoulder_left",
+  "place": 60,
+  "poses": [
+    {
+      "clip": "idle_west",
+      "show": {
+        "left": "guard_west"
+      }
+    },
+    {
+      "show": {
+        "left": "guard"
+      }
+    }
+  ]
+}

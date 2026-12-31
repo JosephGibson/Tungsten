@@ -1,0 +1,9 @@
+{
+  "frames": [
+    {
+      "duration_ms": 1000,
+      "sprite": "hireling_idle_n_0"
+    }
+  ],
+  "looping": true
+}

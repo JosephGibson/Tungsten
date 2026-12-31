@@ -1,0 +1,13 @@
+{
+  "sprite": "saw",
+  "limb": "right",
+  "at": "shoulder_right",
+  "place": 55,
+  "poses": [
+    {
+      "show": {
+        "right": "across"
+      }
+    }
+  ]
+}

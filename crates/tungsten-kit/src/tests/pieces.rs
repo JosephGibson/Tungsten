@@ -562,8 +562,395 @@ fn a_bodys_names_are_checked_at_the_load() {
         let error = check(value).unwrap_err();
         assert!(error.contains(want), "{error}");
     }
-    let hat = |value: Value| serde_json::from_value::<DataRef<Piece>>(value).unwrap();
-    let hat = hat(json!({ "sprite": "hat", "when": { "all": ["cold"] } }));
-    let missing = hat.check(&world, "hat").unwrap_err();
-    assert_eq!((&*missing.field, &*missing.id), ("hat.when.all.0", "cold"));
+    let cold = json!({ "all": ["cold"] });
+    for (value, want) in [
+        (json!({ "sprite": "hat", "when": cold }), "hat.when.all.0"),
+        (
+            json!({ "sprite": "hat", "poses": [{ "show": {} }, { "when": cold, "show": {} }] }),
+            "hat.poses.1.when.all.0",
+        ),
+    ] {
+        let hat = serde_json::from_value::<DataRef<Piece>>(value).unwrap();
+        let missing = hat.check(&world, "hat").unwrap_err();
+        assert_eq!((&*missing.field, &*missing.id), (want, "cold"));
+    }
+}
+
+// Hands (Sexton's step 12d): limbs, their poses, and which of two is over.
+
+/// The rig with someone's idle and walk clips, two frames each, facing
+/// south-east, shoulders on each, and an arm each side in `poses`.
+fn armed_rig(poses: &[&str]) -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    let shoulders: &[(&str, [f32; 2])] = &[
+        ("shoulder_left", [11.0, 6.0]),
+        ("shoulder_right", [5.0, 6.0]),
+    ];
+    clip(&mut world, "person_idle_se", &[shoulders; 2]);
+    clip(&mut world, "person_walk_se", &[shoulders; 2]);
+    for pose in poses {
+        for held in ["arm", "saw", "lamp"] {
+            picture(&mut world, &format!("{held}_{pose}_se"), [3.0, 2.0], &[]);
+        }
+    }
+    pieces(
+        &mut world,
+        json!({
+            "right_arm": { "sprite": "arm", "limb": "right", "at": "shoulder_right" },
+            "left_arm": { "sprite": "arm", "limb": "left", "at": "shoulder_left" },
+        }),
+    );
+    (world, schedule)
+}
+
+/// Puts `holder` in `clip`, as an animator does: from its first frame.
+fn play(world: &mut World, holder: Entity, clip: &str) {
+    world.insert(holder, AnimationState::new(clip));
+    let assets = world.resource::<AssetRegistry>();
+    let first = assets.sprite_id(&format!("{clip}_0")).unwrap();
+    world.get_mut::<Sprite>(holder).unwrap().asset_id = first;
+}
+
+/// Whether `holder` has the tag `name` from now on.
+fn tag(world: &mut World, holder: Entity, name: &str, on: bool) {
+    let tags = world.get_mut::<Tags>(holder).unwrap();
+    if on {
+        tags.insert(name);
+    } else {
+        tags.remove(name);
+    }
+}
+
+#[test]
+fn a_limbs_pose_is_the_last_worn_pieces_that_names_it() {
+    let (mut world, mut schedule) = armed_rig(&["low", "held", "raised", "carried", "swung"]);
+    pieces(
+        &mut world,
+        json!({
+            "rest": { "sprite": "none", "at": "none", "poses": [{ "show": { "right": "low", "left": "low" } }] },
+            "saw": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "when": { "none": ["away"] }, "poses": [
+                { "clip": "walk", "show": { "right": "carried" } },
+                { "when": { "all": ["working"] }, "show": { "right": "raised" } },
+                { "show": { "right": "held" } },
+            ] },
+            "glove": { "sprite": "none", "at": "none", "poses": [{ "clip": "walk", "show": { "right": "swung" } }] },
+        }),
+    );
+    let holds = ["rest", "right_arm", "left_arm", "saw"];
+    let holder = person(&mut world, "person_idle_se", wearing(&holds));
+    world.insert(holder, Tags::default());
+    let mut held = |world: &mut World| {
+        frame(world, &mut schedule, 0.0);
+        names(world, holder)[1..].join(" ")
+    };
+    // The saw says how the right hand is held, and nothing of the left,
+    // which the piece before it does.
+    assert_eq!(held(&mut world), "arm_held_se arm_low_se saw_held_se");
+    // The first of its rows that fits, by the tags and by the clip.
+    tag(&mut world, holder, "working", true);
+    assert_eq!(held(&mut world), "arm_raised_se arm_low_se saw_raised_se");
+    play(&mut world, holder, "person_walk_se");
+    assert_eq!(held(&mut world), "arm_carried_se arm_low_se saw_carried_se");
+    // A piece worn later with a row for the walk alone wins there alone.
+    let gloved = wearing(&holds).with_piece("glove");
+    world.insert(holder, gloved);
+    assert_eq!(held(&mut world), "arm_swung_se arm_low_se saw_swung_se");
+    play(&mut world, holder, "person_idle_se");
+    assert_eq!(held(&mut world), "arm_raised_se arm_low_se saw_raised_se");
+    // Put away, the saw holds nothing.
+    tag(&mut world, holder, "away", true);
+    assert_eq!(held(&mut world), "arm_low_se arm_low_se");
+    // One whose part a later piece has still says how its limb is held,
+    // which may be its own arm in brass.
+    pieces(
+        &mut world,
+        json!({
+            "right_arm": { "sprite": "arm", "limb": "right", "at": "shoulder_right", "parts": ["right"],
+                "poses": [{ "show": { "right": "held" } }] },
+            "brass": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "parts": ["right"] },
+        }),
+    );
+    let brass = wearing(&["right_arm", "brass"]);
+    world.insert(holder, brass);
+    assert_eq!(held(&mut world), "saw_held_se");
+}
+
+#[test]
+fn a_clip_that_names_no_facing_has_its_whole_name() {
+    let (mut world, mut schedule) = armed_rig(&["low", "held"]);
+    pieces(
+        &mut world,
+        json!({ "saw": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "poses": [
+            { "clip": "rise", "show": { "right": "held" } },
+            { "show": { "right": "low" } },
+        ] } }),
+    );
+    let holder = person(&mut world, "person_idle_se", wearing(&["saw"]));
+    // One fall for every way he may face, its name ending as his facing
+    // does, on a picture that has one.
+    let rise = world.resource::<AnimationRegistry>().get("person_idle_se");
+    let rise = rise.unwrap().clone();
+    let clips = world.resource_mut::<AnimationRegistry>();
+    clips.insert("person_rise".to_owned(), rise);
+    for (clip, want) in [
+        ("person_idle_se", "saw_low_se"),
+        ("person_rise", "saw_held_se"),
+    ] {
+        world.insert(holder, AnimationState::new(clip));
+        frame(&mut world, &mut schedule, 0.0);
+        assert_eq!(names(&world, holder)[1..], [want], "{clip}");
+    }
+}
+
+#[test]
+fn a_blow_moves_every_limb_on_the_bodys_frame() {
+    let (mut world, mut schedule) = armed_rig(&["guard", "up", "back", "across", "down"]);
+    // A clip that borrows its frames, the first of them twice.
+    let shoulders: &[(&str, [f32; 2])] = &[
+        ("shoulder_left", [11.0, 6.0]),
+        ("shoulder_right", [5.0, 6.0]),
+    ];
+    clip(&mut world, "person_fight_se", &[shoulders; 3]);
+    let assets = world.resource::<AssetRegistry>();
+    let fight = [0, 0, 1, 2].map(|n| {
+        let sprite = assets.sprite_id(&format!("person_fight_se_{n}")).unwrap();
+        AnimationFrame {
+            sprite,
+            duration_ms: 100,
+            sound: None,
+        }
+    });
+    let strike = AnimationData {
+        looping: false,
+        frames: fight.to_vec(),
+    };
+    let clips = world.resource_mut::<AnimationRegistry>();
+    clips.insert("person_strike_se".to_owned(), strike);
+    pieces(
+        &mut world,
+        json!({ "saw": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "poses": [
+            { "clip": "strike", "show": { "right": ["up", "back", "across", "down"], "left": ["guard", "guard", "up"] } },
+        ] } }),
+    );
+    let holder = person(
+        &mut world,
+        "person_fight_se",
+        wearing(&["right_arm", "left_arm", "saw"]),
+    );
+    // His own clip has no row. The strike has, and begins on the picture he
+    // shows.
+    frame(&mut world, &mut schedule, 0.0);
+    assert_eq!(names(&world, holder), ["person_fight_se_0"]);
+    world.insert(holder, AnimationState::new("person_strike_se"));
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        frame(&mut world, &mut schedule, 0.0);
+        seen.push(names(&world, holder).join(" "));
+        frame(&mut world, &mut schedule, 0.1);
+    }
+    assert_eq!(
+        seen,
+        [
+            "person_fight_se_0 arm_up_se arm_guard_se saw_up_se",
+            "person_fight_se_0 arm_back_se arm_guard_se saw_back_se",
+            "person_fight_se_1 arm_across_se arm_up_se saw_across_se",
+            // The left hand's list is a pose short: its last stays.
+            "person_fight_se_2 arm_down_se arm_up_se saw_down_se",
+        ]
+    );
+}
+
+/// The pose of `holder`'s right arm, `-` for none, on each of `count`
+/// frames at 60 a second, its first letter.
+fn arm_poses(world: &mut World, schedule: &mut Schedule, holder: Entity, count: usize) -> String {
+    (0..count)
+        .map(|_| {
+            frame(world, schedule, DT);
+            let names = names(world, holder);
+            let arm = names.iter().find_map(|name| name.strip_prefix("arm_"));
+            arm.map_or('-', |pose| pose.chars().next().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn an_arms_own_clip_runs_on_when_the_bodys_changes() {
+    for (again, want) in [
+        (false, "lllmmmuuuuuuuuuuuuuu"),
+        (true, "lllmmmuuuuuulllmmmuu"),
+    ] {
+        let (mut world, mut schedule) = armed_rig(&["low", "mid", "up"]);
+        // 3, 3 and 6 frames, on whatever clip the body plays.
+        pieces(
+            &mut world,
+            json!({ "wave": { "sprite": "none", "at": "none", "poses": [
+                { "seconds": [0.05, 0.05, 0.1], "loop": again, "show": { "right": ["low", "mid", "up"] } },
+            ] } }),
+        );
+        let wear = wearing(&["right_arm", "wave"]);
+        let holder = person(&mut world, "person_walk_se", wear);
+        // He stops halfway through the second pose and walks on in the
+        // third.
+        let mut seen = arm_poses(&mut world, &mut schedule, holder, 4);
+        play(&mut world, holder, "person_idle_se");
+        seen += &arm_poses(&mut world, &mut schedule, holder, 4);
+        play(&mut world, holder, "person_walk_se");
+        seen += &arm_poses(&mut world, &mut schedule, holder, 12);
+        assert_eq!(seen, want, "loop {again}");
+    }
+}
+
+#[test]
+fn an_arms_own_clip_starts_over_each_time_it_is_chosen() {
+    use tungsten_core::save::{self, capture_world, restore_world};
+    #[derive(Clone)]
+    struct Marker;
+
+    let street = || {
+        let (mut world, schedule) = armed_rig(&["low", "mid", "up", "held"]);
+        let poses = ["low", "mid", "up"];
+        pieces(
+            &mut world,
+            json!({
+                "wave": { "sprite": "none", "at": "none", "poses": [
+                    { "when": { "all": ["working"] }, "show": { "right": "held" } },
+                    { "when": { "all": ["waving"] }, "seconds": 0.05, "show": { "right": poses } },
+                ] },
+                "sign": { "sprite": "none", "at": "none", "poses": [
+                    { "clip": "swim", "show": { "right": "held" } },
+                    { "when": { "all": ["signing"] }, "seconds": 0.05, "show": { "right": poses } },
+                ] },
+            }),
+        );
+        picture(&mut world, "heap", [8.0, 14.0], &[]);
+        let wear = wearing(&["right_arm", "wave", "sign"]);
+        let holder = person(&mut world, "person_idle_se", wear);
+        world.insert(holder, Tags::default());
+        save::name(&mut world, holder, None, "waver").unwrap();
+        (world, schedule, holder)
+    };
+    let (mut world, mut schedule, holder) = street();
+    let mut run = |world: &mut World, count| arm_poses(world, &mut schedule, holder, count);
+    assert_eq!(run(&mut world, 2), "--");
+    tag(&mut world, holder, "waving", true);
+    assert_eq!(run(&mut world, 5), "lllmm");
+    // Another row takes the arm, and gives it back.
+    tag(&mut world, holder, "working", true);
+    assert_eq!(run(&mut world, 3), "hhh");
+    tag(&mut world, holder, "working", false);
+    assert_eq!(run(&mut world, 5), "lllmm");
+    // Another piece's row, second there too, and gives it back.
+    for signing in [true, false] {
+        tag(&mut world, holder, "signing", signing);
+        assert_eq!(run(&mut world, 5), "lllmm");
+    }
+    // None fits for a while.
+    tag(&mut world, holder, "waving", false);
+    assert_eq!(run(&mut world, 3), "---");
+    tag(&mut world, holder, "waving", true);
+    assert_eq!(run(&mut world, 4), "lllm");
+    // A sprite of another name, in which he draws alone.
+    let own = world.get::<Sprite>(holder).unwrap().asset_id;
+    let heap = world.resource::<AssetRegistry>().sprite_id("heap").unwrap();
+    world.get_mut::<Sprite>(holder).unwrap().asset_id = heap;
+    world.remove_component::<AnimationState>(holder);
+    assert_eq!(run(&mut world, 2), "--");
+    world.insert(holder, AnimationState::new("person_idle_se"));
+    world.get_mut::<Sprite>(holder).unwrap().asset_id = own;
+    assert_eq!(run(&mut world, 4), "lllm");
+    // A hit stop holds it: four steps, then the two the pose had left.
+    hit_stop(&mut world, holder, 4.0 * DT);
+    assert_eq!(run(&mut world, 9), "mmmmmmuuu");
+    // Loaded into a fresh world, it begins again.
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, mut schedule, holder) = street();
+    restore_world(&mut loaded, &saved, &(Marker,)).unwrap();
+    assert_eq!(arm_poses(&mut loaded, &mut schedule, holder, 4), "lllm");
+}
+
+#[test]
+fn a_limb_without_a_pose_is_not_drawn() {
+    let (mut world, mut schedule) = armed_rig(&["low"]);
+    pieces(
+        &mut world,
+        json!({
+            "sleeve": { "sprite": "arm", "limb": "right", "at": "shoulder_right", "parts": ["sleeve"] },
+            "rest": { "sprite": "none", "at": "none", "poses": [
+                { "clip": "walk", "show": { "left": "low", "right": [] } },
+            ] },
+        }),
+    );
+    let wear = wearing(&["sleeve", "right_arm", "left_arm", "rest"]);
+    let holder = person(&mut world, "person_idle_se", wear);
+    frame(&mut world, &mut schedule, DT);
+    assert_eq!(names(&world, holder), ["person_idle_se_0"]);
+    // A row for one of them, and an empty list for the other.
+    play(&mut world, holder, "person_walk_se");
+    frame(&mut world, &mut schedule, 0.0);
+    assert_eq!(names(&world, holder), ["person_walk_se_0", "arm_low_se"]);
+    assert_eq!(stack(&world, holder)[1].1, [8, 4], "on the left shoulder");
+    assert!(world.resource::<Wardrobe>().missed.is_empty());
+}
+
+#[test]
+fn a_row_puts_the_first_hand_under_the_second() {
+    let (mut world, mut schedule) = armed_rig(&["across", "low", "up"]);
+    picture(&mut world, "cuff_across_se", [3.0, 2.0], &[]);
+    let table: PieceOrders = serde_json::from_value(json!({
+        "from": 90, "under": { "saw_across_se": { "lamp_low_se": 60 } }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("people", table);
+    pieces(
+        &mut world,
+        json!({
+            "right_arm": { "sprite": "arm", "limb": "right", "at": "shoulder_right", "place": 92 },
+            "left_arm": { "sprite": "arm", "limb": "left", "at": "shoulder_left", "place": 90 },
+            "cuff": { "sprite": "cuff", "limb": "right", "at": "shoulder_right", "place": 80 },
+            "saw": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "place": 95,
+                "poses": [{ "show": { "right": "across" } }] },
+            "lamp": { "sprite": "lamp", "limb": "left", "at": "shoulder_left", "place": 94, "poses": [
+                { "when": { "all": ["raised"] }, "show": { "left": "up" } },
+                { "show": { "left": "low" } },
+            ] },
+        }),
+    );
+    let wear = wearing(&["saw", "cuff", "right_arm", "left_arm", "lamp"]);
+    let holder = person(&mut world, "person_idle_se", wear);
+    world.insert(holder, Tags::default());
+    let mut order = |world: &mut World| {
+        frame(world, &mut schedule, 0.0);
+        names(world, holder)[1..].join(" ")
+    };
+    // The saw is across a lamp held low: the arm and the saw, both from 90
+    // up, go down to 60 in their own order, under the cuff, which stays.
+    assert_eq!(
+        order(&mut world),
+        "arm_across_se saw_across_se cuff_across_se arm_low_se lamp_low_se"
+    );
+    // The lamp raised has no row: each hand by its own place.
+    tag(&mut world, holder, "raised", true);
+    assert_eq!(
+        order(&mut world),
+        "cuff_across_se arm_up_se arm_across_se lamp_up_se saw_across_se"
+    );
+    // Three rows for the one hand: under the lowest thing it crosses,
+    // whichever is worn first.
+    tag(&mut world, holder, "raised", false);
+    let table: PieceOrders = serde_json::from_value(json!({ "from": 90, "under": {
+        "saw_across_se": { "arm_low_se": 85, "lamp_low_se": 60 },
+        "arm_across_se": { "arm_low_se": 85 },
+    } }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("people", table);
+    for wear in [
+        ["saw", "cuff", "right_arm", "left_arm", "lamp"],
+        ["right_arm", "cuff", "saw", "lamp", "left_arm"],
+    ] {
+        world.insert(holder, wearing(&wear));
+        assert_eq!(
+            order(&mut world),
+            "arm_across_se saw_across_se cuff_across_se arm_low_se lamp_low_se"
+        );
+    }
 }

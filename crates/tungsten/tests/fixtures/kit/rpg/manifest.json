@@ -275,6 +275,9 @@
     },
     "porter": {
       "path": "prefabs/porter.json"
+    },
+    "porter_armed": {
+      "path": "prefabs/porter_armed.json"
     }
   },
   "data": {
@@ -655,6 +658,26 @@
       },
       "hat": {
         "path": "data/pieces/hat.json"
+      },
+      "arm_right": {
+        "path": "data/pieces/arm_right.json"
+      },
+      "arm_left": {
+        "path": "data/pieces/arm_left.json"
+      },
+      "crook": {
+        "path": "data/pieces/crook.json"
+      },
+      "lantern": {
+        "path": "data/pieces/lantern.json"
+      },
+      "shield": {
+        "path": "data/pieces/shield.json"
+      }
+    },
+    "piece_orders": {
+      "hands": {
+        "path": "data/piece_orders/hands.json"
       }
     }
   },
@@ -673,6 +696,27 @@
     },
     "porter_walk_e": {
       "path": "animations/porter_walk_e.json"
+    },
+    "porter_idle_se": {
+      "path": "animations/porter_idle_se.json"
+    },
+    "porter_idle_s": {
+      "path": "animations/porter_idle_s.json"
+    },
+    "porter_idle_n": {
+      "path": "animations/porter_idle_n.json"
+    },
+    "porter_idle_ne": {
+      "path": "animations/porter_idle_ne.json"
+    },
+    "porter_idle_west_e": {
+      "path": "animations/porter_idle_west_e.json"
+    },
+    "porter_idle_west_se": {
+      "path": "animations/porter_idle_west_se.json"
+    },
+    "porter_idle_west_ne": {
+      "path": "animations/porter_idle_west_ne.json"
     }
   },
   "rooms": {

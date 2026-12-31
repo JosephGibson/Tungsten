@@ -1616,6 +1616,7 @@ pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::one(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::sides(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Clips::with_west(self, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_kit::Clips
 pub fn tungsten_kit::Clips::clone(&self) -> tungsten_kit::Clips
 impl core::cmp::Eq for tungsten_kit::Clips
@@ -9004,6 +9005,7 @@ pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::one(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::sides(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Clips::with_west(self, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_kit::Clips
 pub fn tungsten_kit::Clips::clone(&self) -> tungsten_kit::Clips
 impl core::cmp::Eq for tungsten_kit::Clips

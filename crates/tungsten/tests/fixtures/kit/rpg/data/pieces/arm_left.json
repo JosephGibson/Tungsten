@@ -1,0 +1,13 @@
+{
+  "sprite": "arm_left",
+  "limb": "left",
+  "at": "shoulder_left",
+  "place": 40,
+  "poses": [
+    {
+      "show": {
+        "left": "low"
+      }
+    }
+  ]
+}

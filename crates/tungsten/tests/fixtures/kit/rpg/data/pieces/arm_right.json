@@ -1,0 +1,28 @@
+{
+  "sprite": "arm_right",
+  "limb": "right",
+  "at": "shoulder_right",
+  "place": 50,
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "status.blessed"
+        ]
+      },
+      "seconds": 0.1,
+      "loop": true,
+      "show": {
+        "right": [
+          "mid",
+          "up"
+        ]
+      }
+    },
+    {
+      "show": {
+        "right": "low"
+      }
+    }
+  ]
+}

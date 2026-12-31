@@ -1393,3 +1393,47 @@ fn isometric_four_way_set_picks_by_the_view() {
         ["walk_right", "walk_right", "walk_down", "walk_left"]
     );
 }
+
+#[test]
+fn a_west_prefix_shows_its_east_clips_turned_over() {
+    let data = json!({ "eight": "walk", "west": "shield" });
+    let clips: Clips = serde_json::from_value(data.clone()).unwrap();
+    assert_eq!(clips, Clips::eight_prefixed("walk").with_west("shield"));
+    assert_eq!(serde_json::to_value(&clips).unwrap(), data);
+    // Beside a prefix alone.
+    let named = json!({
+        "e": "walk_e", "se": "walk_se", "s": "walk_s", "n": "walk_n", "ne": "walk_ne"
+    });
+    for refused in [
+        json!({ "eight": "walk", "west": "" }),
+        json!({ "eight": named, "west": "shield" }),
+        json!({ "right": "walk_e", "west": "shield" }),
+        json!({ "west": "shield" }),
+    ] {
+        let error = serde_json::from_value::<Clips>(refused.clone()).unwrap_err();
+        assert!(error.to_string().contains("west: "), "{refused}: {error}");
+    }
+    // The load asks for its three; `walk`'s own west side, which the
+    // manifest has, is not shown.
+    let (mut world, schedule) = eight_rig();
+    let error = check_idle(&world, &data).unwrap_err().to_string();
+    let missing = "field `idle.eight.sw`: unknown animation `shield_se`";
+    assert!(error.contains(missing), "{error}");
+    let registry = world.resource_mut::<AnimationRegistry>();
+    for (i, id) in (0_u32..).zip(["shield_e", "shield_se", "shield_ne"]) {
+        registry.insert(id.to_string(), clip(300 + 10 * i, 3, 100));
+    }
+    check_idle(&world, &data).unwrap();
+    let want = [
+        ("walk_e", false),
+        ("walk_se", false),
+        ("walk_s", false),
+        ("shield_se", true),
+        ("shield_e", true),
+        ("shield_ne", true),
+        ("walk_n", false),
+        ("walk_ne", false),
+    ]
+    .map(|(id, flipped)| (id.to_string(), flipped));
+    assert_eq!(walks((world, schedule), clips, &COMPASS), want);
+}

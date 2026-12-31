@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use tungsten_core::assets::data::DataStamp;
 use tungsten_core::{
-    AnimationRegistry, AssetRegistry, DataRef, DataRegistry, Entity, Inspectable, MissingAsset,
-    Plugin, Schedule, SpawnContext, Sprite, SpriteAsset, SpriteAssetId, SpriteLayer, SpriteLayers,
-    Time, World, system,
+    AnimationRegistry, AnimationState, AssetRegistry, DataRef, DataRegistry, Entity, Inspectable,
+    MissingAsset, Plugin, Schedule, SpawnContext, Sprite, SpriteAsset, SpriteAssetId, SpriteLayer,
+    SpriteLayers, Time, World, system,
 };
 
 use crate::foundation::describe::{
@@ -30,11 +30,15 @@ use crate::present::character::CHARACTER_ANIMATOR;
 /// point follower.
 pub const PIECES_DRESS: &str = "pieces_dress";
 
-/// The scene component's name and the data kind's, the kind's shape and
-/// its loop's.
+/// The scene component's name and the data kind's, the kind's shape, its
+/// loop's and its poses'.
 pub(crate) const PIECES: &str = "pieces";
 const PIECE: &str = "piece";
 const PIECE_LOOP: &str = "piece_loop";
+const PIECE_POSES: &str = "piece_poses";
+
+/// The kind of [`PieceOrders`], and its shape.
+pub(crate) const PIECE_ORDERS: &str = "piece_orders";
 
 /// The part the body itself is.
 const BODY: &str = "body";
@@ -67,6 +71,19 @@ const BODY: &str = "body";
 /// - `when`: it shows while the wearer's tags pass.
 /// - `loop`: its pictures end in `_0`, `_1` and on, each shown `seconds` of
 ///   the wearer's own time, which a hit stop holds.
+/// - `limb`: one of the wearer's, which it is or is held in. Its tail is
+///   then `<pose>_<facing>`, the pose the limb's: `{ "sprite": "arm",
+///   "limb": "right", "at": "shoulder_right" }` asks for `arm_low_se`. While
+///   the limb has no pose it is not drawn.
+/// - `poses`: how the wearer's limbs are held while it is worn, drawn or
+///   not, as rows: `{ "clip": "strike", "when": {}, "show": { "right":
+///   ["up", "across"] } }`, a limb's pose, or one for each frame of the
+///   body's clip. A limb takes the first row that fits it, of the last worn
+///   piece with one: a row fits the clip it names, or any without one, while
+///   its `when` passes. With `seconds`, one number or one a pose, the poses
+///   run on the wearer's own time from when the limb took the row, whatever
+///   the body's clip does, playing again included; the last then stays, or
+///   with `loop` they go round.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Piece {
@@ -83,6 +100,10 @@ pub struct Piece {
     when: TagFilter,
     #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
     cycle: Option<PieceLoop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limb: Option<String>,
+    #[serde(default)]
+    poses: Vec<PoseRow>,
 }
 
 /// A piece's loop: how many pictures it goes round, and the seconds each
@@ -105,6 +126,105 @@ impl PieceLoop {
             (turns + 1.0) * seconds,
         )
     }
+}
+
+/// A row of a piece's `poses`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PoseRow {
+    /// The body's clip it is for: its name past the body's `frames` and
+    /// before the facing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clip: Option<String>,
+    #[serde(default)]
+    when: TagFilter,
+    /// The poses of each limb it holds.
+    show: BTreeMap<String, OneOrEach<String>>,
+    /// How long each pose shows, on the wearer's own time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seconds: Option<OneOrEach<Seconds>>,
+    #[serde(default, rename = "loop")]
+    again: bool,
+}
+
+/// A time above nought.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+struct Seconds(#[serde(deserialize_with = "positive")] f32);
+
+/// One for all, or a list of one each.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, expecting = "one for all, or a list of one each")]
+enum OneOrEach<T> {
+    One(T),
+    Each(Vec<T>),
+}
+
+impl<T> OneOrEach<T> {
+    /// The `n`th one's, or the last's past the end of a list.
+    fn at(&self, n: usize) -> Option<&T> {
+        match self {
+            Self::One(all) => Some(all),
+            Self::Each(each) => each.get(n).or(each.last()),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::One(_) => 1,
+            Self::Each(each) => each.len(),
+        }
+    }
+}
+
+impl PoseRow {
+    /// Whether it holds `limb` while the body plays `clip`.
+    fn fits(&self, limb: &str, clip: Option<&str>, tags: Option<&Tags>) -> bool {
+        self.show.contains_key(limb)
+            && (self.clip.is_none() || self.clip.as_deref() == clip)
+            && self.when.matches(tags)
+    }
+
+    /// `limb`'s pose on frame `frame` of the body's clip or, with times of
+    /// its own, at `now` since `since`; and the time at which it changes.
+    fn pose(&self, limb: &str, frame: usize, since: f64, now: f64) -> (Option<&str>, f64) {
+        let Some(poses) = self.show.get(limb) else {
+            return (None, f64::INFINITY);
+        };
+        let pose = |n: usize| poses.at(n).map(String::as_str);
+        let span = |n: usize| Some(f64::from(self.seconds.as_ref()?.at(n)?.0));
+        let round: Option<f64> = (0..poses.len()).map(span).sum();
+        let Some(round) = round.filter(|&round| round > 0.0) else {
+            return (pose(frame), f64::INFINITY);
+        };
+        let mut end = since;
+        if self.again {
+            end += ((now - since) / round).floor() * round;
+        }
+        for (n, seconds) in (0..poses.len()).filter_map(|n| Some((n, span(n)?))) {
+            end += seconds;
+            if now < end {
+                return (pose(n), end);
+            }
+        }
+        (
+            pose(poses.len()),
+            if self.again { now } else { f64::INFINITY },
+        )
+    }
+}
+
+/// Which of two hands' pictures goes under the other's, a `piece_orders`
+/// entry: `{ "from": 11900, "under": { "saw_across_se": { "lamp_low_se":
+/// 8000 } } }`. While the first picture and the second both show, those of
+/// the first's limb that stand at `from` or over it go down to that place,
+/// the lowest where several rows fit, in their own order: the hand with the
+/// saw lies beyond the lamp.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PieceOrders {
+    from: i32,
+    under: BTreeMap<String, BTreeMap<String, i32>>,
 }
 
 /// A body and the pieces it wears, drawn as one: each frame its
@@ -214,8 +334,11 @@ impl Plugin for PiecesPlugin {
         ensure_phases(schedule);
         register_rows::<Pieces>(world, "Pieces");
         world.register_data_kind_with_assets(PIECES, |piece: &Piece, world: &World| {
-            piece.when.check(world, "when")
+            piece.when.check(world, "when")?;
+            let mut rows = piece.poses.iter().enumerate();
+            rows.try_for_each(|(i, row)| row.when.check(world, &format!("poses.{i}.when")))
         });
+        world.register_data_kind::<PieceOrders>(PIECE_ORDERS);
         describe_pieces(world);
         world.register_component_with_assets(
             PIECES,
@@ -276,10 +399,25 @@ struct Dressed {
     /// The time at which a loop of its next turns.
     turn: f64,
     frame: Option<SpriteAssetId>,
+    /// The clip its sprite plays, and the frame of it.
+    clip: String,
+    step: u32,
     sprites: u64,
     data: Option<DataStamp>,
     tags: Option<Tags>,
     pieces: Pieces,
+    /// The row each limb takes its pose from, by its piece and its place
+    /// there, and since when.
+    limbs: BTreeMap<String, (String, usize, f64)>,
+}
+
+/// A picture of a body's, as it is put in order.
+struct Shown<'a> {
+    place: i32,
+    /// Its own place, whatever [`PieceOrders`] says.
+    own: i32,
+    limb: Option<&'a str>,
+    layer: SpriteLayer,
 }
 
 /// The dresser's scratch, and what it has said is missing.
@@ -335,8 +473,13 @@ impl Dressed {
         let pieces = world.get::<Pieces>(holder)?;
         let frame = world.get::<Sprite>(holder)?.asset_id;
         let tags = world.get::<Tags>(holder);
+        let (clip, step) = world
+            .get::<AnimationState>(holder)
+            .map_or(("", 0), |state| (&state.animation_id, state.frame_index));
         if self.time < self.turn
             && self.frame == Some(frame)
+            && self.clip == clip
+            && self.step == step
             && self.sprites == assets.sprite_epoch()
             && self.data.as_ref() == Some(data.stamp())
             && self.tags.as_ref() == tags
@@ -345,6 +488,8 @@ impl Dressed {
             return None;
         }
         self.frame = Some(frame);
+        clip.clone_into(&mut self.clip);
+        self.step = step;
         self.sprites = assets.sprite_epoch();
         self.data = Some(data.stamp().clone());
         self.tags = tags.cloned();
@@ -352,22 +497,33 @@ impl Dressed {
         self.turn = f64::INFINITY;
         let name = assets.sprite_name(frame).unwrap_or_default();
         let (Some(body), Some(own)) = (assets.sprite(frame), past(name, &pieces.frames)) else {
+            self.limbs.clear();
             return Some(Vec::new());
         };
         let facing = own
             .rsplit('_')
             .find(|part| !part.bytes().all(|byte| byte.is_ascii_digit()))
             .unwrap_or_default();
+        let mut worn = Vec::with_capacity(pieces.wear.len());
+        for id in &pieces.wear {
+            match data.get::<Piece>(id) {
+                Some(piece) if piece.when.matches(tags) => worn.push((id.as_str(), piece)),
+                Some(_) => {}
+                None => {
+                    miss(missed, format!("the piece `{id}`"));
+                }
+            }
+        }
+        let clip = past(clip, &pieces.frames).map(|clip| {
+            let bare = clip.strip_suffix(facing);
+            bare.and_then(|bare| bare.strip_suffix('_')).unwrap_or(clip)
+        });
+        let poses = self.hold(&worn, clip, tags);
         let mut taken: Vec<&str> = Vec::new();
-        let mut shown = Vec::with_capacity(pieces.wear.len() + 1);
+        let mut shown = Vec::with_capacity(worn.len() + 1);
         // From the last worn, which keeps the parts it stands in for.
-        for id in pieces.wear.iter().rev() {
-            let Some(piece) = data.get::<Piece>(id) else {
-                miss(missed, format!("the piece `{id}`"));
-                continue;
-            };
-            if !piece.when.matches(tags) || piece.parts.iter().any(|part| taken.contains(&&**part))
-            {
+        for &(_, piece) in worn.iter().rev() {
+            if piece.parts.iter().any(|part| taken.contains(&&**part)) {
                 continue;
             }
             let (mut tail, spot) = match &piece.at {
@@ -385,6 +541,12 @@ impl Dressed {
                     (tail.to_owned(), Some(spot))
                 }
             };
+            if let Some(limb) = &piece.limb {
+                let Some(pose) = poses.get(&**limb) else {
+                    continue;
+                };
+                tail = format!("{pose}_{facing}");
+            }
             if let Some(cycle) = piece.cycle {
                 let (n, turn) = cycle.at(self.time);
                 tail = format!("{tail}_{n}");
@@ -402,14 +564,89 @@ impl Dressed {
                 color: dye.copied().unwrap_or([255; 4]),
             };
             taken.extend(piece.parts.iter().map(String::as_str));
-            shown.push((picture.place.unwrap_or(piece.place), layer));
+            let place = picture.place.unwrap_or(piece.place);
+            shown.push(Shown {
+                place,
+                own: place,
+                limb: piece.limb.as_deref(),
+                layer,
+            });
         }
         if !taken.contains(&BODY) {
-            shown.push((body.place.unwrap_or_default(), SpriteLayer::new(frame)));
+            let place = body.place.unwrap_or_default();
+            shown.push(Shown {
+                place,
+                own: place,
+                limb: None,
+                layer: SpriteLayer::new(frame),
+            });
         }
         shown.reverse();
-        shown.sort_by_key(|&(place, _)| place);
-        Some(shown.into_iter().map(|(_, layer)| layer).collect())
+        for (_, orders) in data.entries::<PieceOrders>() {
+            orders.apply(assets, &mut shown);
+        }
+        shown.sort_by_key(|shown| (shown.place, shown.own));
+        Some(shown.into_iter().map(|shown| shown.layer).collect())
+    }
+
+    /// The pose of each limb of the pieces `worn` that has one, while the
+    /// body plays `clip`; keeps since when each took its row.
+    fn hold<'a>(
+        &mut self,
+        worn: &[(&str, &'a Piece)],
+        clip: Option<&str>,
+        tags: Option<&Tags>,
+    ) -> BTreeMap<&'a str, &'a str> {
+        let before = std::mem::take(&mut self.limbs);
+        let mut poses = BTreeMap::new();
+        for limb in worn.iter().filter_map(|(_, piece)| piece.limb.as_deref()) {
+            if self.limbs.contains_key(limb) {
+                continue;
+            }
+            let row = worn.iter().rev().find_map(|&(id, piece)| {
+                let mut rows = piece.poses.iter().enumerate();
+                let (n, row) = rows.find(|(_, row)| row.fits(limb, clip, tags))?;
+                Some((id, n, row))
+            });
+            let Some((id, n, row)) = row else {
+                continue;
+            };
+            let since = match before.get(limb) {
+                Some((piece, row, since)) if piece == id && *row == n => *since,
+                _ => self.time,
+            };
+            let (pose, turn) = row.pose(limb, self.step as usize, since, self.time);
+            self.turn = self.turn.min(turn);
+            self.limbs
+                .insert(limb.to_owned(), (id.to_owned(), n, since));
+            poses.extend(pose.map(|pose| (limb, pose)));
+        }
+        poses
+    }
+}
+
+impl PieceOrders {
+    /// Puts each limb down whose picture has a row for another that shows.
+    fn apply(&self, assets: &AssetRegistry, shown: &mut [Shown<'_>]) {
+        let names: Vec<_> = shown
+            .iter()
+            .map(|shown| assets.sprite_name(shown.layer.sprite).unwrap_or_default())
+            .collect();
+        for (n, name) in names.iter().enumerate() {
+            let Some(under) = self.under.get(*name) else {
+                continue;
+            };
+            let fits = names.iter().filter_map(|other| under.get(*other));
+            let Some(&place) = fits.min() else {
+                continue;
+            };
+            let limb = shown[n].limb;
+            for (other, shown) in shown.iter_mut().enumerate() {
+                if (other == n || limb.is_some() && shown.limb == limb) && shown.own >= self.from {
+                    shown.place = shown.place.min(place);
+                }
+            }
+        }
     }
 }
 
@@ -448,7 +685,8 @@ fn miss(missed: &mut BTreeSet<String>, what: String) -> bool {
     new
 }
 
-/// Describes the `pieces` kind and component, a piece and its loop.
+/// Describes the `pieces` and `piece_orders` kinds, the component, and the
+/// shapes of an entry of each, a loop and a row of poses.
 fn describe_pieces(world: &mut World) {
     describe_kind(
         world,
@@ -557,8 +795,97 @@ fn describe_pieces(world: &mut World) {
             )
             .default("null"),
         )
+        .field(
+            FieldDescription::new(
+                "limb",
+                FieldType::Text,
+                "the wearer's limb it is or is held in: its tail is then `<pose>_<facing>`, the limb's pose; not drawn while the limb has none",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "poses",
+                FieldType::List(Box::new(FieldType::Shape(PIECE_POSES))),
+                "how the wearer's limbs are held while it is worn, drawn or not: a limb takes the first row that fits, of the last worn piece with one",
+            )
+            .default("[]"),
+        )
         .sample(r#"{ "sprite": "smock" }"#)
         .roundtrip(round_trip::<Piece>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            PIECE_POSES,
+            "A row of a piece's `poses`: the poses of its wearer's limbs while it fits.",
+        )
+        .field(
+            FieldDescription::new(
+                "clip",
+                FieldType::Text,
+                "the body's clip it fits, its name past the body's `frames` and before the facing; null fits any",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "when",
+                FieldType::Filter,
+                "it fits while the wearer's tags pass; the load checks each",
+            )
+            .default("{}"),
+        )
+        .field(FieldDescription::new(
+            "show",
+            FieldType::Object("limb → a pose, or a list of one for each frame of the body's clip"),
+            "the poses of the limbs it holds; past a list's end its last stays",
+        ))
+        .field(
+            FieldDescription::new(
+                "seconds",
+                FieldType::Object("f32 (> 0), or a list of one a pose"),
+                "the poses run on the wearer's own time, each so long, from when the limb takes the row, whatever the body's clip does, playing again included",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "loop",
+                FieldType::Bool,
+                "with `seconds`, go round; else the last pose stays",
+            )
+            .default("false"),
+        )
+        .sample(r#"{ "show": { "right": "low" } }"#)
+        .roundtrip(round_trip::<PoseRow>),
+    );
+    describe_kind(
+        world,
+        PIECE_ORDERS,
+        "Which of two hands' pictures goes under the other's, in the shape piece_orders.",
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            PIECE_ORDERS,
+            "A `piece_orders` entry: while two pictures show together, those of the first one's limb that stand at `from` or over it go down to the place given, in their own order.",
+        )
+        .field(FieldDescription::new(
+            "from",
+            FieldType::I64 {
+                min: Some(i64::from(i32::MIN)),
+                max: Some(i64::from(i32::MAX)),
+            },
+            "the least place of what goes down",
+        ))
+        .field(FieldDescription::new(
+            "under",
+            FieldType::Object("sprite name → { sprite name → place }"),
+            "the first picture, the second, and where the first's limb goes, the lowest where several rows fit",
+        ))
+        .sample(r#"{ "from": 10, "under": { "saw_across_se": { "lamp_low_se": 5 } } }"#)
+        .roundtrip(round_trip::<PieceOrders>),
     );
     describe_shape(
         world,

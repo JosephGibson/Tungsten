@@ -46,13 +46,14 @@
 //! not a brass hand; and two runs that each begin at the vale's first
 //! morning, with no world time between them. Its step 12d, people in
 //! layers: a porter whose coat keeps the frame he shows, through a load
-//! too, and whose hat bows with his head.
+//! too, whose hat bows with his head, and who has hands: a crook across a
+//! lantern in them, a shield on his left arm, or one to wave.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
 use tungsten_core::{AssetRegistry, CameraController, CameraState, Entity, Sprite, SpriteLayers};
 
-use super::arpg::picture;
+use super::arpg::{Hands, picture};
 use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
     teleport, traced_steps,
@@ -4672,5 +4673,46 @@ fn a_porters_hat_bows_with_his_head() {
         tags.insert("status.hooded");
         harness.step(1);
         assert_eq!(porter_layers(&harness, porter).len(), 2, "dt {dt}");
+    }
+}
+
+const PORTER: Hands = Hands {
+    body: "porter",
+    prefab: "porter_armed",
+    right: "crook",
+    left: "lantern",
+};
+
+/// A porter with a crook across and a lantern held low: the arm with the
+/// crook goes under the lantern by the vale's `piece_orders`. With a shield
+/// it stays on his left arm, whichever way he turns.
+#[test]
+fn a_porters_hands_cross_by_their_table_and_his_shield_stays_left() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        PORTER.register(&mut harness, &["walk_e_0", "walk_e_1", "walk_e_2"]);
+        PORTER.cross(&mut harness);
+    }
+}
+
+/// Blessed, a porter waves, his arm halfway and up by turns, a tenth of a
+/// second each on its own time, and goes on as he stops walking.
+#[test]
+fn a_porter_waves_as_he_walks_and_on_as_he_stops() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        PORTER.register(&mut harness, &["walk_e_0", "walk_e_1", "walk_e_2"]);
+        let world = harness.world_mut();
+        let prefabs = world.resource_mut::<tungsten_core::PrefabRegistry>();
+        let mut bare = prefabs.get("porter_armed").unwrap().clone();
+        let arms = serde_json::json!({ "frames": "porter", "wear": ["arm_right", "arm_left"] });
+        bare.components.insert("pieces".to_owned(), arms);
+        prefabs.insert("porter_armed".to_owned(), bare);
+        let keys = ["move_right"];
+        let seen = PORTER.through_a_stop(&mut harness, dt, &keys, "status.blessed", "arm_right");
+        let tenth = frames_for(0.1, dt);
+        let want =
+            ["mid", "up", "mid", "up", "mid"].map(|pose| (format!("arm_right_{pose}_e"), tenth));
+        assert_eq!(seen, want, "dt {dt}");
     }
 }

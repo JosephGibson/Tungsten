@@ -38,7 +38,7 @@ const CHARACTER_ANIMATOR_COMPONENT: &str = "character_animator";
 const CLIP_RULE: &str = "clip_rule";
 
 /// The data form of a [`Clips`], as every description of one writes it.
-pub(crate) const CLIPS_FORM: &str = "an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out; or { eight: { e, se, s, sw, w, nw, n, ne } }, one a screen direction by the 45° sector of the facing as drawn, or { eight: \"walk\" } for walk_e, walk_se, … walk_ne; `sw`, `w` and `nw` may be left out, and a prefix's may be missing, `se`, `e` and `ne` showing flipped in their place";
+pub(crate) const CLIPS_FORM: &str = "an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out; or { eight: { e, se, s, sw, w, nw, n, ne } }, one a screen direction by the 45° sector of the facing as drawn, or { eight: \"walk\" } for walk_e, walk_se, … walk_ne; `sw`, `w` and `nw` may be left out, and a prefix's may be missing, `se`, `e` and `ne` showing flipped in their place, or with { eight: \"walk\", west: \"walk_west\" } walk_west_se, walk_west_e and walk_west_ne";
 
 /// The default speed from which a character moves, in world pixels per
 /// second.
@@ -68,7 +68,8 @@ const ONE_SHOT_EPSILON_MS: f32 = 1e-3;
 /// names one animation for each of the screen's eight directions and shows
 /// the one whose 45° sector holds the way the entity faces; a west-side
 /// sector without its own shows its east-side mirror's flipped, for art
-/// drawn facing east.
+/// drawn facing east, or another prefix's
+/// ([`with_west`](Self::with_west)), for what may not change sides.
 ///
 /// Under the isometric view ([`Orientation`], redo 8.12) every clip picks
 /// by the direction as drawn, `to_view` of the facing, velocity or aim: a
@@ -86,7 +87,9 @@ const ONE_SHOT_EPSILON_MS: f32 = 1e-3;
 /// `{ "eight": { "e": "walk_e", "se": "walk_se", "s": "walk_s", "sw": "walk_sw", "w": "walk_w", "nw": "walk_nw", "n": "walk_n", "ne": "walk_ne" } }`,
 /// screen compass on a y-down screen, `sw`, `w` and `nw` optional, or
 /// `{ "eight": "walk" }`, the same eight by their prefix, any of the west
-/// side's missing from the manifest.
+/// side's missing from the manifest, or `{ "eight": "walk", "west":
+/// "walk_west" }`, whose west side is `walk_west_se`, `_e` and `_ne`
+/// flipped.
 ///
 /// # Examples
 ///
@@ -142,6 +145,8 @@ enum ClipsKind {
 struct EightClips {
     /// The prefix data names the set by, `None` when it names each clip.
     prefix: Option<String>,
+    /// The prefix beside it whose east side is this one's west.
+    west: Option<String>,
     ids: EightIds,
 }
 
@@ -179,16 +184,25 @@ impl EightClips {
         };
         Self {
             prefix: Some(prefix),
+            west: None,
             ids,
         }
     }
 
+    /// The prefix's set, its west side `west`'s east side turned over.
+    fn with_west(mut self, west: String) -> Self {
+        let id = |direction: &str| Some(format!("{west}_{direction}"));
+        (self.ids.sw, self.ids.w, self.ids.nw) = (id("se"), id("e"), id("ne"));
+        self.west = Some(west);
+        self
+    }
+
     /// The animations a load checks, with their names, east first and on
     /// clockwise around the y-down screen: every one the set names, but a
-    /// prefix's west side, which shows only when the manifest has it.
+    /// prefix's own west side, which shows only when the manifest has it.
     fn needed(&self) -> impl Iterator<Item = (&'static str, &str)> {
         let ids = &self.ids;
-        let named = self.prefix.is_none();
+        let named = self.prefix.is_none() || self.west.is_some();
         let [sw, w, nw] = [&ids.sw, &ids.w, &ids.nw].map(|id| id.as_deref().filter(|_| named));
         [
             ("e", Some(ids.e.as_str())),
@@ -209,7 +223,8 @@ impl EightClips {
     /// whether it shows mirrored: a west-side sector whose animation the
     /// set leaves out, or a prefix's that `registry` lacks, shows its
     /// east-side mirror's, `se` for `sw`, `e` for `w` and `ne` for `nw`.
-    /// A clip the object form names shows as given.
+    /// A clip the object form names shows as given, and a west prefix's
+    /// mirrored.
     fn pick(&self, direction: Vec2, registry: &AnimationRegistry) -> (&str, bool) {
         let ids = &self.ids;
         let sector = (direction.to_angle() / FRAC_PI_4).round() as i32;
@@ -224,6 +239,7 @@ impl EightClips {
             _ => return (&ids.ne, false),
         };
         match own {
+            Some(id) if self.west.is_some() => (id, true),
             Some(id) if self.prefix.is_none() || registry.get(id).is_some() => (id, false),
             _ => (mirror, true),
         }
@@ -232,7 +248,9 @@ impl EightClips {
     /// The set in a line, for inspector rows.
     fn summary(&self) -> String {
         if let Some(prefix) = &self.prefix {
-            return format!("eight {prefix}_*");
+            let west = self.west.as_ref();
+            let west = west.map_or_else(String::new, |west| format!(", west {west}_* flipped"));
+            return format!("eight {prefix}_*{west}");
         }
         let ids = &self.ids;
         let west = |own: &Option<String>, mirror: &str| {
@@ -282,8 +300,13 @@ impl<'de> Deserialize<'de> for EightClips {
             }
 
             fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<EightClips, A::Error> {
-                EightIds::deserialize(de::value::MapAccessDeserializer::new(map))
-                    .map(|ids| EightClips { prefix: None, ids })
+                EightIds::deserialize(de::value::MapAccessDeserializer::new(map)).map(|ids| {
+                    EightClips {
+                        prefix: None,
+                        west: None,
+                        ids,
+                    }
+                })
             }
         }
 
@@ -427,6 +450,7 @@ impl Clips {
         Self {
             kind: ClipsKind::Eight(Box::new(EightClips {
                 prefix: None,
+                west: None,
                 ids: EightIds {
                     e,
                     se,
@@ -453,6 +477,22 @@ impl Clips {
         Self {
             kind: ClipsKind::Eight(Box::new(EightClips::by_prefix(prefix.into()))),
         }
+    }
+
+    /// An [`eight_prefixed`](Self::eight_prefixed) set whose west side is
+    /// drawn for itself facing east, as data's `"west": "<prefix>"` beside
+    /// `"eight"`: `<prefix>_se`, `_e` and `_ne` show flipped for the
+    /// south-west, the west and the north-west, so what may not change
+    /// sides, a shield on the left arm, is drawn on the right one there.
+    /// The load checks the three. Any other clip is left as it is.
+    #[must_use]
+    pub fn with_west(mut self, prefix: impl Into<String>) -> Self {
+        if let ClipsKind::Eight(eight) = &mut self.kind
+            && eight.prefix.is_some()
+        {
+            **eight = eight.as_ref().clone().with_west(prefix.into());
+        }
+        self
     }
 
     /// Aim poses: `ids` drawn facing right, from straight down to straight
@@ -761,6 +801,8 @@ struct StripForm<'a> {
 #[derive(Serialize)]
 struct EightForm<'a> {
     eight: &'a EightClips,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    west: Option<&'a str>,
 }
 
 /// What `aim` holds: poses by their IDs, or a strip a side.
@@ -814,10 +856,21 @@ struct ClipsForm {
     side: Option<Side>,
     #[serde(default)]
     eight: Option<EightClips>,
+    #[serde(default)]
+    west: Option<String>,
 }
 
 impl ClipsForm {
     fn into_clips<E: de::Error>(self) -> Result<Clips, E> {
+        if let Some(west) = &self.west
+            && (west.is_empty()
+                || self
+                    .eight
+                    .as_ref()
+                    .is_none_or(|eight| eight.prefix.is_none()))
+        {
+            return Err(E::custom("west: a prefix, not empty, beside `eight`'s"));
+        }
         if let Some(eight) = self.eight {
             if self.left.is_some()
                 || self.right.is_some()
@@ -830,6 +883,10 @@ impl ClipsForm {
                     "eight: alone, without left, right, up, down, aim or side",
                 ));
             }
+            let eight = match self.west {
+                Some(west) => eight.with_west(west),
+                None => eight,
+            };
             return Ok(Clips {
                 kind: ClipsKind::Eight(Box::new(eight)),
             });
@@ -885,7 +942,11 @@ impl Serialize for Clips {
             ClipsKind::Set(set) => set.serialize(serializer),
             ClipsKind::Aim(ids) => AimForm { aim: ids }.serialize(serializer),
             ClipsKind::Strip(strip) => StripForm { aim: strip }.serialize(serializer),
-            ClipsKind::Eight(eight) => EightForm { eight }.serialize(serializer),
+            ClipsKind::Eight(eight) => EightForm {
+                eight,
+                west: eight.west.as_deref(),
+            }
+            .serialize(serializer),
         }
     }
 }
@@ -899,7 +960,7 @@ impl<'de> Deserialize<'de> for Clips {
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str(
-                    "an animation ID, { left, right, up, down } of animation IDs, or { aim: [..] } or { aim: { right, left, from } }, or { eight: { e, se, s, sw, w, nw, n, ne } } or { eight: \"<prefix>\" }",
+                    "an animation ID, { left, right, up, down } of animation IDs, or { aim: [..] } or { aim: { right, left, from } }, or { eight: { e, se, s, sw, w, nw, n, ne } } or { eight: \"<prefix>\", west: \"<prefix>\" }",
                 )
             }
 

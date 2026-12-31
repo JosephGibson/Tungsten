@@ -98,6 +98,9 @@
     },
     "hireling": {
       "path": "prefabs/hireling.json"
+    },
+    "hireling_armed": {
+      "path": "prefabs/hireling_armed.json"
     }
   },
   "data": {
@@ -300,6 +303,26 @@
       },
       "cap": {
         "path": "data/pieces/cap.json"
+      },
+      "arm_right": {
+        "path": "data/pieces/arm_right.json"
+      },
+      "arm_left": {
+        "path": "data/pieces/arm_left.json"
+      },
+      "saw": {
+        "path": "data/pieces/saw.json"
+      },
+      "lamp": {
+        "path": "data/pieces/lamp.json"
+      },
+      "shield": {
+        "path": "data/pieces/shield.json"
+      }
+    },
+    "piece_orders": {
+      "hands": {
+        "path": "data/piece_orders/hands.json"
       }
     }
   },
@@ -345,6 +368,27 @@
     },
     "hireling_walk_se": {
       "path": "animations/hireling_walk_se.json"
+    },
+    "hireling_idle_e": {
+      "path": "animations/hireling_idle_e.json"
+    },
+    "hireling_idle_s": {
+      "path": "animations/hireling_idle_s.json"
+    },
+    "hireling_idle_n": {
+      "path": "animations/hireling_idle_n.json"
+    },
+    "hireling_idle_ne": {
+      "path": "animations/hireling_idle_ne.json"
+    },
+    "hireling_idle_west_e": {
+      "path": "animations/hireling_idle_west_e.json"
+    },
+    "hireling_idle_west_se": {
+      "path": "animations/hireling_idle_west_se.json"
+    },
+    "hireling_idle_west_ne": {
+      "path": "animations/hireling_idle_west_ne.json"
     }
   },
   "sprites": {

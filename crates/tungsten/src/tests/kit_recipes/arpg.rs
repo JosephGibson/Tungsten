@@ -41,12 +41,15 @@
 //! at half its condition, half as strong; and the piston blow, told which
 //! mana or tag refused it. Its step 11, the law's kit: a warlord's packs,
 //! each met and tallied inside one skip. Its step 12d, people in layers:
-//! hirelings in a smock and a cap, each drawn as one body.
+//! hirelings in a smock and a cap, each drawn as one body, and one with
+//! hands, a saw across a lamp in them or a shield on his left arm.
 
 use std::collections::BTreeMap;
 
 use glam::Vec2;
-use tungsten_core::{AssetRegistry, CameraController, CameraRig, Entity, FixedRig, Orientation};
+use tungsten_core::{
+    AssetRegistry, CameraController, CameraRig, Entity, FixedRig, Orientation, SpriteLayers,
+};
 use tungsten_render::SpriteInstance;
 
 use super::{DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
@@ -3565,5 +3568,237 @@ fn a_blow_flashes_every_piece_of_a_hireling() {
         assert_eq!(drawn(&harness), [struck; 4], "dt {dt}: struck");
         harness.step(frames_for(0.2, dt));
         assert_eq!(drawn(&harness), [(None, None); 4], "dt {dt}: over");
+    }
+}
+
+// Sexton's step 12d, hands.
+
+/// A body with hands: how its sprites' names start, the prefab that has its
+/// arms, and what its data puts in its right hand and its left.
+pub(super) struct Hands {
+    pub body: &'static str,
+    pub prefab: &'static str,
+    pub right: &'static str,
+    pub left: &'static str,
+}
+
+/// The names and places of the pictures `who` shows, back to front, and
+/// whether they are turned over.
+fn stack_of(harness: &Harness, who: Entity) -> (Vec<(&str, [i32; 2])>, bool) {
+    use tungsten_core::components::SpriteFlip;
+    let world = harness.world();
+    let assets = world.resource::<AssetRegistry>();
+    let layers = world.get::<SpriteLayers>(who).unwrap().0.iter();
+    let shown = layers.map(|layer| (assets.sprite_name(layer.sprite).unwrap(), layer.at));
+    let flipped = world.get::<SpriteFlip>(who).is_some_and(|flip| flip.0);
+    (shown.collect(), flipped)
+}
+
+impl Hands {
+    /// Registers its pictures: standing by facing, with its left shoulder
+    /// where each has it, and, turned over for the west, where the right one
+    /// would be; `walk`'s frames; both arms and what they hold, a shield
+    /// behind it or in front by its picture's own place.
+    pub(super) fn register(&self, harness: &mut Harness, walk: &[&str]) {
+        let stood = [
+            ("idle", "e", 8.0, -10),
+            ("idle", "se", 12.0, -10),
+            ("idle", "s", 12.0, 60),
+            ("idle", "n", 4.0, -10),
+            ("idle", "ne", 4.0, -10),
+            ("idle_west", "e", 8.0, 60),
+            ("idle_west", "se", 4.0, 60),
+            ("idle_west", "ne", 12.0, 60),
+        ];
+        let body = |harness: &mut Harness, frame: &str, left: f32| {
+            let shoulders = [
+                ("shoulder_left", [left, 14.0]),
+                ("shoulder_right", [16.0 - left, 14.0]),
+            ];
+            let id = format!("{}_{frame}", self.body);
+            picture(harness, &id, 90, [16, 32], [8.0, 30.0], &shoulders);
+        };
+        for (clip, facing, left, place) in stood {
+            body(harness, &format!("{clip}_{facing}_0"), left);
+            let guard = clip.replace("idle", "guard");
+            for thing in ["arm_left", "shield"] {
+                let id = format!("{thing}_{guard}_{facing}");
+                picture(harness, &id, 90, [6, 10], [3.0, 5.0], &[]);
+                let assets = harness.world_mut().resource_mut::<AssetRegistry>();
+                assets.set_sprite_place(&id, Some(place));
+            }
+        }
+        for facing in ["e", "se", "s", "n", "ne"] {
+            for pose in ["low", "mid", "up", "across"] {
+                for thing in ["arm_left", "arm_right", self.left, self.right] {
+                    let id = format!("{thing}_{pose}_{facing}");
+                    picture(harness, &id, 90, [6, 10], [3.0, 5.0], &[]);
+                }
+            }
+        }
+        for frame in walk {
+            body(harness, frame, 12.0);
+        }
+    }
+
+    /// Its hands cross by its genre's table: with both full the right one
+    /// goes under the left while that is low, and over it raised or empty.
+    /// Then a shield stays on its left arm through all eight facings, where a
+    /// picture merely turned over would change hands.
+    pub(super) fn cross(&self, harness: &mut Harness) {
+        const MOVES: [&str; 4] = ["move_left", "move_right", "move_up", "move_down"];
+        let turn = |harness: &mut Harness, keys: &[&str]| {
+            for &key in keys {
+                harness.press_action(key);
+            }
+            harness.step(2);
+            for key in MOVES {
+                harness.release_action(key);
+            }
+            harness.step(3);
+        };
+        let who = spawn(harness, self.prefab, [160.0, 160.0]);
+        turn(harness, &["move_right", "move_down"]);
+        let order = |harness: &Harness| -> Vec<String> {
+            let shown = stack_of(harness, who).0.into_iter();
+            shown.map(|(name, _)| name.to_owned()).collect()
+        };
+        let named = |things: [&str; 5]| {
+            let things = things.into_iter().filter(|thing| !thing.is_empty());
+            things.map(str::to_owned).collect::<Vec<_>>()
+        };
+        let (body, across) = (
+            format!("{}_idle_se_0", self.body),
+            format!("{}_across_se", self.right),
+        );
+        let low = format!("{}_low_se", self.left);
+        let mine = [
+            &*body,
+            "arm_right_across_se",
+            &across,
+            "arm_left_low_se",
+            &low,
+        ];
+        assert_eq!(order(harness), named(mine), "the right hand is under");
+
+        let dress = |harness: &mut Harness, worn: &[&str]| {
+            let start = crate::kit::Pieces::new(self.body);
+            let worn = worn.iter().fold(start, |body, &id| body.with_piece(id));
+            harness.world_mut().insert(who, worn);
+            harness.step(1);
+        };
+        dress(harness, &["arm_right", "arm_left", self.right]);
+        let mine = [
+            &*body,
+            "arm_left_low_se",
+            "arm_right_across_se",
+            &across,
+            "",
+        ];
+        assert_eq!(order(harness), named(mine), "nothing to be under");
+
+        dress(harness, &["arm_right", "arm_left", "shield"]);
+        // How far right of his middle his shield is, and whether before him.
+        let turns: [(&[&str], i32, bool); 8] = [
+            (&["move_right"], 0, false),
+            (&["move_right", "move_down"], 4, false),
+            (&["move_down"], 4, true),
+            (&["move_left", "move_down"], 4, true),
+            (&["move_left"], 0, true),
+            (&["move_left", "move_up"], -4, true),
+            (&["move_up"], -4, false),
+            (&["move_right", "move_up"], -4, false),
+        ];
+        for (keys, right, before) in turns {
+            turn(harness, keys);
+            let (shown, flipped) = stack_of(harness, who);
+            let find = |start: &str| {
+                let mut names = shown.iter();
+                names.position(|(name, _)| name.starts_with(start)).unwrap()
+            };
+            let (shield, body) = (find("shield_"), find(self.body));
+            let x = shown[shield].1[0] + 3 - 8;
+            let x = if flipped { -x } else { x };
+            assert_eq!((x, shield > body), (right, before), "{keys:?}: {shown:?}");
+        }
+    }
+
+    /// Walks it by `keys` and gives it `tag` in the middle of its walk's
+    /// frame, then stops it 0.15 s later: `thing`'s pictures over half a
+    /// second, each with how many frames it showed.
+    pub(super) fn through_a_stop(
+        &self,
+        harness: &mut Harness,
+        dt: f32,
+        keys: &[&str],
+        tag: &str,
+        thing: &str,
+    ) -> Vec<(String, u32)> {
+        let who = spawn(harness, self.prefab, [160.0, 160.0]);
+        for key in keys {
+            harness.press_action(key);
+        }
+        harness.step(frames_for(0.2, dt));
+        let tags = harness.world_mut().get_mut::<Tags>(who).unwrap();
+        tags.insert(tag);
+        let mut seen: Vec<(String, u32)> = Vec::new();
+        let stop = frames_for(0.15, dt);
+        for frame in 0..frames_for(0.5, dt) {
+            if frame == stop {
+                for key in keys {
+                    harness.release_action(key);
+                }
+            }
+            harness.step(1);
+            let (shown, _) = stack_of(harness, who);
+            let walks = shown[0].0.contains("_walk_");
+            assert_eq!(walks, frame < stop, "dt {dt}, frame {frame}: {shown:?}");
+            let mut names = shown.iter().map(|&(name, _)| name);
+            let name = names.find(|name| name.starts_with(thing)).unwrap();
+            match seen.last_mut() {
+                Some((last, frames)) if last == name => *frames += 1,
+                _ => seen.push((name.to_owned(), 1)),
+            }
+        }
+        seen
+    }
+}
+
+const HIRELING: Hands = Hands {
+    body: "hireling",
+    prefab: "hireling_armed",
+    right: "saw",
+    left: "lamp",
+};
+
+/// A hireling with a saw across and a lamp held low: the arm with the saw
+/// goes under the lamp by the vault's `piece_orders`. With a shield it stays
+/// on his left arm, whichever way he turns.
+#[test]
+fn a_hirelings_hands_cross_by_their_table_and_his_shield_stays_left() {
+    for dt in DTS {
+        let mut harness = vault(dt);
+        HIRELING.register(&mut harness, &["walk_se_0", "walk_se_1"]);
+        HIRELING.cross(&mut harness);
+    }
+}
+
+/// Chilled, a hireling raises his lamp to warm by: low and halfway a tenth
+/// of a second each and then up, by the arm's own time, though he stops
+/// walking in the middle of it.
+#[test]
+fn a_hireling_raises_his_lamp_as_he_walks_and_on_as_he_stops() {
+    for dt in DTS {
+        let mut harness = vault(dt);
+        HIRELING.register(&mut harness, &["walk_se_0", "walk_se_1"]);
+        let keys = ["move_right", "move_down"];
+        let seen = HIRELING.through_a_stop(&mut harness, dt, &keys, "status.chilled", "lamp");
+        let tenth = frames_for(0.1, dt);
+        let want = [
+            ("lamp_low_se", tenth),
+            ("lamp_mid_se", tenth),
+            ("lamp_up_se", 3 * tenth),
+        ];
+        assert_eq!(seen, want.map(|(id, n)| (id.to_owned(), n)), "dt {dt}");
     }
 }

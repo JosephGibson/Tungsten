@@ -1,0 +1,32 @@
+{
+  "sprite": "lamp",
+  "limb": "left",
+  "at": "shoulder_left",
+  "place": 45,
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "status.chilled"
+        ]
+      },
+      "seconds": [
+        0.1,
+        0.1,
+        0.4
+      ],
+      "show": {
+        "left": [
+          "low",
+          "mid",
+          "up"
+        ]
+      }
+    },
+    {
+      "show": {
+        "left": "low"
+      }
+    }
+  ]
+}
