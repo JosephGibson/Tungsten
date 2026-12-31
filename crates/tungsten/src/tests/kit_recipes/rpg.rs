@@ -47,7 +47,8 @@
 //! morning, with no world time between them. Its step 12d, people in
 //! layers: a porter whose coat keeps the frame he shows, through a load
 //! too, whose hat bows with his head, and who has hands: a crook across a
-//! lantern in them, a shield on his left arm, or one to wave.
+//! lantern in them, a shield on his left arm, or one to wave; and one who
+//! puts an oilskin hood on in place of his hat.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -4714,5 +4715,32 @@ fn a_porter_waves_as_he_walks_and_on_as_he_stops() {
         let want =
             ["mid", "up", "mid", "up", "mid"].map(|pose| (format!("arm_right_{pose}_e"), tenth));
         assert_eq!(seen, want, "dt {dt}");
+    }
+}
+
+/// The oilskin hood shows on the porter who puts it on, at his head's point
+/// and in place of his straw hat, and the hat is back once it is off.
+#[test]
+fn an_oilskin_hood_shows_while_it_is_worn() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        porter_pictures(&mut harness, false);
+        picture(&mut harness, "hood_e", 90, [10, 8], [5.0, 6.0], &[]);
+        let porter = spawn(&mut harness, "porter_outfitted", [64.0, 64.0]);
+        harness.step(2);
+        let shown = |harness: &Harness| -> Vec<String> {
+            let layers = porter_layers(harness, porter).into_iter();
+            layers.map(|(name, _)| name.to_owned()).collect()
+        };
+        let own = ["porter_idle_e_0", "coat_idle_e_0", "hat_e"];
+        let hooded = ["porter_idle_e_0", "coat_idle_e_0", "hood_e"];
+        assert_eq!(shown(&harness), own, "dt {dt}");
+        let (cell, head) = (ItemPlace::Cell(0), ItemPlace::worn("hood"));
+        move_item(harness.world_mut(), porter, cell.clone(), head.clone()).unwrap();
+        harness.step(1);
+        assert_eq!(shown(&harness), hooded, "dt {dt}: on");
+        move_item(harness.world_mut(), porter, head, cell).unwrap();
+        harness.step(1);
+        assert_eq!(shown(&harness), own, "dt {dt}: off");
     }
 }

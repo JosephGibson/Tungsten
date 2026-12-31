@@ -1,0 +1,18 @@
+{
+  "sprite": "wand",
+  "limb": "right",
+  "at": "shoulder_right",
+  "place": 55,
+  "when": {
+    "all": [
+      "skill.attack"
+    ]
+  },
+  "poses": [
+    {
+      "show": {
+        "right": "up"
+      }
+    }
+  ]
+}

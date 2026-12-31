@@ -20,6 +20,8 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::positive;
 use crate::foundation::tags::{TagFilter, Tags};
+use crate::items::base::ItemBase;
+use crate::items::inventory::Inventory;
 use crate::lifecycle::hit_stop::{HIT_STOP_PRESENT, HitStops};
 use crate::present::animation::ANIMATION_TICK;
 use crate::present::at_point::{BEHIND, POINT_FOLLOW};
@@ -237,6 +239,10 @@ struct PieceOrders {
 /// `<frames>_<clip>_<facing>`; while it shows a sprite of another name it
 /// draws alone. Each piece it wears, a `pieces` entry ([`Piece`]) by ID,
 /// finds its own picture for that frame, in this `build` when it has one.
+/// Those come first, and after them what its worn items show: the `pieces`
+/// of each one's base ([`ItemBase`]), by the slots' names, so of two the
+/// later slot's has a part, or says how a limb is held. A piece named twice
+/// is drawn once, as the last of them.
 /// Its `dyes` are the colours its pieces name, as a sprite's `color`, times
 /// that colour. They are looked up again only when something they hang on
 /// has changed.
@@ -309,7 +315,7 @@ impl Pieces {
         self
     }
 
-    /// The IDs of the pieces it wears, in order.
+    /// The IDs of the pieces it wears of its own, in order.
     #[must_use]
     pub fn wear(&self) -> &[String] {
         &self.wear
@@ -408,6 +414,8 @@ struct Dressed {
     data: Option<DataStamp>,
     tags: Option<Tags>,
     pieces: Pieces,
+    /// The base worn in each slot that has one.
+    items: Vec<(String, String)>,
     /// The row each limb takes its pose from, by its piece and its place
     /// there, and since when.
     limbs: BTreeMap<String, (String, usize, f64)>,
@@ -461,6 +469,14 @@ fn pieces_dress(world: &mut World) {
     *world.resource_mut::<Wardrobe>() = wardrobe;
 }
 
+/// The base of each item `holder` wears, with its slot's name, by name.
+fn worn_bases(world: &World, holder: Entity) -> impl Iterator<Item = (&str, &str)> {
+    let slots = world.get::<Inventory>(holder).into_iter();
+    slots
+        .flat_map(Inventory::slots)
+        .filter_map(|(name, slot)| Some((name, slot.item()?.base())))
+}
+
 impl Dressed {
     /// `holder`'s stack from the back to the front, or `None` while all it
     /// hangs on is as it was.
@@ -486,6 +502,9 @@ impl Dressed {
             && self.data.as_ref() == Some(data.stamp())
             && self.tags.as_ref() == tags
             && self.pieces == *pieces
+            && (self.items.iter())
+                .map(|(slot, base)| (&**slot, &**base))
+                .eq(worn_bases(world, holder))
         {
             return None;
         }
@@ -496,6 +515,9 @@ impl Dressed {
         self.data = Some(data.stamp().clone());
         self.tags = tags.cloned();
         self.pieces.clone_from(pieces);
+        self.items = worn_bases(world, holder)
+            .map(|(slot, base)| (slot.to_owned(), base.to_owned()))
+            .collect();
         self.turn = f64::INFINITY;
         let name = assets.sprite_name(frame).unwrap_or_default();
         let (Some(body), Some(own)) = (assets.sprite(frame), past(name, &pieces.frames)) else {
@@ -506,10 +528,18 @@ impl Dressed {
             .rsplit('_')
             .find(|part| !part.bytes().all(|byte| byte.is_ascii_digit()))
             .unwrap_or_default();
+        let of_items = worn_bases(world, holder).flat_map(|(slot, base)| {
+            let base = data.get::<ItemBase>(base).into_iter();
+            base.flat_map(move |base| base.pieces(slot))
+        });
         let mut worn = Vec::with_capacity(pieces.wear.len());
-        for id in &pieces.wear {
+        for id in pieces.wear.iter().map(String::as_str).chain(of_items) {
             match data.get::<Piece>(id) {
-                Some(piece) if piece.when.matches(tags) => worn.push((id.as_str(), piece)),
+                Some(piece) if piece.when.matches(tags) => {
+                    // Two items' piece, or an item's and his own, is drawn once.
+                    worn.retain(|&(other, _)| other != id);
+                    worn.push((id, piece));
+                }
                 Some(_) => {}
                 None => {
                     miss(missed, format!("the piece `{id}`"));
@@ -721,7 +751,7 @@ fn describe_pieces(world: &mut World) {
             FieldDescription::new(
                 "wear",
                 FieldType::List(Box::new(FieldType::Text)),
-                "`pieces` IDs, over the body in this order where their places are equal; the load checks each",
+                "`pieces` IDs, over the body in this order where their places are equal, its worn items' `pieces` after them; the load checks each",
             )
             .default("[]"),
         )

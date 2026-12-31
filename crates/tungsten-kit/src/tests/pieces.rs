@@ -5,7 +5,10 @@ use serde_json::{Value, json};
 use tungsten_core::assets::{AnimationData, AnimationFrame, FilterMode, TextureHandle, UvRect};
 use tungsten_core::{AnimationState, ComponentRegistry, Stage};
 
-use crate::{AnimationPlugin, HitStopPlugin, TagsPlugin, hit_stop};
+use crate::{
+    AnimationPlugin, HitStopPlugin, Inventory, Item, ItemBase, ItemPlace, KitPlugins, TagsPlugin,
+    hit_stop, move_item,
+};
 
 const DT: f32 = 1.0 / 60.0;
 const WHITE: [u8; 4] = [255; 4];
@@ -980,4 +983,176 @@ fn a_row_puts_the_first_hand_under_the_second() {
             "arm_across_se saw_across_se cuff_across_se arm_low_se lamp_low_se"
         );
     }
+}
+
+// What a worn item shows (Sexton's step 12d).
+
+/// The rig with every kit plugin, someone standing with a head, bare or in
+/// a hat of his own, and the item `bases`, an object of them by ID.
+fn outfitter(bases: Value) -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(AssetRegistry::new());
+    world.insert_resource(AnimationRegistry::new());
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);
+    for name in ["hat", "hood", "crown", "plume"] {
+        picture(&mut world, &format!("{name}_s"), [3.0, 5.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({
+            "hat": { "sprite": "hat", "at": "head", "parts": ["hat"] },
+            "hood": { "sprite": "hood", "at": "head", "parts": ["hat"] },
+            "crown": { "sprite": "crown", "at": "head", "parts": ["hat"] },
+            "plume": { "sprite": "plume", "at": "head" },
+        }),
+    );
+    let bases: BTreeMap<String, ItemBase> = serde_json::from_value(bases).unwrap();
+    for (id, base) in bases {
+        world.resource_mut::<DataRegistry>().insert(id, base);
+    }
+    (world, schedule)
+}
+
+/// The names of what `holder` shows over his body after a frame.
+fn over_body(world: &mut World, schedule: &mut Schedule, holder: Entity) -> String {
+    frame(world, schedule, 0.0);
+    names(world, holder)[1..].join(" ")
+}
+
+#[test]
+fn a_worn_bases_piece_shows_until_the_take_off() {
+    let (mut world, mut schedule) = outfitter(json!({
+        "hood": { "name": "Hood", "icon": "hood", "slot": "hood", "pieces": ["hood", "plume"] },
+    }));
+    let holder = person(&mut world, "person_idle_s", wearing(&["hat"]));
+    let bag = Inventory::new(2).with_slot("over", "hood");
+    world.insert(holder, bag.with_item(Item::new("hood")));
+    let (cell, worn) = (|| ItemPlace::Cell(0), || ItemPlace::worn("over"));
+    // Carried it shows nothing; worn it comes after his own hat, and takes
+    // the hat's place until it is off.
+    assert_eq!(over_body(&mut world, &mut schedule, holder), "hat_s");
+    move_item(&mut world, holder, cell(), worn()).unwrap();
+    assert_eq!(
+        over_body(&mut world, &mut schedule, holder),
+        "hood_s plume_s"
+    );
+    move_item(&mut world, holder, worn(), cell()).unwrap();
+    assert_eq!(over_body(&mut world, &mut schedule, holder), "hat_s");
+
+    // Someone who is not drawn in pieces wears it all the same.
+    let bag = Inventory::new(1).with_slot("over", "hood");
+    let other = world.spawn_with((bag.with_item(Item::new("hood")),));
+    move_item(&mut world, other, cell(), worn()).unwrap();
+    frame(&mut world, &mut schedule, 0.0);
+    assert!(!world.has::<SpriteLayers>(other));
+}
+
+#[test]
+fn a_later_slots_piece_wins_its_part() {
+    let (mut world, mut schedule) = outfitter(json!({
+        "hood": { "name": "Hood", "icon": "hood", "slot": "head", "pieces": ["hood"] },
+        "crown": { "name": "Crown", "icon": "crown", "slot": "head", "pieces": [
+            "crown", { "piece": "plume", "slot": "a_first" },
+        ] },
+    }));
+    let holder = person(&mut world, "person_idle_s", wearing(&["hat"]));
+    let bag = Inventory::new(2)
+        .with_slot("b_second", "head")
+        .with_slot("a_first", "head")
+        .with_item(Item::new("hood"))
+        .with_item(Item::new("crown"));
+    world.insert(holder, bag);
+    let mut wear = |world: &mut World, moves: [(ItemPlace, &str); 2]| {
+        for (from, to) in moves {
+            move_item(world, holder, from, ItemPlace::worn(to)).unwrap();
+        }
+        over_body(world, &mut schedule, holder)
+    };
+    // The last slot by name has the hat's part, whichever was put on last;
+    // the plume is the first slot's alone.
+    let (hood, crown) = (ItemPlace::Cell(0), ItemPlace::Cell(1));
+    let shown = wear(&mut world, [(crown, "b_second"), (hood, "a_first")]);
+    assert_eq!(shown, "crown_s");
+    let (first, second) = (ItemPlace::worn("a_first"), ItemPlace::worn("b_second"));
+    let shown = wear(&mut world, [(first, "b_second"), (second, "b_second")]);
+    assert_eq!(shown, "plume_s hood_s");
+}
+
+#[test]
+fn a_piece_that_two_items_show_is_drawn_once() {
+    let (mut world, mut schedule) = outfitter(json!({
+        "feather": { "name": "Feather", "icon": "plume", "slot": "head", "pieces": ["plume"] },
+    }));
+    let holder = person(&mut world, "person_idle_s", wearing(&["plume", "hat"]));
+    let bag = Inventory::new(2)
+        .with_slot("a_first", "head")
+        .with_slot("b_second", "head")
+        .with_item(Item::new("feather"))
+        .with_item(Item::new("feather"));
+    world.insert(holder, bag);
+    assert_eq!(
+        over_body(&mut world, &mut schedule, holder),
+        "plume_s hat_s"
+    );
+    // Over the hat now, where the last of them comes.
+    for (cell, slot) in [(0, "a_first"), (1, "b_second")] {
+        move_item(
+            &mut world,
+            holder,
+            ItemPlace::Cell(cell),
+            ItemPlace::worn(slot),
+        )
+        .unwrap();
+        assert_eq!(
+            over_body(&mut world, &mut schedule, holder),
+            "hat_s plume_s",
+            "{slot}"
+        );
+    }
+}
+
+#[test]
+fn a_base_that_names_no_such_piece_fails_the_load() {
+    let (world, _) = outfitter(json!({}));
+    let check = |pieces: Value| {
+        let base = json!({ "name": "Hood", "icon": "hood_s", "slot": "hood", "pieces": pieces });
+        let base = serde_json::from_value::<ItemBase>(base).map_err(|e| e.to_string())?;
+        let missing = DataRef::inline(base).check(&world, "").err();
+        missing.map_or(Ok(()), |missing| {
+            Err(format!(
+                "{}: {} `{}`",
+                missing.field, missing.kind, missing.id
+            ))
+        })
+    };
+    assert_eq!(
+        check(json!(["hood", { "piece": "plume", "slot": "over" }])),
+        Ok(())
+    );
+    for (pieces, want) in [
+        (json!(["hood", "hod"]), "pieces.1: pieces `hod`"),
+        (
+            json!([{ "piece": "hod", "slot": "over" }]),
+            "pieces.0: pieces `hod`",
+        ),
+        (
+            json!([{ "piece": "hood", "slot": "Over" }]),
+            "pieces.0.slot: `Over`",
+        ),
+        (
+            json!([{ "piece": "hood" }]),
+            "a `pieces` ID, or { piece, slot }",
+        ),
+        (json!(vec!["hood"; 9]), "pieces: at most 8"),
+    ] {
+        let error = check(pieces).unwrap_err();
+        assert!(error.contains(want), "{error}");
+    }
+    let bare = json!({ "name": "Rag", "icon": "hood_s", "pieces": ["hood"] });
+    let error = serde_json::from_value::<ItemBase>(bare).unwrap_err();
+    assert!(error.to_string().contains("no `slot`"), "{error}");
 }

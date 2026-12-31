@@ -1,13 +1,41 @@
 {
   "name": "Ashwood Wand",
   "icon": "cinder_icon",
-  "tags": ["item", "item.weapon", "item.wand", "item.one_hand"],
+  "tags": [
+    "item",
+    "item.weapon",
+    "item.wand",
+    "item.one_hand"
+  ],
   "slot": "main_hand",
   "price": 40,
   "drop_level": 1,
   "weight": 100,
   "implicit": [
-    { "stat": "damage", "modifier": { "pct": 0.08 }, "with": { "all": ["skill.spell"] } }
+    {
+      "stat": "damage",
+      "modifier": {
+        "pct": 0.08
+      },
+      "with": {
+        "all": [
+          "skill.spell"
+        ]
+      }
+    }
   ],
-  "weapon": { "damage": { "elemental.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 }
+  "weapon": {
+    "damage": {
+      "elemental.fire": [
+        3,
+        7
+      ]
+    },
+    "use_time": 0.8,
+    "crit_chance": 0.07
+  },
+  "pieces": [
+    "wand_held",
+    "wand_belted"
+  ]
 }

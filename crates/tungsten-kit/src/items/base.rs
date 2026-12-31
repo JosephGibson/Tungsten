@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
-use tungsten_core::{AssetRegistry, MissingAsset, PrefabRegistry, World};
+use tungsten_core::{AssetRegistry, DataRef, MissingAsset, PrefabRegistry, World};
 
 use crate::damage::kinds::{check_rule, check_type};
 use crate::foundation::lines::{Line, Scope, Sums};
@@ -18,6 +18,7 @@ use crate::foundation::stats::{Modifier, Stats, check_stat, valid_stat};
 use crate::foundation::tags::{TagFilter, check_declared, covers, valid_tag};
 use crate::intent::sheet::{SkillLine, is_count};
 use crate::items::affix::MAX_LEVEL;
+use crate::present::pieces::Piece;
 use crate::react::cues::{CueAction, check_list};
 use crate::story::condition::Condition;
 
@@ -27,6 +28,8 @@ pub(crate) const ITEM_BASES: &str = "item_bases";
 pub(crate) const MAX_STACK: u32 = 9_999;
 /// The most tags a base grants while worn.
 const MAX_GRANT: usize = 8;
+/// The most pieces a base shows on its wearer.
+const MAX_PIECES: usize = 8;
 /// The most implicit lines a base holds, and lines an affix holds.
 pub(crate) const MAX_LINES: usize = 8;
 /// The most actions a base's `use` list holds, and a spoil stage's.
@@ -1354,11 +1357,49 @@ impl Spoils {
     }
 }
 
+/// One of a base's `pieces`: a `pieces` ID, shown from whatever slot its
+/// item is worn in, or from the one of a name alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "a `pieces` ID, or { piece, slot } for one slot alone"
+)]
+enum WornPiece {
+    Anywhere(String),
+    In(PieceIn),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PieceIn {
+    piece: String,
+    slot: String,
+}
+
+impl WornPiece {
+    fn id(&self) -> &str {
+        match self {
+            Self::Anywhere(piece) => piece,
+            Self::In(only) => &only.piece,
+        }
+    }
+
+    fn slot(&self) -> Option<&str> {
+        match self {
+            Self::Anywhere(_) => None,
+            Self::In(only) => Some(&only.slot),
+        }
+    }
+}
+
 /// An item base: an `item_bases` entry, one a file. Its name, icon, text
 /// and tags; the slot kind it is worn in (none: never worn); how many
 /// stack in a cell; its price in whole coins; what its wearer must meet
 /// (`requires`, a condition on the wearer); the tags it grants and the
-/// implicit lines it gives while worn; its weapon block; what using it
+/// implicit lines it gives while worn; the pieces it shows on a wearer
+/// drawn in them ([`Pieces`](crate::Pieces)), a `pieces` ID each, or
+/// `{ "piece": "saw_put_away", "slot": "belt" }` for the wearer's slot of
+/// that name alone; its weapon block; what using it
 /// does (`use`, a story list run at the use) and whether a use spends one;
 /// how its items spoil ([`Spoils`]); the prefab a drop of it spawns
 /// (`ground`); and, for 8.7's roll, the least item level it drops at
@@ -1371,12 +1412,13 @@ impl Spoils {
 ///   "weapon": { "damage": { "damage.fire": [4, 8] }, "use_time": 0.8 } }
 /// ```
 ///
-/// The parse refuses a stack past 1 beside a slot or a block, a local line
-/// on a base with no block, a rolled value in an implicit line, a
-/// `requires` that reads `other` and spoil stages on a base with no `use`;
-/// the load checks the icon, tags, stats, damage types, the condition, the
-/// `use` list and each spoil stage's (no `target: other`) and the `ground`
-/// prefab, which must carry `ground_item` and `pickup`.
+/// The parse refuses a stack past 1 beside a slot or a block, pieces on a
+/// base with no slot, a local line on a base with no block, a rolled value
+/// in an implicit line, a `requires` that reads `other` and spoil stages on
+/// a base with no `use`; the load checks the icon, tags, stats, damage
+/// types, pieces, the condition, the `use` list and each spoil stage's (no
+/// `target: other`) and the `ground` prefab, which must carry `ground_item`
+/// and `pickup`.
 ///
 /// # Examples
 ///
@@ -1403,6 +1445,7 @@ pub struct ItemBase {
     requires: Option<Condition>,
     grant: Vec<String>,
     implicit: Vec<ItemLine>,
+    pieces: Vec<WornPiece>,
     weapon: Option<WeaponBlock>,
     use_list: Vec<CueAction>,
     consume: Option<bool>,
@@ -1434,6 +1477,8 @@ struct ItemBaseFields {
     grant: Vec<String>,
     #[serde(default)]
     implicit: Vec<ItemLine>,
+    #[serde(default)]
+    pieces: Vec<WornPiece>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     weapon: Option<WeaponBlock>,
     #[serde(default, rename = "use")]
@@ -1493,6 +1538,21 @@ impl TryFrom<ItemBaseFields> for ItemBase {
         for (i, tag) in fields.grant.iter().enumerate() {
             check_tag_name(&format!("grant.{i}"), tag)?;
         }
+        if fields.pieces.len() > MAX_PIECES {
+            return Err(format!("pieces: at most {MAX_PIECES}"));
+        }
+        if fields.slot.is_none() && !fields.pieces.is_empty() {
+            return Err("pieces: a base with no `slot` is never worn, so it shows none".into());
+        }
+        for (i, piece) in fields.pieces.iter().enumerate() {
+            if let Some(slot) = piece.slot()
+                && !valid_stat(slot)
+            {
+                return Err(format!(
+                    "pieces.{i}.slot: `{slot}` is not a slot's name (`[a-z][a-z0-9_]*`)"
+                ));
+            }
+        }
         if fields.implicit.len() > MAX_LINES {
             return Err(format!("implicit: at most {MAX_LINES} lines"));
         }
@@ -1536,6 +1596,7 @@ impl TryFrom<ItemBaseFields> for ItemBase {
             requires: fields.requires,
             grant: fields.grant,
             implicit: fields.implicit,
+            pieces: fields.pieces,
             weapon: fields.weapon,
             use_list: fields.use_list,
             consume: fields.consume,
@@ -1560,6 +1621,7 @@ impl From<ItemBase> for ItemBaseFields {
             requires: base.requires,
             grant: base.grant,
             implicit: base.implicit,
+            pieces: base.pieces,
             weapon: base.weapon,
             use_list: base.use_list,
             consume: base.consume,
@@ -1672,6 +1734,14 @@ impl ItemBase {
         &self.implicit
     }
 
+    /// The IDs of the pieces it shows on its wearer from the slot `slot`.
+    pub(crate) fn pieces(&self, slot: &str) -> impl Iterator<Item = &str> {
+        self.pieces
+            .iter()
+            .filter(move |piece| piece.slot().is_none_or(|only| only == slot))
+            .map(WornPiece::id)
+    }
+
     /// Its `use` list.
     pub(crate) fn use_list(&self) -> &[CueAction] {
         &self.use_list
@@ -1680,9 +1750,9 @@ impl ItemBase {
 
 /// The `item_bases` kind's check: the icon a manifest sprite, the tags and
 /// grants declared, the condition's names, each implicit line's names, the
-/// block's damage types, the `use` list and each spoil stage's as a story
-/// list with no other, and the `ground` prefab carrying `ground_item` and
-/// `pickup`.
+/// block's damage types, the pieces, the `use` list and each spoil stage's
+/// as a story list with no other, and the `ground` prefab carrying
+/// `ground_item` and `pickup`.
 pub(crate) fn check_base(base: &ItemBase, world: &World) -> Result<(), MissingAsset> {
     let interned = world
         .get_resource::<AssetRegistry>()
@@ -1704,6 +1774,9 @@ pub(crate) fn check_base(base: &ItemBase, world: &World) -> Result<(), MissingAs
     }
     if let Some(block) = &base.weapon {
         block.check_in(world, "weapon")?;
+    }
+    for (i, piece) in base.pieces.iter().enumerate() {
+        DataRef::<Piece>::by_id(piece.id()).check(world, &format!("pieces.{i}"))?;
     }
     check_list(world, "use", &base.use_list, false)?;
     for (i, stage) in base

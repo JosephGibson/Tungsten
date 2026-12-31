@@ -1,0 +1,71 @@
+{
+  "sprite": {
+    "asset_id": "hireling_idle_e_0"
+  },
+  "tag": "hireling",
+  "components": {
+    "tags": [
+      "body.flesh"
+    ],
+    "health": {
+      "max": 20
+    },
+    "hit_flash": {
+      "color": [
+        1,
+        0.9,
+        0.8,
+        1
+      ]
+    },
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ]
+    },
+    "top_down_mover": {
+      "speed": 64
+    },
+    "facing": {
+      "from": "intent",
+      "snap": "eight"
+    },
+    "character_animator": {
+      "idle": {
+        "eight": "hireling_idle",
+        "west": "hireling_idle_west"
+      },
+      "move": {
+        "right": "hireling_walk_se"
+      }
+    },
+    "depth_sort": {},
+    "pieces": {
+      "frames": "hireling",
+      "wear": [
+        "arm_right",
+        "arm_left"
+      ]
+    },
+    "body": {
+      "plan": "trunk"
+    },
+    "inventory": {
+      "cells": 2,
+      "slots": {
+        "arm_left": {
+          "kind": "graft_arm",
+          "site": "arm.left"
+        },
+        "main_hand": "main_hand"
+      },
+      "items": [
+        "brass_arm",
+        "ashwood_wand"
+      ]
+    }
+  }
+}

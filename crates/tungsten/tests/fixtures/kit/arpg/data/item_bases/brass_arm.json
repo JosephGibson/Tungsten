@@ -5,8 +5,18 @@
   "price": 60,
   "weight": 0,
   "ground": "wand_drop",
-  "grant": ["body.metal"],
+  "grant": [
+    "body.metal"
+  ],
   "implicit": [
-    { "stat": "damage", "modifier": { "add": 3 } }
+    {
+      "stat": "damage",
+      "modifier": {
+        "add": 3
+      }
+    }
+  ],
+  "pieces": [
+    "brass_arm"
   ]
 }

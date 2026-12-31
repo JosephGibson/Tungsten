@@ -107,6 +107,9 @@
     },
     "hireling_armed": {
       "path": "prefabs/hireling_armed.json"
+    },
+    "hireling_outfitted": {
+      "path": "prefabs/hireling_outfitted.json"
     }
   },
   "data": {
@@ -324,6 +327,15 @@
       },
       "shield": {
         "path": "data/pieces/shield.json"
+      },
+      "brass_arm": {
+        "path": "data/pieces/brass_arm.json"
+      },
+      "wand_held": {
+        "path": "data/pieces/wand_held.json"
+      },
+      "wand_belted": {
+        "path": "data/pieces/wand_belted.json"
       }
     },
     "piece_orders": {

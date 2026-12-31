@@ -403,7 +403,7 @@ component pickup: Collected once by the first entity whose hurtbox it meets and 
 component pieces: Draws the entity's sprite and the pieces it wears as one body, each piece's picture picked by the frame the sprite shows, so they step, sort, flip, flash and tint together; unsaved, so a game that changes it in play registers it.
   field frames: text — how its sprites' and clips' names start: `<frames>_<clip>_<facing>_<n>` and `<frames>_<clip>_<facing>`; the load checks that a clip does; it draws alone while it shows another sprite
   field build: text = null — a piece's picture for this build, `<sprite>_<build>_…`, goes before the one all builds share
-  field wear: list of text = [] — `pieces` IDs, over the body in this order where their places are equal; the load checks each
+  field wear: list of text = [] — `pieces` IDs, over the body in this order where their places are equal, its worn items' `pieces` after them; the load checks each
   field dyes: dye name → [r, g, b, a], each 0 to 255, as a sprite's `color` = {} — the colours its pieces name, each times the sprite's own
   genres: rpg, arpg
   sample: { "frames": "person" }
@@ -1317,7 +1317,7 @@ shape item_action: Some of a base given to, or taken from, the subject's or the 
   field count: u32 (>= 1, <= 9999) = 1 — how many: a give stacks then fills empty cells, a take counts from the bag's cells in order, never a worn one
   field target: one of self | other = "self" — the subject's bag or the other entity's
   sample: { "item": "oil_flask" }
-shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use, spoiling and drop.
+shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, pieces, weapon block, use, spoiling and drop.
   field name: text — shown for an item with no words of its own; 1 to 200 characters
   field icon: text — a manifest sprite ID; the load checks it
   field text: text = null — a line under its name; 1 to 200 characters
@@ -1328,6 +1328,7 @@ shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requ
   field requires: shape condition = null — what its wearer meets to wear it, the wearer the subject with no other
   field grant: list of tag = [] — at most 8 tags its wearer carries while it is worn, or from a slot at a site of its body, that site alone in interaction rules; the load checks each
   field implicit: list of shape item_line = [] — at most 8 lines every item of it gives, none reading a rolled value
+  field pieces: list of text = [] — at most 8 `pieces` IDs a wearer with the `pieces` component shows while it is worn, after its own `wear` and by the slots' names, so of two the later slot's has a part or a limb's pose; an entry `{ piece, slot }` for its slot of that name alone; the load checks each
   field weapon: shape weapon_block = null — its block, which local lines fold into; read by an attack whose skill has a `weapon_share`
   field use: list of shape cue_action = [] — at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`
   field consume: bool = null — whether a use spends one; true when it has a `use`
@@ -2128,7 +2129,7 @@ kind effects: An `effect`: what a cue's `effect` action, a chemistry rule, an ab
 kind factions: A `faction`: how its members regard each other faction, one-sided.
 kind influence: An `influence_layer`: a layer of influence from the index members whose tags pass `from`, of `faction` when given, over the cells of each placement they stand on.
 kind interactions: An `interaction`: a chemistry rule from a stimulus to outputs on what receives it.
-kind item_bases: An `item_base`: what every item of it shares, its slot, stack, price, lines, block and use.
+kind item_bases: An `item_base`: what every item of it shares, its slot, stack, price, lines, pieces, block and use.
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind minds: A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.
 kind monster_rarities: A `monster_rarity_entry`: a monster rarity's weight at a roll, its affix counts, its lines and its grant.

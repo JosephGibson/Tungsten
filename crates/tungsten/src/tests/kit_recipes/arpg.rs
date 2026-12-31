@@ -44,7 +44,8 @@
 //! hirelings in a smock and a cap, each drawn as one body, and one with
 //! hands, a saw across a lamp in them or a shield on his left arm; and a
 //! linkman, the lamp at his hand before him, and behind him once he turns
-//! his back.
+//! his back; and one outfitted, whose brass arm shows in the place of his
+//! own and whose wand is at his belt or in his hand.
 
 use std::collections::BTreeMap;
 
@@ -3858,6 +3859,90 @@ fn a_hung_lamp_draws_over_its_bearer_and_behind_him_from_the_back() {
                     .collect();
                 assert_eq!(rows[1] - rows[0], at, "dt {dt}, backs {back:?}");
             }
+        }
+    }
+}
+
+// Sexton's step 12d, what a worn item shows.
+
+/// The outfitted hireling as he comes into the vault, facing south-east as
+/// drawn, with his pictures: his arms' and body's, a brass arm's, and a
+/// wand's in his hand and at his belt. He carries both items in his two
+/// cells.
+fn outfitted(dt: f32) -> (Recipe, Entity) {
+    let mut harness = vault(dt);
+    HIRELING.register(&mut harness, &["walk_se_0", "walk_se_1"]);
+    for (id, size, anchor) in [
+        ("brass_arm_low_se", [6, 10], [3.0, 5.0]),
+        ("wand_up_se", [6, 10], [3.0, 5.0]),
+        ("belted_wand_idle_se_0", [16, 32], [8.0, 30.0]),
+    ] {
+        picture(&mut harness, id, 90, size, anchor, &[]);
+    }
+    let hireling = spawn(&mut harness, "hireling_outfitted", [160.0, 160.0]);
+    harness.step(2);
+    (harness, hireling)
+}
+
+/// The names of what `who` shows, back to front.
+fn shown_names(harness: &Harness, who: Entity) -> Vec<&str> {
+    let (shown, _) = stack_of(harness, who);
+    shown.into_iter().map(|(name, _)| name).collect()
+}
+
+/// The brass arm he puts on shows in place of the arm it took, at the same
+/// shoulder and in the arm's own pose, and his own is back once it is off.
+#[test]
+fn a_brass_arm_shows_in_place_of_the_arm_it_took() {
+    for dt in DTS {
+        let (mut harness, hireling) = outfitted(dt);
+        let flesh = ["hireling_idle_se_0", "arm_left_low_se", "arm_right_low_se"];
+        let brass = ["hireling_idle_se_0", "brass_arm_low_se", "arm_right_low_se"];
+        assert_eq!(shown_names(&harness, hireling), flesh, "dt {dt}");
+        let shoulder = stack_of(&harness, hireling).0[1].1;
+        let (cell, arm) = (ItemPlace::Cell(0), ItemPlace::worn("arm_left"));
+        move_item(harness.world_mut(), hireling, cell.clone(), arm.clone()).unwrap();
+        harness.step(1);
+        assert_eq!(shown_names(&harness, hireling), brass, "dt {dt}: on");
+        assert_eq!(stack_of(&harness, hireling).0[1].1, shoulder);
+        move_item(harness.world_mut(), hireling, arm, cell).unwrap();
+        harness.step(1);
+        assert_eq!(shown_names(&harness, hireling), flesh, "dt {dt}: off");
+    }
+}
+
+/// The wand he wears is at his belt until he fights, then in his hand, which
+/// it raises, and at his belt again; carried, it shows nowhere.
+#[test]
+fn a_wand_is_in_the_hand_or_put_away() {
+    let carried = ["hireling_idle_se_0", "arm_left_low_se", "arm_right_low_se"];
+    let belted = [
+        "hireling_idle_se_0",
+        "belted_wand_idle_se_0",
+        "arm_left_low_se",
+        "arm_right_low_se",
+    ];
+    let held = [
+        "hireling_idle_se_0",
+        "arm_left_low_se",
+        "arm_right_up_se",
+        "wand_up_se",
+    ];
+    for dt in DTS {
+        let (mut harness, hireling) = outfitted(dt);
+        assert_eq!(shown_names(&harness, hireling), carried, "dt {dt}");
+        let (cell, hand) = (ItemPlace::Cell(1), ItemPlace::worn("main_hand"));
+        move_item(harness.world_mut(), hireling, cell, hand).unwrap();
+        for fights in [false, true, false] {
+            let tags = harness.world_mut().get_mut::<Tags>(hireling).unwrap();
+            if fights {
+                tags.insert("skill.attack");
+            } else {
+                tags.remove("skill.attack");
+            }
+            harness.step(1);
+            let want = if fights { &held } else { &belted };
+            assert_eq!(shown_names(&harness, hireling), want, "dt {dt}: {fights}");
         }
     }
 }

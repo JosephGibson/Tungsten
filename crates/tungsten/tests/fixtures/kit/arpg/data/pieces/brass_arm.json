@@ -1,0 +1,16 @@
+{
+  "sprite": "brass_arm",
+  "limb": "left",
+  "at": "shoulder_left",
+  "place": 42,
+  "parts": [
+    "arm_left"
+  ],
+  "poses": [
+    {
+      "show": {
+        "left": "low"
+      }
+    }
+  ]
+}

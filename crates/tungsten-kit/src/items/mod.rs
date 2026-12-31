@@ -188,7 +188,7 @@ fn describe_items(world: &mut World) {
     describe_kind(
         world,
         ITEM_BASES,
-        "An `item_base`: what every item of it shares, its slot, stack, price, lines, block and use.",
+        "An `item_base`: what every item of it shares, its slot, stack, price, lines, pieces, block and use.",
     );
     describe_kind(
         world,
@@ -199,7 +199,7 @@ fn describe_items(world: &mut World) {
     let shapes = [
         ComponentDescription::new(
             "item_base",
-            "An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use, spoiling and drop.",
+            "An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, pieces, weapon block, use, spoiling and drop.",
         )
         .field(FieldDescription::new("name", FieldType::Text, "shown for an item with no words of its own; 1 to 200 characters"))
         .field(FieldDescription::new("icon", FieldType::Text, "a manifest sprite ID; the load checks it"))
@@ -214,6 +214,7 @@ fn describe_items(world: &mut World) {
         .field(FieldDescription::new("requires", FieldType::Shape("condition"), "what its wearer meets to wear it, the wearer the subject with no other").default("null"))
         .field(FieldDescription::new("grant", FieldType::List(Box::new(FieldType::Tag)), "at most 8 tags its wearer carries while it is worn, or from a slot at a site of its body, that site alone in interaction rules; the load checks each").default("[]"))
         .field(FieldDescription::new("implicit", lines(), "at most 8 lines every item of it gives, none reading a rolled value").default("[]"))
+        .field(FieldDescription::new("pieces", FieldType::List(Box::new(FieldType::Text)), "at most 8 `pieces` IDs a wearer with the `pieces` component shows while it is worn, after its own `wear` and by the slots' names, so of two the later slot's has a part or a limb's pose; an entry `{ piece, slot }` for its slot of that name alone; the load checks each").default("[]"))
         .field(FieldDescription::new("weapon", FieldType::Shape("weapon_block"), "its block, which local lines fold into; read by an attack whose skill has a `weapon_share`").default("null"))
         .field(FieldDescription::new("use", FieldType::List(Box::new(FieldType::Shape("cue_action"))), "at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`").default("[]"))
         .field(FieldDescription::new("consume", FieldType::Bool, "whether a use spends one; true when it has a `use`").default("null"))

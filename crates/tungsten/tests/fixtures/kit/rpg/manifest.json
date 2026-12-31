@@ -278,6 +278,9 @@
     },
     "porter_armed": {
       "path": "prefabs/porter_armed.json"
+    },
+    "porter_outfitted": {
+      "path": "prefabs/porter_outfitted.json"
     }
   },
   "data": {
@@ -673,6 +676,12 @@
       },
       "shield": {
         "path": "data/pieces/shield.json"
+      },
+      "hood": {
+        "path": "data/pieces/hood.json"
+      },
+      "straw_hat": {
+        "path": "data/pieces/straw_hat.json"
       }
     },
     "piece_orders": {

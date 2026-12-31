@@ -1,0 +1,9 @@
+{
+  "sprite": "belted_wand",
+  "place": 25,
+  "when": {
+    "none": [
+      "skill.attack"
+    ]
+  }
+}
