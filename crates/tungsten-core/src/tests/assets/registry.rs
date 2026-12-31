@@ -548,3 +548,40 @@ fn a_noted_shape_reads_until_the_sprite_registers_its_own() {
         })
     );
 }
+
+#[test]
+fn a_cut_frame_says_what_part_of_its_quad_it_draws() {
+    let mut reg = AssetRegistry::new();
+    register(&mut reg, "walk", FilterMode::Nearest, 8, 256, "walk.png");
+    let kept = |reg: &AssetRegistry| reg.get_sprite("walk").unwrap().kept_span();
+    assert_eq!(kept(&reg), None, "packed whole");
+    let epoch = reg.sprite_epoch();
+    reg.set_sprite_kept("walk", Some([2, 100, 3, 50]));
+    reg.set_sprite_kept("walk", Some([2, 100, 3, 50]));
+    reg.set_sprite_kept("missing", Some([0, 0, 1, 1]));
+    assert_eq!(reg.sprite_epoch(), epoch + 1, "a change, once");
+    // Texel `k` covers the quad from (k - 0.5) / (n - 1), as its UVs sample
+    // it, so the part ends on its texels' edges, under a linear filter too:
+    // the box has its texel more each way already.
+    let part = ([1.5 / 7.0, 99.5 / 255.0], [4.5 / 7.0, 149.5 / 255.0]);
+    assert_eq!(kept(&reg), Some(part));
+    register(&mut reg, "soft", FilterMode::Linear, 8, 256, "soft.png");
+    reg.set_sprite_kept("soft", Some([2, 100, 3, 50]));
+    assert_eq!(reg.get_sprite("soft").unwrap().kept_span(), Some(part));
+    // At the picture's own edge it ends with the quad.
+    reg.set_sprite_kept("walk", Some([0, 206, 3, 50]));
+    let corner = ([0.0, 205.5 / 255.0], [2.5 / 7.0, 1.0]);
+    assert_eq!(kept(&reg), Some(corner));
+
+    // Its slices are the whole's, so a cut one draws by none, even when the
+    // box it keeps is all of it, which draws as the quad it is.
+    reg.set_sprite_nine_slice("walk", Some([1, 1, 1, 1]));
+    let insets = |reg: &AssetRegistry| reg.get_sprite("walk").unwrap().insets();
+    assert_eq!(insets(&reg), None);
+    reg.set_sprite_kept("walk", Some([0, 0, 8, 256]));
+    assert_eq!((kept(&reg), insets(&reg)), (None, None));
+    // A new cell holds the whole until it is said to hold a part.
+    reg.update_sprite_entry("walk", TextureHandle(1), UvRect::FULL, 8, 256);
+    assert_eq!(reg.get_sprite("walk").unwrap().kept, None);
+    assert_eq!(insets(&reg), Some([1, 1, 1, 1]));
+}

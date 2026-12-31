@@ -810,10 +810,11 @@ pub(crate) fn removed_warnings(world: &World, new_manifest: &ResolvedManifest) -
 /// 8.3): each sprite or sibling the manifest dropped warned about and kept
 /// stale; each added sprite staged with a placeholder, which its filter
 /// class's rebuild overwrites; and every sprite's nine-slice, points,
-/// boxes, frame, anchor and map recipes set as the manifest gives them.
-/// Returns whether the nearest and the linear class need that rebuild: a
-/// sprite was added, a frame moved or changed size, or a sprite's recipes
-/// changed, which the rebuild derives its maps by.
+/// boxes, frame, anchor, map recipes and `pack` set as the manifest gives
+/// them. Returns whether the nearest and the linear class need that
+/// rebuild: a sprite was added, a frame moved or changed size, or a
+/// sprite's recipes or `pack` changed, which the rebuild derives its maps
+/// and cuts its cell by.
 pub(crate) fn stage_manifest_sprites(
     new_manifest: &ResolvedManifest,
     world: &mut World,
@@ -981,6 +982,14 @@ pub(crate) fn stage_manifest_sprites(
             // sprite lit by no file whose lit state is not its normal
             // recipe's rebuilds again.
             rebuild = next != held || (!normal_file && next.normal.is_some() != lit);
+        }
+        // Its cell stays as the old choice cut it until that rebuild ends.
+        if atlas.set_pack(id, entry.pack) {
+            rebuild = true;
+            log::info!(
+                "Manifest reload: sprite '{id}' pack is now {:?}",
+                entry.pack
+            );
         }
         if rebuild {
             match entry.filter {

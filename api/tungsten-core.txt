@@ -360,6 +360,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::atlas::U
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::atlas::UvRect
 pub fn tungsten_core::assets::atlas::oversized<'a, 'b>(&'b [tungsten_core::assets::atlas::PackInput<'a>], u32, u32) -> core::option::Option<&'b tungsten_core::assets::atlas::PackInput<'a>>
 pub fn tungsten_core::assets::atlas::pack_shelf(&[tungsten_core::assets::atlas::PackInput<'_>], u32, u32) -> tungsten_core::assets::atlas::PackResult
+pub fn tungsten_core::assets::atlas::pack_shelf_held(&[tungsten_core::assets::atlas::PackInput<'_>], u32, u32) -> tungsten_core::assets::atlas::PackResult
 pub mod tungsten_core::assets::audio
 pub enum tungsten_core::assets::audio::AudioDecodeError
 pub tungsten_core::assets::audio::AudioDecodeError::Decode
@@ -861,6 +862,9 @@ pub tungsten_core::assets::manifest::ManifestError::InvalidPhysicsMaterial::reas
 pub tungsten_core::assets::manifest::ManifestError::InvalidSheet
 pub tungsten_core::assets::manifest::ManifestError::InvalidSheet::id: alloc::string::String
 pub tungsten_core::assets::manifest::ManifestError::InvalidSheet::reason: alloc::string::String
+pub tungsten_core::assets::manifest::ManifestError::InvalidSprite
+pub tungsten_core::assets::manifest::ManifestError::InvalidSprite::id: alloc::string::String
+pub tungsten_core::assets::manifest::ManifestError::InvalidSprite::reason: alloc::string::String
 pub tungsten_core::assets::manifest::ManifestError::Io
 pub tungsten_core::assets::manifest::ManifestError::Io::path: alloc::string::String
 pub tungsten_core::assets::manifest::ManifestError::Io::source: core::io::error::Error
@@ -1009,6 +1013,26 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::SheetPoint
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::SheetPoint
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::SheetPoint
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::SheetPoint
+#[non_exhaustive] pub enum tungsten_core::assets::manifest::SpritePack
+pub tungsten_core::assets::manifest::SpritePack::Drawn
+impl core::clone::Clone for tungsten_core::assets::manifest::SpritePack
+pub fn tungsten_core::assets::manifest::SpritePack::clone(&self) -> tungsten_core::assets::manifest::SpritePack
+impl core::cmp::Eq for tungsten_core::assets::manifest::SpritePack
+impl core::cmp::PartialEq for tungsten_core::assets::manifest::SpritePack
+pub fn tungsten_core::assets::manifest::SpritePack::eq(&self, &tungsten_core::assets::manifest::SpritePack) -> bool
+impl core::fmt::Debug for tungsten_core::assets::manifest::SpritePack
+pub fn tungsten_core::assets::manifest::SpritePack::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::manifest::SpritePack
+impl core::marker::StructuralPartialEq for tungsten_core::assets::manifest::SpritePack
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::assets::manifest::SpritePack
+pub fn tungsten_core::assets::manifest::SpritePack::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::assets::manifest::SpritePack
+impl core::marker::Send for tungsten_core::assets::manifest::SpritePack
+impl core::marker::Sync for tungsten_core::assets::manifest::SpritePack
+impl core::marker::Unpin for tungsten_core::assets::manifest::SpritePack
+impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::SpritePack
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::SpritePack
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::SpritePack
 pub struct tungsten_core::assets::manifest::AnimationEntry
 pub tungsten_core::assets::manifest::AnimationEntry::expect: core::option::Option<tungsten_core::assets::contract::Expect>
 pub tungsten_core::assets::manifest::AnimationEntry::path: alloc::string::String
@@ -1510,6 +1534,7 @@ pub tungsten_core::assets::manifest::ResolvedSprite::emissive_path: core::option
 pub tungsten_core::assets::manifest::ResolvedSprite::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::ResolvedSprite::nine_slice: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::manifest::ResolvedSprite::normal_path: core::option::Option<std::path::PathBuf>
+pub tungsten_core::assets::manifest::ResolvedSprite::pack: core::option::Option<tungsten_core::assets::manifest::SpritePack>
 pub tungsten_core::assets::manifest::ResolvedSprite::path: std::path::PathBuf
 pub tungsten_core::assets::manifest::ResolvedSprite::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
 pub tungsten_core::assets::manifest::ResolvedSprite::recipes: tungsten_core::assets::derive::MapRecipes
@@ -1611,6 +1636,7 @@ pub tungsten_core::assets::manifest::SheetEntry::expect: core::option::Option<tu
 pub tungsten_core::assets::manifest::SheetEntry::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::SheetEntry::frame: [u32; 2]
 pub tungsten_core::assets::manifest::SheetEntry::normal_map: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::NormalRecipe>>
+pub tungsten_core::assets::manifest::SheetEntry::pack: core::option::Option<tungsten_core::assets::manifest::SpritePack>
 pub tungsten_core::assets::manifest::SheetEntry::path: alloc::string::String
 pub tungsten_core::assets::manifest::SheetEntry::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::SheetPoint>
 impl core::clone::Clone for tungsten_core::assets::manifest::SheetEntry
@@ -1654,6 +1680,7 @@ pub tungsten_core::assets::manifest::SpriteEntry::expect: core::option::Option<t
 pub tungsten_core::assets::manifest::SpriteEntry::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::SpriteEntry::nine_slice: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::manifest::SpriteEntry::normal_map: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::NormalRecipe>>
+pub tungsten_core::assets::manifest::SpriteEntry::pack: core::option::Option<tungsten_core::assets::manifest::SpritePack>
 pub tungsten_core::assets::manifest::SpriteEntry::path: alloc::string::String
 pub tungsten_core::assets::manifest::SpriteEntry::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
 impl core::clone::Clone for tungsten_core::assets::manifest::SpriteEntry
@@ -2407,6 +2434,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut sel
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_boxes(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_drawn(&mut self, &str, [u32; 4])
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_frame(&mut self, &str, core::option::Option<[u32; 4]>, core::option::Option<[f32; 2]>)
+pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_kept(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_nine_slice(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_points(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&tungsten_core::assets::registry::SpriteAsset>
@@ -2477,6 +2505,7 @@ pub tungsten_core::assets::registry::SpriteAsset::drawn: [u32; 4]
 pub tungsten_core::assets::registry::SpriteAsset::emissive_path: core::option::Option<std::path::PathBuf>
 pub tungsten_core::assets::registry::SpriteAsset::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::registry::SpriteAsset::height: u32
+pub tungsten_core::assets::registry::SpriteAsset::kept: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::registry::SpriteAsset::lit_atlas: core::option::Option<tungsten_core::assets::registry::TextureHandle>
 pub tungsten_core::assets::registry::SpriteAsset::nine_slice: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::registry::SpriteAsset::normal_path: core::option::Option<std::path::PathBuf>
@@ -2487,6 +2516,8 @@ pub tungsten_core::assets::registry::SpriteAsset::uv: tungsten_core::assets::atl
 pub tungsten_core::assets::registry::SpriteAsset::width: u32
 impl tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::drawn_span(&self) -> ([f32; 2], [f32; 2])
+pub fn tungsten_core::assets::registry::SpriteAsset::insets(&self) -> core::option::Option<[u32; 4]>
+pub fn tungsten_core::assets::registry::SpriteAsset::kept_span(&self) -> core::option::Option<([f32; 2], [f32; 2])>
 pub fn tungsten_core::assets::registry::SpriteAsset::point(&self, &str) -> core::option::Option<[f32; 2]>
 impl core::clone::Clone for tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::clone(&self) -> tungsten_core::assets::registry::SpriteAsset
@@ -4835,6 +4866,9 @@ pub tungsten_core::assets::ManifestError::InvalidPhysicsMaterial::reason: alloc:
 pub tungsten_core::assets::ManifestError::InvalidSheet
 pub tungsten_core::assets::ManifestError::InvalidSheet::id: alloc::string::String
 pub tungsten_core::assets::ManifestError::InvalidSheet::reason: alloc::string::String
+pub tungsten_core::assets::ManifestError::InvalidSprite
+pub tungsten_core::assets::ManifestError::InvalidSprite::id: alloc::string::String
+pub tungsten_core::assets::ManifestError::InvalidSprite::reason: alloc::string::String
 pub tungsten_core::assets::ManifestError::Io
 pub tungsten_core::assets::ManifestError::Io::path: alloc::string::String
 pub tungsten_core::assets::ManifestError::Io::source: core::io::error::Error
@@ -5537,6 +5571,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut sel
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_boxes(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_drawn(&mut self, &str, [u32; 4])
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_frame(&mut self, &str, core::option::Option<[u32; 4]>, core::option::Option<[f32; 2]>)
+pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_kept(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_nine_slice(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_points(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&tungsten_core::assets::registry::SpriteAsset>
@@ -7446,6 +7481,7 @@ pub tungsten_core::assets::SpriteAsset::drawn: [u32; 4]
 pub tungsten_core::assets::SpriteAsset::emissive_path: core::option::Option<std::path::PathBuf>
 pub tungsten_core::assets::SpriteAsset::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::SpriteAsset::height: u32
+pub tungsten_core::assets::SpriteAsset::kept: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::SpriteAsset::lit_atlas: core::option::Option<tungsten_core::assets::registry::TextureHandle>
 pub tungsten_core::assets::SpriteAsset::nine_slice: core::option::Option<[u32; 4]>
 pub tungsten_core::assets::SpriteAsset::normal_path: core::option::Option<std::path::PathBuf>
@@ -7456,6 +7492,8 @@ pub tungsten_core::assets::SpriteAsset::uv: tungsten_core::assets::atlas::UvRect
 pub tungsten_core::assets::SpriteAsset::width: u32
 impl tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::drawn_span(&self) -> ([f32; 2], [f32; 2])
+pub fn tungsten_core::assets::registry::SpriteAsset::insets(&self) -> core::option::Option<[u32; 4]>
+pub fn tungsten_core::assets::registry::SpriteAsset::kept_span(&self) -> core::option::Option<([f32; 2], [f32; 2])>
 pub fn tungsten_core::assets::registry::SpriteAsset::point(&self, &str) -> core::option::Option<[f32; 2]>
 impl core::clone::Clone for tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::clone(&self) -> tungsten_core::assets::registry::SpriteAsset
@@ -21611,6 +21649,9 @@ pub tungsten_core::ManifestError::InvalidPhysicsMaterial::reason: alloc::string:
 pub tungsten_core::ManifestError::InvalidSheet
 pub tungsten_core::ManifestError::InvalidSheet::id: alloc::string::String
 pub tungsten_core::ManifestError::InvalidSheet::reason: alloc::string::String
+pub tungsten_core::ManifestError::InvalidSprite
+pub tungsten_core::ManifestError::InvalidSprite::id: alloc::string::String
+pub tungsten_core::ManifestError::InvalidSprite::reason: alloc::string::String
 pub tungsten_core::ManifestError::Io
 pub tungsten_core::ManifestError::Io::path: alloc::string::String
 pub tungsten_core::ManifestError::Io::source: core::io::error::Error
@@ -23094,6 +23135,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut sel
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_boxes(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_drawn(&mut self, &str, [u32; 4])
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_frame(&mut self, &str, core::option::Option<[u32; 4]>, core::option::Option<[f32; 2]>)
+pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_kept(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_nine_slice(&mut self, &str, core::option::Option<[u32; 4]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_points(&mut self, &str, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>)
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&tungsten_core::assets::registry::SpriteAsset>
@@ -26911,6 +26953,7 @@ pub tungsten_core::SpriteAsset::drawn: [u32; 4]
 pub tungsten_core::SpriteAsset::emissive_path: core::option::Option<std::path::PathBuf>
 pub tungsten_core::SpriteAsset::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::SpriteAsset::height: u32
+pub tungsten_core::SpriteAsset::kept: core::option::Option<[u32; 4]>
 pub tungsten_core::SpriteAsset::lit_atlas: core::option::Option<tungsten_core::assets::registry::TextureHandle>
 pub tungsten_core::SpriteAsset::nine_slice: core::option::Option<[u32; 4]>
 pub tungsten_core::SpriteAsset::normal_path: core::option::Option<std::path::PathBuf>
@@ -26921,6 +26964,8 @@ pub tungsten_core::SpriteAsset::uv: tungsten_core::assets::atlas::UvRect
 pub tungsten_core::SpriteAsset::width: u32
 impl tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::drawn_span(&self) -> ([f32; 2], [f32; 2])
+pub fn tungsten_core::assets::registry::SpriteAsset::insets(&self) -> core::option::Option<[u32; 4]>
+pub fn tungsten_core::assets::registry::SpriteAsset::kept_span(&self) -> core::option::Option<([f32; 2], [f32; 2])>
 pub fn tungsten_core::assets::registry::SpriteAsset::point(&self, &str) -> core::option::Option<[f32; 2]>
 impl core::clone::Clone for tungsten_core::assets::registry::SpriteAsset
 pub fn tungsten_core::assets::registry::SpriteAsset::clone(&self) -> tungsten_core::assets::registry::SpriteAsset

@@ -73,6 +73,23 @@ pub fn oversized<'a, 'b>(
 /// Panics when a sprite exceeds `max_dim - 2 * padding` ([`oversized`]).
 #[must_use]
 pub fn pack_shelf(inputs: &[PackInput<'_>], max_dim: u32, padding: u32) -> PackResult {
+    shelves(inputs, max_dim, padding, false)
+}
+
+/// [`pack_shelf`]'s placements on pages as high as what they hold, the last
+/// shelf's bottom and the padding under it, not the power of two above it;
+/// the width stays a power of two. For the sprites that choose to pack by
+/// their drawn box ([`SpritePack::Drawn`](super::manifest::SpritePack)).
+///
+/// # Panics
+///
+/// As [`pack_shelf`].
+#[must_use]
+pub fn pack_shelf_held(inputs: &[PackInput<'_>], max_dim: u32, padding: u32) -> PackResult {
+    shelves(inputs, max_dim, padding, true)
+}
+
+fn shelves(inputs: &[PackInput<'_>], max_dim: u32, padding: u32, held: bool) -> PackResult {
     if inputs.is_empty() {
         return PackResult {
             pages: Vec::new(),
@@ -138,7 +155,11 @@ pub fn pack_shelf(inputs: &[PackInput<'_>], max_dim: u32, padding: u32) -> PackR
 
     let finalise_page = |pages: &mut Vec<AtlasPage>, page_extent_x: u32, page_extent_y: u32| {
         let w = next_power_of_two_clamped(page_extent_x.max(1), max_dim);
-        let h = next_power_of_two_clamped(page_extent_y.max(1), max_dim);
+        let h = if held {
+            page_extent_y.clamp(1, max_dim)
+        } else {
+            next_power_of_two_clamped(page_extent_y.max(1), max_dim)
+        };
         pages.push(AtlasPage {
             width: w,
             height: h,

@@ -62,7 +62,7 @@ use tungsten_core::{
 };
 use tungsten_render::{SpriteBatch, SpriteInstance};
 
-use crate::sprite_extract::{ExtractScratch, InstancePool, render_viewport};
+use crate::sprite_extract::{ExtractScratch, InstancePool, KeptSpan, kept_part, render_viewport};
 
 /// What a tile instance needs from its sprite asset.
 #[derive(Clone, Copy)]
@@ -80,6 +80,30 @@ pub(crate) struct TileSprite {
     /// Whether its quads draw only clear and opaque fragments
     /// (`SpriteAlpha::solid`), tint aside.
     solid: bool,
+    /// The part of its quad its cell holds, for a cut sprite.
+    kept: Option<KeptSpan>,
+}
+
+impl TileSprite {
+    /// The instance that draws it over the snapped quad at `position`: the
+    /// part of it a cut one keeps.
+    #[inline]
+    fn instance(&self, position: [f32; 2], size: [f32; 2], color: [u8; 4]) -> SpriteInstance {
+        let whole = SpriteInstance {
+            position,
+            size,
+            rotation: 0.0,
+            color,
+            uv_min: self.uv_min,
+            uv_size: self.uv_size,
+            z_norm: 0.0,
+            _pad: 0.0,
+        };
+        match self.kept {
+            Some(span) => kept_part(whole, span),
+            None => whole,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -133,6 +157,7 @@ impl TilesetCache {
                         asset.height as f32 / self.texels,
                     ],
                     solid: asset.alpha.solid(asset.filter),
+                    kept: asset.kept_span(),
                 }),
                 None => TileSlot::Missing,
             };
@@ -403,16 +428,8 @@ fn extract_layers(
                         if !(sprite.solid && draw.tint[3] == 255) {
                             target[batch].solid = false;
                         }
-                        target[batch].instances.push(SpriteInstance {
-                            position,
-                            size,
-                            rotation: 0.0,
-                            color: draw.tint,
-                            uv_min: sprite.uv_min,
-                            uv_size: sprite.uv_size,
-                            z_norm: 0.0,
-                            _pad: 0.0,
-                        });
+                        let tile = sprite.instance(position, size, draw.tint);
+                        target[batch].instances.push(tile);
                     }
                 }
                 // A raised layer with nothing in view takes no place.
@@ -732,16 +749,8 @@ fn isometric_map(
                 if !(sprite.solid && color[3] == 255) {
                     target[batch].solid = false;
                 }
-                target[batch].instances.push(SpriteInstance {
-                    position: top_left.to_array(),
-                    size: [w, h],
-                    rotation: 0.0,
-                    color,
-                    uv_min: sprite.uv_min,
-                    uv_size: sprite.uv_size,
-                    z_norm: 0.0,
-                    _pad: 0.0,
-                });
+                let tile = sprite.instance(top_left.to_array(), [w, h], color);
+                target[batch].instances.push(tile);
             }
             // A diagonal with nothing in view takes no place.
             if standing.is_some()

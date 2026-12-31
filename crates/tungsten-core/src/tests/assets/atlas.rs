@@ -85,3 +85,24 @@ fn oversized_names_the_first_input_a_page_cannot_hold() {
     );
     assert_eq!(oversized(&[pi("b", 2, 2)], 1, 1).map(|i| i.id), Some("b"));
 }
+
+#[test]
+fn a_held_page_is_as_high_as_what_it_holds() {
+    let inputs = [pi("a", 40, 30), pi("b", 40, 20), pi("c", 60, 9)];
+    let held = pack_shelf_held(&inputs, 128, 1);
+    let whole = pack_shelf(&inputs, 128, 1);
+    // The same places; two shelves of 30 and 9 under a padding each.
+    assert_eq!(held.sprites, whole.sprites);
+    let sizes = |pack: &PackResult| -> Vec<(u32, u32)> {
+        pack.pages.iter().map(|p| (p.width, p.height)).collect()
+    };
+    assert_eq!(sizes(&whole), [(128, 64)]);
+    assert_eq!(sizes(&held), [(128, 42)]);
+
+    // A page that fills, and the rest on one as high as it needs.
+    let tall = [pi("a", 100, 70), pi("b", 100, 54), pi("c", 30, 7)];
+    let held = pack_shelf_held(&tall, 128, 1);
+    assert_eq!(sizes(&held), [(128, 127), (32, 9)]);
+    assert_eq!(held.sprites, pack_shelf(&tall, 128, 1).sprites);
+    assert!(pack_shelf_held(&[], 128, 1).pages.is_empty());
+}

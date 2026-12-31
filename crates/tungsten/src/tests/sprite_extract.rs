@@ -2969,3 +2969,266 @@ fn pixel_snap_holds_under_a_scripts_camera() {
     runner.before_layout(&mut world, None);
     assert!(!world.resource::<CameraState>().pixel_snap);
 }
+
+/// A world whose sprite `frame`, 16 x 12 texels on a 64 px page and
+/// anchored at (5, 11), has a cell of all of it from (20, 30), or of the box
+/// `kept` alone from (6, 7); and where on the page its first texel is, or
+/// would be.
+fn framed_world(kept: Option<[u32; 4]>) -> (World, Vec2) {
+    let mut world = world_with_registry();
+    let first = kept.map_or(Vec2::new(20.0, 30.0), |[x, y, ..]| {
+        Vec2::new(6.0 - x as f32, 7.0 - y as f32)
+    });
+    let uv = UvRect {
+        min: ((first + 0.5) / 64.0).to_array(),
+        max: ((first + Vec2::new(15.5, 11.5)) / 64.0).to_array(),
+    };
+    helper_asset(&mut world, "frame", 0, (16, 12), uv, false);
+    let registry = world.resource_mut::<AssetRegistry>();
+    registry.set_sprite_frame("frame", None, Some([5.0, 11.0]));
+    registry.set_sprite_kept("frame", kept);
+    (world, first)
+}
+
+/// The texels of `frame` that `quads` read at the view point `at`, `first`
+/// being [`framed_world`]'s; `None` with a quad's edge there, or a texel's
+/// within `near` texels.
+fn texels_read(
+    quads: &[SpriteInstance],
+    first: Vec2,
+    at: Vec2,
+    near: f32,
+) -> Option<Vec<[i32; 2]>> {
+    let mut read = Vec::new();
+    for quad in quads {
+        let size = Vec2::from(quad.size);
+        let centre = Vec2::from(quad.position) + size * 0.5;
+        let t = Vec2::from_angle(-quad.rotation).rotate(at - centre) / size + 0.5;
+        // How far inside the quad, from its nearest edge.
+        let inside = t.min_element().min(1.0 - t.max_element());
+        if inside < -1e-4 {
+            continue;
+        }
+        if inside < 1e-4 {
+            return None;
+        }
+        let uv = Vec2::from(quad.uv_min) + Vec2::from(quad.uv_size) * t;
+        let texel = uv * 64.0 - first;
+        if (texel - texel.round()).abs().min_element() < near {
+            return None;
+        }
+        read.push(texel.floor().as_ivec2().to_array());
+    }
+    Some(read)
+}
+
+/// Holds what `draw` gives of a `frame` cut to `kept` to what it gives of the
+/// whole one, at points from `min` to `max`: the same texel where the whole
+/// reads one of `kept`'s, nothing elsewhere. How many points read one.
+fn draws_its_part(
+    kept: [u32; 4],
+    (min, max): (Vec2, Vec2),
+    context: &str,
+    mut draw: impl FnMut(World) -> Vec<SpriteInstance>,
+) -> usize {
+    let [(whole, whole_first), (cut, cut_first)] = [None, Some(kept)].map(|kept| {
+        let (world, first) = framed_world(kept);
+        (draw(world), first)
+    });
+    let [x, y, width, height] = kept.map(|v| v as i32);
+    let mut drawn = 0;
+    for row in 0..90 {
+        for column in 0..90 {
+            let t = (Vec2::new(column as f32, row as f32) + 0.137) / 90.0;
+            let at = min + (max - min) * t;
+            let Some(mut read) = texels_read(&whole, whole_first, at, 1e-2) else {
+                continue;
+            };
+            read.retain(|&[tx, ty]| (x..x + width).contains(&tx) && (y..y + height).contains(&ty));
+            assert_eq!(
+                texels_read(&cut, cut_first, at, 1e-3),
+                Some(read.clone()),
+                "{context}: at {at}"
+            );
+            drawn += usize::from(!read.is_empty());
+        }
+    }
+    drawn
+}
+
+#[test]
+fn a_cut_sprite_draws_its_part_flipped_turned_and_snapped() {
+    let position = Vec2::new(30.3, 41.7);
+    let area = (position - 60.0, position + 60.0);
+    let turned = |rotation: f32, scale: Vec2| {
+        let mut transform = Transform::from_position(position);
+        (transform.rotation, transform.scale) = (rotation, scale);
+        transform
+    };
+    let transforms = [
+        turned(0.0, Vec2::splat(4.0)),
+        turned(0.7, Vec2::splat(4.0)),
+        turned(0.0, Vec2::new(-3.0, 5.0)),
+        turned(-2.1, Vec2::new(5.0, 2.5)),
+    ];
+    let snapped = CameraState {
+        position: Vec2::new(-3.25, 4.375),
+        zoom: 1.5,
+        pixel_snap: true,
+        ..CameraState::new()
+    };
+    // One inside its picture and one to its corner.
+    for kept in [[3, 2, 6, 5], [9, 0, 7, 12]] {
+        for (n, transform) in transforms.into_iter().enumerate() {
+            for camera in [CameraState::new(), snapped] {
+                // Without a flip the plain rows draw it, with one the
+                // general loop does.
+                for flip in [None, Some(false), Some(true)] {
+                    let context = format!("{kept:?}, {n}, {}, {flip:?}", camera.zoom);
+                    let drawn = draws_its_part(kept, area, &context, |mut world| {
+                        world.insert_resource(camera);
+                        let e = spawn_visible(&mut world, "frame", position, 0);
+                        world.insert(e, transform);
+                        if let Some(flip) = flip {
+                            world.insert(e, tungsten_core::components::SpriteFlip(flip));
+                        }
+                        let batches = extract_sprites_default(&world);
+                        assert_eq!(instance_count(&batches), 1);
+                        batches[0].instances.clone()
+                    });
+                    assert!(drawn > 100, "{context}: {drawn}");
+                }
+            }
+            // A game's own extract, by the helper.
+            let drawn = draws_its_part(kept, area, "sprite_instance", |world| {
+                let assets = world.resource::<AssetRegistry>();
+                let asset = assets.get_sprite("frame").unwrap();
+                let size = Vec2::new(16.0, 12.0) * transform.scale;
+                let from = position - size * 0.5;
+                vec![sprite_instance(
+                    asset,
+                    from,
+                    size,
+                    transform.rotation,
+                    [255; 4],
+                    0.5,
+                )]
+            });
+            assert!(drawn > 100, "{drawn}");
+        }
+    }
+}
+
+#[test]
+fn a_cut_tile_a_backdrop_and_a_beam_draw_their_part() {
+    use tungsten_core::assets::tilemap::TileProps;
+    use tungsten_core::assets::{
+        LayerKind, TilemapData, TilemapInstance, TilemapLayer, TilemapRegistry,
+    };
+    use tungsten_core::components::{Backdrop, BackdropRepeat};
+    // The first keeps the picture's last row, the second does not.
+    let [footed, footless] = [[3, 4, 6, 8], [3, 2, 6, 5]];
+    let all = |batches: Vec<SpriteBatch>| -> Vec<SpriteInstance> {
+        batches.into_iter().flat_map(|b| b.instances).collect()
+    };
+
+    // A tile over its cell, and one at its own size, in either view.
+    let area = (Vec2::splat(-50.0), Vec2::splat(70.0));
+    for whole in [false, true] {
+        for orientation in [Orientation::Orthogonal, Orientation::Isometric] {
+            let context = format!("a tile, {whole}, {orientation:?}");
+            let drawn = draws_its_part(footless, area, &context, |mut world| {
+                world.insert_resource(orientation);
+                world.insert_resource(WindowSize {
+                    width: 400,
+                    height: 400,
+                });
+                world.insert_resource(CameraState::new());
+                let mut map = TilemapData::new(24, 24, 2, 2);
+                map.tileset = vec!["frame".to_string()];
+                map.layers = vec![TilemapLayer {
+                    name: "art".to_string(),
+                    kind: LayerKind::Render,
+                    tiles: vec![0, -1, -1, 0],
+                }];
+                let mut props = TileProps::default();
+                props.whole = whole;
+                map.set_tile_props(0, props);
+                let mut maps = TilemapRegistry::new();
+                maps.insert("map".to_string(), map);
+                world.insert_resource(maps);
+                world.spawn_with((TilemapInstance::new("map", Vec2::ZERO),));
+                all(crate::tilemap_extract::extract_tilemaps(&world))
+            });
+            assert!(drawn > 30, "{context}: {drawn}");
+        }
+    }
+
+    // A backdrop's copies side by side, and its last row run down to the
+    // view's end: the part of that row that is kept, or none of it.
+    let backdrop = |world: &mut World, backdrop: &dyn Fn(Backdrop) -> Backdrop| {
+        world.insert_resource(WindowSize {
+            width: 100,
+            height: 100,
+        });
+        world.insert_resource(CameraState::new());
+        let mut transform = Transform::from_position(Vec2::new(-7.0, -30.0));
+        transform.scale = Vec2::splat(3.0);
+        let id = intern(world, "frame");
+        world.spawn_with((transform, backdrop(Backdrop::new(id))));
+        all(extract_backdrops(world))
+    };
+    let area = (Vec2::splat(-49.0), Vec2::splat(49.0));
+    let below = (Vec2::new(-49.0, 7.0), Vec2::splat(49.0));
+    for (kept, foot) in [(footed, true), (footless, false)] {
+        let run = |mut world: World| {
+            backdrop(&mut world, &|b| Backdrop {
+                repeat: BackdropRepeat::X,
+                foot: true,
+                ..b
+            })
+        };
+        assert!(draws_its_part(kept, area, "a backdrop", run) > 100);
+        let drawn = draws_its_part(kept, below, "its foot", run);
+        assert_eq!(drawn > 100, foot, "{kept:?}: {drawn}");
+        let fill = |mut world: World| backdrop(&mut world, &|b| Backdrop { fill: true, ..b });
+        assert!(draws_its_part(kept, area, "a fill", fill) > 100);
+    }
+
+    // A beam: its ends inside the kept box, across it and outside it, by how
+    // far its pattern has moved.
+    let mut empty = 0;
+    for step in 0..24 {
+        let (offset, length) = (step as f32 * 1.4, 20.0 + step as f32 * 2.3);
+        for angle in [0.0f32, 0.9, -2.4] {
+            let to = Vec2::from_angle(angle) * length;
+            let context = format!("a beam, {offset}, {length}, {angle}");
+            let lay = |to: Vec2, offset: f32| {
+                move |world: World| {
+                    let assets = world.resource::<AssetRegistry>();
+                    let asset = assets.get_sprite("frame").unwrap();
+                    let mut batches = Batches::new();
+                    beam(
+                        &mut batches,
+                        asset,
+                        Vec2::ZERO,
+                        to,
+                        24.0,
+                        offset,
+                        [255; 4],
+                        0.0,
+                    );
+                    all(batches.into_batches())
+                }
+            };
+            let area = (Vec2::splat(-80.0), Vec2::splat(80.0));
+            assert!(draws_its_part(footless, area, &context, lay(to, offset)) > 20);
+            // One so short that its one tile may keep nothing of it.
+            let short = Vec2::from_angle(angle) * 4.0;
+            let area = (Vec2::splat(-16.0), Vec2::splat(16.0));
+            let drawn = draws_its_part(footless, area, &context, lay(short, offset));
+            empty += usize::from(drawn == 0);
+        }
+    }
+    assert!((10..60).contains(&empty), "{empty} short beams lay nothing");
+}

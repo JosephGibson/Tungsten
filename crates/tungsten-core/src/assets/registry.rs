@@ -136,6 +136,13 @@ pub struct SpriteAsset {
     /// in source pixels from its own top-left (redo 7.15): the whole sprite
     /// until a load or a reload measures its pixels ([`drawn_box`]).
     pub drawn: [u32; 4],
+    /// The box of its texels its cell on the page holds, `[x, y, width,
+    /// height]` in source pixels, for a sprite packed by its drawn box (an
+    /// entry's `pack`); `None` when the cell holds all of it. [`Self::uv`]
+    /// maps the whole quad either way, so past this box it reads other
+    /// sprites' cells: what draws a quad by it draws [`Self::kept_span`]'s
+    /// part alone.
+    pub kept: Option<[u32; 4]>,
 }
 
 impl SpriteAsset {
@@ -154,6 +161,32 @@ impl SpriteAsset {
         } else {
             0.0
         };
+        self.span(self.drawn, reach)
+    }
+
+    /// The part of a quad of the whole sprite that its cell holds
+    /// ([`Self::kept`]), as [`Self::drawn_span`] gives its part; `None` when
+    /// the cell holds the whole, which draws as the quad it is. A quad on
+    /// whole screen pixels is snapped first and cut after, so the part lands
+    /// where the whole one drew it.
+    #[must_use]
+    pub fn kept_span(&self) -> Option<([f32; 2], [f32; 2])> {
+        self.kept
+            .filter(|&kept| kept != [0, 0, self.width, self.height])
+            .map(|kept| self.span(kept, 0.0))
+    }
+
+    /// The insets it is drawn by: [`Self::nine_slice`], but `None` while its
+    /// cell holds a part of it ([`Self::kept`]), since slices are cut from
+    /// the whole.
+    #[must_use]
+    pub fn insets(&self) -> Option<[u32; 4]> {
+        self.nine_slice.filter(|_| self.kept.is_none())
+    }
+
+    /// The part of the whole sprite's quad that samples the texels of
+    /// `[x, y, width, height]`, and `reach` texels more each way.
+    fn span(&self, [x, y, width, height]: [u32; 4], reach: f32) -> ([f32; 2], [f32; 2]) {
         let axis = |start: u32, len: u32, texels: u32| -> (f32, f32) {
             if len == 0 {
                 return (0.0, 0.0);
@@ -167,7 +200,6 @@ impl SpriteAsset {
                 (((start + len) as f32 - 0.5 + reach) / step).min(1.0),
             )
         };
-        let [x, y, width, height] = self.drawn;
         let (left, right) = axis(x, width, self.width);
         let (top, bottom) = axis(y, height, self.height);
         ([left, top], [right, bottom])
@@ -486,6 +518,7 @@ impl AssetRegistry {
             boxes: BTreeMap::new(),
             alpha: SpriteAlpha::Blend,
             drawn: [0, 0, width, height],
+            kept: None,
         });
         self.sprite_epoch += 1;
         sprite_id
@@ -533,7 +566,9 @@ impl AssetRegistry {
 
     /// Update atlas/UV/dimensions after hot reload. The entry's pixels are
     /// new, so what was measured of the old ones is dropped: the sprite is
-    /// unmeasured again until the caller measures it, as the loader does.
+    /// unmeasured again until the caller measures it, as the loader does,
+    /// and its cell holds all of it until [`Self::set_sprite_kept`] says
+    /// otherwise.
     pub fn update_sprite_entry(
         &mut self,
         id: &str,
@@ -550,6 +585,7 @@ impl AssetRegistry {
             // The new pixels are unmeasured until the loader says.
             asset.alpha = SpriteAlpha::Blend;
             asset.drawn = [0, 0, width, height];
+            asset.kept = None;
             self.sprite_epoch += 1;
         }
     }
@@ -627,12 +663,26 @@ impl AssetRegistry {
         }
     }
 
+    /// Sets the box of a registered sprite's texels its cell holds
+    /// ([`SpriteAsset::kept`]), as the loader does with the cell and the UVs
+    /// it goes with, after [`Self::register_sprite`] or
+    /// [`Self::update_sprite_entry`]. An unregistered ID, or the box it
+    /// already holds, does nothing.
+    pub fn set_sprite_kept(&mut self, id: &str, kept: Option<[u32; 4]>) {
+        if let Some(asset) = self.get_sprite_mut(id)
+            && asset.kept != kept
+        {
+            asset.kept = kept;
+            self.sprite_epoch += 1;
+        }
+    }
+
     /// A count that rises whenever a registered sprite changes: on
     /// [`Self::register_sprite`], [`Self::update_sprite_entry`],
     /// [`Self::update_sprite_lit_atlas`], [`Self::set_sprite_nine_slice`],
     /// [`Self::set_sprite_frame`], [`Self::set_sprite_points`],
-    /// [`Self::set_sprite_boxes`], [`Self::set_sprite_alpha`] and
-    /// [`Self::set_sprite_drawn`], never on
+    /// [`Self::set_sprite_boxes`], [`Self::set_sprite_alpha`],
+    /// [`Self::set_sprite_drawn`] and [`Self::set_sprite_kept`], never on
     /// interning. A retained UI paint list repaints when it moved,
     /// since a repack may have moved a UV.
     #[must_use]

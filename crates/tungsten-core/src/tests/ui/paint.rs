@@ -2501,3 +2501,108 @@ fn a_panel_under_a_tail_draws_over_it() {
         "the tail's batch ends before it"
     );
 }
+
+#[test]
+fn a_cut_image_paints_its_part() {
+    // Whatever its insets say: slices are the whole's.
+    for insets in [None, Some([4, 4, 4, 4])] {
+        let (mut sprites, sprite) = registry("icon", insets);
+        // Texels 8..24 across and 0..16 down of its 32 x 32.
+        sprites.set_sprite_kept("icon", Some([8, 0, 16, 16]));
+        let mut tree = UiTree::new();
+        let root = tree.add_root(UiLayer::Game, LayoutStyle::default());
+        let style = at(0.0, 0.0, 62.0, 31.0);
+        let image = tree.image(root, sprite, Vec2::new(32.0, 32.0), style);
+        tree.set_image_tint(image, [255, 0, 0, 128]);
+        let list = paint(&mut tree, 2.0, UiDebug::default(), &sprites);
+        assert_eq!(kinds(&list), "RI", "{insets:?}");
+        let PaintCommand::Image { rect: part, uv, .. } = list.commands[1] else {
+            panic!("{:?}", list.commands[1]);
+        };
+        // The box is 124 x 62 px: 4 a texel across, 2 down.
+        let [low, high] = [7.5 / 31.0, 23.5 / 31.0];
+        let whole = Vec2::new(124.0, 62.0);
+        let near = |a: Vec2, b: Vec2| (a - b).abs().max_element() < 1e-4;
+        assert!(near(part.min, whole * Vec2::new(low, 0.0)), "{part:?}");
+        assert!(
+            near(part.max, whole * Vec2::new(high, 15.5 / 31.0)),
+            "{part:?}"
+        );
+        // Its UVs are that part of the whole's, which run from (0.25, 0.5)
+        // half a page each way.
+        assert!(
+            near(uv.min.into(), Vec2::new(0.25 + 0.5 * low, 0.5)),
+            "{uv:?}"
+        );
+        assert!(
+            near(uv.max.into(), Vec2::new(0.25 + 0.5 * high, 0.75)),
+            "{uv:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_image_paints_each_pixel_as_the_whole_does() {
+    // What `ui.wgsl` draws along one axis of an image: at each pixel whose
+    // centre its box holds, how much of it there is, and where in the
+    // picture it reads, in texels.
+    let row = |command: &PaintCommand, axis: usize| -> Vec<Option<(f32, f32)>> {
+        let PaintCommand::Image { rect, uv, .. } = command else {
+            panic!("{command:?}");
+        };
+        let (start, end) = (rect.min[axis], rect.max[axis]);
+        let across = uv.max[axis] - uv.min[axis];
+        (0..130)
+            .map(|pixel| pixel as f32 + 0.5)
+            .map(|at| {
+                (start <= at && at < end).then(|| {
+                    let uv = uv.min[axis] + across * (at - start) / (end - start);
+                    let coverage = (0.5 + (at - start).min(end - at)).min(1.0);
+                    // The picture's 32 texels, centre to centre, are half a
+                    // page.
+                    (coverage, (uv - SPRITE_UV.min[axis]) * 62.0 + 0.5)
+                })
+            })
+            .collect()
+    };
+    let mut pixels = 0;
+    for kept in [[8, 3, 16, 16], [0, 1, 31, 4]] {
+        for style in [
+            at(0.0, 0.0, 64.0, 64.0),
+            at(10.3, 5.7, 48.0, 37.4),
+            at(3.5, 9.25, 17.0, 90.0),
+            at(20.6, 2.0, 96.2, 11.0),
+        ] {
+            let paint = |kept: Option<[u32; 4]>| {
+                let (mut sprites, sprite) = registry("icon", None);
+                sprites.set_sprite_kept("icon", kept);
+                let mut tree = UiTree::new();
+                let root = tree.add_root(UiLayer::Game, LayoutStyle::default());
+                tree.image(root, sprite, Vec2::new(32.0, 32.0), style.clone());
+                let list = paint(&mut tree, 1.0, UiDebug::default(), &sprites);
+                list.commands[1]
+            };
+            let (whole, cut) = (paint(None), paint(Some(kept)));
+            for axis in 0..2 {
+                let held = kept[axis] as f32..(kept[axis] + kept[axis + 2]) as f32;
+                let rows = row(&whole, axis).into_iter().zip(row(&cut, axis));
+                for (pixel, (whole, cut)) in rows.enumerate() {
+                    // A centre on a texel's edge reads either.
+                    if whole.is_some_and(|(_, at)| (at - at.round()).abs() < 1e-3) {
+                        continue;
+                    }
+                    let whole = whole.filter(|(_, at)| held.contains(at));
+                    let same = match (whole, cut) {
+                        (Some((a, at)), Some((b, other))) => {
+                            (a - b).abs() < 1e-3 && (at - other).abs() < 1e-3
+                        }
+                        (whole, cut) => whole.is_none() && cut.is_none(),
+                    };
+                    assert!(same, "{style:?}, {kept:?}: {pixel}: {whole:?}, {cut:?}");
+                    pixels += usize::from(cut.is_some());
+                }
+            }
+        }
+    }
+    assert!(pixels > 300, "{pixels}");
+}

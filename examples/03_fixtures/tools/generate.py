@@ -2,8 +2,9 @@
 """Deterministic offline authoring of the fixtures crate's sprites: the
 window frame, the HUD icon and the inventory's ten item icons, the
 isometric view's `iso` family, its tiles, the walker's sheets and their
-clips, the walker again as an Aseprite file in the `hand` family, and the
-`house` sketch's placeholders; never invoked by Cargo or the engine.
+clips, the walker again as an Aseprite file in the `hand` family, the
+`house` sketch's placeholders, and the `seams` scene's picture with a wide
+margin; never invoked by Cargo or the engine.
 Standard library only: the PNGs, the noise, the tracer, the walker's rig,
 shading and sheets come from the template's generation toolkit
 (`templates/basic/tools/toolkit/`), and the Aseprite file from
@@ -1132,6 +1133,7 @@ OUTPUTS["hand/walker.aseprite"] = walker_aseprite
 # floor, 64 x 32) and a roof slab 16 px thick. They are not locked: an asset
 # session redraws them from a brief (the floors plan's Q12).
 HOUSE = SPRITES / "house"
+SEAMS = SPRITES.parent / "seams"
 STOREY = 64  # a storey's rise in px: an isometric room's default, twice its 32 px cell
 WOOD = [(40, 26, 18), (56, 37, 25), (74, 50, 33), (92, 63, 41), (112, 78, 51), (134, 95, 63),
         (158, 114, 76), (182, 136, 92)]
@@ -1272,6 +1274,25 @@ for _name, (_make, _height) in {
     OUTPUTS[f"house/{_name}_n.png"] = lambda h=_house, height=_height: encode_pixels(ISO_W, height, h()[1])
 
 
+MARGIN = 48  # the side of the `seams` scene's picture with a wide margin
+
+
+def margin_pixels():
+    """A slanted ring of texels that all differ, columns 9 to 32 and rows 13
+    to 30 of a clear 48x48: what a sprite packed by its drawn box keeps."""
+    out = []
+    for y in range(MARGIN):
+        for x in range(MARGIN):
+            u, v = x - 9, y - 13
+            inside = 0 <= u < 24 and 0 <= v < 18 and 6 <= u + v < 35
+            hole = 9 <= u < 15 and 6 <= v < 12
+            out.append((40 + 8 * u, 60 + 10 * v, 40 + 160 * ((u + v) % 2), 255) if inside and not hole else CLEAR)
+    return out
+
+
+OUTPUTS["../seams/margin.png"] = lambda: encode_pixels(MARGIN, MARGIN, margin_pixels())
+
+
 # The `iso` family as the owner accepted it in the view's asset session
 # (2026-12-05), locked by each file's SHA-256 (`D-223`'s pattern): a run,
 # writing or `--check`, that would change a locked file (a byte changed, a
@@ -1375,6 +1396,7 @@ def main():
         ISO.mkdir(parents=True, exist_ok=True)
         HAND.mkdir(parents=True, exist_ok=True)
         HOUSE.mkdir(parents=True, exist_ok=True)
+        SEAMS.mkdir(parents=True, exist_ok=True)
     made = {name: make() for name, make in OUTPUTS.items()}
     breaks = lock_breaks(made)
     if breaks:
@@ -1383,7 +1405,7 @@ def main():
         return 1
     stale = []
     for name, data in made.items():
-        path = SPRITES / name
+        path = (SPRITES / name).resolve()
         if args.check:
             if not path.exists() or path.read_bytes() != data:
                 stale.append(name)

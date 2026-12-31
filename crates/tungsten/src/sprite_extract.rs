@@ -488,6 +488,7 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
             }
             let uv_min = Vec2::from(asset.uv.min);
             let uv_size = Vec2::from(asset.uv.max) - uv_min;
+            let kept = asset.kept_span();
             let solid = asset.alpha.solid(asset.filter) && backdrop.tint[3] == 255;
             let batch = match out.last_mut() {
                 Some(batch)
@@ -504,10 +505,11 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
                     out.last_mut().unwrap()
                 }
             };
-            let copy = |position: Vec2, size: Vec2, uv_min: Vec2, uv_size: Vec2| {
+            // A copy of it, or the part of one that `kept` holds.
+            let copy = |position: Vec2, size: Vec2, uv_min: Vec2, uv_size: Vec2, kept| {
                 // On whole screen pixels under `render.pixel_snap`.
                 let (position, size) = drawn.snap_rect(position, size);
-                SpriteInstance {
+                let whole = SpriteInstance {
                     position: position.to_array(),
                     size: size.to_array(),
                     rotation: 0.0,
@@ -516,14 +518,23 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
                     uv_size: uv_size.to_array(),
                     z_norm: 1.0,
                     _pad: 0.0,
+                };
+                match kept {
+                    Some(span) => kept_part(whole, span),
+                    None => whole,
                 }
             };
             if backdrop.fill
                 && let Some((min, max)) = view
             {
-                batch.instances.push(copy(min, max - min, uv_min, uv_size));
+                let copy = copy(min, max - min, uv_min, uv_size, kept);
+                batch.instances.push(copy);
                 continue;
             }
+            // The foot stretches the last texel row: a cut sprite draws the
+            // part of it that it keeps, or no foot where it keeps none.
+            let foot = backdrop.foot && kept.is_none_or(|(_, max)| max[1] >= 1.0);
+            let foot_kept = kept.map(|(min, max)| ([min[0], 0.0], [max[0], 1.0]));
             let (across, down) = match backdrop.repeat {
                 BackdropRepeat::None => (false, false),
                 BackdropRepeat::X => (true, false),
@@ -578,10 +589,10 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
                     }
                     left -= 1;
                     let at = origin + Vec2::new(column as f32, row as f32) * size;
-                    batch.instances.push(copy(at, size, uv_min, uv_size));
+                    batch.instances.push(copy(at, size, uv_min, uv_size, kept));
                     // The foot: the last texel row's centre, stretched from
                     // the copy's bottom to the view's.
-                    if backdrop.foot
+                    if foot
                         && !down
                         && let Some((_, max)) = view
                         && max.y > at.y + size.y
@@ -592,6 +603,7 @@ pub(crate) fn extract_backdrops(world: &World) -> Vec<SpriteBatch> {
                             Vec2::new(size.x, max.y - at.y - size.y),
                             Vec2::new(uv_min.x, row_centre),
                             Vec2::new(uv_size.x, 0.0),
+                            foot_kept,
                         ));
                     }
                 }
@@ -675,11 +687,46 @@ pub fn view_box(world: &World) -> Option<(Vec2, Vec2)> {
     view_bounds(world)
 }
 
+/// The part of a quad a cut sprite's cell holds, by fractions of the whole
+/// quad ([`SpriteAsset::kept_span`]).
+pub(crate) type KeptSpan = ([f32; 2], [f32; 2]);
+
+/// The part of `whole`, the instance of a cut sprite's whole quad, that its
+/// cell holds: `span` of it, which stays where the whole one drew it, a
+/// turned one's too, since it turns about its own centre and that turned
+/// about the whole's. For a flipped quad the span is the mirrored one
+/// ([`mirrored`]).
+pub(crate) fn kept_part(whole: SpriteInstance, (min, max): KeptSpan) -> SpriteInstance {
+    let (min, extent) = (Vec2::from(min), Vec2::from(max) - Vec2::from(min));
+    let (position, size) = (Vec2::from(whole.position), Vec2::from(whole.size));
+    let part = size * extent;
+    let position = if whole.rotation == 0.0 {
+        position + size * min
+    } else {
+        let arm = size * (min + extent * 0.5 - 0.5);
+        position + size * 0.5 + Vec2::from_angle(whole.rotation).rotate(arm) - part * 0.5
+    };
+    let uv_size = Vec2::from(whole.uv_size);
+    SpriteInstance {
+        position: position.to_array(),
+        size: part.to_array(),
+        uv_min: (Vec2::from(whole.uv_min) + uv_size * min).to_array(),
+        uv_size: (uv_size * extent).to_array(),
+        ..whole
+    }
+}
+
+/// `span` of a quad turned over left to right.
+fn mirrored((min, max): KeptSpan) -> KeptSpan {
+    ([1.0 - max[0], min[1]], [1.0 - min[0], max[1]])
+}
+
 /// The instance that draws `asset` over `size` from its top-left
 /// `position`, turned by `rotation` about its centre, tinted `color`, at
 /// `z_norm` (redo 7.9): the asset's UVs, as the default extract writes
-/// them, for a game's own extract. `position` is a view point: under the
-/// isometric view, [`Orientation::to_view`] of a ground point.
+/// them, for a game's own extract. A sprite packed by its drawn box draws
+/// the part of that quad its cell holds. `position` is a view point: under
+/// the isometric view, [`Orientation::to_view`] of a ground point.
 #[must_use]
 pub fn sprite_instance(
     asset: &SpriteAsset,
@@ -689,7 +736,7 @@ pub fn sprite_instance(
     color: [u8; 4],
     z_norm: f32,
 ) -> SpriteInstance {
-    SpriteInstance {
+    let whole = SpriteInstance {
         position: position.to_array(),
         size: size.to_array(),
         rotation,
@@ -701,6 +748,10 @@ pub fn sprite_instance(
         ],
         z_norm,
         _pad: 0.0,
+    };
+    match asset.kept_span() {
+        Some(span) => kept_part(whole, span),
+        None => whole,
     }
 }
 
@@ -755,7 +806,8 @@ const BEAM_TILES: usize = 1 << 16;
 /// 7.9): tiles of the sprite's own aspect at that width, turned along the
 /// segment, their pattern moved `offset` world pixels toward `to`, so a
 /// growing offset scrolls it; the tiles at the ends are cut short by their
-/// UVs where the segment ends. A segment or width of 0 lays nothing. The
+/// UVs where the segment ends. A sprite packed by its drawn box lays the
+/// part of each tile its cell holds. A segment or width of 0 lays nothing. The
 /// ends are view points: under the isometric view, [`Orientation::to_view`]
 /// of ground points.
 #[allow(clippy::too_many_arguments)] // a beam's own description
@@ -779,6 +831,7 @@ pub fn beam(
     let tile = asset.width as f32 * width / asset.height as f32;
     let uv_min = Vec2::from(asset.uv.min);
     let uv_size = Vec2::from(asset.uv.max) - uv_min;
+    let kept = asset.kept_span();
     let mut start = offset.rem_euclid(tile);
     if start > 0.0 {
         start -= tile;
@@ -787,23 +840,33 @@ pub fn beam(
         if start >= length {
             break;
         }
-        let (near, far) = (start.max(0.0), (start + tile).min(length));
+        let (mut near, mut far) = (start.max(0.0), (start + tile).min(length));
+        if let Some((min, max)) = kept {
+            // What the segment's ends and the kept box both leave of it.
+            near = near.max(start + min[0] * tile);
+            far = far.min(start + max[0] * tile);
+            if near >= far {
+                start += tile;
+                continue;
+            }
+        }
         let (u0, u1) = ((near - start) / tile, (far - start) / tile);
         let centre = from + direction * (near + far) * 0.5;
         let size = Vec2::new(far - near, width);
-        batches.push(
-            asset,
-            SpriteInstance {
-                position: (centre - size * 0.5).to_array(),
-                size: size.to_array(),
-                rotation,
-                color,
-                uv_min: [uv_min.x + u0 * uv_size.x, uv_min.y],
-                uv_size: [(u1 - u0) * uv_size.x, uv_size.y],
-                z_norm,
-                _pad: 0.0,
-            },
-        );
+        let mut quad = SpriteInstance {
+            position: (centre - size * 0.5).to_array(),
+            size: size.to_array(),
+            rotation,
+            color,
+            uv_min: [uv_min.x + u0 * uv_size.x, uv_min.y],
+            uv_size: [(u1 - u0) * uv_size.x, uv_size.y],
+            z_norm,
+            _pad: 0.0,
+        };
+        if let Some((min, max)) = kept {
+            quad = kept_part(quad, ([0.0, min[1]], [1.0, max[1]]));
+        }
+        batches.push(asset, quad);
         start += tile;
     }
 }
@@ -882,6 +945,8 @@ struct Resolved {
     anchor: Option<[f32; 2]>,
     uv_min: [f32; 2],
     uv_size: [f32; 2],
+    /// The part of its quad its cell holds, for a cut sprite.
+    kept: Option<KeptSpan>,
 }
 
 /// Pass 1 over an archetype with no override block and no flip: the general
@@ -966,6 +1031,7 @@ fn plain_rows<const KEYED: bool, P: Fn(usize, &Transform) -> Vec2>(
                         asset.uv.max[0] - asset.uv.min[0],
                         asset.uv.max[1] - asset.uv.min[1],
                     ],
+                    kept: asset.kept_span(),
                 };
                 memo = Some(kept);
                 kept
@@ -1021,6 +1087,11 @@ fn plain_rows<const KEYED: bool, P: Fn(usize, &Transform) -> Vec2>(
             z_norm: z_norm(last_total, index),
             _pad: 0.0,
         });
+        if let Some(span) = resolved.kept
+            && let Some(whole) = out.records.last_mut()
+        {
+            *whole = kept_part(*whole, span);
+        }
     }
     st.last_class = last_class;
     st.last_order = last_order;
@@ -1349,6 +1420,11 @@ fn extract_into(
                         z_norm: z_norm(last_total, index),
                         _pad: 0.0,
                     });
+                    if let Some(span) = asset.kept_span()
+                        && let Some(whole) = records.last_mut()
+                    {
+                        *whole = kept_part(*whole, if flip { mirrored(span) } else { span });
+                    }
                 });
             }
             // Keyless so far, the frame must still be the one batch the

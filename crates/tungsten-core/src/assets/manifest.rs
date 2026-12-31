@@ -139,6 +139,14 @@ pub enum ManifestError {
         /// The ID it names.
         id: String,
     },
+    /// A `sprites` entry two of whose fields do not go together.
+    #[error("sprite '{id}' is invalid: {reason}")]
+    InvalidSprite {
+        /// The sprite's ID.
+        id: String,
+        /// Which, and why.
+        reason: String,
+    },
     /// A `sheets` entry whose frames do not fit its image (redo 7.9).
     #[error("sheet '{id}' is invalid: {reason}")]
     InvalidSheet {
@@ -591,6 +599,19 @@ pub(super) fn valid_layer_name(name: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// How the atlas packs a sprite, an entry's `pack`. Without one it packs
+/// the whole picture, its clear margin too.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpritePack {
+    /// Only the box of its texels that are not clear, a texel wider each way
+    /// under a linear filter. It keeps its size, anchor, points and boxes,
+    /// and draws where the whole would; a material that draws outside its
+    /// figure finds no room there. Not beside `nine_slice`.
+    Drawn,
+}
+
 /// A `sprites` entry: one image. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -611,6 +632,9 @@ pub struct SpriteEntry {
     /// stretches the edges and the centre (Q5).
     #[serde(default)]
     pub nine_slice: Option<[u32; 4]>,
+    /// How the atlas packs it: whole, or `"drawn"`, by its drawn box alone.
+    #[serde(default)]
+    pub pack: Option<SpritePack>,
     /// The point drawn at the entity's position and turned about, `[x, y]`
     /// in source pixels (redo 7.9); unset, the sprite draws from its
     /// top-left and turns about its centre.
@@ -767,6 +791,10 @@ pub struct SheetEntry {
     /// recipe deriving each frame's from the frame alone (redo 8.3).
     #[serde(default, deserialize_with = "emissive_source")]
     pub emissive_mask: Option<MapSource<EmissiveRecipe>>,
+    /// How the atlas packs each frame: whole, or `"drawn"`, by the frame's
+    /// own drawn box alone.
+    #[serde(default)]
+    pub pack: Option<SpritePack>,
     /// Each frame's anchor, `[x, y]` in a frame's pixels.
     #[serde(default)]
     pub anchor: Option<[f32; 2]>,
@@ -1381,6 +1409,7 @@ fn aseprite_parts(
                 emissive_path: None,
                 recipes: recipes.clone(),
                 nine_slice: None,
+                pack: None,
                 rect: Some([n * width, 0, width, height]),
                 anchor: anchor.and_then(|slice| slice.at(n)).map(key_point),
                 points: marked(&marks, n, key_point),
@@ -1806,6 +1835,8 @@ pub struct ResolvedSprite {
     pub recipes: MapRecipes,
     /// Nine-slice insets `[left, top, right, bottom]` in source pixels.
     pub nine_slice: Option<[u32; 4]>,
+    /// How the atlas packs it; `None` for whole.
+    pub pack: Option<SpritePack>,
     /// A sheet frame's `[x, y, width, height]` in its file (redo 7.9);
     /// `None` for a whole file.
     pub rect: Option<[u32; 4]>,
@@ -2022,6 +2053,12 @@ impl ResolvedManifest {
         let mut result = ResolvedManifest::default();
 
         for (id, entry) in raw.sprites {
+            if entry.pack.is_some() && entry.nine_slice.is_some() {
+                // Its slices are cut from the whole, which a cut one is not.
+                let reason = "`pack` and `nine_slice` do not go together".into();
+                sink.report(ManifestError::InvalidSprite { id, reason })?;
+                continue;
+            }
             let files = SpriteFiles {
                 section: "sprites",
                 path: &entry.path,
@@ -2053,6 +2090,7 @@ impl ResolvedManifest {
                     emissive_path,
                     recipes: map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref()),
                     nine_slice: entry.nine_slice,
+                    pack: entry.pack,
                     rect: None,
                     anchor: entry.anchor,
                     points: entry.points,
@@ -2102,6 +2140,7 @@ impl ResolvedManifest {
                         emissive_path: emissive_path.clone(),
                         recipes: recipes.clone(),
                         nine_slice: None,
+                        pack: entry.pack,
                         rect: Some(rect),
                         anchor: entry.anchor,
                         points: frame_points(&entry.points, n),

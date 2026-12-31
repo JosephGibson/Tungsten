@@ -541,8 +541,7 @@ fn in_place_shrink_uv_spans_the_new_size() {
         width: 64,
         height: 64,
     };
-    let (uv, width, height) = super::atlas::shrink_entry(&cell, page, 32, 32);
-    assert_eq!((width, height), (32, 32));
+    let uv = super::atlas::quad_uv(&cell, page, [32, 32], None);
     let texels = |a: f32, b: f32, size: u32| (b - a) * size as f32;
     let span = [
         texels(uv.min[0], uv.max[0], page.width),
@@ -3271,4 +3270,316 @@ fn one_class_repacks_though_the_other_is_stopped() {
     write_half_drawn(&normal);
     super::atlas::reload_file(&normal, &mut world, &mut target).unwrap();
     assert_eq!(on_its_page(&world, &target, "crate"), ([16, 16], Some(200)));
+}
+
+/// `dir/<name>.png`, `size` texels, clear but for the box `drawn`, whose
+/// texels all differ and hold `shade` in their blue; its path as the
+/// registry names it.
+fn write_boxed(dir: &Path, name: &str, size: [u32; 2], drawn: [u32; 4], shade: u8) -> PathBuf {
+    let [x, y, width, height] = drawn;
+    let image = image::RgbaImage::from_fn(size[0], size[1], |col, row| {
+        let inside = (x..x + width).contains(&col) && (y..y + height).contains(&row);
+        image::Rgba(if inside {
+            [10 + col as u8 * 5, 10 + row as u8 * 5, shade, 255]
+        } else {
+            [0; 4]
+        })
+    });
+    let path = dir.join(format!("{name}.png"));
+    image.save(&path).unwrap();
+    path.canonicalize().unwrap()
+}
+
+/// `dir/manifest.json` holding `json`, loaded.
+fn manifest_of(dir: &Path, json: &str) -> ResolvedManifest {
+    let path = dir.join("manifest.json");
+    write(&path, json);
+    ResolvedManifest::load(&path).unwrap()
+}
+
+/// The box of sprite `id` its cell holds, and that box's texels on its
+/// page: the picture's, and on a page with maps, the maps'.
+fn held(world: &World, target: &HeadlessTarget, id: &str) -> ([u32; 4], Vec<Vec<u8>>) {
+    let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+    let cell = &world.resource::<AtlasRegistry>().packed[id];
+    let page = &target.pages[&asset.atlas];
+    let kept = asset.kept.unwrap_or([0, 0, asset.width, asset.height]);
+    // The quad's UVs are the whole sprite's, whose box is in the cell.
+    let size = [asset.width, asset.height];
+    for axis in 0..2 {
+        let first = [cell.x, cell.y][axis] as f32 - kept[axis] as f32;
+        let side = page.size[axis] as f32;
+        let (low, high) = (asset.uv.min[axis] * side, asset.uv.max[axis] * side);
+        assert!((low - first - 0.5).abs() < 1e-3, "{id}: {low}, {first}");
+        let last = first + size[axis] as f32 - 0.5;
+        assert!((high - last).abs() < 1e-3, "{id}: {high}, {last}");
+    }
+    let at = [cell.x, cell.y, kept[2], kept[3]];
+    let layers = std::iter::once(&page.picture).chain(page.maps.iter().flatten());
+    let texels = layers.map(|rgba| crop(rgba, page.size[0], at)).collect();
+    (kept, texels)
+}
+
+#[test]
+fn a_manifest_that_chooses_nothing_packs_as_it_did() {
+    use tungsten_core::assets::{PackInput, pack_shelf};
+    let dir = tempdir();
+    write_boxed(&dir, "lamp", [16, 24], [4, 4, 6, 9], 90);
+    write_boxed(&dir, "rug", [40, 12], [0, 0, 40, 12], 120);
+    write_boxed(&dir, "walk", [32, 16], [2, 3, 5, 9], 150);
+    let (world, target) = whole_load(&manifest_of(
+        &dir,
+        r#"{"sprites": {
+                "lamp": {"path": "lamp.png", "normal_map": {"derive": "bevel"}},
+                "rug": {"path": "rug.png"},
+                "hill": {"path": "rug.png", "filter": "linear"}
+            },
+            "sheets": {
+                "walk": {"path": "walk.png", "frame": [16, 16]},
+                "mist": {"path": "walk.png", "frame": [16, 16], "filter": "linear"}
+            }}"#,
+    ));
+    let atlas = world.resource::<AtlasRegistry>();
+    let assets = world.resource::<AssetRegistry>();
+    let classes = [
+        (
+            FilterMode::Nearest,
+            ["lamp", "rug", "walk_0", "walk_1"],
+            true,
+        ),
+        (FilterMode::Linear, ["hill", "mist_0", "mist_1", ""], false),
+    ];
+    for (filter, ids, lit) in classes {
+        let sprites = ids
+            .iter()
+            .filter_map(|id| Some((*id, assets.get_sprite(id)?)));
+        let inputs: Vec<PackInput<'_>> = sprites
+            .map(|(id, asset)| {
+                assert_eq!(asset.kept, None);
+                PackInput {
+                    id,
+                    width: asset.width,
+                    height: asset.height,
+                }
+            })
+            .collect();
+        // Whole sprites on one shelf pack, pages of powers of two, and maps
+        // on every one when any of the class is lit.
+        let pack = pack_shelf(&inputs, 8192, 1);
+        let pages = atlas.page_handles(filter);
+        assert_eq!(pages.len(), pack.pages.len());
+        for (handle, page) in pages.iter().zip(&pack.pages) {
+            assert_eq!(atlas.page_sizes[handle], *page);
+            assert_eq!(target.pages[handle].size, [page.width, page.height]);
+            assert_eq!(target.pages[handle].maps.is_some(), lit);
+        }
+        for cell in &pack.sprites {
+            assert_eq!(atlas.packed[&cell.id], *cell);
+            held(&world, &target, &cell.id);
+        }
+    }
+}
+
+#[test]
+fn chosen_frames_share_no_page_with_the_rest() {
+    let dir = tempdir();
+    for (name, shade) in [("lamp", 90), ("crate", 120), ("wall", 150), ("rug", 180)] {
+        write_boxed(&dir, name, [16, 24], [4, 5, 6, 9], shade);
+    }
+    let (world, target) = whole_load(&manifest_of(
+        &dir,
+        r#"{"sprites": {
+            "lamp": {"path": "lamp.png", "pack": "drawn", "normal_map": {"derive": "bevel"}},
+            "crate": {"path": "crate.png", "pack": "drawn"},
+            "wall": {"path": "wall.png", "normal_map": {"derive": "bevel"}},
+            "rug": {"path": "rug.png"},
+            "mist": {"path": "rug.png", "pack": "drawn", "filter": "linear"}
+        }}"#,
+    ));
+    let page = |id: &str| {
+        let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+        let page = &target.pages[&asset.atlas];
+        assert_eq!((asset.width, asset.height), (16, 24), "its whole size");
+        (asset.atlas, page.size, page.maps.is_some())
+    };
+    // The rest on a page as before; a lit one's cut with maps and a plain
+    // one's without, each page a power of two wide and as high as the cell
+    // it holds, with a texel round it.
+    assert_eq!(page("wall"), page("rug"));
+    let (rest, size, maps) = page("wall");
+    assert_eq!((size, maps), ([64, 32], true));
+    let (lamp, size, maps) = page("lamp");
+    assert_eq!((size, maps), ([8, 11], true));
+    let (crates, size, maps) = page("crate");
+    assert_eq!((size, maps), ([8, 11], false));
+    assert!(rest != lamp && rest != crates && lamp != crates);
+    // A linear filter mixes neighbours, so its box is a texel wider.
+    assert_eq!(page("mist").1, [16, 13]);
+    assert_eq!(held(&world, &target, "crate").0, [4, 5, 6, 9]);
+    assert_eq!(held(&world, &target, "mist").0, [3, 4, 8, 11]);
+}
+
+#[test]
+fn a_lit_frames_maps_are_cut_with_its_picture() {
+    let dir = tempdir();
+    // Two frames of 16 px, the second clear, and a lamp to its picture's
+    // corner whose map is a file.
+    write_boxed(&dir, "walk", [32, 16], [3, 2, 7, 11], 90);
+    write_boxed(&dir, "lamp", [12, 12], [5, 6, 7, 6], 120);
+    write_boxed(&dir, "lamp_n", [12, 12], [0, 0, 12, 12], 200);
+    let manifest = |pack: &str| {
+        let json = format!(
+            r##"{{"sheets": {{
+                "walk": {{"path": "walk.png", "frame": [16, 16], "anchor": [8, 15]{pack},
+                         "normal_map": {{"derive": "bevel"}}, "emissive_mask": {{"colors": ["#19145a"]}}}},
+                "soft": {{"path": "walk.png", "frame": [16, 16], "filter": "linear"{pack},
+                         "normal_map": {{"derive": "relief"}}}}
+            }}, "sprites": {{
+                "lamp": {{"path": "lamp.png", "normal_map": "lamp_n.png"{pack}}}
+            }}}}"##
+        );
+        manifest_of(&dir, &json)
+    };
+    let (whole_world, whole_target) = whole_load(&manifest(""));
+    let (world, target) = whole_load(&manifest(r#", "pack": "drawn""#));
+    let boxes = [
+        ("walk_0", [3, 2, 7, 11]),
+        ("walk_1", [0, 0, 1, 1]),
+        ("soft_0", [2, 1, 9, 13]),
+        ("soft_1", [0, 0, 1, 1]),
+        ("lamp", [5, 6, 7, 6]),
+    ];
+    for (id, kept) in boxes {
+        let (all, whole) = held(&whole_world, &whole_target, id);
+        let (cut_to, cut) = held(&world, &target, id);
+        assert_eq!(cut_to, kept, "{id}");
+        assert_eq!(
+            (whole.len(), cut.len()),
+            (3, 3),
+            "{id}: a picture, two maps"
+        );
+        for (whole, cut) in whole.iter().zip(&cut) {
+            assert_eq!(*cut, crop(whole, all[2], kept), "{id}");
+        }
+        // What is measured of it is the whole's, and so is what it keeps.
+        let of = |world: &World| {
+            let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+            (
+                asset.width,
+                asset.height,
+                asset.alpha,
+                asset.drawn,
+                asset.anchor,
+            )
+        };
+        assert_eq!(of(&world), of(&whole_world), "{id}");
+    }
+    let glow = &held(&world, &target, "walk_0").1[2];
+    assert!(glow.chunks(4).any(|texel| texel[0] > 0), "a glow to cut");
+}
+
+/// The manifest of sprite `crate` with `rest` of its entry, a comma first,
+/// beside a plain `rug`.
+fn crate_manifest(dir: &Path, rest: &str) -> ResolvedManifest {
+    let json = format!(
+        r#"{{"sprites": {{"crate": {{"path": "crate.png"{rest}}}, "rug": {{"path": "rug.png"}}}}}}"#
+    );
+    manifest_of(dir, &json)
+}
+
+#[test]
+fn a_cut_frame_reloads_in_its_cell_or_repacks() {
+    let dir = tempdir();
+    let path = write_boxed(&dir, "crate", [16, 16], [4, 4, 6, 6], 90);
+    write_boxed(&dir, "rug", [16, 16], [0, 0, 16, 16], 120);
+    let (mut world, mut target) = whole_load(&crate_manifest(&dir, r#", "pack": "drawn""#));
+    let rug = held(&world, &target, "rug");
+    let uploads = target.uploads.len();
+    let mut edit = |size: [u32; 2], drawn: [u32; 4], shade: u8| {
+        write_boxed(&dir, "crate", size, drawn, shade);
+        super::atlas::reload_file(&path, &mut world, &mut target).unwrap();
+        let picture = image::open(&path).unwrap().into_rgba8().into_raw();
+        let (kept, texels) = held(&world, &target, "crate");
+        assert_eq!(kept, drawn);
+        assert_eq!(texels[0], crop(&picture, size[0], drawn));
+        let asset = world.resource::<AssetRegistry>().get_sprite("crate");
+        let asset = asset.unwrap();
+        assert_eq!([asset.width, asset.height], size);
+        assert_eq!(asset.drawn, drawn);
+        let cell = &world.resource::<AtlasRegistry>().packed["crate"];
+        let at = [cell.x, cell.y, cell.width, cell.height];
+        let page = &target.pages[&asset.atlas];
+        let drawn_texels = crop(&page.picture, page.size[0], at)
+            .chunks(4)
+            .filter(|texel| texel[3] > 0)
+            .count();
+        assert_eq!(drawn_texels as u32, drawn[2] * drawn[3], "a clear tail");
+        assert_eq!(held(&world, &target, "rug"), rug);
+        (target.uploads.len() > uploads, [cell.width, cell.height])
+    };
+    // Moved in its picture, or in a larger one, a box that fits the cell is
+    // written there; a wider one repacks.
+    assert_eq!(edit([16, 16], [9, 1, 5, 6], 100), (false, [6, 6]));
+    assert_eq!(edit([20, 18], [14, 12, 6, 6], 110), (false, [6, 6]));
+    assert_eq!(edit([20, 18], [2, 3, 9, 4], 120), (true, [9, 4]));
+}
+
+#[test]
+fn a_changed_choice_repacks_its_class() {
+    let dir = tempdir();
+    write_boxed(&dir, "crate", [16, 16], [4, 4, 6, 6], 90);
+    write_boxed(&dir, "rug", [16, 16], [0, 0, 16, 16], 120);
+    let (mut world, mut target) = whole_load(&crate_manifest(&dir, ""));
+    let choices = [
+        (r#", "pack": "drawn""#, Some([4, 4, 6, 6]), None),
+        (r#", "nine_slice": [1, 1, 1, 1]"#, None, Some([1; 4])),
+        (r#", "pack": "drawn""#, Some([4, 4, 6, 6]), None),
+        ("", None, None),
+    ];
+    for (rest, kept, insets) in choices {
+        let manifest = crate_manifest(&dir, rest);
+        reload_manifest_sprites(&manifest, &mut world, &mut target);
+        let asset = world.resource::<AssetRegistry>().get_sprite("crate");
+        let asset = asset.unwrap();
+        assert_eq!((asset.kept, asset.insets()), (kept, insets), "{rest}");
+        let picture = image::open(&asset.path).unwrap().into_rgba8().into_raw();
+        let (held_box, texels) = held(&world, &target, "crate");
+        assert_eq!(texels[0], crop(&picture, 16, held_box), "{rest}");
+        // The same manifest again asks for nothing.
+        let uploads = target.uploads.len();
+        reload_manifest_sprites(&manifest, &mut world, &mut target);
+        assert_eq!(target.uploads.len(), uploads, "{rest}");
+    }
+}
+
+#[test]
+fn a_failed_repack_keeps_the_cell_and_its_part_and_the_next_mends_it() {
+    let dir = tempdir();
+    let path = write_boxed(&dir, "crate", [16, 16], [4, 4, 6, 6], 90);
+    write_boxed(&dir, "rug", [16, 16], [0, 0, 16, 16], 120);
+    let (mut world, mut target) = whole_load(&crate_manifest(&dir, r#", "pack": "drawn""#));
+    let before = held(&world, &target, "crate");
+
+    // Slices in place of the cut, on a file half saved: the cell is still
+    // the cut one, so its part draws, and no slice of it.
+    fs::write(&path, "half saved").unwrap();
+    let sliced = crate_manifest(&dir, r#", "nine_slice": [1, 1, 1, 1]"#);
+    reload_manifest_sprites(&sliced, &mut world, &mut target);
+    assert_eq!(held(&world, &target, "crate"), before);
+    let crate_of = |world: &World| {
+        let asset = world.resource::<AssetRegistry>().get_sprite("crate");
+        let asset = asset.unwrap();
+        (asset.kept, asset.nine_slice, asset.insets())
+    };
+    let slices = Some([1; 4]);
+    assert_eq!(crate_of(&world), (Some([4, 4, 6, 6]), slices, None));
+
+    write_boxed(&dir, "crate", [16, 16], [4, 4, 6, 6], 90);
+    super::atlas::reload_file(&path, &mut world, &mut target).unwrap();
+    assert_eq!(crate_of(&world), (None, slices, slices));
+    let picture = image::open(&path).unwrap().into_rgba8().into_raw();
+    assert_eq!(
+        held(&world, &target, "crate"),
+        ([0, 0, 16, 16], vec![picture])
+    );
 }

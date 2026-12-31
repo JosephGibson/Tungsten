@@ -84,6 +84,7 @@ fn merge_success() {
             emissive_path: None,
             recipes: MapRecipes::default(),
             nine_slice: None,
+            pack: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -101,6 +102,7 @@ fn merge_success() {
             emissive_path: None,
             recipes: MapRecipes::default(),
             nine_slice: None,
+            pack: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -125,6 +127,7 @@ fn merge_duplicate_sprite_is_error() {
             emissive_path: None,
             recipes: MapRecipes::default(),
             nine_slice: None,
+            pack: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -142,6 +145,7 @@ fn merge_duplicate_sprite_is_error() {
             emissive_path: None,
             recipes: MapRecipes::default(),
             nine_slice: None,
+            pack: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -2725,4 +2729,53 @@ fn an_expect_refusal_fails_the_load_naming_its_path() {
         "{}",
         issues[0].error
     );
+}
+
+#[test]
+fn pack_is_drawn_or_refused() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "walk.png", 32, 16);
+    let load = |json: &str| ResolvedManifest::load(write_manifest(&tmp, json));
+    let m = load(
+        r#"{"sheets": {"walk": {"path": "walk.png", "frame": [16, 16], "pack": "drawn"},
+                       "run": {"path": "walk.png", "frame": [16, 16]}},
+            "sprites": {"lamp": {"path": "walk.png", "pack": "drawn"},
+                        "hill": {"path": "walk.png", "nine_slice": [1, 2, 3, 4]}}}"#,
+    )
+    .unwrap();
+    let packs: Vec<(&str, Option<SpritePack>)> = {
+        let mut packs: Vec<_> = m.sprites.iter().map(|(id, s)| (&**id, s.pack)).collect();
+        packs.sort_by_key(|&(id, _)| id);
+        packs
+    };
+    let drawn = Some(SpritePack::Drawn);
+    assert_eq!(
+        packs,
+        [
+            ("hill", None),
+            ("lamp", drawn),
+            ("run_0", None),
+            ("run_1", None),
+            ("walk_0", drawn),
+            ("walk_1", drawn)
+        ]
+    );
+
+    // Slices are cut from the whole picture, which a cut one is not.
+    let both = r#"{"sprites": {"frame": {"path": "walk.png", "pack": "drawn", "nine_slice": [1, 2, 3, 4]}}}"#;
+    assert_eq!(
+        load(both).unwrap_err().to_string(),
+        "sprite 'frame' is invalid: `pack` and `nine_slice` do not go together"
+    );
+    for section in ["sprites", "sheets"] {
+        let frame = if section == "sheets" {
+            r#""frame": [16, 16], "#
+        } else {
+            ""
+        };
+        let json =
+            format!(r#"{{"{section}": {{"x": {{"path": "walk.png", {frame}"pack": "tight"}}}}}}"#);
+        let err = load(&json).unwrap_err().to_string();
+        assert!(err.contains("unknown variant `tight`"), "{err}");
+    }
 }

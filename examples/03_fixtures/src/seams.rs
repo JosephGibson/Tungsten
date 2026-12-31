@@ -30,6 +30,9 @@
 //!   own;
 //! - a beam of `seams_ray`, a 16 × 8 strip yellow then blue, laid by
 //!   `beam` along a segment from the same extract;
+//! - a picture with a wide clear margin, `assets/seams/margin.png`, twice at
+//!   one texel a pixel: `seams_whole` packs all of it, `seams_cut` its drawn
+//!   box alone;
 //! - two white UI labels on black panels, `Outline` at the top left in a
 //!   named style with a green outline and `Shadow` at the top right in one
 //!   with a blue shadow down and right.
@@ -106,6 +109,11 @@ pub const LABEL_SIZE: [f32; 2] = [32.0, 40.0];
 pub const BEAM_FROM: Vec2 = Vec2::new(720.0, 420.0);
 pub const BEAM_TO: Vec2 = Vec2::new(1000.0, 420.0);
 pub const BEAM_WIDTH: f32 = 8.0;
+/// The top-left corners of the picture with a wide margin, packed whole and
+/// by its drawn box, and its side.
+pub const WHOLE_AT: Vec2 = Vec2::new(720.0, 480.0);
+pub const CUT_AT: Vec2 = Vec2::new(784.0, 480.0);
+pub const MARGIN_SIDE: usize = 48;
 
 /// Runs the `seams` scene: the root config and both manifests, no systems of
 /// its own.
@@ -172,6 +180,8 @@ fn spawn_scene(world: &mut World) {
     );
     spawn_tinted(world, UNDER_STRIP_AT, RED, 0);
     spawn_tinted(world, OVER_STRIP_AT, YELLOW, 2);
+    spawn_picture(world, "seams_whole", WHOLE_AT);
+    spawn_picture(world, "seams_cut", CUT_AT);
     spawn_map(
         world,
         "seams_glass",
@@ -341,6 +351,16 @@ fn spawn_tinted(world: &mut World, at: Vec2, color: [u8; 4], z_order: i32) {
     sprite.color = color;
     sprite.z_order = z_order;
     world.spawn_with((Transform::from_position(at), sprite, Visibility::default()));
+}
+
+/// Spawns sprite `id` at one texel a pixel, its top-left at `at`.
+fn spawn_picture(world: &mut World, id: &str, at: Vec2) {
+    let asset = world.resource_mut::<AssetRegistry>().intern_sprite(id);
+    world.spawn_with((
+        Transform::from_position(at),
+        Sprite::new(asset),
+        Visibility::default(),
+    ));
 }
 
 /// Registers map `id`, one row of `tiles` 32 px tiles of `sprite` in one

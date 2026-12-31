@@ -15,9 +15,9 @@ use std::sync::OnceLock;
 
 use example_03_fixtures::lighting::{LAMPS, lamp_at};
 use example_03_fixtures::seams::{
-    BEAM_FROM, BEAM_TO, FLASH_AT, FLAT_AT, FLAT_SIZE, GLASS_AT, GLOW_AT, GLOW_SIDE, LIT_AT,
-    OVER_STRIP_AT, PIECE, SEGMENT_FROM, SEGMENT_TO, SEGMENT_WIDTH, STRIP_AT, TWIN_AT,
-    UNDER_STRIP_AT, UNLIT_AT,
+    BEAM_FROM, BEAM_TO, CUT_AT, FLASH_AT, FLAT_AT, FLAT_SIZE, GLASS_AT, GLOW_AT, GLOW_SIDE, LIT_AT,
+    MARGIN_SIDE, OVER_STRIP_AT, PIECE, SEGMENT_FROM, SEGMENT_TO, SEGMENT_WIDTH, STRIP_AT, TWIN_AT,
+    UNDER_STRIP_AT, UNLIT_AT, WHOLE_AT,
 };
 use glam::Vec2;
 
@@ -610,6 +610,25 @@ fn a_beam_spans_its_segment() {
         let p = image.at(x, y);
         assert!(!yellow(p) && !blue(p), "x {x}: {p:?}");
     }
+}
+
+#[test]
+fn a_cut_frame_draws_as_the_whole_one() {
+    if !gated() {
+        return;
+    }
+    let image = capture();
+    let picture = |at: Vec2| area(image, at, 0..MARGIN_SIDE, 0..MARGIN_SIDE);
+    let backdrop = image.at(2, 2);
+    // The whole one's texels, a pixel each: 432 of its box of 24 x 18, less
+    // two corners of 21 and a hole of 36.
+    let drawn = picture(WHOLE_AT).filter(|&p| p != backdrop).count();
+    assert_eq!(drawn, 354);
+    let differing = picture(WHOLE_AT)
+        .zip(picture(CUT_AT))
+        .filter(|(whole, cut)| whole != cut)
+        .count();
+    assert_eq!(differing, 0, "pixels that differ");
 }
 
 /// The bounding box, as its first and one-past-last column and row, and the

@@ -746,7 +746,8 @@ fn whole_cuts(cuts: [f32; 4]) -> [f32; 4] {
 /// Pushes `sprite` into `rect`: one image, or nine when the sprite has
 /// insets, the corners at source size times `scale` and the edges and the
 /// centre stretched (no repeat, w01 §6), cut on whole pixels under a page.
-/// Slices with no area are skipped.
+/// Slices with no area are skipped. A sprite packed by its drawn box paints
+/// the part of `rect` its cell holds.
 fn push_images(
     out: &mut PaintList,
     rect: Rect,
@@ -764,7 +765,27 @@ fn push_images(
         tint,
         clip,
     };
-    let Some([left, top, right, bottom]) = sprite.nine_slice else {
+    if let Some((min, max)) = sprite.kept_span() {
+        // The shader fades a box's edge over the pixel it crosses, and these
+        // are no edges of the picture: each goes to the side of the first
+        // pixel whose centre is past it, so the pixels are the same and
+        // drawn as the whole's, whose own edges it stays within.
+        let size = rect.size();
+        let edge = |t: [f32; 2]| (rect.min + size * Vec2::from(t) - 0.5).ceil();
+        let part = Rect::new(edge(min).max(rect.min), edge(max).min(rect.max));
+        if part.width() <= 0.0 || part.height() <= 0.0 {
+            return;
+        }
+        let (low, high) = (Vec2::from(sprite.uv.min), Vec2::from(sprite.uv.max));
+        let uv = |at: Vec2| (low + (high - low) * ((at - rect.min) / size)).to_array();
+        let part_uv = UvRect {
+            min: uv(part.min),
+            max: uv(part.max),
+        };
+        out.commands.push(image(part, part_uv));
+        return;
+    }
+    let Some([left, top, right, bottom]) = sprite.insets() else {
         out.commands.push(image(rect, sprite.uv));
         return;
     };
@@ -1135,7 +1156,7 @@ impl UiTree {
                 if let Some(image) = node.image {
                     match sprites.sprite(image.sprite) {
                         Some(sprite) => {
-                            let sliced = sprite.nine_slice.is_some();
+                            let sliced = sprite.insets().is_some();
                             let at = snap.image(physical, image.natural_size, sliced);
                             let tint = faded(image.tint, alpha);
                             push_images(out, at, sprite, tint, length, snap, clip);
