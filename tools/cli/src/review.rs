@@ -50,6 +50,7 @@ use tungsten_core::assets::{
     AnimationData, AssetRegistry, ContractSection, ResolvedManifest, SoundData, aseprite,
 };
 
+use crate::asset::{as_sheet, frame_id};
 use crate::checks::{self, ClipSubject, Frame, SoundSubject, Subject};
 use crate::family::{self, Family, Scene};
 use crate::generate::{self, Game, Inventory, Owned, key_path, value_at};
@@ -1469,9 +1470,12 @@ impl Draw<'_> {
         match section {
             "sprites" => item.pictures.extend(self.picture(id)?),
             "sheets" | "aseprite" => {
-                for n in 0.. {
-                    let frame = format!("{id}_{n}");
-                    match self.picture(&frame)? {
+                let sheet = value_at(raw, &key_path(key)).and_then(as_sheet);
+                // As many as a named sheet's names, else to the first number
+                // no sprite has.
+                let named = sheet.as_ref().and_then(|sheet| sheet.names.as_ref());
+                for n in 0..named.map_or(usize::MAX, Vec::len) {
+                    match self.picture(&frame_id(id, sheet.as_ref(), n))? {
                         Some(picture) => item.pictures.push(picture),
                         None => break,
                     }

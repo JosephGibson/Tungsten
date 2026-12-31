@@ -2,6 +2,7 @@ use super::*;
 use glam::Vec2;
 use std::path::PathBuf;
 use tungsten_core::assets::{TextureHandle, UvRect};
+use tungsten_core::components::SpriteLayer;
 use tungsten_core::{
     AssetRegistry, Entity, Pcg32, Sprite, SpriteAssetId, Transform, Visibility, World,
 };
@@ -3231,4 +3232,602 @@ fn a_cut_tile_a_backdrop_and_a_beam_draw_their_part() {
         }
     }
     assert!((10..60).contains(&empty), "{empty} short beams lay nothing");
+}
+
+// Sexton's step 12d: stacks of layers.
+
+const VIEWS: [Orientation; 2] = [Orientation::Orthogonal, Orientation::Isometric];
+
+/// Registers `id`, the 8 x 8 texels of cell `cell` of the 64 px page `page`,
+/// lit when `lit`.
+fn picture(world: &mut World, id: &str, page: u32, cell: u32, lit: bool) {
+    let left = cell as f32 * 8.0;
+    let uv = UvRect {
+        min: [(left + 0.5) / 64.0, 0.5 / 64.0],
+        max: [(left + 7.5) / 64.0, 7.5 / 64.0],
+    };
+    helper_asset(world, id, page, (8, 8), uv, lit);
+}
+
+/// Puts `layers`, back to front, on `e`: each a sprite and where it stands.
+fn stack(world: &mut World, e: Entity, layers: &[(&str, [i32; 2])]) {
+    let layers = layers.iter().map(|&(id, at)| SpriteLayer {
+        at,
+        ..SpriteLayer::new(intern(world, id))
+    });
+    let layers = layers.collect();
+    world.insert(e, SpriteLayers(layers));
+}
+
+/// The page and the cell of each [`picture`] that `batches` draw, in draw
+/// order.
+fn pictures_drawn(batches: &[SpriteBatch]) -> Vec<(u32, u32)> {
+    let mut drawn = Vec::new();
+    for batch in batches {
+        for i in &batch.instances {
+            let left = i.uv_min[0].min(i.uv_min[0] + i.uv_size[0]);
+            drawn.push((batch.texture.0, (left * 8.0 + 1e-3) as u32));
+        }
+    }
+    drawn
+}
+
+#[test]
+fn a_stack_draws_back_to_front_in_its_holders_place() {
+    let mut world = world_with_registry();
+    world.insert_resource(ExtractScratch::default());
+    let pictures = ["ground", "body", "cape", "coat", "gun", "tree"];
+    for (n, id) in pictures.into_iter().enumerate() {
+        picture(&mut world, id, 1 + u32::from(n > 3), n as u32, false);
+    }
+    spawn_visible(&mut world, "ground", Vec2::ZERO, 0);
+    let body = spawn_visible(&mut world, "body", Vec2::new(20.0, 30.0), 0);
+    world.get_mut::<Transform>(body).unwrap().scale = Vec2::splat(2.0);
+    spawn_visible(&mut world, "tree", Vec2::ZERO, 0);
+    let layers = [
+        ("cape", [-1, 2]),
+        ("ghost", [0, 0]),
+        ("coat", [0, 0]),
+        ("gun", [5, 3]),
+    ];
+    stack(&mut world, body, &layers);
+
+    // Its own picture is not drawn, nor one that is not loaded.
+    let batches = extract_sprites_default(&world);
+    let drawn = [(1, 0), (1, 2), (1, 3), (2, 4), (2, 5)];
+    assert_eq!(pictures_drawn(&batches), drawn);
+    let ghost = intern(&mut world, "ghost");
+    let scratch = world.resource::<ExtractScratch>();
+    assert!(scratch.0.borrow().warnings.no_asset.contains(ghost));
+
+    // Each picture in the last batch when it draws alike; the tree, after
+    // the stack, in one of its own.
+    let lens: Vec<usize> = batches.iter().map(|b| b.instances.len()).collect();
+    assert_eq!(lens, [3, 1, 1]);
+    let all: Vec<SpriteInstance> = batches.into_iter().flat_map(|b| b.instances).collect();
+    // Two pixels a texel from the frame's corner, leaned a 64th of a texel.
+    let corner = Vec2::new(20.0, 30.0) - 2.0 / 64.0;
+    for (instance, at) in all[1..4].iter().zip([[-1, 2], [0, 0], [5, 3]]) {
+        let at = corner + Vec2::new(at[0] as f32, at[1] as f32) * 2.0;
+        assert_eq!((instance.position, instance.size), (at.into(), [16.0; 2]));
+    }
+    // One place in the depth order for all of them.
+    let z: Vec<f32> = all.iter().map(|i| i.z_norm).collect();
+    assert!(z[1] == z[2] && z[2] == z[3], "{z:?}");
+    assert!((z[0] - z[1]) * (z[3] - z[4]) > 0.0, "{z:?}");
+
+    // Hidden, none of it draws; empty, the sprite's own picture does.
+    world.get_mut::<Visibility>(body).unwrap().visible = false;
+    let hidden = extract_sprites_default(&world);
+    assert_eq!(pictures_drawn(&hidden), [(1, 0), (2, 5)]);
+    world.get_mut::<Visibility>(body).unwrap().visible = true;
+    world.get_mut::<SpriteLayers>(body).unwrap().0.clear();
+    let bare = extract_sprites_default(&world);
+    assert_eq!(pictures_drawn(&bare), [(1, 0), (1, 1), (2, 5)]);
+
+    // Put on after a frame of one batch, in which no sprite kept a key.
+    let mut world = world_with_registry();
+    world.insert_resource(ExtractScratch::default());
+    picture(&mut world, "body", 1, 1, false);
+    picture(&mut world, "coat", 1, 3, false);
+    let body = spawn_visible(&mut world, "body", Vec2::ZERO, 0);
+    let bare = extract_sprites_default(&world);
+    assert_eq!(pictures_drawn(&bare), [(1, 1)]);
+    stack(&mut world, body, &[("coat", [0, 0])]);
+    let dressed = extract_sprites_default(&world);
+    assert_eq!(pictures_drawn(&dressed), [(1, 3)]);
+}
+
+/// Registers `p0` to `p7`, each in its own cell, on page 1 and page 2 by
+/// turns, and `body`, which no test here should see.
+fn eight_pictures(world: &mut World) {
+    for n in 0..8 {
+        picture(world, &format!("p{n}"), 1 + n % 2, n, false);
+    }
+    picture(world, "body", 3, 0, false);
+}
+
+/// The cells `world` draws, in order.
+fn cells_drawn(world: &World) -> Vec<u32> {
+    let drawn = pictures_drawn(&extract_sprites_default(world));
+    drawn.into_iter().map(|(_, cell)| cell).collect()
+}
+
+#[test]
+fn two_stacks_two_px_apart_never_interleave() {
+    for view in VIEWS {
+        // As the depth sort numbers them: two px apart, then on one row,
+        // where the entity decides.
+        for (z, order) in [
+            (102, [4, 5, 6, 7, 0, 1, 2, 3]),
+            (100, [0, 1, 2, 3, 4, 5, 6, 7]),
+        ] {
+            let mut world = world_with_registry();
+            world.insert_resource(view);
+            eight_pictures(&mut world);
+            let near = spawn_visible(&mut world, "body", Vec2::new(50.0, z as f32), z);
+            let far = spawn_visible(&mut world, "body", Vec2::new(52.0, 100.0), 100);
+            let on = |n: i32| [n, -n];
+            stack(
+                &mut world,
+                near,
+                &["p0", "p1", "p2", "p3"].map(|p| (p, on(1))),
+            );
+            stack(
+                &mut world,
+                far,
+                &["p4", "p5", "p6", "p7"].map(|p| (p, on(2))),
+            );
+            assert_eq!(cells_drawn(&world), order, "{view:?}, {z}");
+            // A place in the depth order each.
+            let places = [[z_norm(2, 0); 4], [z_norm(2, 1); 4]].concat();
+            let batches = extract_sprites_default(&world);
+            let drawn = batches.iter().flat_map(|b| &b.instances);
+            let drawn: Vec<f32> = drawn.map(|i| i.z_norm).collect();
+            assert_eq!(drawn, places, "{view:?}, {z}");
+        }
+    }
+}
+
+#[test]
+fn a_stack_on_a_hidden_floor_draws_none_of_it() {
+    use tungsten_core::{Above, Floor, Floors, PhysicsLayers, ViewFocus};
+    for view in VIEWS {
+        let mut world = world_with_registry();
+        world.insert_resource(view);
+        eight_pictures(&mut world);
+        let layers = [("world", 0), ("upstairs", 1)];
+        let physics = PhysicsLayers::new(layers.map(|(name, n)| (name.to_owned(), n)));
+        let levels: [(i8, &[&str]); 1] = [(1, &["upstairs"])];
+        let floors = Floors::new(0.0, Above::Hide, &["world"], &levels, &physics);
+        world.insert_resource(floors.unwrap());
+        let watched = world.spawn_with((Transform::default(), ViewFocus::default()));
+        spawn_visible(&mut world, "p0", Vec2::ZERO, 0);
+        let body = spawn_visible(&mut world, "body", Vec2::ZERO, 0);
+        stack(&mut world, body, &[("p1", [0, 0]), ("p2", [0, 0])]);
+        world.insert(body, Floor(1));
+        assert_eq!(cells_drawn(&world), [0], "{view:?}");
+        // It draws once the one the view follows is up there too.
+        world.insert(watched, Floor(1));
+        assert_eq!(cells_drawn(&world), [0, 1, 2], "{view:?}");
+    }
+}
+
+#[test]
+fn a_sprite_of_a_stacks_z_draws_before_or_after_all_of_it() {
+    for view in VIEWS {
+        let mut world = world_with_registry();
+        world.insert_resource(view);
+        eight_pictures(&mut world);
+        let mut body = None;
+        for n in 0..8 {
+            // `p2`, `p3` and `p4` are the stack's.
+            match n {
+                2 => body = Some(spawn_visible(&mut world, "body", Vec2::ZERO, 5)),
+                3 | 4 => {}
+                _ => _ = spawn_visible(&mut world, &format!("p{n}"), Vec2::ZERO, 5),
+            }
+        }
+        let layers = ["p2", "p3", "p4"].map(|p| (p, [0, 0]));
+        stack(&mut world, body.unwrap(), &layers);
+        let mut drawn = cells_drawn(&world);
+        assert_eq!(drawn.len(), 8, "{view:?}");
+        drawn[5..].sort_unstable();
+        assert_eq!(drawn, [0, 1, 2, 3, 4, 5, 6, 7], "{view:?}");
+    }
+}
+
+/// [`framed_world`] with `frame`'s own texels under three more sprites,
+/// which share it between them, each with where it stands in the frame: its
+/// first seven columns, the rest of its first four rows, and the rest of
+/// all, cut out of a picture with a margin.
+fn parted_world() -> (World, Vec2, [(&'static str, [i32; 2]); 3]) {
+    let (mut world, first) = framed_world(None);
+    let mut part = |id: &str, [x, y, width, height]: [u32; 4], margin: u32| {
+        let from = first + Vec2::new(x as f32, y as f32) - margin as f32;
+        let size = [width + 2 * margin, height + 2 * margin];
+        let uv = UvRect {
+            min: ((from + 0.5) / 64.0).to_array(),
+            max: ((from + Vec2::new(size[0] as f32, size[1] as f32) - 0.5) / 64.0).to_array(),
+        };
+        helper_asset(&mut world, id, 0, size.into(), uv, false);
+        if margin > 0 {
+            let kept = Some([margin, margin, width, height]);
+            world
+                .resource_mut::<AssetRegistry>()
+                .set_sprite_kept(id, kept);
+        }
+    };
+    part("left", [0, 0, 7, 12], 0);
+    part("top", [7, 0, 9, 4], 0);
+    part("rest", [7, 4, 9, 8], 3);
+    let layers = [("left", [0, 0]), ("top", [7, 0]), ("rest", [4, 1])];
+    (world, first, layers)
+}
+
+#[test]
+fn a_stack_turns_mirrors_lifts_and_snaps_as_one() {
+    use tungsten_core::components::{DrawHeight, SpriteFlip};
+    let position = Vec2::new(30.3, 41.7);
+    let transforms = [
+        (0.0, Vec2::splat(4.0)),
+        (0.7, Vec2::splat(4.0)),
+        (0.0, Vec2::new(-3.0, 5.0)),
+        (-2.1, Vec2::new(5.0, 2.5)),
+    ];
+    let snapped = CameraState {
+        position: Vec2::new(-3.25, 4.375),
+        zoom: 1.5,
+        pixel_snap: true,
+        ..CameraState::new()
+    };
+    let frame = Vec2::new(16.0, 12.0);
+    for (rotation, scale) in transforms {
+        for camera in [CameraState::new(), snapped] {
+            for (view, lift, flip) in [
+                (Orientation::Orthogonal, None, None),
+                (Orientation::Orthogonal, Some(6.3), Some(true)),
+                (Orientation::Isometric, Some(6.3), Some(false)),
+            ] {
+                let context = format!("{rotation}, {scale}, {}, {view:?}, {flip:?}", camera.zoom);
+                let (mut world, first, layers) = parted_world();
+                world.insert_resource(view);
+                world.insert_resource(camera);
+                let e = spawn_visible(&mut world, "frame", position, 0);
+                let transform = world.get_mut::<Transform>(e).unwrap();
+                (transform.rotation, transform.scale) = (rotation, scale);
+                stack(&mut world, e, &layers);
+                if let Some(lift) = lift {
+                    world.insert(e, DrawHeight(lift));
+                }
+                if let Some(flip) = flip {
+                    world.insert(e, SpriteFlip(flip));
+                }
+                let batches = extract_sprites_default(&world);
+                assert_eq!((batches.len(), instance_count(&batches)), (1, 3));
+
+                // Where the frame's texels are, worked out from its anchor,
+                // which stands on the entity's own point however it turns.
+                let flip = flip == Some(true);
+                let turn = Vec2::from_angle(rotation);
+                let anchor = Vec2::new(if flip { 16.0 - 5.0 } else { 5.0 }, 11.0);
+                let mut point = view.to_view(position) - Vec2::new(0.0, lift.unwrap_or(0.0));
+                // Before its turn its corner goes to a whole screen pixel.
+                let centre = point + turn.rotate(scale * (frame * 0.5 - anchor));
+                let corner = centre - scale * frame * 0.5;
+                point += camera.snap(corner) - corner;
+
+                let mut drawn = 0;
+                for n in 0..8_100 {
+                    let t = (Vec2::new((n % 90) as f32, (n / 90) as f32) + 0.137) / 90.0;
+                    let at = point - 70.0 + 140.0 * t;
+                    let mut texel = Vec2::from_angle(-rotation).rotate(at - point) / scale + anchor;
+                    if flip {
+                        texel.x = frame.x - texel.x;
+                    }
+                    // It leans a 64th of a texel up and left on the screen,
+                    // so as much as √2 of that across a turned one's.
+                    if (texel - texel.round()).abs().min_element() < 0.025 {
+                        continue;
+                    }
+                    let inside = texel.cmpge(Vec2::ZERO).all() && texel.cmplt(frame).all();
+                    let mut read = vec![texel.floor().as_ivec2().to_array()];
+                    read.retain(|_| inside);
+                    let got = texels_read(&batches[0].instances, first, at, 1e-3);
+                    assert_eq!(got, Some(read), "{context}: at {at}, texel {texel}");
+                    drawn += usize::from(inside);
+                }
+                assert!(drawn > 500, "{context}: {drawn}");
+            }
+        }
+    }
+}
+
+/// The pixels `quad` covers along `axis`, and the texel of a page `page`
+/// texels long that each reads, as the GPU draws an unturned one: the
+/// shader's corners through the camera's matrix, to a 256th of a pixel, a
+/// pixel its own when its centre is on the first edge or past it and before
+/// the last, and its UV on the line between the two corners'.
+fn pixels_along(
+    axis: usize,
+    quad: &SpriteInstance,
+    camera: &CameraState,
+    page: f32,
+) -> Vec<(i32, i32)> {
+    let viewport = [1280.0, 720.0];
+    let projection = camera.view_projection(viewport[0], viewport[1]);
+    let edge = |along: f32| {
+        let centre = quad.position[axis] + quad.size[axis] * 0.5;
+        let mut at = glam::Vec4::W;
+        at[axis] = centre + (along - 0.5) * quad.size[axis];
+        let clip = (projection * at)[axis];
+        let down = if axis == 0 { clip } else { -clip };
+        ((down * 0.5 + 0.5) * viewport[axis] * 256.0).round() / 256.0
+    };
+    let (start, end) = (edge(0.0), edge(1.0));
+    let from = (start - 0.5).ceil() as i32;
+    let covered = (from..).take_while(|&pixel| (pixel as f32 + 0.5) < end);
+    covered
+        .map(|pixel| {
+            let t = (pixel as f32 + 0.5 - start) / (end - start);
+            let uv = quad.uv_min[axis] + t * quad.uv_size[axis];
+            (pixel, (uv * page).floor() as i32)
+        })
+        .collect()
+}
+
+#[test]
+fn two_layers_that_meet_leave_no_pixel_between_at_any_zoom() {
+    // The game's four scales, a third to four thirds of a pixel a texel, and
+    // from a half to five pixels by halves.
+    let game = (1..=4).map(|zoom| (1.0 / 3.0, zoom as f32, f64::from(zoom) / 3.0));
+    let halves = (1..=10).map(|n| (1.0, n as f32 * 0.5, f64::from(n) * 0.5));
+    let scales: Vec<(f32, f32, f64)> = game.chain(halves).collect();
+    // Where the frame's first texel is on its page, 256 x 300 of them.
+    const FIRST: [u32; 2] = [9, 14];
+    const PAGE: [f32; 2] = [256.0, 300.0];
+    let mut pixels = 0;
+    for (axis, long, margin) in [0, 1]
+        .into_iter()
+        .flat_map(|axis| [16, 21, 48, 193].map(|long| (axis, long)))
+        .flat_map(|(axis, long)| [0, 5].map(|margin| (axis, long, margin)))
+    {
+        // A frame `long` texels along `axis`, and the two parts of it that
+        // meet at `cut`, each out of a picture with a margin or not.
+        let size = |along: u32| {
+            let mut size = [10; 2];
+            size[axis] = along;
+            size
+        };
+        for cut in [1, long / 2, long - 3] {
+            let mut world = world_with_registry();
+            let mut layers = Vec::new();
+            helper_asset(
+                &mut world,
+                "body",
+                1,
+                size(long).into(),
+                UvRect::FULL,
+                false,
+            );
+            for (id, from, to) in [("near", 0, cut), ("far", cut, long)] {
+                let [width, height] = size(to - from);
+                let mut first = FIRST;
+                first[axis] += from;
+                let last = [first[0] + width, first[1] + height];
+                let edge = |axis: usize, texel: f32| texel / PAGE[axis];
+                let out = margin as f32 - 0.5;
+                let uv = UvRect {
+                    min: std::array::from_fn(|n| edge(n, first[n] as f32 - out)),
+                    max: std::array::from_fn(|n| edge(n, last[n] as f32 + out)),
+                };
+                let whole = (width + 2 * margin, height + 2 * margin);
+                helper_asset(&mut world, id, 0, whole, uv, false);
+                let mut at = [-(margin as i32); 2];
+                at[axis] += from as i32;
+                layers.push((id, at));
+                if margin > 0 {
+                    let registry = world.resource_mut::<AssetRegistry>();
+                    registry.set_sprite_kept(id, Some([margin, margin, width, height]));
+                }
+            }
+            let body = spawn_visible(&mut world, "body", Vec2::ZERO, 0);
+            stack(&mut world, body, &layers);
+            for &(scale, zoom, texel) in &scales {
+                for (place, flip) in [(10.0, false), (37.3, true), (101.77, false), (64.52, true)] {
+                    let camera = CameraState {
+                        position: Vec2::new(-3.25, 4.375),
+                        zoom,
+                        pixel_snap: true,
+                        ..CameraState::new()
+                    };
+                    world.insert_resource(camera);
+                    *world.get_mut::<Transform>(body).unwrap() = Transform {
+                        scale: Vec2::splat(scale),
+                        ..Transform::from_position(Vec2::splat(place))
+                    };
+                    world.insert(body, tungsten_core::components::SpriteFlip(flip));
+                    let batches = extract_sprites_default(&world);
+                    assert_eq!((batches.len(), instance_count(&batches)), (1, 2));
+                    let mut read: Vec<(i32, i32)> = (batches[0].instances.iter())
+                        .flat_map(|quad| pixels_along(axis, quad, &camera, PAGE[axis]))
+                        .collect();
+                    read.sort_unstable();
+
+                    // The frame's corner is on a whole pixel; each pixel
+                    // from there shows the texel its centre is in, the one
+                    // to the right on an edge.
+                    let on = |at: f32| f64::from((at * zoom + 0.5).floor());
+                    let corner = on(place) - on(camera.position[axis]);
+                    let mirrored = flip && axis == 0;
+                    let first = corner as i32;
+                    let end = first + (f64::from(long) * texel) as i32 + 2;
+                    let want: Vec<(i32, i32)> = (first..end)
+                        .map(|pixel| {
+                            let along = (f64::from(pixel) + 0.5 - corner) / texel;
+                            (pixel, (along + 1.0 / 128.0).floor() as i32)
+                        })
+                        .take_while(|&(_, texel)| texel < long as i32)
+                        .map(|(pixel, texel)| {
+                            let own = if mirrored {
+                                long as i32 - 1 - texel
+                            } else {
+                                texel
+                            };
+                            (pixel, FIRST[axis] as i32 + own)
+                        })
+                        .collect();
+                    assert_eq!(
+                        read, want,
+                        "axis {axis}, {long} texels cut at {cut}, margin {margin}, {texel} px a texel, at {place}, flipped {flip}"
+                    );
+                    pixels += read.len();
+                }
+            }
+        }
+    }
+    assert!(pixels > 300_000, "{pixels}");
+}
+
+#[test]
+fn a_stack_takes_its_holders_tint_and_flash() {
+    let block = UniformOverrideBlock::from_slots(
+        [[1.0, 1.0, 1.0, 1.0], [0.0; 4], [0.0; 4], [0.0; 4]],
+        [0.5, 0.0, 0.0, 0.0],
+        [0; 4],
+    );
+    let mut world = world_with_registry();
+    world.insert_resource(ExtractScratch::default());
+    picture(&mut world, "body", 7, 0, true);
+    picture(&mut world, "coat", 1, 1, false);
+    picture(&mut world, "lamp", 7, 2, true);
+    let body = spawn_visible(&mut world, "body", Vec2::ZERO, 0);
+    let (coat, lamp) = (intern(&mut world, "coat"), intern(&mut world, "lamp"));
+    let dyed = SpriteLayer {
+        color: [150, 255, 0, 255],
+        ..SpriteLayer::new(coat)
+    };
+    world.insert(body, SpriteLayers(vec![dyed, SpriteLayer::new(lamp)]));
+    let sprite = world.get_mut::<Sprite>(body).unwrap();
+    sprite.color = [200, 100, 255, 128];
+    sprite.material_id = Some(MaterialAssetId(3));
+    world.insert(body, block);
+
+    let how = |batches: &[SpriteBatch]| -> Vec<(u32, bool, Option<MaterialAssetId>)> {
+        let how = batches.iter().map(|b| (b.texture.0, b.lit, b.material_id));
+        how.collect()
+    };
+    let material = Some(MaterialAssetId(3));
+    let batches = extract_sprites_default(&world);
+    assert_eq!(how(&batches), [(1, false, material), (7, true, None)]);
+    let colors: Vec<[u8; 4]> = batches.iter().map(|b| b.instances[0].color).collect();
+    // 200 times 150 is 117.6 parts of 255: the nearest, not the one below.
+    assert_eq!(colors, [[118, 100, 0, 128], [200, 100, 255, 128]]);
+    for batch in &batches {
+        let given = batch.uniform_overrides.map(|given| given.to_bytes());
+        assert_eq!(given, Some(block.to_bytes()));
+    }
+    // A flash sets a material on the whole stack, so a lit picture that
+    // drops it is said nowhere.
+    let scratch = world.resource::<ExtractScratch>();
+    let body_id = world.get::<Sprite>(body).unwrap().asset_id;
+    for id in [body_id, lamp] {
+        assert!(!scratch.0.borrow().warnings.lit_material.contains(id));
+    }
+
+    // Unlit, each draws on the stock pipeline, by the material too.
+    world.insert(body, tungsten_core::components::Unlit);
+    let batches = extract_sprites_default(&world);
+    assert_eq!(how(&batches), [(1, false, material), (7, false, material)]);
+}
+
+#[test]
+fn a_stack_moves_no_order_in_or_out_of_view() {
+    let view = (Vec2::ZERO, Vec2::splat(100.0));
+    for orientation in VIEWS {
+        for material in [None, Some(MaterialAssetId(3))] {
+            let mut world = world_with_registry();
+            world.insert_resource(orientation);
+            for n in 0..8 {
+                // `p3` and `p5` are lit, on a page of their own.
+                let lit = n == 3 || n == 5;
+                let page = if lit { 7 } else { 1 + n % 2 };
+                picture(&mut world, &format!("p{n}"), page, n, lit);
+            }
+            picture(&mut world, "body", 3, 0, false);
+            // Ground points that draw at these view points.
+            let ground = |x: f32, y: f32| orientation.to_ground(Vec2::new(x, y));
+            spawn_visible(&mut world, "p0", ground(20.0, 40.0), 5);
+            spawn_visible(&mut world, "p1", ground(30.0, 40.0), 5);
+            let body = spawn_visible(&mut world, "body", Vec2::ZERO, 5);
+            world.get_mut::<Sprite>(body).unwrap().material_id = material;
+            spawn_visible(&mut world, "p6", ground(40.0, 40.0), 5);
+            spawn_visible(&mut world, "p7", ground(50.0, 40.0), 5);
+            spawn_visible(&mut world, "p0", ground(60.0, 40.0), 5);
+            let layers = [
+                ("p2", [0, 0]),
+                ("p3", [-12, 0]),
+                ("p4", [20, 3]),
+                ("p5", [9, 0]),
+            ];
+            stack(&mut world, body, &layers);
+            let mut seen = Vec::new();
+            for x in -50..=150 {
+                let at = ground(x as f32, 40.0);
+                world.get_mut::<Transform>(body).unwrap().position = at;
+                let all = extract_at(&world, None);
+                assert_eq!(instance_count(&all), 9);
+                let batches = extract_at(&world, Some(view));
+                assert_eq!(
+                    instance_draws(&batches),
+                    instance_draws(&uncull_less_culled(&world, view)),
+                    "{orientation:?}, {material:?}, at {x}"
+                );
+                assert!(batches.iter().all(|batch| !batch.instances.is_empty()));
+                seen.push(instance_count(&batches));
+            }
+            // Out at either end; the plain two stay under a material.
+            let out = if material.is_some() { 7 } else { 5 };
+            assert_eq!((seen[0], seen[200]), (out, out));
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen, (out..=9).collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn a_layer_that_joins_solid_tiles_makes_them_solid_no_more() {
+    for view in VIEWS {
+        let mut world = world_with_registry();
+        world.insert_resource(view);
+        eight_pictures(&mut world);
+        let body = spawn_visible(&mut world, "body", Vec2::ZERO, 5);
+        // `p1` and `p3` are on page 2.
+        stack(&mut world, body, &[("p1", [0, 0]), ("p3", [0, 0])]);
+        let tiles = [1, 2].map(|page| {
+            let mut batch = SpriteBatch::new(TextureHandle(page), FilterMode::Nearest);
+            batch.solid = true;
+            batch.instances = vec![SpriteInstance {
+                position: [0.0, 0.0],
+                size: [32.0, 32.0],
+                rotation: 0.0,
+                color: [255; 4],
+                uv_min: [0.0, 0.0],
+                uv_size: [1.0, 1.0],
+                z_norm: 0.0,
+                _pad: 0.0,
+            }];
+            batch
+        });
+        let assets = world.resource::<AssetRegistry>();
+        let mut raised = [(-1, Vec::from(tiles))];
+        let buffers = &mut ExtractBuffers::default();
+        let batches = extract_into(&world, assets, None, buffers, &mut raised);
+        let got: Vec<(u32, usize, bool)> = batches
+            .iter()
+            .map(|b| (b.texture.0, b.instances.len(), b.solid))
+            .collect();
+        assert_eq!(got, [(1, 1, true), (2, 3, false)], "{view:?}");
+    }
 }

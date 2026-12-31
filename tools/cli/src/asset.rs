@@ -33,7 +33,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, anyhow, bail};
 use serde_json::{Map, Value, json};
 use tungsten_core::assets::manifest::{
-    ManifestIssue, ResolvedClip, ResolvedSprite, normalise_name, png_size,
+    ManifestIssue, ResolvedClip, ResolvedSprite, SheetEntry, normalise_name, png_size,
 };
 use tungsten_core::assets::{FilterMode, ManifestError, ResolvedManifest};
 
@@ -782,7 +782,7 @@ fn stage(planned: &[Planned], temp: &Path, folder: &str) -> anyhow::Result<Vec<R
             .with_context(|| format!("cannot stage '{}' in '{}'", file.shown, root.display()))?;
         let loaded =
             ResolvedManifest::load(manifest).map_err(|e| refusal(&e, root, file, folder))?;
-        registered.push(Registered::of(loaded, &file.id));
+        registered.push(Registered::of(loaded, file));
     }
     Ok(registered)
 }
@@ -841,13 +841,15 @@ struct Registered {
 }
 
 impl Registered {
-    /// `loaded`'s sprites and clips, the load of entry `id` alone.
-    fn of(loaded: ResolvedManifest, id: &str) -> Self {
+    /// `loaded`'s sprites and clips, the load of `file`'s entry alone.
+    fn of(loaded: ResolvedManifest, file: &Planned) -> Self {
+        let sheet = as_sheet(&file.staged);
+        let frame_of = |name: &str| frame_of(&file.id, sheet.as_ref(), name);
         let mut sprites: Vec<(String, ResolvedSprite)> = loaded.sprites.into_iter().collect();
-        sprites.sort_by(|(a, _), (b, _)| (frame_of(id, a), a).cmp(&(frame_of(id, b), b)));
+        sprites.sort_by(|(a, _), (b, _)| (frame_of(a), a).cmp(&(frame_of(b), b)));
         let first = |clip: &ResolvedClip| {
             (clip.frames.iter())
-                .filter_map(|(frame, _)| frame_of(id, frame))
+                .filter_map(|(frame, _)| frame_of(frame))
                 .min()
         };
         let mut clips: Vec<(String, ResolvedClip)> = loaded.clips.into_iter().collect();
@@ -909,8 +911,27 @@ impl Registered {
     }
 }
 
-/// `n` when `name` is entry `id`'s frame `<id>_<n>`, as core names one.
-fn frame_of(id: &str, name: &str) -> Option<u64> {
+/// `entry` as the sheet it is; `None` for one of another section, or one
+/// core refuses.
+pub(crate) fn as_sheet(entry: &Value) -> Option<SheetEntry> {
+    serde_json::from_value(entry.clone()).ok()
+}
+
+/// The sprite frame `n` of entry `id` registers as: by the names of the
+/// `sheet` it is, else `<id>_<n>`.
+pub(crate) fn frame_id(id: &str, sheet: Option<&SheetEntry>, n: usize) -> String {
+    sheet.map_or_else(|| format!("{id}_{n}"), |sheet| sheet.frame_id(id, n))
+}
+
+/// `n` when `name` is entry `id`'s frame `n`, as core names one
+/// ([`frame_id`]).
+fn frame_of(id: &str, sheet: Option<&SheetEntry>, name: &str) -> Option<u64> {
+    if let Some(sheet) = sheet
+        && let Some(names) = &sheet.names
+    {
+        let n = (0..names.len()).find(|&n| sheet.frame_id(id, n) == name)?;
+        return Some(n as u64);
+    }
     let n = name.strip_prefix(id)?.strip_prefix('_')?;
     let plain = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
     if !plain || (n.len() > 1 && n.starts_with('0')) {
@@ -922,7 +943,7 @@ fn frame_of(id: &str, name: &str) -> Option<u64> {
 /// Entry `id`'s sprites as a report names them: a run of its frames from
 /// `<id>_0` by its ends.
 fn sprite_names(id: &str, names: &[&str]) -> String {
-    let run = (names.iter().enumerate()).all(|(n, name)| frame_of(id, name) == Some(n as u64));
+    let run = (names.iter().enumerate()).all(|(n, name)| *name == frame_id(id, None, n));
     match names {
         [] => "no sprite".to_owned(),
         [one] => format!("sprite {one}"),
@@ -1028,10 +1049,10 @@ fn sprite_owner(json: &Value, name: &str) -> Option<String> {
     }
     ["sheets", "aseprite"].into_iter().find_map(|section| {
         let entries = json.get(section)?.as_object()?;
-        (entries.keys())
-            .filter(|id| frame_of(id, name).is_some())
-            .max_by_key(|id| id.len())
-            .map(|id| format!("{section}.{id}"))
+        (entries.iter())
+            .filter(|(id, entry)| frame_of(id, as_sheet(entry).as_ref(), name).is_some())
+            .max_by_key(|(id, _)| id.len())
+            .map(|(id, _)| format!("{section}.{id}"))
     })
 }
 
@@ -1055,11 +1076,12 @@ fn own_ids(game: &ResolvedManifest, file: &Planned) -> Vec<String> {
         return Vec::new();
     };
     let id = file.id.as_str();
+    let sheet = as_sheet(&file.staged);
     let frame = |name: &str| {
         if file.section == "sprites" {
             name == id
         } else {
-            frame_of(id, name).is_some()
+            frame_of(id, sheet.as_ref(), name).is_some()
         }
     };
     let clip =

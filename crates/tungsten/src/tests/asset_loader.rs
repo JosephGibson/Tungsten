@@ -3583,3 +3583,30 @@ fn a_failed_repack_keeps_the_cell_and_its_part_and_the_next_mends_it() {
         ([0, 0, 16, 16], vec![picture])
     );
 }
+
+#[test]
+fn a_place_reaches_the_registry_and_follows_the_manifest() {
+    let dir = tempdir();
+    let path = write_boxed(&dir, "crate", [16, 16], [4, 4, 6, 6], 90);
+    write_boxed(&dir, "rug", [16, 16], [0, 0, 16, 16], 120);
+    let manifest = crate_manifest(&dir, r#", "place": 40"#);
+    let (mut world, mut target) = whole_load(&manifest);
+    let place = |assets: &AssetRegistry| assets.get_sprite("crate").unwrap().place;
+    let of = |world: &World| place(world.resource::<AssetRegistry>());
+    assert_eq!(of(&world), Some(40));
+    // A check without pixels registers it too.
+    let mut registry = AssetRegistry::new();
+    let sprite = &manifest.sprites["crate"];
+    let page = TextureHandle(0);
+    super::check::register_metadata(&mut registry, "crate", sprite, (16, 16), page, false);
+    assert_eq!(place(&registry), Some(40));
+    // Its picture's new cell keeps it; the manifest's reload sets it.
+    write_boxed(&dir, "crate", [24, 24], [0, 0, 24, 24], 100);
+    super::atlas::reload_file(&path, &mut world, &mut target).unwrap();
+    let grown = world.resource::<AssetRegistry>().get_sprite("crate");
+    assert_eq!((of(&world), grown.unwrap().width), (Some(40), 24));
+    for (rest, wanted) in [(r#", "place": -7"#, Some(-7)), ("", None)] {
+        reload_manifest_sprites(&crate_manifest(&dir, rest), &mut world, &mut target);
+        assert_eq!(of(&world), wanted);
+    }
+}

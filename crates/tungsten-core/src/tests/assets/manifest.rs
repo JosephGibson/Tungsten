@@ -85,6 +85,7 @@ fn merge_success() {
             recipes: MapRecipes::default(),
             nine_slice: None,
             pack: None,
+            place: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -103,6 +104,7 @@ fn merge_success() {
             recipes: MapRecipes::default(),
             nine_slice: None,
             pack: None,
+            place: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -128,6 +130,7 @@ fn merge_duplicate_sprite_is_error() {
             recipes: MapRecipes::default(),
             nine_slice: None,
             pack: None,
+            place: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -146,6 +149,7 @@ fn merge_duplicate_sprite_is_error() {
             recipes: MapRecipes::default(),
             nine_slice: None,
             pack: None,
+            place: None,
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
@@ -2778,4 +2782,122 @@ fn pack_is_drawn_or_refused() {
         let err = load(&json).unwrap_err().to_string();
         assert!(err.contains("unknown variant `tight`"), "{err}");
     }
+}
+
+#[test]
+fn a_sheets_frames_take_their_names() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "gate.png", 64, 16);
+    let load = |json: &str| ResolvedManifest::load(write_manifest(&tmp, json));
+    let gate = |rest: &str| {
+        let sheet = format!(r#"{{"path": "gate.png", "frame": [16, 16]{rest}}}"#);
+        load(&format!(r#"{{"sheets": {{"gate": {sheet}}}}}"#))
+    };
+    // Each frame's ID and cell, by cell.
+    let frames = |rest: &str| -> Vec<(String, u32)> {
+        let sprites = gate(rest).unwrap().sprites.into_iter();
+        let mut frames: Vec<_> = sprites
+            .map(|(id, sprite)| (id, sprite.rect.unwrap()[0] / 16))
+            .collect();
+        frames.sort_by_key(|&(_, cell)| cell);
+        frames
+    };
+    let of = |names: &[&str]| -> Vec<(String, u32)> {
+        let names = names.iter().zip(0..);
+        names.map(|(name, n)| (format!("gate_{name}"), n)).collect()
+    };
+    // As many as its names, in their order, of an image of four cells.
+    let three = r#", "names": ["shut", "open", "ajar"]"#;
+    assert_eq!(frames(three), of(&["shut", "open", "ajar"]));
+    let counted = format!(r#", "count": 3{three}"#);
+    assert_eq!(frames(&counted), of(&["shut", "open", "ajar"]));
+    assert_eq!(frames(""), of(&["0", "1", "2", "3"]));
+    for (rest, why) in [
+        (
+            r#", "count": 2, "names": ["shut", "open", "ajar"]"#,
+            "`names` has 3 for a `count` of 2",
+        ),
+        (r#", "names": []"#, "`names` must name a frame at least"),
+        (
+            r#", "names": ["shut", "open", "shut"]"#,
+            "`names` says `shut` twice",
+        ),
+        (
+            r#", "names": ["shut", "2nd"]"#,
+            "`names`: `2nd` is not a frame's name (`[a-z][a-z0-9_]*`)",
+        ),
+        (
+            r#", "names": ["a", "b", "c", "d", "e"]"#,
+            "`count` 5 is past its 4 cells (4 x 1 of 16x16)",
+        ),
+    ] {
+        let refused = gate(rest).unwrap_err().to_string();
+        assert_eq!(refused, format!("sheet 'gate' is invalid: {why}"));
+    }
+    // A name's ID is no other entry's.
+    let twice = load(
+        r#"{
+            "sprites": {"gate_ajar": {"path": "gate.png"}},
+            "sheets": {"gate": {"path": "gate.png", "frame": [16, 16], "names": ["shut", "ajar"]}}
+        }"#,
+    );
+    assert!(
+        matches!(&twice, Err(ManifestError::DuplicateId { id }) if id == "gate_ajar"),
+        "{twice:?}"
+    );
+}
+
+#[test]
+fn a_place_and_a_missing_point_are_a_frames_own() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "arm.png", 48, 16);
+    write_png_header(&tmp, "hat.png", 16, 16);
+    let path = write_manifest(
+        &tmp,
+        r#"{
+            "sprites": {
+                "hat": {"path": "hat.png", "place": 40},
+                "bare": {"path": "hat.png"}
+            },
+            "sheets": {
+                "arm": {"path": "arm.png", "frame": [16, 16], "place": [12, null],
+                    "points": {"hand": [[7, 3], null, [8, 4]], "hip": [null, [2, 1]]}},
+                "belt": {"path": "arm.png", "frame": [16, 16], "place": -3}
+            }
+        }"#,
+    );
+    let sprites = ResolvedManifest::load(&path).unwrap().sprites;
+    let place = |id: &str| sprites[id].place;
+    assert_eq!(["hat", "bare"].map(place), [Some(40), None]);
+    let arm = ["arm_0", "arm_1", "arm_2"];
+    assert_eq!(arm.map(place), [Some(12), None, None]);
+    assert_eq!(["belt_0", "belt_2"].map(place), [Some(-3); 2]);
+    let point = |name: &str| arm.map(|id| sprites[id].points.get(name).copied());
+    assert_eq!(point("hand"), [Some([7.0, 3.0]), None, Some([8.0, 4.0])]);
+    assert_eq!(point("hip"), [None, Some([2.0, 1.0]), None]);
+    // What a load carries over stays with its sprite through a new cell.
+    let mut assets = crate::assets::AssetRegistry::new();
+    let full = crate::assets::UvRect::FULL;
+    let page = crate::assets::TextureHandle(0);
+    assets.register_sprite(
+        "hat".into(),
+        FilterMode::Nearest,
+        16,
+        16,
+        path,
+        page,
+        full,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(assets.get_sprite("hat").unwrap().place, None);
+    let epoch = assets.sprite_epoch();
+    assets.set_sprite_place("hat", place("hat"));
+    assert_eq!(assets.sprite_epoch(), epoch + 1, "a change, once");
+    assets.set_sprite_place("hat", place("hat"));
+    assets.set_sprite_place("missing", Some(1));
+    assert_eq!(assets.sprite_epoch(), epoch + 1);
+    assets.update_sprite_entry("hat", page, full, 8, 8);
+    assert_eq!(assets.get_sprite("hat").unwrap().place, Some(40));
 }

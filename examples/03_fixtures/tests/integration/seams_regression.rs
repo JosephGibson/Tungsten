@@ -15,9 +15,10 @@ use std::sync::OnceLock;
 
 use example_03_fixtures::lighting::{LAMPS, lamp_at};
 use example_03_fixtures::seams::{
-    BEAM_FROM, BEAM_TO, CUT_AT, FLASH_AT, FLAT_AT, FLAT_SIZE, GLASS_AT, GLOW_AT, GLOW_SIDE, LIT_AT,
-    MARGIN_SIDE, OVER_STRIP_AT, PIECE, SEGMENT_FROM, SEGMENT_TO, SEGMENT_WIDTH, STRIP_AT, TWIN_AT,
-    UNDER_STRIP_AT, UNLIT_AT, WHOLE_AT,
+    BEAM_FROM, BEAM_TO, BESIDE_AT, CUT_AT, FLASH_AT, FLAT_AT, FLAT_SIZE, GLASS_AT, GLOW_AT,
+    GLOW_SIDE, HALF_AT, HALF_SCALE, HALF_SIDE, LARGE_PAINTED_AT, LARGE_STACK_AT, LIT_AT,
+    MARGIN_SIDE, OVER_AT, OVER_STRIP_AT, PAINTED_AT, PIECE, SEGMENT_FROM, SEGMENT_TO,
+    SEGMENT_WIDTH, STACK_AT, STACK_SIDE, STRIP_AT, TWIN_AT, UNDER_STRIP_AT, UNLIT_AT, WHOLE_AT,
 };
 use glam::Vec2;
 
@@ -629,6 +630,63 @@ fn a_cut_frame_draws_as_the_whole_one() {
         .filter(|(whole, cut)| whole != cut)
         .count();
     assert_eq!(differing, 0, "pixels that differ");
+}
+
+#[test]
+fn a_stack_draws_as_its_flat_picture() {
+    if !gated() {
+        return;
+    }
+    let image = capture();
+    let backdrop = image.at(2, 2);
+    for (stack, painted, times) in [
+        (STACK_AT, PAINTED_AT, 1),
+        (LARGE_STACK_AT, LARGE_PAINTED_AT, 2),
+    ] {
+        let side = 0..STACK_SIDE * times;
+        let picture = |at: Vec2| area(image, at, side.clone(), side.clone());
+        // The panel's 32 x 36 texels and the two pieces' 40 x 24, less the
+        // 32 x 24 the panel lies under; its hole shows the panel.
+        let drawn = picture(painted).filter(|&p| p != backdrop).count();
+        assert_eq!(drawn, 1344 * times * times, "at {times} px a texel");
+        let differing = picture(stack)
+            .zip(picture(painted))
+            .filter(|(stack, painted)| stack != painted)
+            .count();
+        assert_eq!(differing, 0, "pixels that differ at {times} px a texel");
+    }
+}
+
+#[test]
+fn two_halves_of_a_stack_show_no_ground_between() {
+    if !gated() {
+        return;
+    }
+    let image = capture();
+    // A half's texels, a pixel each, no two alike.
+    let long = HALF_SIDE as usize;
+    let half: Vec<[u8; 4]> = area(image, HALF_AT, 0..long, 0..long).collect();
+    let mut kinds = half.clone();
+    kinds.sort_unstable();
+    kinds.dedup();
+    assert!(kinds.len() == long * long && !half.contains(&image.at(2, 2)));
+    // The texel each pixel's centre is in: every third is on an edge, and
+    // reads the one after it. There the halves meet too, in the middle of
+    // the 32nd pixel, which the second has.
+    let texel = |pixel: usize| ((pixel as f32 + 0.5) / HALF_SCALE + 0.01) as usize;
+    let sides = [1.0, 2.0].map(|halves| (halves * HALF_SIDE as f32 * HALF_SCALE) as usize);
+    assert_eq!((sides, texel(31)), ([31, 63], long));
+    for (at, across, down) in [
+        (BESIDE_AT, sides[1], sides[0]),
+        (OVER_AT, sides[0], sides[1]),
+    ] {
+        let pixels = area(image, at, 0..across, 0..down);
+        let places = (0..down).flat_map(|y| (0..across).map(move |x| [x, y]));
+        for (pixel, [x, y]) in pixels.zip(places) {
+            let want = half[texel(y) % long * long + texel(x) % long];
+            assert_eq!(pixel, want, "({x}, {y}) of the pair at {at}");
+        }
+    }
 }
 
 /// The bounding box, as its first and one-past-last column and row, and the

@@ -370,3 +370,61 @@ fn view_focus_defaults_to_a_48_by_64_box_and_a_fade_of_0_35() {
     assert_eq!(focus.size, Vec2::new(48.0, 64.0));
     assert!((focus.fade - 0.35).abs() < f32::EPSILON);
 }
+
+// Named points on a stack's pictures.
+
+#[test]
+fn a_point_is_found_on_a_layers_picture() {
+    use crate::assets::{AssetRegistry, FilterMode, TextureHandle, UvRect};
+
+    let mut world = draw_height_world(None);
+    let assets = world.resource_mut::<AssetRegistry>();
+    let [gun, flag] = [
+        ("gun", [("fuse", [0.0, 0.0]), ("muzzle", [9.0, 2.0])]),
+        ("flag", [("muzzle", [1.0, 1.0]), ("tip", [3.0, 0.0])]),
+    ]
+    .map(|(id, points)| {
+        let sprite = assets.register_sprite(
+            id.into(),
+            FilterMode::Nearest,
+            10,
+            6,
+            format!("{id}.png").into(),
+            TextureHandle(0),
+            UvRect::FULL,
+            None,
+            None,
+            None,
+        );
+        let points = points.map(|(name, at)| (name.to_string(), at));
+        assets.set_sprite_points(id, points.into());
+        sprite
+    });
+    let [body, turned] =
+        [false, true].map(|flip| draw_height_spawn(&mut world, "keg", (0.0, 2.0, flip), None));
+    assert_eq!(frame_point(&world, body, "muzzle"), None, "no picture yet");
+    let at = |sprite, at| SpriteLayer {
+        at,
+        ..SpriteLayer::new(sprite)
+    };
+    // The first is not loaded: it has no point, and hides none behind it.
+    let stack = SpriteLayers(vec![
+        at(SpriteAssetId::new(99), [0, 0]),
+        at(gun, [5, -3]),
+        at(flag, [1, 2]),
+    ]);
+    world.insert(body, stack.clone());
+    world.insert(turned, stack);
+    // The frame's own, else the first picture's that has it, from where
+    // that picture stands.
+    let found = |name: &str| frame_point(&world, body, name);
+    assert_eq!(found("fuse"), Some([4.0, 0.0]));
+    assert_eq!(found("muzzle"), Some([14.0, -1.0]));
+    assert_eq!(found("tip"), Some([4.0, 2.0]));
+    assert_eq!(found("spout"), None);
+    // Drawn where the frame's own would be: twice the size from its corner
+    // at (84, -14), and turned over with the frame.
+    let drawn = |entity| sprite_point(&world, entity, "muzzle");
+    assert_eq!(drawn(body), Some(Vec2::new(112.0, -16.0)));
+    assert_eq!(drawn(turned), Some(Vec2::new(88.0, -16.0)));
+}

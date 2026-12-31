@@ -4,7 +4,8 @@ window frame, the HUD icon and the inventory's ten item icons, the
 isometric view's `iso` family, its tiles, the walker's sheets and their
 clips, the walker again as an Aseprite file in the `hand` family, the
 `house` sketch's placeholders, and the `seams` scene's picture with a wide
-margin; never invoked by Cargo or the engine.
+margin and its stack's three pictures and the one they make; never invoked
+by Cargo or the engine.
 Standard library only: the PNGs, the noise, the tracer, the walker's rig,
 shading and sheets come from the template's generation toolkit
 (`templates/basic/tools/toolkit/`), and the Aseprite file from
@@ -1291,6 +1292,54 @@ def margin_pixels():
 
 
 OUTPUTS["../seams/margin.png"] = lambda: encode_pixels(MARGIN, MARGIN, margin_pixels())
+
+
+# The `seams` scene's stack: three frames of 48 x 48, back to front, and the
+# one picture they make, at their size and at twice it, for the scene to draw
+# beside them. No two texels of a frame are alike.
+STACK = 48
+STACK_FRAMES = ("back", "left", "right")
+
+
+def stack_texel(part, x, y):
+    """Frame `part`'s texel (x, y): a panel at the back, and over it two
+    pieces that meet along a line that steps to and fro a texel a row, the
+    right one with a hole the panel shows through."""
+    if part == "back":
+        inside = 8 <= x < 40 and 6 <= y < 42
+        return (60 + 4 * x, 40 + 4 * y, 200, 255) if inside else CLEAR
+    if not (4 <= x < 44 and 12 <= y < 36):
+        return CLEAR
+    if part == "left":
+        return (200, 30 + 4 * x, 20 + 5 * y, 255) if x < 22 + y % 3 else CLEAR
+    hole = 30 <= x < 35 and 20 <= y < 27
+    return (30 + 5 * y, 210 - 2 * x, 20 + 4 * x, 255) if x >= 22 + y % 3 and not hole else CLEAR
+
+
+def stack_pixels():
+    """The three frames side by side."""
+    return [stack_texel(part, x, y) for y in range(STACK) for part in STACK_FRAMES for x in range(STACK)]
+
+
+def painted_pixels(times):
+    """What the three make, each texel `times` across and down."""
+    out = []
+    for y in range(STACK * times):
+        for x in range(STACK * times):
+            texels = [stack_texel(part, x // times, y // times) for part in STACK_FRAMES]
+            out.append(next((texel for texel in reversed(texels) if texel != CLEAR), CLEAR))
+    return out
+
+
+OUTPUTS["../seams/stack.png"] = lambda: encode_pixels(3 * STACK, STACK, stack_pixels())
+OUTPUTS["../seams/painted.png"] = lambda: encode_pixels(STACK, STACK, painted_pixels(1))
+OUTPUTS["../seams/painted_large.png"] = lambda: encode_pixels(2 * STACK, 2 * STACK, painted_pixels(2))
+# One half of the pair the scene draws at one and a half times its size, no two
+# of its texels alike: of an odd side, so the two meet in the middle of a pixel.
+HALF = 21
+OUTPUTS["../seams/half.png"] = lambda: encode_pixels(
+    HALF, HALF, [(30 + 10 * x, 230 - 10 * y, 200, 255) for y in range(HALF) for x in range(HALF)]
+)
 
 
 # The `iso` family as the owner accepted it in the view's asset session

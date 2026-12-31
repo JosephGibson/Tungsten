@@ -507,8 +507,8 @@ pub(crate) fn frame_size(sprite: &ResolvedSprite, file: (u32, u32)) -> (u32, u32
 /// Registers sprite `id`'s metadata with no pixels behind it, as `tungsten
 /// check` and the headless harness do (redo 7.9): its size (its frame's, or
 /// `file`'s for a whole file), filter, siblings, nine-slice, frame, anchor,
-/// named points and named boxes, on `atlas` with full UVs, and lit on it
-/// when `lit`.
+/// named points, named boxes and place, on `atlas` with full UVs, and lit
+/// on it when `lit`.
 pub(crate) fn register_metadata(
     registry: &mut AssetRegistry,
     id: &str,
@@ -542,6 +542,7 @@ pub(crate) fn register_metadata(
     if !sprite.boxes.is_empty() {
         registry.set_sprite_boxes(id, sprite.boxes.clone());
     }
+    registry.set_sprite_place(id, sprite.place);
 }
 
 /// One way a file misses its contract: the field's path from `expect`,

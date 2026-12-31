@@ -20,6 +20,9 @@
     "seams_ray": { "path": "seams/ray.png", "filter": "nearest" },
     "seams_whole": { "path": "seams/margin.png", "filter": "nearest" },
     "seams_cut": { "path": "seams/margin.png", "filter": "nearest", "pack": "drawn" },
+    "seams_painted": { "path": "seams/painted.png", "filter": "nearest" },
+    "seams_painted_large": { "path": "seams/painted_large.png", "filter": "nearest" },
+    "seams_half": { "path": "seams/half.png", "filter": "nearest" },
     "iso_floor_0": { "path": "sprites/iso/floor_0.png", "filter": "nearest", "normal_map": "sprites/iso/floor_0_n.png" },
     "iso_floor_1": { "path": "sprites/iso/floor_1.png", "filter": "nearest", "normal_map": "sprites/iso/floor_1_n.png" },
     "iso_floor_2": { "path": "sprites/iso/floor_2.png", "filter": "nearest", "normal_map": "sprites/iso/floor_2_n.png" },
@@ -35,6 +38,7 @@
     "house_roof": { "path": "sprites/house/roof.png", "filter": "nearest", "normal_map": "sprites/house/roof_n.png" }
   },
   "sheets": {
+    "seams_stack": { "path": "seams/stack.png", "frame": [48, 48], "names": ["back", "left", "right"], "place": [0, 10, 20], "filter": "nearest", "pack": "drawn" },
     "iso_walker_idle_e": { "path": "sprites/iso/walker_idle_e.png", "frame": [48, 64], "count": 2, "filter": "nearest", "normal_map": "sprites/iso/walker_idle_e_n.png", "anchor": [24, 60] },
     "iso_walker_idle_se": { "path": "sprites/iso/walker_idle_se.png", "frame": [48, 64], "count": 2, "filter": "nearest", "normal_map": "sprites/iso/walker_idle_se_n.png", "anchor": [24, 60] },
     "iso_walker_idle_s": { "path": "sprites/iso/walker_idle_s.png", "frame": [48, 64], "count": 2, "filter": "nearest", "normal_map": "sprites/iso/walker_idle_s_n.png", "anchor": [24, 60] },

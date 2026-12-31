@@ -4,7 +4,7 @@ use super::*;
 use glam::Vec3;
 use serde_json::json;
 use tungsten_core::assets::{AnimationData, AnimationFrame, FilterMode, TextureHandle, UvRect};
-use tungsten_core::components::SpriteFlip;
+use tungsten_core::components::{SpriteFlip, SpriteLayer, SpriteLayers};
 use tungsten_core::{
     Above, AnimationRegistry, AnimationState, AssetRegistry, ComponentRegistry, Floor,
     PhysicsLayers, Sprite, Stage, Time, sprite_point,
@@ -263,4 +263,49 @@ fn the_scene_form_names_a_point_and_its_offset() {
             .inspect_rows(),
         [("at_point", "orb + (2.00, -1.00)".to_owned())]
     );
+}
+
+#[test]
+fn a_follower_finds_its_point_on_a_layer() {
+    let (mut world, mut schedule) = rig();
+    let assets = world.resource_mut::<AssetRegistry>();
+    let lamp = assets.sprite_id("lamp_0").unwrap();
+    let gun = assets.register_sprite(
+        "gun".to_owned(),
+        FilterMode::Nearest,
+        10,
+        6,
+        PathBuf::from("gun.png"),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    assets.set_sprite_points("gun", [("muzzle".to_owned(), [9.0, 2.0])].into());
+    let holder = world.spawn_with((
+        Transform::from_position(Vec2::new(100.0, 50.0)),
+        Sprite::new(lamp),
+        SpriteFlip(false),
+        SpriteLayers::default(),
+    ));
+    let muzzle = (Transform::default(), AtPoint::new("muzzle"));
+    let child = spawn_child(&mut world, holder, Vec2::new(3.0, 4.0), muzzle);
+    let mut follow = |world: &mut World, layers: &[[i32; 2]]| {
+        let layers = layers.iter().map(|&at| SpriteLayer {
+            at,
+            ..SpriteLayer::new(gun)
+        });
+        world.insert(holder, SpriteLayers(layers.collect()));
+        frame(world, &mut schedule, 0.0);
+        at(world, child).0
+    };
+    // No picture has the point yet: the child stays where it was put.
+    assert_eq!(follow(&mut world, &[]), Vec2::new(103.0, 54.0));
+    // On the gun, 13 px along the frame and 5 down, its anchor at (8, 16);
+    // then where the hand takes it, and turned over with its holder.
+    assert_eq!(follow(&mut world, &[[4, 3]]), Vec2::new(105.0, 39.0));
+    assert_eq!(follow(&mut world, &[[-2, 1]]), Vec2::new(99.0, 37.0));
+    world.insert(holder, SpriteFlip(true));
+    assert_eq!(follow(&mut world, &[[-2, 1]]), Vec2::new(101.0, 37.0));
 }

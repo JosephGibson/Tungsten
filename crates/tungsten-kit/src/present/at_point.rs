@@ -4,8 +4,8 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    AssetRegistry, Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, Sprite, Transform,
-    World, sprite_spot, system,
+    Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, Transform, World, frame_point,
+    sprite_spot, system,
 };
 
 use crate::foundation::describe::{
@@ -188,15 +188,6 @@ fn point_follow(world: &mut World, scratch: &mut Follow) {
         }
         follow_floor(world, floored, holder, child);
     }
-}
-
-/// The point `name` on the frame `holder` shows, in its sprite's pixels.
-fn frame_point(world: &World, holder: Entity, name: &str) -> Option<[f32; 2]> {
-    let sprite = world.get::<Sprite>(holder)?;
-    world
-        .get_resource::<AssetRegistry>()?
-        .sprite(sprite.asset_id)?
-        .point(name)
 }
 
 /// `components.at_point` as a scene writes it.

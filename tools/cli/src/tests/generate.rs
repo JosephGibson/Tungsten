@@ -1513,3 +1513,34 @@ fn a_locked_familys_placeholders_fail_the_check() {
         ]
     );
 }
+
+#[test]
+fn a_placeholder_clip_plays_a_named_sheets_frames() {
+    let sheet = json!({
+        "path": "sprites/gate.png",
+        "frame": [16, 16],
+        "names": ["shut", "open", "ajar"]
+    });
+    let clip = json!({ "path": "animations/gate.json" });
+    let family = json!({ "assets": {
+        "sheets": { "gate": sheet },
+        "animations": { "gate_swing": clip }
+    } });
+    // Over a placeholder, and over a drawn sheet with a cell to spare.
+    for (drawn, size) in [(None, [48, 16]), (Some([32, 32]), [32, 32])] {
+        let f = Fixture::new(MANIFEST);
+        f.put("tools/families/gate.json", family.to_string());
+        if let Some(size) = drawn {
+            f.put("assets/sprites/gate.png", rgba_png(size, [7, 7, 7, 255]));
+        }
+        f.build(&all()).unwrap();
+        let clip: Value = serde_json::from_slice(&f.read("assets/animations/gate.json")).unwrap();
+        let played: Vec<&str> = (clip["frames"].as_array().unwrap().iter())
+            .map(|frame| frame["sprite"].as_str().unwrap())
+            .collect();
+        // Four frames, as a clip that expects none, over the sheet's three.
+        assert_eq!(played, ["gate_shut", "gate_open", "gate_ajar", "gate_shut"]);
+        let sheet = png::decode(&f.read("assets/sprites/gate.png")).unwrap();
+        assert_eq!(sheet.size, size);
+    }
+}

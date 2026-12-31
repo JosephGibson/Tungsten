@@ -1153,3 +1153,43 @@ fn three_files_in_one_call() {
         assert!(manifest.clips.contains_key(id), "{id}");
     }
 }
+
+#[test]
+fn a_replaced_named_sheet_keeps_its_ids() {
+    let manifest = r#"{
+  "sprites": { "door_ajar": { "path": "sprites/ajar.png" } },
+  "sheets": { "gate": { "path": "sprites/gate.png", "frame": [16, 16], "names": ["shut", "open", "ajar"] } }
+}"#;
+    let fx = Fixture::new(manifest);
+    fx.put("assets/sprites/ajar.png", &png(8, 8));
+    fx.put("assets/sprites/gate.png", &png(48, 16));
+    let gate = fx.art("gate.png", &png(64, 16));
+    let replace = AddArgs {
+        replace: true,
+        ..args(std::slice::from_ref(&gate))
+    };
+    // Its frames in their own order, and as many as its names, though its
+    // new image has a cell more; its own IDs are not taken.
+    let report = fx.add(&replace).unwrap();
+    assert!(
+        report.contains("\n  sprites gate_shut, gate_open, gate_ajar: 3 frames of 16 \u{d7} 16\n"),
+        "{report}"
+    );
+    assert_eq!(fx.read("assets/sprites/gate.png"), png(64, 16));
+    assert_eq!(fx.manifest(), manifest);
+    let mut sprites: Vec<String> = fx.load().sprites.into_keys().collect();
+    sprites.sort();
+    assert_eq!(
+        sprites,
+        ["door_ajar", "gate_ajar", "gate_open", "gate_shut"]
+    );
+    // One of them is the sheet's to a new file that would take it.
+    let ajar = fx.art("gate_ajar.png", &png(8, 8));
+    assert_eq!(
+        fx.refused(&args(std::slice::from_ref(&ajar))),
+        format!(
+            "'{}' registers the sprite `gate_ajar`, an ID sheets.gate takes already; `--id` names its entry another",
+            ajar.display()
+        )
+    );
+}

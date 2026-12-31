@@ -117,6 +117,9 @@ pub(super) struct Decoded {
     /// Redo 8.3: the named boxes from the manifest entry; empty on a
     /// repack, as `points`.
     boxes: BTreeMap<String, [f32; 4]>,
+    /// Its place in a stack from the manifest entry; none on a repack, as
+    /// `points`.
+    place: Option<i32>,
     /// How its entry packs it.
     pack: Option<SpritePack>,
     /// Redo 7.15: what its whole cut holds, measured where it was cut from
@@ -444,6 +447,7 @@ pub(super) fn decode_file_sprites(
             anchor: sprite.anchor,
             points: sprite.points.clone(),
             boxes: sprite.boxes.clone(),
+            place: sprite.place,
         }
     };
     if let [(id, sprite)] = sprites
@@ -885,6 +889,7 @@ fn build_atlas_for_filter(
         if !src.boxes.is_empty() {
             registry.set_sprite_boxes(&src.id, src.boxes.clone());
         }
+        registry.set_sprite_place(&src.id, src.place);
         // Redo 8.3: its recipes, which a reload and a repack derive by.
         if src.recipes.is_empty() {
             atlas_registry.recipes.remove(&src.id);
@@ -1488,6 +1493,7 @@ pub(super) fn repack_filter(
             anchor: None,
             points: BTreeMap::new(),
             boxes: BTreeMap::new(),
+            place: None,
         });
     }
     drop(files);

@@ -166,6 +166,54 @@ impl Default for Visibility {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SpriteFlip(pub bool);
 
+/// The pictures its entity draws in place of its [`Sprite`]'s own, from the
+/// back to the front: a body, what it wears, what it holds. The sprite
+/// still says where they stand: its frame, anchor, scale, turn, lift, floor,
+/// flip and `z_order` are the stack's, which sorts as one body, so nothing
+/// draws between two of its pictures. Its colour, material and uniform
+/// block go to each of them, and each draws lit by its own maps. Empty, the
+/// sprite draws as it does without.
+///
+/// The pictures lie on the grid of the frame's texels, each texel the
+/// sprite's scale in size, so two that meet leave no line between them, and
+/// nothing behind shows there: for nearest filters, one sample a pixel, a
+/// camera on whole pixels ([`CameraState::pixel_snap`](crate::CameraState))
+/// and a stack that is not turned.
+///
+/// Each blends over the one before it, so under a colour or a tint that is
+/// not opaque a coat shows the body in it: what fades a stack is a material
+/// that drops its pixels, not alpha.
+///
+/// No scene writes it and no save keeps it: what fills it, such as a
+/// dresser over the clip's frame, does so each frame.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpriteLayers(pub Vec<SpriteLayer>);
+
+/// One picture of a [`SpriteLayers`] stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpriteLayer {
+    /// The picture.
+    pub sprite: SpriteAssetId,
+    /// Where its top-left stands from the top-left of the entity's own
+    /// frame, in whole texels, as in a frame that is not flipped: a
+    /// [`SpriteFlip`] turns the whole stack over.
+    pub at: [i32; 2],
+    /// Its tint, times the [`Sprite`]'s own.
+    pub color: [u8; 4],
+}
+
+impl SpriteLayer {
+    /// `sprite` on the frame's top-left, without a tint.
+    #[must_use]
+    pub fn new(sprite: SpriteAssetId) -> Self {
+        Self {
+            sprite,
+            at: [0, 0],
+            color: [255; 4],
+        }
+    }
+}
+
 /// Lifts its entity's sprite this many view pixels up the screen at zoom 1
 /// (redo 8.12, `D-333`), in either view: a bolt in flight above its ground
 /// point, a lamp on its post. Only drawing reads it, the default sprite
@@ -203,8 +251,28 @@ impl Default for ViewFocus {
     }
 }
 
+/// The named point `name` of what `entity` shows, in the pixels of its
+/// [`Sprite`]'s frame from the top-left: the frame's own, else that of the
+/// first of its [`SpriteLayers`] to have it, so a muzzle is found on the gun
+/// a body holds. `None` without a [`Sprite`], its registered sprite or the
+/// point. [`sprite_point`] gives where it is drawn.
+#[must_use]
+pub fn frame_point(world: &World, entity: Entity, name: &str) -> Option<[f32; 2]> {
+    let assets = world.get_resource::<crate::assets::AssetRegistry>()?;
+    let sprite = world.get::<Sprite>(entity)?;
+    let frame = assets.sprite(sprite.asset_id)?;
+    frame.point(name).or_else(|| {
+        let layers = world.get::<SpriteLayers>(entity)?;
+        layers.0.iter().find_map(|layer| {
+            let [x, y] = assets.sprite(layer.sprite)?.point(name)?;
+            Some([x + layer.at[0] as f32, y + layer.at[1] as f32])
+        })
+    })
+}
+
 /// Where the default extract draws the named point `name` of `entity`'s
-/// current sprite (redo 7.10p), in world pixels: the manifest's `points`
+/// current sprite (redo 7.10p), or of its [`SpriteLayers`]
+/// ([`frame_point`]), in world pixels: the manifest's `points`
 /// entry, mirrored by its [`SpriteFlip`] as the image is, scaled by its
 /// [`Transform`]'s scale and turned with its rotation about the sprite's
 /// anchor, or about the quad's centre without one, the quad lifted by its
@@ -239,7 +307,8 @@ impl Default for ViewFocus {
 #[must_use]
 pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
     let (transform, asset) = drawn_sprite(world, entity)?;
-    Some(spot_on(world, entity, transform, asset, asset.point(name)?))
+    let at = frame_point(world, entity, name)?;
+    Some(spot_on(world, entity, transform, asset, at))
 }
 
 /// Where the default extract draws `at`, a spot in the pixels of

@@ -168,8 +168,8 @@ pub(crate) fn sprite(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
     encode(&image)
 }
 
-/// How many frames a sheet entry's placeholder draws: its `count`, which
-/// core registers, else `expect.count`, else [`FRAMES`].
+/// How many frames a sheet entry's placeholder draws: its `count` or one a
+/// name, which core registers, else `expect.count`, else [`FRAMES`].
 ///
 /// # Errors
 ///
@@ -177,7 +177,7 @@ pub(crate) fn sprite(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
 pub(crate) fn sheet_count(entry: &Value) -> Result<u32, String> {
     let entry = parse!(entry, SheetEntry)?;
     Ok(entry
-        .count
+        .frame_count()
         .or_else(|| entry.expect.and_then(|expect| expect.count))
         .unwrap_or(FRAMES))
 }
@@ -215,7 +215,7 @@ pub(crate) fn sheet(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
             points: (entry.points.values())
                 .filter_map(|point| match point {
                     SheetPoint::Every(point) => Some(*point),
-                    SheetPoint::Frames(points) => points.get(at).copied(),
+                    SheetPoint::Frames(points) => points.get(at).copied().flatten(),
                 })
                 .collect(),
             boxes: (entry.boxes.values())

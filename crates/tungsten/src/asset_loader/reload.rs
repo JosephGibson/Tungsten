@@ -810,8 +810,8 @@ pub(crate) fn removed_warnings(world: &World, new_manifest: &ResolvedManifest) -
 /// 8.3): each sprite or sibling the manifest dropped warned about and kept
 /// stale; each added sprite staged with a placeholder, which its filter
 /// class's rebuild overwrites; and every sprite's nine-slice, points,
-/// boxes, frame, anchor, map recipes and `pack` set as the manifest gives
-/// them. Returns whether the nearest and the linear class need that
+/// boxes, place, frame, anchor, map recipes and `pack` set as the manifest
+/// gives them. Returns whether the nearest and the linear class need that
 /// rebuild: a sprite was added, a frame moved or changed size, or a
 /// sprite's recipes or `pack` changed, which the rebuild derives its maps
 /// and cuts its cell by.
@@ -908,6 +908,7 @@ pub(crate) fn stage_manifest_sprites(
                     entry.points
                 );
             }
+            registry.set_sprite_place(id, entry.place);
             if apply_boxes(registry, id, &entry.boxes) {
                 log::info!(
                     "Manifest reload: sprite '{id}' boxes are now {:?}",

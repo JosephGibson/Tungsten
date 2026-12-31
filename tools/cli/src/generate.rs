@@ -49,6 +49,7 @@ use anyhow::{Context, anyhow, bail};
 use serde_json::{Map, Value, json};
 use tungsten_core::assets::{ResolvedManifest, aseprite};
 
+use crate::asset::{as_sheet, frame_id};
 use crate::family::{self, Family};
 use crate::level::{self, Layout, Write, Writer, game_relative, write_file, write_set};
 use crate::sha256::{self, Sha256};
@@ -1015,8 +1016,8 @@ fn add_placeholders(
 }
 
 /// The sprites a placeholder clip plays when its `expect` names none: the
-/// first sheet's frames among `made`'s entries (`<id>_<n>`), else its first
-/// sprite.
+/// first sheet's frames among `made`'s entries, as core names them, else its
+/// first sprite.
 fn clip_sprites(made: &Made, game: &Game, stage: &Path) -> Vec<String> {
     let first = |section: &str| {
         (made.entries.iter())
@@ -1024,20 +1025,23 @@ fn clip_sprites(made: &Made, game: &Game, stage: &Path) -> Vec<String> {
     };
     if let Some((key, entry)) = first("sheets") {
         let id = &key["sheets.".len()..];
-        let count = sheet_frames(made, game, entry, stage);
-        return (0..count).map(|n| format!("{id}_{n}")).collect();
+        let sheet = as_sheet(entry);
+        let count = sheet_frames(made, game, entry, stage) as usize;
+        return (0..count)
+            .map(|n| frame_id(id, sheet.as_ref(), n))
+            .collect();
     }
     first("sprites")
         .map(|(key, _)| vec![key["sprites.".len()..].to_owned()])
         .unwrap_or_default()
 }
 
-/// How many frames a sheet entry registers: its `count`, else its
-/// `expect.count`, else the whole cells of its image, made or in the stage;
-/// at least 1.
+/// How many frames a sheet entry registers: its `count` or one a name, else
+/// its `expect.count`, else the whole cells of its image, made or in the
+/// stage; at least 1.
 fn sheet_frames(made: &Made, game: &Game, entry: &Value, stage: &Path) -> u32 {
     let count = |field: &Value| field.as_u64().and_then(|n| u32::try_from(n).ok());
-    if let Some(n) = entry.get("count").and_then(count) {
+    if let Some(n) = as_sheet(entry).and_then(|sheet| sheet.frame_count()) {
         return n.max(1);
     }
     if let Some(n) = entry.pointer("/expect/count").and_then(count) {

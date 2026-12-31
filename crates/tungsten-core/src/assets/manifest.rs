@@ -571,7 +571,7 @@ fn frame_points(points: &BTreeMap<String, SheetPoint>, n: usize) -> BTreeMap<Str
         .filter_map(|(name, point)| {
             let at = match point {
                 SheetPoint::Every(at) => *at,
-                SheetPoint::Frames(frames) => *frames.get(n)?,
+                SheetPoint::Frames(frames) => (*frames.get(n)?)?,
             };
             Some((name.clone(), at))
         })
@@ -650,21 +650,46 @@ pub struct SpriteEntry {
     /// `y` finite, the width and height finite and above 0.
     #[serde(default, deserialize_with = "sprite_boxes")]
     pub boxes: BTreeMap<String, [f32; 4]>,
+    /// Where it stands among the pictures of a stack
+    /// ([`SpriteAsset::place`](super::SpriteAsset)).
+    #[serde(default)]
+    pub place: Option<i32>,
     /// What code assumes of the image (redo 8.3): its `size`, `feet`,
     /// `anchor`, `points` and `boxes`, which `tungsten check` holds it to.
     #[serde(default, deserialize_with = "sprite_expect")]
     pub expect: Option<Expect>,
 }
 
-/// A sheet's named point: `[x, y]` on every frame, or `[[x, y], …]` one a
-/// frame, a frame past the list without it.
+/// A sheet's named point: `[x, y]` on every frame, or `[[x, y], null, …]`
+/// one a frame, a frame at a `null` or past the list without it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum SheetPoint {
     /// The same point on every frame.
     Every([f32; 2]),
-    /// One point a frame, from the first.
-    Frames(Vec<[f32; 2]>),
+    /// One point a frame, from the first; `None` for a frame without it.
+    Frames(Vec<Option<[f32; 2]>>),
+}
+
+/// A sheet's `place`: one number for every frame, or a list, one a frame, a
+/// frame at a `null` or past the list without one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum SheetPlace {
+    /// The same place for every frame.
+    Every(i32),
+    /// One place a frame, from the first; `None` for a frame without one.
+    Frames(Vec<Option<i32>>),
+}
+
+impl SheetPlace {
+    /// Frame `n`'s.
+    fn at(&self, n: usize) -> Option<i32> {
+        match self {
+            Self::Every(place) => Some(*place),
+            Self::Frames(places) => places.get(n).copied().flatten(),
+        }
+    }
 }
 
 /// A `points` map, each name `[a-z][a-z0-9_]*`.
@@ -767,9 +792,9 @@ where
 
 /// A `sheets` entry (redo 7.9): one PNG cut into `frame`-sized cells, left
 /// to right, then top to bottom. The first `count` cells, every whole cell
-/// unless set, register as sprites `<sheet>_<n>` from 0, each with the
-/// sheet's filter, its siblings cropped alike and its anchor. Unknown keys
-/// fail the parse.
+/// unless set, register as sprites `<sheet>_<n>` from 0, or `<sheet>_<name>`
+/// by its `names` ([`Self::frame_id`]), each with the sheet's filter, its
+/// siblings cropped alike and its anchor. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SheetEntry {
@@ -777,9 +802,15 @@ pub struct SheetEntry {
     pub path: String,
     /// A cell's `[width, height]` in pixels.
     pub frame: [u32; 2],
-    /// How many cells are frames, from the first.
+    /// How many cells are frames, from the first; as many as its `names`
+    /// when it has them.
     #[serde(default)]
     pub count: Option<u32>,
+    /// The frames' names, one a frame from the first, each
+    /// `[a-z][a-z0-9_]*` and no two alike: frame n registers as
+    /// `<sheet>_<name>` in place of `<sheet>_<n>`.
+    #[serde(default)]
+    pub names: Option<Vec<String>>,
     /// Every frame's filter, `nearest` unless set.
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
@@ -799,8 +830,8 @@ pub struct SheetEntry {
     #[serde(default)]
     pub anchor: Option<[f32; 2]>,
     /// Named points in a frame's pixels (redo 7.10p): `[x, y]` on every
-    /// frame, or `[[x, y], …]` one a frame, a frame past the list without
-    /// the point.
+    /// frame, or `[[x, y], null, …]` one a frame, a frame at a `null` or
+    /// past the list without the point.
     #[serde(default, deserialize_with = "sprite_points")]
     pub points: BTreeMap<String, SheetPoint>,
     /// Named boxes in a frame's pixels (redo 8.3): `[x, y, width, height]`
@@ -808,10 +839,64 @@ pub struct SheetEntry {
     /// past the list without the box.
     #[serde(default, deserialize_with = "sheet_boxes")]
     pub boxes: BTreeMap<String, SheetBox>,
+    /// Where its frames stand among the pictures of a stack: a number for
+    /// all of them, or a list, one a frame.
+    #[serde(default)]
+    pub place: Option<SheetPlace>,
     /// What code assumes of each frame (redo 8.3): a sprite's fields and
     /// the frames' `count`, which `tungsten check` holds the sheet to.
     #[serde(default, deserialize_with = "sheet_expect")]
     pub expect: Option<Expect>,
+}
+
+impl SheetEntry {
+    /// The sprite frame `n` of the sheet `id` registers as: `<id>_<name>` by
+    /// its [`names`](Self::names), else `<id>_<n>`.
+    #[must_use]
+    pub fn frame_id(&self, id: &str, n: usize) -> String {
+        match self.names.as_ref().and_then(|names| names.get(n)) {
+            Some(name) => format!("{id}_{name}"),
+            None => format!("{id}_{n}"),
+        }
+    }
+
+    /// How many frames it says it has: its [`count`](Self::count), else one
+    /// for each of its [`names`](Self::names); `None` for one of every whole
+    /// cell of its image.
+    #[must_use]
+    pub fn frame_count(&self) -> Option<u32> {
+        let named = || self.names.as_ref().map(|names| names.len() as u32);
+        self.count.or_else(named)
+    }
+
+    /// Why its `names` are refused.
+    fn check_names(&self) -> Result<(), String> {
+        let Some(names) = &self.names else {
+            return Ok(());
+        };
+        if names.is_empty() {
+            return Err("`names` must name a frame at least".into());
+        }
+        if let Some(count) = self.count
+            && count as usize != names.len()
+        {
+            return Err(format!(
+                "`names` has {} for a `count` of {count}",
+                names.len()
+            ));
+        }
+        for (n, name) in names.iter().enumerate() {
+            if !valid_layer_name(name) {
+                return Err(format!(
+                    "`names`: `{name}` is not a frame's name (`[a-z][a-z0-9_]*`)"
+                ));
+            }
+            if names[..n].contains(name) {
+                return Err(format!("`names` says `{name}` twice"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The cells a sheet of `frame`-sized cells over the PNG at `path` takes
@@ -1411,6 +1496,7 @@ fn aseprite_parts(
                 nine_slice: None,
                 pack: None,
                 rect: Some([n * width, 0, width, height]),
+                place: None,
                 anchor: anchor.and_then(|slice| slice.at(n)).map(key_point),
                 points: marked(&marks, n, key_point),
                 boxes: marked(&marks, n, key_box),
@@ -1837,6 +1923,8 @@ pub struct ResolvedSprite {
     pub nine_slice: Option<[u32; 4]>,
     /// How the atlas packs it; `None` for whole.
     pub pack: Option<SpritePack>,
+    /// Its place in a stack.
+    pub place: Option<i32>,
     /// A sheet frame's `[x, y, width, height]` in its file (redo 7.9);
     /// `None` for a whole file.
     pub rect: Option<[u32; 4]>,
@@ -2091,6 +2179,7 @@ impl ResolvedManifest {
                     recipes: map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref()),
                     nine_slice: entry.nine_slice,
                     pack: entry.pack,
+                    place: entry.place,
                     rect: None,
                     anchor: entry.anchor,
                     points: entry.points,
@@ -2116,7 +2205,9 @@ impl ResolvedManifest {
             else {
                 continue;
             };
-            let frames = match sheet_frames(&full_path, entry.frame, entry.count) {
+            let count = entry.frame_count();
+            let named = entry.check_names();
+            let frames = match named.and_then(|()| sheet_frames(&full_path, entry.frame, count)) {
                 Ok(frames) => frames,
                 Err(reason) => {
                     sink.report(ManifestError::InvalidSheet { id, reason })?;
@@ -2125,7 +2216,7 @@ impl ResolvedManifest {
             };
             let mut registered = Vec::new();
             for (n, rect) in frames.into_iter().enumerate() {
-                let frame_id = format!("{id}_{n}");
+                let frame_id = entry.frame_id(&id, n);
                 if result.sprites.contains_key(&frame_id) {
                     sink.report(ManifestError::DuplicateId { id: frame_id })?;
                     continue;
@@ -2141,6 +2232,7 @@ impl ResolvedManifest {
                         recipes: recipes.clone(),
                         nine_slice: None,
                         pack: entry.pack,
+                        place: entry.place.as_ref().and_then(|place| place.at(n)),
                         rect: Some(rect),
                         anchor: entry.anchor,
                         points: frame_points(&entry.points, n),

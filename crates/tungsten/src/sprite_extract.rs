@@ -90,6 +90,17 @@
 //! instance. An archetype with a `Floor` takes the general loop, and so
 //! does every archetype while floor 0 may hide, under a focus below it.
 //! Without a table nothing changes.
+//!
+//! An entity whose `SpriteLayers` hold a picture draws them in place of its
+//! own, as one body: one key, its own, so nothing sorts between two of them.
+//! Pass 1 places its quad as any sprite's, then lays each picture on the
+//! texels of that quad's frame, back to front, and pass 2 puts them after
+//! everything before the key, each in the last batch when that one draws
+//! alike, else in a new one. The batches of its `z_order` end there, so what
+//! follows it in that order draws over all of it. Each picture is culled by
+//! its own quad and the key never is, so what is in view draws in the same
+//! order wherever the view is. A frame with the component in the world
+//! starts keyed; without it nothing changes but one check an archetype.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -97,7 +108,9 @@ use std::hash::Hasher;
 
 use glam::{BVec2, Vec2};
 use tungsten_core::assets::{SpriteAssetId, TextureHandle};
-use tungsten_core::components::{Backdrop, BackdropRepeat, DrawHeight, SpriteFlip, Unlit};
+use tungsten_core::components::{
+    Backdrop, BackdropRepeat, DrawHeight, SpriteFlip, SpriteLayers, Unlit,
+};
 use tungsten_core::floors::Floor;
 
 use crate::tilemap_extract::{FloorView, band};
@@ -130,13 +143,26 @@ struct SortKey {
     order: u64,
     /// Slot in the record list, or [`CULLED`]. A keyless frame writes keys
     /// for its culled sprites alone, each holding the record count at its
-    /// place: the kept sprites before it.
+    /// place: the kept sprites before it. A stack's is its slot in the
+    /// stacks.
     record: u32,
+    /// Its batch class, or [`STACKED`].
     class: u32,
 }
 
 /// `SortKey::record` of a culled sprite, which has no record.
 const CULLED: u32 = u32::MAX;
+
+/// `SortKey::class` of a stack, whose pictures have a class each.
+const STACKED: u32 = u32::MAX;
+
+/// The pictures of one stack that are in view: `count` of
+/// [`ExtractBuffers::pictures`] from `first`, back to front.
+#[derive(Clone, Copy)]
+struct Stack {
+    first: u32,
+    count: u32,
+}
 
 /// Flipping the sign bit maps `i32` order onto `u32` order. Entity IDs are
 /// unique among live entities, so no two sprites share a value.
@@ -165,6 +191,22 @@ struct BatchClass {
     /// Z-run of `batch`; runs count from 1.
     run: u32,
     batch: u32,
+}
+
+impl BatchClass {
+    /// An empty batch of it.
+    fn open(&self) -> SpriteBatch {
+        SpriteBatch {
+            texture: self.texture,
+            filter: self.filter,
+            instances: Vec::new(),
+            material_id: self.material_id,
+            uniform_overrides: self.uniform_overrides,
+            lit: self.lit,
+            solid: false,
+            clip: None,
+        }
+    }
 }
 
 /// Capacity classes of [`InstancePool`]: class `c` holds vectors with room
@@ -317,6 +359,10 @@ pub(crate) struct ExtractBuffers {
     records: Vec<SpriteInstance>,
     classes: Vec<BatchClass>,
     class_of: HashMap<BatchKey, u32>,
+    /// One a stack in query order, and their pictures with each one's class,
+    /// `z_norm` unset.
+    stacks: Vec<Stack>,
+    pictures: Vec<(SpriteInstance, u32)>,
     /// Instance counts of the batches the sprite extract built last time, in
     /// order: the capacity each batch asks the pool for.
     sprite_batch_lens: Vec<u32>,
@@ -923,6 +969,119 @@ struct Pass1 {
     culled: usize,
 }
 
+/// The batch class of a sprite of `asset` drawn with `material` and
+/// `block`, whose hash comes with it, lit or not: the last one again, one the
+/// frame has, or a new one.
+fn class_for(
+    last: &mut Option<(BatchKey, u32)>,
+    (classes, class_of): (&mut Vec<BatchClass>, &mut HashMap<BatchKey, u32>),
+    asset: &SpriteAsset,
+    material: Option<MaterialAssetId>,
+    (block, hash): (Option<&UniformOverrideBlock>, Option<u64>),
+    lit: bool,
+) -> u32 {
+    let key: BatchKey = (asset.atlas.0, asset.filter, material, hash, lit);
+    match *last {
+        Some((last_key, class)) if last_key == key => class,
+        _ => {
+            let class = *class_of.entry(key).or_insert_with(|| {
+                classes.push(BatchClass {
+                    texture: asset.atlas,
+                    filter: asset.filter,
+                    material_id: material,
+                    uniform_overrides: block.copied(),
+                    lit,
+                    run: 0,
+                    batch: 0,
+                });
+                (classes.len() - 1) as u32
+            });
+            *last = Some((key, class));
+            class
+        }
+    }
+}
+
+/// The grid a stack's pictures lie on: the texels of its entity's frame,
+/// where the frame's quad is drawn.
+struct StackGrid {
+    /// The first texel's top-left, in view pixels.
+    origin: Vec2,
+    /// A texel's size there: the entity's scale.
+    texel: Vec2,
+    /// The frame's size in texels.
+    frame: Vec2,
+    rotation: f32,
+    flip: bool,
+}
+
+/// How far up and left of its quad's corner a stack lies, in texels. On the
+/// corner itself a pixel's centre can fall on a texel's edge, where two
+/// pictures that meet there may each leave the pixel to the other; so far
+/// off it none does, at any scale a game draws its texels at.
+const STACK_LEAN: f32 = 1.0 / 64.0;
+
+impl StackGrid {
+    /// The grid of `asset`'s frame, its quad's corner drawn at `corner`.
+    fn new(corner: Vec2, asset: &SpriteAsset, transform: &Transform, flip: bool) -> Self {
+        Self {
+            origin: corner - transform.scale.abs() * STACK_LEAN,
+            texel: transform.scale,
+            frame: Vec2::new(asset.width as f32, asset.height as f32),
+            rotation: transform.rotation,
+            flip,
+        }
+    }
+
+    /// The instance that draws `picture` with its top-left `at` texels from
+    /// the frame's: a quad over the texels its cell holds, its UVs at their
+    /// edges, so each covers its texel of the grid whole. A flip turns it
+    /// over inside the frame, and a turn turns it about the frame's centre.
+    fn lay(&self, picture: &SpriteAsset, at: [i32; 2], color: [u8; 4]) -> SpriteInstance {
+        let whole = [0, 0, picture.width, picture.height];
+        let [left, top, width, height] = picture.kept.unwrap_or(whole);
+        // The registered UVs end on the outer texels' centres.
+        let edges = |axis: usize, start: u32, len: u32, texels: u32| {
+            let (min, max) = (picture.uv.min[axis], picture.uv.max[axis]);
+            if texels < 2 {
+                return (min, 0.0);
+            }
+            let texel = (max - min) / (texels - 1) as f32;
+            (min + (start as f32 - 0.5) * texel, len as f32 * texel)
+        };
+        let (mut u, mut across) = edges(0, left, width, picture.width);
+        let (v, down) = edges(1, top, height, picture.height);
+        let extent = Vec2::new(width as f32, height as f32);
+        let mut from = Vec2::new(at[0] as f32 + left as f32, at[1] as f32 + top as f32);
+        if self.flip {
+            from.x = self.frame.x - from.x - extent.x;
+            (u, across) = (u + across, -across);
+        }
+        let size = self.texel * extent;
+        let mut position = self.origin + self.texel * from;
+        if self.rotation != 0.0 {
+            let arm = self.texel * (from + (extent - self.frame) * 0.5);
+            let centre = self.origin + self.texel * self.frame * 0.5;
+            position = centre + Vec2::from_angle(self.rotation).rotate(arm) - size * 0.5;
+        }
+        SpriteInstance {
+            position: position.to_array(),
+            size: size.to_array(),
+            rotation: self.rotation,
+            color,
+            uv_min: [u, v],
+            uv_size: [across, down],
+            z_norm: 0.0,
+            _pad: 0.0,
+        }
+    }
+}
+
+/// `a` times `b`, a channel at a time, 255 being one.
+fn tinted(a: [u8; 4], b: [u8; 4]) -> [u8; 4] {
+    std::array::from_fn(|n| ((u32::from(a[n]) * u32::from(b[n]) + 127) / 255) as u8)
+}
+
 /// The buffers pass 1 writes.
 struct Pass1Out<'a> {
     keys: &'a mut Vec<SortKey>,
@@ -1125,6 +1284,8 @@ fn extract_into(
         records,
         classes,
         class_of,
+        stacks,
+        pictures,
         sprite_batch_lens,
         pool,
         batch_list,
@@ -1161,13 +1322,18 @@ fn extract_into(
     // batch runs none of the first two. A keyless pass writes a key for a
     // culled sprite alone, and gives way to a keyed one, from the first
     // archetype, after the archetype that breaks the one batch.
-    let mut keyed = keyed_only || !*one_batch || *keyed_hold > 0 || !raised.is_empty();
+    // A stack has a key of its own kind, so a world with the component
+    // starts keyed too.
+    let any_stack = world.has_any::<SpriteLayers>();
+    let mut keyed = keyed_only || !*one_batch || *keyed_hold > 0 || !raised.is_empty() || any_stack;
     *keyed_hold = keyed_hold.saturating_sub(1);
     let st = loop {
         keys.clear();
         records.clear();
         classes.clear();
         class_of.clear();
+        stacks.clear();
+        pictures.clear();
         let mut st = Pass1 {
             last_class: None,
             last_order: 0,
@@ -1197,6 +1363,7 @@ fn extract_into(
             let unlit = first.is_some_and(|&e| world.has::<Unlit>(e));
             let lifts = first.is_some_and(|&e| world.has::<DrawHeight>(e));
             let floored = floors.is_some() && first.is_some_and(|&e| world.has::<Floor>(e));
+            let layered = any_stack && first.is_some_and(|&e| world.has::<SpriteLayers>(e));
             if keyed {
                 keys.reserve(entities.len());
             }
@@ -1206,6 +1373,7 @@ fn extract_into(
                 && !lifts
                 && !floored
                 && !ground_hides
+                && !layered
             {
                 let mut out = Pass1Out {
                     keys,
@@ -1283,6 +1451,15 @@ fn extract_into(
                         return;
                     };
 
+                    // The pictures it draws in place of its own.
+                    let layers = if layered {
+                        world
+                            .get::<SpriteLayers>(e)
+                            .map_or(&[][..], |layers| &layers.0)
+                    } else {
+                        &[]
+                    };
+
                     let override_hash = override_block.map(override_key);
                     // M29: lit wins over material when both are present. The collision
                     // is intentionally a non-goal in M29 (`D-061`); warn once per
@@ -1291,35 +1468,21 @@ fn extract_into(
                     // stock pipeline, maps or not.
                     let lit = asset.lit_atlas.is_some() && !unlit;
                     let effective_material = if lit { None } else { s.material_id };
-                    if lit && s.material_id.is_some() {
-                        let warning = SpriteWarning::LitMaterial(s.material_id);
-                        warn_once(warnings, assets, s.asset_id, warning);
-                    }
-                    let key: BatchKey = (
-                        asset.atlas.0,
-                        asset.filter,
-                        effective_material,
-                        override_hash,
-                        lit,
-                    );
-                    let class = match st.last_class {
-                        Some((last_key, class)) if last_key == key => class,
-                        _ => {
-                            let class = *class_of.entry(key).or_insert_with(|| {
-                                classes.push(BatchClass {
-                                    texture: asset.atlas,
-                                    filter: asset.filter,
-                                    material_id: effective_material,
-                                    uniform_overrides: override_block.copied(),
-                                    lit,
-                                    run: 0,
-                                    batch: 0,
-                                });
-                                (classes.len() - 1) as u32
-                            });
-                            st.last_class = Some((key, class));
-                            class
+                    let class = if layers.is_empty() {
+                        if lit && s.material_id.is_some() {
+                            let warning = SpriteWarning::LitMaterial(s.material_id);
+                            warn_once(warnings, assets, s.asset_id, warning);
                         }
+                        class_for(
+                            &mut st.last_class,
+                            (&mut *classes, &mut *class_of),
+                            asset,
+                            effective_material,
+                            (override_block, override_hash),
+                            lit,
+                        )
+                    } else {
+                        STACKED
                     };
 
                     // The drawn point: the view's, shifted by a parallax layer
@@ -1373,6 +1536,49 @@ fn extract_into(
                     st.last_order = order;
                     st.set_bits |= order;
                     st.common_bits &= order;
+                    if class == STACKED {
+                        // One key, in view or not, and the pictures that are.
+                        let first = pictures.len() as u32;
+                        let grid = StackGrid::new(position, asset, t, flip);
+                        for layer in layers.iter().filter(|_| !hidden) {
+                            let Some(picture) = assets.sprite(layer.sprite) else {
+                                warn_once(warnings, assets, layer.sprite, SpriteWarning::NoAsset);
+                                continue;
+                            };
+                            // As a sprite of its own would, but that one lit
+                            // under a material warns of nothing: a flash sets
+                            // one on the whole stack.
+                            let lit = picture.lit_atlas.is_some() && !unlit;
+                            let material = if lit { None } else { s.material_id };
+                            let instance =
+                                grid.lay(picture, layer.at, tinted(layer.color, s.color));
+                            let (at, size) = (instance.position.into(), instance.size.into());
+                            if material.is_none()
+                                && view.is_some_and(|view| outside_view(at, size, t.rotation, view))
+                            {
+                                continue;
+                            }
+                            let class = class_for(
+                                &mut st.last_class,
+                                (&mut *classes, &mut *class_of),
+                                picture,
+                                material,
+                                (override_block, override_hash),
+                                lit,
+                            );
+                            pictures.push((instance, class));
+                        }
+                        keys.push(SortKey {
+                            order,
+                            record: stacks.len() as u32,
+                            class,
+                        });
+                        stacks.push(Stack {
+                            first,
+                            count: pictures.len() as u32 - first,
+                        });
+                        return;
+                    }
                     let index = if keyed {
                         keys.len()
                     } else {
@@ -1477,7 +1683,8 @@ fn extract_into(
             || (in_painter_order
                 && classes.len() == 1
                 && varying_bits >> 32 == 0
-                && raised.is_empty()));
+                && raised.is_empty()
+                && stacks.is_empty()));
     *kept_total = total;
     *one_batch = single;
     #[cfg(test)]
@@ -1570,19 +1777,40 @@ fn extract_into(
                     layers_placed += 1;
                 }
             }
+            if first.class == STACKED {
+                for (offset, key) in keys[start..end].iter().enumerate() {
+                    let stack = stacks[key.record as usize];
+                    let z_norm = z_norm(places, start + layers_placed + offset);
+                    for &(picture, class) in
+                        &pictures[stack.first as usize..][..stack.count as usize]
+                    {
+                        // In the last batch or a new one, never one before.
+                        let opened = classes[class as usize].open();
+                        if !(out.last()).is_some_and(|last| draws_alike(last, &opened)) {
+                            out.push(opened);
+                        }
+                        let batch = out.len() - 1;
+                        let SpriteBatch {
+                            instances, solid, ..
+                        } = &mut out[batch];
+                        *solid = false;
+                        if instances.capacity() == 0 {
+                            let len = sprite_batch_lens.get(batch).map_or(0, |&len| len as usize);
+                            *instances = pool.take(len);
+                        }
+                        instances.push(SpriteInstance { z_norm, ..picture });
+                    }
+                }
+                // What follows in this order draws over them: its batches
+                // open anew.
+                run += 1;
+                start = end;
+                continue;
+            }
             let class = &mut classes[first.class as usize];
             if class.run != run {
                 class.run = run;
-                let opened = SpriteBatch {
-                    texture: class.texture,
-                    filter: class.filter,
-                    instances: Vec::new(),
-                    material_id: class.material_id,
-                    uniform_overrides: class.uniform_overrides,
-                    lit: class.lit,
-                    solid: false,
-                    clip: None,
-                };
+                let opened = class.open();
                 // Merging, the run goes on in the batch before it when that
                 // batch draws alike.
                 if merge

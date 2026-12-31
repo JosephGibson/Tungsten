@@ -33,6 +33,14 @@
 //! - a picture with a wide clear margin, `assets/seams/margin.png`, twice at
 //!   one texel a pixel: `seams_whole` packs all of it, `seams_cut` its drawn
 //!   box alone;
+//! - a stack, the three pictures of the sheet `seams_stack` that meet and
+//!   overlap, beside `seams_painted`, the one picture they make: at one texel
+//!   a pixel, and at two, where the one picture is `seams_painted_large`,
+//!   drawn twice as large, since a sprite's own texels shift by up to half of
+//!   one there;
+//! - two stacks of two halves that meet side by side and one over the other at
+//!   one and a half pixels a texel, in the middle of a pixel, and one half
+//!   alone at one texel a pixel;
 //! - two white UI labels on black panels, `Outline` at the top left in a
 //!   named style with a green outline and `Shadow` at the top right in one
 //!   with a blue shadow down and right.
@@ -42,7 +50,9 @@ use std::path::PathBuf;
 use glam::{Vec2, Vec3};
 use tungsten::core::assets::tilemap::LayerDraw;
 use tungsten::core::assets::{LayerKind, MaterialRegistry, TilemapRegistry};
-use tungsten::core::components::{Backdrop, BackdropRepeat, SpriteFlip, Unlit};
+use tungsten::core::components::{
+    Backdrop, BackdropRepeat, SpriteFlip, SpriteLayer, SpriteLayers, Unlit,
+};
 use tungsten::core::text::{TextOutline, TextShadow};
 use tungsten::core::tween::UniformOverrideBlock;
 use tungsten::core::ui::{
@@ -114,6 +124,21 @@ pub const BEAM_WIDTH: f32 = 8.0;
 pub const WHOLE_AT: Vec2 = Vec2::new(720.0, 480.0);
 pub const CUT_AT: Vec2 = Vec2::new(784.0, 480.0);
 pub const MARGIN_SIDE: usize = 48;
+/// The top-left corners of the stack and of the one picture its three make,
+/// and their side; then those of the two at twice the size.
+pub const STACK_AT: Vec2 = Vec2::new(864.0, 480.0);
+pub const PAINTED_AT: Vec2 = Vec2::new(928.0, 480.0);
+pub const STACK_SIDE: usize = 48;
+pub const LARGE_STACK_AT: Vec2 = Vec2::new(1000.0, 480.0);
+pub const LARGE_PAINTED_AT: Vec2 = Vec2::new(1112.0, 480.0);
+/// The top-left corners of the two pairs of halves, side by side and one over
+/// the other, and of the half alone; a half's side in texels, and a texel's in
+/// pixels in the pairs.
+pub const BESIDE_AT: Vec2 = Vec2::new(720.0, 600.0);
+pub const OVER_AT: Vec2 = Vec2::new(832.0, 600.0);
+pub const HALF_AT: Vec2 = Vec2::new(944.0, 600.0);
+pub const HALF_SIDE: i32 = 21;
+pub const HALF_SCALE: f32 = 1.5;
 
 /// Runs the `seams` scene: the root config and both manifests, no systems of
 /// its own.
@@ -182,6 +207,17 @@ fn spawn_scene(world: &mut World) {
     spawn_tinted(world, OVER_STRIP_AT, YELLOW, 2);
     spawn_picture(world, "seams_whole", WHOLE_AT);
     spawn_picture(world, "seams_cut", CUT_AT);
+    spawn_picture(world, "seams_painted", PAINTED_AT);
+    spawn_picture(world, "seams_painted_large", LARGE_PAINTED_AT);
+    let pictures = ["back", "left", "right"].map(|name| (format!("seams_stack_{name}"), [0, 0]));
+    let layers = pictures.each_ref().map(|(id, at)| (&**id, *at, [255; 4]));
+    spawn_stack(world, STACK_AT, 1.0, &layers);
+    spawn_stack(world, LARGE_STACK_AT, 2.0, &layers);
+    for (at, second) in [(BESIDE_AT, [HALF_SIDE, 0]), (OVER_AT, [0, HALF_SIDE])] {
+        let halves = [[0, 0], second].map(|at| ("seams_half", at, [255; 4]));
+        spawn_stack(world, at, HALF_SCALE, &halves);
+    }
+    spawn_picture(world, "seams_half", HALF_AT);
     spawn_map(
         world,
         "seams_glass",
@@ -361,6 +397,23 @@ fn spawn_picture(world: &mut World, id: &str, at: Vec2) {
         Sprite::new(asset),
         Visibility::default(),
     ));
+}
+
+/// Spawns a stack of `layers`, each a sprite, where it stands and its tint,
+/// at `scale`, its frame's top-left at `at`. The frame is `seams_white`'s,
+/// whose own picture must not show.
+fn spawn_stack(world: &mut World, at: Vec2, scale: f32, layers: &[(&str, [i32; 2], [u8; 4])]) {
+    let assets = world.resource_mut::<AssetRegistry>();
+    let frame = assets.intern_sprite(WHITE_SPRITE);
+    let layers = layers.iter().map(|&(id, at, color)| SpriteLayer {
+        at,
+        color,
+        ..SpriteLayer::new(assets.intern_sprite(id))
+    });
+    let layers = SpriteLayers(layers.collect());
+    let mut transform = Transform::from_position(at);
+    transform.scale = Vec2::splat(scale);
+    world.spawn_with((transform, Sprite::new(frame), layers, Visibility::default()));
 }
 
 /// Registers map `id`, one row of `tiles` 32 px tiles of `sprite` in one

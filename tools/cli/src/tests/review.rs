@@ -1247,3 +1247,48 @@ fn a_look_records_on_its_round_while_the_rounds_files_give_its_stamp() {
     );
     assert_eq!(record(&f)["rounds"][0]["look"]["stamp"], json!(stamp_one));
 }
+
+#[test]
+fn a_review_shows_a_named_sheets_frames() {
+    let f = game();
+    let mut gate = Rgba::filled([16, 4], RED);
+    for y in 0..4 {
+        for x in 4..16 {
+            gate.set(x, y, if x < 8 { BLUE } else { RED });
+        }
+    }
+    f.put("assets/sprites/gate.png", png::encode(&gate).unwrap());
+    let mut manifest: Value = serde_json::from_slice(&f.read("assets/manifest.json")).unwrap();
+    // Three named frames of an image of four, and a sprite that has the name
+    // a fourth would, were they numbered.
+    manifest["sheets"]["gate"] = json!({
+        "path": "sprites/gate.png",
+        "frame": [4, 4],
+        "names": ["shut", "open", "ajar"]
+    });
+    manifest["sprites"]["gate_3"] = json!({ "path": "sprites/rock.png" });
+    f.put("assets/manifest.json", manifest.to_string());
+    let mut owned: Value = serde_json::from_slice(&f.read("tools/outputs.json")).unwrap();
+    owned["art"]["files"] = json!(["assets/sprites/gate.png"]);
+    owned["art"]["entries"] = json!([]);
+    f.put("tools/outputs.json", owned.to_string());
+    let family = json!({ "builder": ["python3", "-B", "tools/art.py", "--out", "{out}"] });
+    f.put("tools/families/art.json", family.to_string());
+    let written = review(&f.game, &args()).unwrap();
+    assert_eq!(
+        written.lines[0],
+        "art: 1 items, 1 files; nothing to compare with"
+    );
+    let folder = folder(&f);
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    let frames: Vec<String> = (paths(&page).into_iter())
+        .filter(|path| path.contains("images/gate_") && !path.contains('@'))
+        .collect();
+    let names = ["gate_shut", "gate_open", "gate_ajar"];
+    assert_eq!(
+        frames,
+        names.map(|name| format!("round-1/images/{name}.png"))
+    );
+    let shown = decoded(&folder.join("round-1/images/gate_open.png"));
+    assert_eq!(shown.get(0, 0), BLUE);
+}

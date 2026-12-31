@@ -338,3 +338,35 @@ fn placeholders_resolve_through_the_manifests_load() {
     assert!(loaded.sprites.contains_key("hero") && loaded.sounds.contains_key("step"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_named_sheets_placeholder_draws_a_frame_a_name() {
+    let entry = json!({
+        "path": "sheets/gate.png",
+        "frame": [10, 12],
+        "names": ["shut", "open", "ajar"],
+        "points": { "latch": [[7, 3], null, [8, 4]] }
+    });
+    let key = "sheets.gate";
+    assert_eq!(sheet_count(&entry), Ok(3));
+    let bytes = sheet(key, &entry).unwrap();
+    let image = png::decode(&bytes).unwrap();
+    assert_eq!(image.size, [30, 12]);
+    // The point on the frames that have it.
+    let marked = |x: u32, y: u32| image.get(x, y) == POINT;
+    assert_eq!(
+        [marked(7, 3), marked(17, 3), marked(28, 4)],
+        [true, false, true]
+    );
+    // Core takes it for the three.
+    let dir = folder();
+    std::fs::create_dir_all(dir.join("sheets")).unwrap();
+    std::fs::write(dir.join("sheets/gate.png"), &bytes).unwrap();
+    let manifest = json!({ "sheets": { "gate": entry } });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    let loaded = ResolvedManifest::load(dir.join("manifest.json")).unwrap();
+    let mut sprites: Vec<&String> = loaded.sprites.keys().collect();
+    sprites.sort();
+    assert_eq!(sprites, ["gate_ajar", "gate_open", "gate_shut"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
