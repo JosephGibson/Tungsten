@@ -1,0 +1,18 @@
+{
+  "sprite": {
+    "asset_id": "linkman_front"
+  },
+  "tag": "linkman",
+  "components": {
+    "depth_sort": {},
+    "spawn_children": [
+      {
+        "prefab": "hung_lamp",
+        "offset": [
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

@@ -13,6 +13,8 @@ use crate::foundation::describe::{
 use crate::foundation::finite;
 use crate::foundation::inspect::register_rows_with;
 use crate::foundation::phases::{Phase, ensure_phases};
+use crate::present::at_point::AtPoint;
+use crate::transform::hierarchy::Parent;
 
 /// [`DepthSortPlugin`]'s system, in the present phase.
 pub const DEPTH_SORT: &str = "depth_sort";
@@ -34,6 +36,14 @@ const DEPTH_SORT_COMPONENT: &str = "depth_sort";
 /// view's y, `Orientation::to_view(position).y`, half the ground's x + y,
 /// so what stands nearer the screen's bottom draws in front; the offset is
 /// then view pixels.
+///
+/// A child that follows a point of its parent's picture
+/// ([`AtPoint`](crate::AtPoint)) stands where its parent does, however high
+/// the point: it takes its parent's `z_order` and one more, or one less
+/// while the point is the `_behind` one, and never changes sides. Its base
+/// is then steps further the same way, under 0 as none: a lamp of base 1
+/// leaves room for a flame that hangs on it. Its offset counts for nothing.
+/// Under a parent without a `Sprite` it sorts as the rest do.
 ///
 /// Scene name `depth_sort`: `{ "offset": 32, "base": 0 }`, `offset` in
 /// world pixels (view pixels under the isometric view) and `base` a whole
@@ -142,7 +152,7 @@ impl Plugin for DepthSortPlugin {
             world,
             ComponentDescription::new(
                 DEPTH_SORT_COMPONENT,
-                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front.",
+                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front; a child on a point of its parent's picture (`at_point`) draws one step in front of its parent instead, or behind it from the `_behind` point.",
             )
             .field(
                 FieldDescription::new(
@@ -162,7 +172,7 @@ impl Plugin for DepthSortPlugin {
                         min: Some(i64::from(i32::MIN)),
                         max: Some(i64::from(i32::MAX)),
                     },
-                    "added to the sort, lifting a layer over another",
+                    "added to the sort, lifting a layer over another; for a child on a point, more steps from its parent, under 0 as none",
                 )
                 .default("0"),
             )
@@ -179,9 +189,12 @@ impl Plugin for DepthSortPlugin {
                 (DepthSort::new().with_offset(def.offset).with_base(def.base),)
             },
         );
+        let mut hung = Vec::new();
         schedule.add(
             Phase::Present.stage(),
-            Phase::Present.join(system(DEPTH_SORT, depth_sort)),
+            Phase::Present.join(system(DEPTH_SORT, move |world: &mut World| {
+                depth_sort(world, &mut hung);
+            })),
         );
     }
 }
@@ -215,14 +228,41 @@ impl From<DepthSort> for DepthSortDef {
 }
 
 /// Sets every depth-sorted sprite's `z_order` from how low it stands: on
-/// the view's y under the isometric view.
-fn depth_sort(world: &mut World) {
+/// the view's y under the isometric view. Then those on a point of their
+/// parent's picture, `hung` with the steps between, take the parent's: once
+/// each, and again while a parent that hangs itself has moved, so the order
+/// they come in is all one.
+fn depth_sort(world: &mut World, hung: &mut Vec<(Entity, Entity, i32)>) {
     let orientation = Orientation::of(world);
     for (sort, transform, sprite) in world.query_mut::<(&DepthSort, &Transform, &mut Sprite)>() {
         // The plain view's y is the ground's own.
         let y = orientation.to_view(transform.position).y;
         let depth = f64::from(sort.base) + (f64::from(y) + f64::from(sort.offset)).round();
         sprite.z_order = depth.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    }
+    hung.clear();
+    // Few Worlds hang what they sort; the others run no query more for it.
+    if world.has_any::<DepthSort>() && world.has_any::<AtPoint>() {
+        let found = world.query::<(Entity, &DepthSort, &AtPoint, &Parent)>();
+        hung.extend(found.map(|(child, sort, at, parent)| {
+            let steps = sort.base.max(0).saturating_add(1);
+            let steps = if at.is_behind() { -steps } else { steps };
+            (child, parent.entity(), steps)
+        }));
+    }
+    for _ in 0..hung.len() {
+        let mut moved = false;
+        for &(child, holder, steps) in hung.iter() {
+            let holder = world.get::<Sprite>(holder).map(|sprite| sprite.z_order);
+            if let (Some(z), Some(sprite)) = (holder, world.get_mut::<Sprite>(child)) {
+                let z = z.saturating_add(steps);
+                moved |= sprite.z_order != z;
+                sprite.z_order = z;
+            }
+        }
+        if !moved {
+            break;
+        }
     }
 }
 

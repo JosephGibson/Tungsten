@@ -1,0 +1,12 @@
+{
+  "sprite": {
+    "asset_id": "flag"
+  },
+  "tag": "flag",
+  "components": {
+    "at_point": {
+      "point": "top"
+    },
+    "depth_sort": {}
+  }
+}

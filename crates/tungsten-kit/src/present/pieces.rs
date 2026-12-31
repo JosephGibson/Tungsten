@@ -22,7 +22,7 @@ use crate::foundation::positive;
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::lifecycle::hit_stop::{HIT_STOP_PRESENT, HitStops};
 use crate::present::animation::ANIMATION_TICK;
-use crate::present::at_point::POINT_FOLLOW;
+use crate::present::at_point::{BEHIND, POINT_FOLLOW};
 use crate::present::character::CHARACTER_ANIMATOR;
 
 /// [`PiecesPlugin`]'s system, in the present phase after the animation
@@ -60,7 +60,9 @@ const BODY: &str = "body";
 ///   `hat_se_bowed`, and a point named `head` alone for the body's facing,
 ///   `hat_se`; its anchor stands on the point. Of two such points, `hand_se`
 ///   and `hand_off_se` for `hand`, it takes the one that goes on with the
-///   body's facing, else the shorter. A frame without one shows none.
+///   body's facing, else the shorter. A frame without one shows none. A
+///   last `_behind` is no part of the tail: it is for what hangs on the
+///   point ([`AtPoint`](crate::AtPoint)), and a piece goes by its place.
 /// - `place`: where it stands from back to front, a higher one nearer, when
 ///   its picture's manifest entry has no `place` of its own; equal ones go
 ///   as they are worn.
@@ -532,7 +534,10 @@ impl Dressed {
                     let Some((tail, spot)) = body
                         .points
                         .iter()
-                        .filter_map(|(name, &spot)| Some((past(name, at)?, spot)))
+                        .filter_map(|(name, &spot)| {
+                            let name = name.strip_suffix(BEHIND).unwrap_or(name);
+                            Some((past(name, at)?, spot))
+                        })
                         .min_by_key(|(tail, _)| (past(tail, facing).is_none(), tail.len()))
                     else {
                         continue;
@@ -748,7 +753,7 @@ fn describe_pieces(world: &mut World) {
             FieldDescription::new(
                 "at",
                 FieldType::Text,
-                "the start of a point's name on the body's frame: what follows it is the tail, the body's facing where nothing does, and the picture's anchor stands on it; of two, the one that goes on with the body's facing, else the shorter; none, none shown; without `at` the tail is the body's own name past `frames`, anchor on anchor",
+                "the start of a point's name on the body's frame: what follows it, a last `_behind` apart, is the tail, the body's facing where nothing does, and the picture's anchor stands on it; of two, the one that goes on with the body's facing, else the shorter; none, none shown; without `at` the tail is the body's own name past `frames`, anchor on anchor",
             )
             .default("null"),
         )

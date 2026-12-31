@@ -1,0 +1,18 @@
+{
+  "sprite": {
+    "asset_id": "flagpole"
+  },
+  "tag": "flagpole",
+  "components": {
+    "depth_sort": {},
+    "spawn_children": [
+      {
+        "prefab": "flag",
+        "offset": [
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

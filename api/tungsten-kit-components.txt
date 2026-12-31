@@ -19,10 +19,10 @@ component animation: An animated sprite: its current frame written into the enti
   field id: text — a manifest animation ID
   genres: platformer, top_down
   sample: { "id": "blink" }
-component at_point: Puts the entity, a child, where its parent's shown frame draws a named point plus an offset, each frame: both in the sprite's pixels, so they flip, scale, turn and lift with the parent; a frame without the point holds the last one found, what hangs from the entity follows it in the same frame, and under a floors table it takes its parent's floor.
+component at_point: Puts the entity, a child, where its parent's shown frame draws a named point plus an offset, each frame: both in the sprite's pixels, so they flip, scale, turn and lift with the parent; a frame with `<point>_behind` instead puts it there, and its `depth_sort` behind the parent, a frame with neither holds the last one found, what hangs from the entity follows it in the same frame, and under a floors table it takes its parent's floor.
   field point: text — the parent's sprite point it follows, by name, not empty
   field offset: [x, y] = [0.0, 0.0] — sprite pixels from the point, flipped, scaled and turned with the parent, each axis within ±16384
-  genres: platformer, arpg
+  genres: platformer, top_down, arpg
   sample: { "point": "hand" }
 component attack_tokens: A target's attack tokens: how many attackers of each kind may hold one at once, an `attack` step taking one before it closes and giving it back after its strike; a kind it does not name limits nothing. Not saved: a load gives it back with none held.
   field kinds: `{ "<kind>": <tokens> }`, each 0 to 255 = {} — each token kind and how many attackers of it may hold one at once; at most 16 kinds
@@ -146,9 +146,9 @@ component cues: The entity's reactions: for each event about it, actions run in 
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter, arpg
   sample: {}
-component depth_sort: Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front.
+component depth_sort: Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front; a child on a point of its parent's picture (`at_point`) draws one step in front of its parent instead, or behind it from the `_behind` point.
   field offset: f32 = 0.0 — world pixels from the drawn point down to the feet, such as the sprite's height; view pixels under the isometric view
-  field base: i64 (>= -2147483648, <= 2147483647) = 0 — added to the sort, lifting a layer over another
+  field base: i64 (>= -2147483648, <= 2147483647) = 0 — added to the sort, lifting a layer over another; for a child on a point, more steps from its parent, under 0 as none
   genres: top_down, rpg, arpg, sim
   sample: {}
 component despawn_outside: Despawns the entity, with its children, once it leaves a world-space box, the camera's view or the world's bounds, or kills it there; exactly one of `region`, `view` and `world`.
@@ -481,7 +481,7 @@ component space: A space: a holder with its own tags, stats and statuses, holdin
   sample: { "shape": { "rect": [0, 0, 64, 48] } }
 component spawn_children: Prefabs spawned once as the entity's children, at offsets from it.
   field children: list of shape child — the value itself: each child's prefab and offset, in order
-  genres: platformer, shooter
+  genres: platformer, top_down, shooter, arpg
   sample: [{ "prefab": "glow" }]
 component spawner: Spawns a prefab at the entity's position once per interval of game time.
   field prefab: prefab ID — what it spawns; the load checks the ID
@@ -1592,7 +1592,7 @@ shape perception_sight: A perceiver's sight: its range and cone, how often it lo
   sample: { "range": 320, "see": { "any": ["team.player"] } }
 shape piece: A piece of a body, a `pieces` entry: its picture is `<sprite>_<build>_<tail>`, else `<sprite>_<tail>`, the tail given by the body's frame.
   field sprite: text — how its pictures' names start; a missing one is said once and not drawn
-  field at: text = null — the start of a point's name on the body's frame: what follows it is the tail, the body's facing where nothing does, and the picture's anchor stands on it; of two, the one that goes on with the body's facing, else the shorter; none, none shown; without `at` the tail is the body's own name past `frames`, anchor on anchor
+  field at: text = null — the start of a point's name on the body's frame: what follows it, a last `_behind` apart, is the tail, the body's facing where nothing does, and the picture's anchor stands on it; of two, the one that goes on with the body's facing, else the shorter; none, none shown; without `at` the tail is the body's own name past `frames`, anchor on anchor
   field place: i64 (>= -2147483648, <= 2147483647) = 0 — from back to front, a higher one nearer, for a picture whose manifest entry has no `place`
   field parts: list of text = [] — the parts it stands in for, `body` the body's own picture: the last piece drawn of a part has it, and an earlier one that names it is not drawn
   field dye: text = null — the wearer's dye of this name tints it

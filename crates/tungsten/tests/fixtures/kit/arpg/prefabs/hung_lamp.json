@@ -1,0 +1,12 @@
+{
+  "sprite": {
+    "asset_id": "hung_lamp"
+  },
+  "tag": "hung_lamp",
+  "components": {
+    "at_point": {
+      "point": "hand"
+    },
+    "depth_sort": {}
+  }
+}

@@ -11,8 +11,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, describe,
-    describe_shape, round_trip,
+    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -203,7 +203,9 @@ impl Plugin for SpawnChildrenPlugin {
                 "the value itself: each child's prefab and offset, in order",
             ))
             .genre(PLATFORMER)
+            .genre(TOP_DOWN)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample(r#"[{ "prefab": "glow" }]"#)
             .roundtrip(round_trip::<Vec<ChildDef>>),
         );

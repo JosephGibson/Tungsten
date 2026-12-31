@@ -4,12 +4,13 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, Transform, World, frame_point,
-    sprite_spot, system,
+    AssetRegistry, Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, Sprite, Transform,
+    World, frame_point, sprite_spot, system,
 };
 
 use crate::foundation::describe::{
-    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, describe, round_trip,
+    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, TOP_DOWN, describe,
+    round_trip,
 };
 use crate::foundation::inspect::{point as show, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -29,12 +30,20 @@ pub const POINT_FOLLOW: &str = "point_follow";
 /// The `at_point` scene component's name.
 const AT_POINT: &str = "at_point";
 
+/// What the point's name ends in on a frame that has it behind the body.
+pub(crate) const BEHIND: &str = "_behind";
+
 /// An entity that follows a named point of its parent's drawn sprite: a
 /// child ([`Parent`]) put each frame where the parent's shown frame draws
 /// the point plus its offset, both in the sprite's pixels, so they flip,
-/// scale, turn and lift with the parent ([`sprite_spot`]). A frame without
-/// the point puts it at the last point found; before any, it stays where
-/// its parent holds it. What hangs from it follows it in the same frame.
+/// scale, turn and lift with the parent ([`sprite_spot`]). A frame that has
+/// `<point>_behind` instead puts it there, and its
+/// [`DepthSort`](crate::DepthSort) behind the parent, as a lamp hangs once
+/// its bearer turns his back. The parent's own frame goes before the
+/// pictures over it ([`SpriteLayers`](tungsten_core::SpriteLayers)), by
+/// either name. A frame with neither puts it at the last point found;
+/// before any, it stays where its parent holds it. What hangs from it
+/// follows it in the same frame.
 /// Under a [`Floors`] table it takes its parent's floor, so a light on it
 /// lifts and hides with its parent. On an entity without a parent it does
 /// nothing.
@@ -42,8 +51,9 @@ const AT_POINT: &str = "at_point";
 pub struct AtPoint {
     point: String,
     offset: Vec2,
-    /// The point on the last frame that had it, in the sprite's pixels.
-    last: Option<[f32; 2]>,
+    /// The point on the last frame that had it, in the sprite's pixels, and
+    /// whether it was the one behind.
+    last: Option<([f32; 2], bool)>,
 }
 
 impl AtPoint {
@@ -81,6 +91,12 @@ impl AtPoint {
     pub fn offset(&self) -> Vec2 {
         self.offset
     }
+
+    /// Whether it hangs behind its parent: the last point found was the
+    /// `_behind` one.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.last.is_some_and(|(_, behind)| behind)
+    }
 }
 
 /// Registers the `at_point` scene component and [`POINT_FOLLOW`] in the
@@ -96,7 +112,7 @@ impl Plugin for AtPointPlugin {
             world,
             ComponentDescription::new(
                 AT_POINT,
-                "Puts the entity, a child, where its parent's shown frame draws a named point plus an offset, each frame: both in the sprite's pixels, so they flip, scale, turn and lift with the parent; a frame without the point holds the last one found, what hangs from the entity follows it in the same frame, and under a floors table it takes its parent's floor.",
+                "Puts the entity, a child, where its parent's shown frame draws a named point plus an offset, each frame: both in the sprite's pixels, so they flip, scale, turn and lift with the parent; a frame with `<point>_behind` instead puts it there, and its `depth_sort` behind the parent, a frame with neither holds the last one found, what hangs from the entity follows it in the same frame, and under a floors table it takes its parent's floor.",
             )
             .field(FieldDescription::new(
                 "point",
@@ -112,6 +128,7 @@ impl Plugin for AtPointPlugin {
                 .default("[0.0, 0.0]"),
             )
             .genre(PLATFORMER)
+            .genre(TOP_DOWN)
             .genre(ARPG)
             .sample(r#"{ "point": "hand" }"#)
             .roundtrip(round_trip::<AtPointDef>),
@@ -144,6 +161,8 @@ impl Plugin for AtPointPlugin {
 struct Follow {
     found: Vec<(Entity, Entity)>,
     below: Below,
+    /// The name asked for behind the body.
+    name: String,
 }
 
 /// Puts each [`AtPoint`] child at its parent's point, as 01's lamps hang
@@ -157,7 +176,7 @@ fn point_follow(world: &mut World, scratch: &mut Follow) {
         return;
     }
     let floored = world.has_resource::<Floors>();
-    let Follow { found, below } = scratch;
+    let Follow { found, below, name } = scratch;
     found.clear();
     found.extend(
         world
@@ -166,8 +185,16 @@ fn point_follow(world: &mut World, scratch: &mut Follow) {
     );
     for &(child, holder) in found.iter() {
         let shown = world.get::<AtPoint>(child).and_then(|at| {
-            let point = frame_point(world, holder, &at.point);
-            let [x, y] = point.or(at.last)?;
+            let own = |name: &str| own_point(world, holder, name);
+            let point = own(&at.point).map(|point| (point, false)).or_else(|| {
+                name.clear();
+                name.extend([&at.point, BEHIND]);
+                own(name)
+                    .map(|point| (point, true))
+                    .or_else(|| Some((frame_point(world, holder, &at.point)?, false)))
+                    .or_else(|| Some((frame_point(world, holder, name)?, true)))
+            });
+            let ([x, y], _) = point.or(at.last)?;
             let place = sprite_spot(world, holder, [x + at.offset.x, y + at.offset.y])?;
             Some((point, place))
         });
@@ -188,6 +215,13 @@ fn point_follow(world: &mut World, scratch: &mut Follow) {
         }
         follow_floor(world, floored, holder, child);
     }
+}
+
+/// The point `name` of `holder`'s own frame alone, not of a picture over it.
+fn own_point(world: &World, holder: Entity, name: &str) -> Option<[f32; 2]> {
+    let shown = world.get::<Sprite>(holder)?.asset_id;
+    let assets = world.get_resource::<AssetRegistry>()?;
+    assets.sprite(shown)?.point(name)
 }
 
 /// `components.at_point` as a scene writes it.

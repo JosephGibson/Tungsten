@@ -42,7 +42,9 @@
 //! mana or tag refused it. Its step 11, the law's kit: a warlord's packs,
 //! each met and tallied inside one skip. Its step 12d, people in layers:
 //! hirelings in a smock and a cap, each drawn as one body, and one with
-//! hands, a saw across a lamp in them or a shield on his left arm.
+//! hands, a saw across a lamp in them or a shield on his left arm; and a
+//! linkman, the lamp at his hand before him, and behind him once he turns
+//! his back.
 
 use std::collections::BTreeMap;
 
@@ -3800,5 +3802,62 @@ fn a_hireling_raises_his_lamp_as_he_walks_and_on_as_he_stops() {
             ("lamp_up_se", 3 * tenth),
         ];
         assert_eq!(seen, want.map(|(id, n)| (id.to_owned(), n)), "dt {dt}");
+    }
+}
+
+/// A linkman's lamp hangs at his hand: drawn over him from the front, and
+/// under him once he turns his back and his picture names the hand
+/// `hand_behind`, though it hangs 14 px over his feet. Two of them 4 px
+/// apart as drawn keep their own.
+#[test]
+fn a_hung_lamp_draws_over_its_bearer_and_behind_him_from_the_back() {
+    use tungsten_core::Sprite;
+
+    let (man, lamp) = (91, 92);
+    for dt in DTS {
+        let mut harness = vault(dt);
+        for (id, hand) in [
+            ("linkman_front", ("hand", [12.0, 16.0])),
+            ("linkman_back", ("hand_behind", [4.0, 16.0])),
+        ] {
+            picture(&mut harness, id, man, [16, 32], [8.0, 30.0], &[hand]);
+        }
+        picture(&mut harness, "hung_lamp", lamp, [6, 8], [3.0, 0.0], &[]);
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        let near = spawn(&mut harness, "linkman", [164.0, 164.0]);
+        let far = spawn(&mut harness, "linkman", [160.0, 160.0]);
+        for (back, order) in [
+            ([false, false], [man, lamp, man, lamp]),
+            ([true, false], [lamp, man, man, lamp]),
+            ([false, true], [man, lamp, lamp, man]),
+            ([true, true], [lamp, man, lamp, man]),
+        ] {
+            for (linkman, back) in [far, near].into_iter().zip(back) {
+                let world = harness.world_mut();
+                let shown = ["linkman_front", "linkman_back"][usize::from(back)];
+                let shown = world.resource::<AssetRegistry>().sprite_id(shown).unwrap();
+                world.get_mut::<Sprite>(linkman).unwrap().asset_id = shown;
+            }
+            harness.step(2);
+            let batches = &harness.draw().expect("a completed frame").sprites;
+            let drawn: Vec<(u32, f32)> = batches
+                .iter()
+                .flat_map(|batch| {
+                    let quads = batch.instances.iter();
+                    quads.map(|quad| (batch.texture.0, quad.position[1]))
+                })
+                .collect();
+            let pages: Vec<u32> = drawn.iter().map(|&(page, _)| page).collect();
+            assert_eq!(pages, order, "dt {dt}, backs {back:?}");
+            // The far one's two pictures, then the near one's, 4 px lower.
+            for (page, at) in [(man, 4.0), (lamp, 4.0)] {
+                let rows: Vec<f32> = drawn
+                    .iter()
+                    .filter(|&&(of, _)| of == page)
+                    .map(|&(_, y)| y)
+                    .collect();
+                assert_eq!(rows[1] - rows[0], at, "dt {dt}, backs {back:?}");
+            }
+        }
     }
 }

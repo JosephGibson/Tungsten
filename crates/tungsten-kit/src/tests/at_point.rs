@@ -10,13 +10,13 @@ use tungsten_core::{
     PhysicsLayers, Sprite, Stage, Time, sprite_point,
 };
 
-use crate::{AnimationPlugin, HierarchyPlugin, spawn_child};
+use crate::{AnimationPlugin, DepthSort, DepthSortPlugin, HierarchyPlugin, spawn_child};
 
 /// A World with a clock, the 16 × 16 sprites `lamp_0`, `lamp_1` and
 /// `lamp_2`, each anchored at its feet (8, 16), the first two with an
 /// `orb` point, (4, 2) and (12, 6), the third with none; the looping clip
-/// `swing` over the three, 100 ms a frame; the animation, hierarchy and
-/// follower plugins.
+/// `swing` over the three, 100 ms a frame; the depth sort's, animation,
+/// hierarchy and follower plugins.
 fn rig() -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
@@ -60,6 +60,7 @@ fn rig() -> (World, Schedule) {
     );
     world.insert_resource(clips);
     let mut schedule = Schedule::new();
+    DepthSortPlugin.build(&mut schedule, &mut world);
     AnimationPlugin.build(&mut schedule, &mut world);
     HierarchyPlugin.build(&mut schedule, &mut world);
     AtPointPlugin.build(&mut schedule, &mut world);
@@ -308,4 +309,186 @@ fn a_follower_finds_its_point_on_a_layer() {
     assert_eq!(follow(&mut world, &[[-2, 1]]), Vec2::new(99.0, 37.0));
     world.insert(holder, SpriteFlip(true));
     assert_eq!(follow(&mut world, &[[-2, 1]]), Vec2::new(101.0, 37.0));
+}
+
+/// The rig, with `porter_0` to `_3`, 16 × 32 and anchored at the feet
+/// (8, 30): the first has the point `hand`, (12, 10), the second
+/// `hand_behind` alone, (4, 10), the third neither and the fourth both.
+fn porters() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    let assets = world.resource_mut::<AssetRegistry>();
+    let (hand, behind) = (("hand", [12.0, 10.0]), ("hand_behind", [4.0, 10.0]));
+    let hands: [&[(&str, [f32; 2])]; 4] = [&[hand], &[behind], &[], &[hand, behind]];
+    for (n, hands) in hands.into_iter().enumerate() {
+        let id = format!("porter_{n}");
+        assets.register_sprite(
+            id.clone(),
+            FilterMode::Nearest,
+            16,
+            32,
+            PathBuf::from(format!("{id}.png")),
+            TextureHandle(0),
+            UvRect::FULL,
+            None,
+            None,
+            None,
+        );
+        assets.set_sprite_frame(&id, None, Some([8.0, 30.0]));
+        let points = hands.iter().map(|&(name, at)| (name.to_owned(), at));
+        assets.set_sprite_points(&id, points.collect());
+    }
+    (world, schedule)
+}
+
+/// A porter at (40, 90) with a lamp at his hand, sorted from `base`, and a
+/// flame at the lamp's orb. A query meets their kinds as `order` has them,
+/// 0 the porter's, 1 the lamp's and 2 the flame's: one of each is spawned
+/// so first, and gone again.
+fn hang(world: &mut World, order: [usize; 3], base: i32) -> [Entity; 3] {
+    let assets = world.resource::<AssetRegistry>();
+    let [porter, lamp] = ["porter_0", "lamp_0"].map(|id| assets.sprite_id(id).unwrap());
+    let place = Transform::from_position(Vec2::new(40.0, 90.0));
+    let sort = DepthSort::new();
+    let spawn = |world: &mut World, which: usize, holder: Entity| match which {
+        0 => world.spawn_with((place, Sprite::new(porter), sort)),
+        1 => {
+            // What it would sort from by itself: far below his feet.
+            let sort = sort.with_base(base).with_offset(500.0);
+            let light = tungsten_core::Light::point(Vec3::ONE, 40.0);
+            let lamp = (Sprite::new(lamp), AtPoint::new("hand"), sort, light);
+            spawn_child(world, holder, Vec2::ZERO, lamp)
+        }
+        _ => {
+            let flame = (Sprite::new(lamp), AtPoint::new("orb"), sort);
+            spawn_child(world, holder, Vec2::ZERO, flame)
+        }
+    };
+    let post = world.spawn_with((Transform::default(),));
+    for which in order {
+        let first = spawn(world, which, post);
+        world.despawn(first);
+    }
+    world.despawn(post);
+    let porter = spawn(world, 0, post);
+    let lamp = spawn(world, 1, porter);
+    let flame = spawn(world, 2, lamp);
+    [porter, lamp, flame]
+}
+
+/// Shows `porter` as `porter_<n>` and runs a frame.
+fn turn(world: &mut World, schedule: &mut Schedule, porter: Entity, n: usize) {
+    let assets = world.resource::<AssetRegistry>();
+    let shown = assets.sprite_id(&format!("porter_{n}")).unwrap();
+    world.get_mut::<Sprite>(porter).unwrap().asset_id = shown;
+    frame(world, schedule, 0.0);
+}
+
+fn z(world: &World, entity: Entity) -> i32 {
+    world.get::<Sprite>(entity).unwrap().z_order
+}
+
+/// Each base with the steps it stands from its holder.
+const STEPS: [(i32, i32); 5] = [(0, 1), (3, 4), (-3, 1), (i32::MAX, i32::MAX), (i32::MIN, 1)];
+
+#[test]
+fn a_follower_sorts_one_step_before_its_holder() {
+    for order in [[0, 1, 2], [1, 0, 2]] {
+        for (base, steps) in STEPS {
+            let (mut world, mut schedule) = porters();
+            let [porter, lamp, _] = hang(&mut world, order, base);
+            // The frame without the hand keeps it there, and its side; one
+            // with both has it in the hand.
+            for n in [0, 2, 3] {
+                turn(&mut world, &mut schedule, porter, n);
+                assert_eq!(at(&world, lamp).0, Vec2::new(44.0, 70.0));
+                assert_eq!(z(&world, porter), 90);
+                let want = 90_i32.saturating_add(steps);
+                assert_eq!(z(&world, lamp), want, "{order:?}, base {base}, frame {n}");
+            }
+            // Its holder draws nothing: it sorts from where it is.
+            world.remove_component::<Sprite>(porter);
+            frame(&mut world, &mut schedule, 0.0);
+            let want = 570_i32.saturating_add(base);
+            assert_eq!(z(&world, lamp), want, "{order:?}, base {base}, alone");
+        }
+    }
+}
+
+#[test]
+fn a_point_named_behind_puts_its_follower_behind() {
+    for order in [[0, 1, 2], [1, 0, 2]] {
+        for (base, steps) in STEPS {
+            let (mut world, mut schedule) = porters();
+            let [porter, lamp, _] = hang(&mut world, order, base);
+            for n in [1, 2] {
+                turn(&mut world, &mut schedule, porter, n);
+                assert_eq!(at(&world, lamp).0, Vec2::new(36.0, 70.0));
+                let want = 90 - steps;
+                assert_eq!(z(&world, lamp), want, "{order:?}, base {base}, frame {n}");
+            }
+            // He turns about, and it is before him again.
+            turn(&mut world, &mut schedule, porter, 0);
+            assert_eq!(at(&world, lamp).0, Vec2::new(44.0, 70.0));
+            let want = 90_i32.saturating_add(steps);
+            assert_eq!(z(&world, lamp), want, "{order:?}, base {base}, about");
+        }
+    }
+}
+
+#[test]
+fn a_holders_own_frame_says_where_his_hand_is_before_what_he_wears() {
+    let (mut world, mut schedule) = porters();
+    let assets = world.resource_mut::<AssetRegistry>();
+    // Each names a hand of its own on every frame, the mitten behind him.
+    let [glove, mitten] =
+        [("glove", "hand", 10.0), ("mitten", "hand_behind", 6.0)].map(|(id, point, x)| {
+            let sprite = assets.register_sprite(
+                id.to_owned(),
+                FilterMode::Nearest,
+                16,
+                32,
+                PathBuf::from(format!("{id}.png")),
+                TextureHandle(0),
+                UvRect::FULL,
+                None,
+                None,
+                None,
+            );
+            assets.set_sprite_points(id, [(point.to_owned(), [x, 10.0])].into());
+            SpriteLayer::new(sprite)
+        });
+    let [porter, lamp, _] = hang(&mut world, [0, 1, 2], 0);
+    for (worn, n, want) in [
+        // His own hand, before him or behind, whatever a glove has.
+        (vec![mitten, glove], 0, (44.0, 91)),
+        (vec![glove, mitten], 1, (36.0, 89)),
+        // None of his own: the glove's, else the mitten's.
+        (vec![mitten, glove], 2, (42.0, 91)),
+        (vec![mitten], 2, (38.0, 89)),
+    ] {
+        world.insert(porter, SpriteLayers(worn));
+        turn(&mut world, &mut schedule, porter, n);
+        let hung = (at(&world, lamp).0.x, z(&world, lamp));
+        assert_eq!(hung, want, "porter_{n}");
+    }
+}
+
+#[test]
+fn a_followers_own_follower_asks_its_holder_first() {
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (mut world, mut schedule) = porters();
+        let hung = hang(&mut world, order, 1);
+        for (n, want) in [(0, [90, 92, 93]), (1, [90, 88, 89])] {
+            turn(&mut world, &mut schedule, hung[0], n);
+            let sorted = hung.map(|entity| z(&world, entity));
+            assert_eq!(sorted, want, "{order:?}, frame {n}");
+        }
+    }
 }

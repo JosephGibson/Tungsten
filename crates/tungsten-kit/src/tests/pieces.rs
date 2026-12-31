@@ -224,6 +224,33 @@ fn of_two_points_that_start_alike_the_one_with_the_facing_is_taken() {
 }
 
 #[test]
+fn a_point_named_behind_is_a_pieces_point_too() {
+    let (mut world, mut schedule) = rig();
+    let (near, far) = ([2.0, 8.0], [5.0, 5.0]);
+    clip(
+        &mut world,
+        "person_turn_n",
+        &[
+            &[("hand_behind", near)],
+            &[("hand_n_low_behind", near)],
+            &[("hand_n", near), ("hand_n_behind", far)],
+        ],
+    );
+    for tail in ["n", "n_low"] {
+        picture(&mut world, &format!("glove_{tail}"), [1.0, 1.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({ "glove": { "sprite": "glove", "at": "hand" } }),
+    );
+    let holder = person(&mut world, "person_turn_n", wearing(&["glove"]));
+    for (seconds, glove) in [(0.0, "glove_n"), (0.1, "glove_n_low"), (0.1, "glove_n")] {
+        frame(&mut world, &mut schedule, seconds);
+        assert_eq!(stack(&world, holder)[1], (glove, [1, 7], WHITE));
+    }
+}
+
+#[test]
 fn a_later_piece_stands_in_for_the_parts_it_names() {
     let (mut world, mut schedule) = rig();
     clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);

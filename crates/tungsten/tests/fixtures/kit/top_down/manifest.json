@@ -1,5 +1,11 @@
 {
   "prefabs": {
+    "flagpole": {
+      "path": "prefabs/flagpole.json"
+    },
+    "flag": {
+      "path": "prefabs/flag.json"
+    },
     "shieldbearer": {
       "path": "prefabs/shieldbearer.json"
     },

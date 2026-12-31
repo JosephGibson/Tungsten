@@ -1,5 +1,11 @@
 {
   "prefabs": {
+    "linkman": {
+      "path": "prefabs/linkman.json"
+    },
+    "hung_lamp": {
+      "path": "prefabs/hung_lamp.json"
+    },
     "caster": {
       "path": "prefabs/caster.json"
     },

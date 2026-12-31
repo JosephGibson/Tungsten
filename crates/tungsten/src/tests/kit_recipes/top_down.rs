@@ -57,7 +57,8 @@
 //! 11, the law's kit: a poach that never was, told to the keeper by a
 //! drifter and marked a lie; a tallied poacher the keeper knows again; a
 //! notice that speaks under the name the player typed; and a burning
-//! meadow whose cells say what lit them.
+//! meadow whose cells say what lit them. Its step 12d: a flag on a pole,
+//! both before or behind whoever walks by, as the pole's foot stands.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -67,6 +68,7 @@ use tungsten_core::{
     system,
 };
 
+use super::arpg::picture;
 use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
     teleport, traced_steps,
@@ -6227,5 +6229,26 @@ fn a_burning_meadow_says_what_lit_it() {
             bare.to_string().contains("grass not on the receiver"),
             "dt {dt}: {bare}"
         );
+    }
+}
+
+/// A flag at the top of a 64 px pole sorts as the pole does: a crate that
+/// stands lower than the pole's foot draws over both, and one between its
+/// foot and its top, higher on the screen, under both.
+#[test]
+fn a_flag_on_a_pole_keeps_its_poles_depth() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let top = [("top", [4.0, 2.0])];
+        picture(&mut harness, "flagpole", 90, [8, 64], [4.0, 62.0], &top);
+        picture(&mut harness, "flag", 91, [16, 10], [0.0, 0.0], &[]);
+        let pole = spawn(&mut harness, "flagpole", [200.0, 200.0]);
+        let behind = spawn(&mut harness, "crate", [200.0, 164.0]);
+        let before = spawn(&mut harness, "crate", [200.0, 188.0]);
+        harness.step(2);
+        let flag = tagged(&harness, "flag")[0];
+        assert_eq!(drawn_at(&harness, flag), Vec2::new(200.0, 140.0), "dt {dt}");
+        let sorted = [behind, pole, flag, before].map(|entity| z(&harness, entity));
+        assert_eq!(sorted, [180, 200, 201, 204], "dt {dt}");
     }
 }
