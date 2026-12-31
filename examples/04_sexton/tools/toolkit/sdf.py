@@ -15,7 +15,9 @@ and its arrays `texels` times as many texels a side, so `texels` sets the
 density alone. The trace gives each texel its part, its depth along the ray,
 its normal and model point, its occlusion and its shadow from the light.
 `Side` and `look` see a model from another side than the iso view's, as a
-portrait or a print of it does. `draw_all` draws a builder's frames in a
+portrait or a print of it does. `window` finds the texels some of a model's
+parts can reach, so a layer of a figure traces in its own corner of the
+frame. `draw_all` draws a builder's frames in a
 pool of at most four workers, each frame alone.
 
 It needs numpy, as `vec`, `ink` and `flat` do, and the four keep one rule. A
@@ -537,6 +539,33 @@ def trace(model, size, anchor, texels=3, light=LIGHT, steps=160, back=300.0, rea
         depth=grid(t[found], np.inf), normal=grid(normal, 0.0, shape=(3,)),
         point=grid(made, 0.0, shape=(3,)), rested=None if rested is None else grid(rested, 0.0, shape=(3,)),
         occlusion=grid(occlusion, 1.0), shadow=grid(shadow, 1.0))
+
+
+def window(model, parts, size, anchor, texels=3, side=None):
+    """The texels that `parts`, some of `model`'s by name, can reach, and the
+    four round them that their ink looks at: a bool a texel, `trace`'s
+    `inside` for the same `size`, `anchor`, `texels` and `side`, within which
+    the frame is the whole one's. It goes by the parts' bounds and is every
+    texel when one has none."""
+    asked = [part for part in model.parts if part.name in parts]
+    if len(asked) < len(set(parts)):
+        raise KeyError(f'no part {min(set(parts) - {part.name for part in asked})!r}')
+    gx, gy = ground_at(size, anchor, texels)
+    if any(part.bound is None for part in asked):
+        return np.ones(gx.shape, bool)
+    p, ahead, scale = np.stack([GROUND * gx, GROUND * gy, np.zeros_like(gx)], -1), TOWARD, 1.0
+    if side is not None:
+        p, ahead, scale = side.place(p), unit(tuple(inner(row, TOWARD) for row in side.rows)), side.scale
+    # What a trace takes for a hit, and four texels at GROUND / √2 units a px.
+    round_ = (0.02 + 4.0 * GROUND / math.sqrt(2.0) / texels) * scale
+    seen = np.zeros(gx.shape, bool)
+    for part in asked:
+        # A blend swells by a quarter of its reach at most, each part's own.
+        blends = [other.blend for other in model.parts if part.group is not None and other.group == part.group]
+        reach = part.bound[1] + round_ + math.fsum(blends) / 4.0
+        off = p - part.bound[0]
+        seen |= length(off - along(off, ahead)[..., None] * point(ahead)) <= reach
+    return seen
 
 
 def look(model, width, height, size, centre, right, toward):

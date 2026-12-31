@@ -23,7 +23,9 @@ names its colours finds them.
 for a material's grain and a builder's own marks, and `tiled` and `lattice`
 are `noise`'s tiling ones on arrays. `places` gives each texel's place on
 its ramp, for a `paint` that wants its own; `overlaps` and `beside` find
-where parts meet, for a line a builder draws itself. `shade` lays a shadow
+where parts meet, for a line a builder draws itself. `cut` draws a layer
+of a figure alone, a coat or an arm, as it shows over the body it lies on,
+for a picture of its own. `shade` lays a shadow
 on the clear texels under a shape and `lay` sparks or smoke over it. `write`
 writes an image with its normal map beside it, and `clear_border` checks a
 frame's clear margin. It needs numpy and keeps `sdf`'s rule, so a frame
@@ -334,6 +336,34 @@ def ink(frame, materials, outline, tile=False, joints=None, dither=0.2, paint=No
     levels = np.minimum(np.maximum(np.floor((mapped + 1.0) * 127.5 + 0.5), 0.0), 255.0)
     normal[hit, :3] = levels[hit].astype(np.uint8)
     return image, normal, glow & hit
+
+
+def cut(frame, alone, materials, outline, jump=1.2, **how):
+    """A layer's own picture, cut by the body it lies on: (image, normal map,
+    glow, share). `frame` is the two traced at once, for which the layer's
+    `sdf.window` is room enough, and `alone` the layer by itself in the same
+    view, its parts by the same names. Kept of what `ink` draws of the two
+    are the texels where the layer is foremost, the ink it throws on what
+    lies behind it, and its ring where neither is, so laid over the body's
+    own picture it reads as if drawn with it. `share` is how much of its
+    silhouette is left in sight, 1 for all of it: how many of the rays that
+    meet it in `alone` do in `frame`. So `alone` may be traced at a third or
+    a fifth of the frame's texels, each ray one of the frame's; a layer too
+    thin for any of them is 1 when it shows at all. `jump` and `how` are
+    `ink`'s."""
+    image, normal, glow = ink(frame, materials, outline, jump=jump, **how)
+    parts = [frame.names.index(name) for name in alone.names]
+    own = np.isin(frame.part, parts)
+    kept = own | (overlaps(frame, jump, parts) & ~glow)
+    kept |= _ring(own, frame.view_normal(), frame.light) & ~frame.hit
+    image[~kept], normal[~kept] = 0, FLAT
+    step = own.shape[0] // alone.hit.shape[0]
+    if step % 2 == 0 or tuple(side * step for side in alone.hit.shape) != own.shape:
+        raise ValueError(f'alone: {alone.hit.shape} texels, not {own.shape} as the frame or an odd part of them')
+    seen = own[step // 2::step, step // 2::step] & alone.hit
+    met = np.count_nonzero(alone.hit)
+    share = np.count_nonzero(seen) / met if met else float(own.any())
+    return image, normal, glow & own, share
 
 
 def shade(image, tone, inside):

@@ -688,6 +688,35 @@ class Sdf(unittest.TestCase):
             for a, b in zip(got, want):
                 self.assertAlmostEqual(a, b, places=12)
 
+    def test_a_window_leaves_no_texel_of_its_parts_out(self):
+        # A blended pair, a bare ball and a rod; the pair's blend swells past
+        # both their bounds.
+        model = sdf.Model()
+        left, right = sdf.ground(-3, 1, 6), sdf.ground(1, -3, 6)
+        for name, at in (('left', left), ('right', right)):
+            model.add(name, sdf.sphere(at, 3.0), 'stone', group='pair', blend=4.0, bound=(at, 3.0))
+        ball = sdf.ground(9, 2, 3)
+        model.add('ball', sdf.sphere(ball, 2.5), 'brass', bound=(ball, 2.5))
+        model.add('rod', sdf.capsule(sdf.ground(-9, -9, 1), sdf.ground(8, 8, 1), 0.8), 'brass')
+        size, anchor = (40, 34), (19, 20)
+        for side in (None, sdf.Side((1, 0, 0), (0, -1, 0.4), (0.0, 0.0, 4.0), 1.4)):
+            whole = sdf.trace(model, size, anchor, 3, side=side)
+            for names in (('left',), ('left', 'right'), ('ball',)):
+                seen = sdf.window(model, names, size, anchor, 3, side)
+                self.assertLess(np.count_nonzero(seen), seen.size / 2)
+                on = np.isin(whole.part, [whole.names.index(name) for name in names])
+                self.assertTrue(on.any())
+                # Nor any of the four round them, along or across.
+                for dy, dx in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):
+                    self.assertFalse((ink.beside(on, dy, dx, False) & ~seen).any(), (names, dy, dx))
+                part = sdf.trace(model, size, anchor, 3, side=side, inside=seen)
+                for name in ('hit', 'part', 'depth', 'normal', 'occlusion', 'shadow'):
+                    self.assertTrue((getattr(part, name)[seen] == getattr(whole, name)[seen]).all(), name)
+        # A part without a bound may be anywhere.
+        self.assertTrue(sdf.window(model, ('ball', 'rod'), size, anchor, 3).all())
+        with self.assertRaisesRegex(KeyError, 'no part .hat'):
+            sdf.window(model, ('ball', 'hat'), size, anchor, 3)
+
     def test_a_side_by_the_iso_axes_traces_as_the_plain_view(self):
         side = sdf.Side(sdf.RIGHT, sdf.TOWARD)
         plain, seen = (sdf.trace(lamp(), (24, 32), (12, 24), side=one) for one in (None, side))
@@ -925,6 +954,90 @@ class Ink(unittest.TestCase):
         }, INK)
         self.assertTrue(ink.clear_border(image))
         self.assertEqual(hashlib.sha256(image.tobytes() + normal.tobytes()).hexdigest(), DIGEST)
+
+    def test_a_cut_layers_own_texels_are_the_wholes(self):
+        # An arm that starts behind a trunk, comes round it and points at the
+        # viewer, in a cuff that glows as the pane on the trunk does.
+        chest = [('trunk', sdf.capsule(sdf.ground(0, 0, 5), sdf.ground(0, 0, 16), 4.5), 'coat', None),
+                 ('pane', sdf.sphere(sdf.ground(-1, 5, 12), 1.8), 'fire', None)]
+        elbow, hand = sdf.ground(8, -2, 11), sdf.ground(7, 7, 9)
+        arm = [('upper', sdf.capsule(sdf.ground(-1, -5, 14), elbow, 1.8), 'coat', (sdf.ground(3.5, -3.5, 12.5), 9.0)),
+               ('fore', sdf.capsule(elbow, hand, 1.5), 'skin', (sdf.ground(7.5, 2.5, 10), 8.0)),
+               ('cuff', sdf.sphere(hand, 2.0), 'fire', (hand, 2.0))]
+        body, layer, both = sdf.Model(), sdf.Model(), sdf.Model()
+        for models, parts in (((body, both), chest), ((layer, both), arm)):
+            for model in models:
+                for name, distance, material, bound in parts:
+                    model.add(name, distance, material, bound=bound)
+        size, anchor, outline = (32, 34), (13, 25), '#0b0b0e'
+        materials = {'coat': ink.Material(SOOT, 1, 6, grain=0.2), 'skin': ink.Material(BRASS, 1, 5),
+                     'fire': ink.Material(BRASS, 3, 5, glow=True)}
+        how = {'jump': 0.8, 'fold': 1.0, 'ambient': 0.4}
+        seen = sdf.window(both, [name for name, *_ in arm], size, anchor)
+        alone = sdf.trace(layer, size, anchor, inside=seen)
+        image, normal, glow, share = ink.cut(sdf.trace(both, size, anchor, inside=seen), alone, materials, outline, **how)
+        whole = sdf.trace(both, size, anchor)
+        want, bumps, lights = ink.ink(whole, materials, outline, **how)
+        own = whole.part > 1
+        self.assertTrue(own.any() and 0.5 < share < 1.0)
+        # Its own texels are the whole's, and so is the rest it draws, all
+        # ink: some on the trunk, some off both.
+        drawn = image[..., 3] > 0
+        self.assertTrue((drawn | ~own).all() and (image[drawn] == want[drawn]).all())
+        self.assertTrue((normal[drawn] == bumps[drawn]).all() and (normal[~drawn] == ink.FLAT).all())
+        inked = (want == colour.rgba(outline)).all(-1)
+        line = drawn & ~own
+        self.assertTrue(inked[line].all() and (line & whole.hit).any() and (line & ~whole.hit).any())
+        # None of it is the body's: not the ink round the pane, nor its glow.
+        near = np.any([ink.beside(own, dy, dx, False) for dy in range(-2, 3) for dx in range(-2, 3)], axis=0)
+        self.assertTrue((inked & whole.hit & ~near).any())
+        self.assertFalse((drawn & ~near).any())
+        self.assertTrue((glow == (lights & own)).all() and glow.any() and (lights & ~own).any())
+        # Over the body's own picture it leaves no hole, and all but its
+        # edge's shade is as the whole draws it.
+        under, _, _ = ink.ink(sdf.trace(body, size, anchor), materials, outline, **how)
+        laid = np.where(drawn[..., None], image, under)
+        self.assertFalse(((want[..., 3] > 0) & (laid[..., 3] == 0)).any())
+        apart = np.count_nonzero((laid != want).any(-1)) / np.count_nonzero(want[..., 3])
+        self.assertLess(apart, 0.05)
+
+    def test_a_cut_layer_says_how_much_of_it_shows(self):
+        # From above, a slab of 8 x 4 px under a post of 4 x 4, over it, off
+        # it, and under one that covers it; its silhouette as fine as the
+        # frame, and at a third of that.
+        materials = {'coat': ink.Material(SOOT, 1, 6), 'skin': ink.Material(BRASS, 1, 5)}
+        slab = ('slab', sdf.box((0, 0, 2), (4, 2, 1)), 'skin')
+        for post, want in ((((0, 0, 6), (2, 2, 1)), 1 / 2), (((0, 0, 0), (2, 2, 1)), 1.0),
+                           (((9, 0, 6), (2, 2, 1)), 1.0), (((0, 0, 6), (5, 3, 1)), 0.0)):
+            both = sdf.Model().add('post', sdf.box(*post), 'coat').add(*slab)
+            above = (0, 0, 2), (1, 0, 0), (0, 0, 1)
+            frame = sdf.look(both, 90, 42, 3.0, *above)
+            for fine in (3, 1):
+                alone = sdf.look(sdf.Model().add(*slab), 30 * fine, 14 * fine, float(fine), *above)
+                self.assertEqual(np.count_nonzero(alone.hit), 8 * fine * 4 * fine)
+                image, _, glow, share = ink.cut(frame, alone, materials, '#0b0b0e')
+                self.assertAlmostEqual(share, want, places=12, msg=f'{post} {fine}')
+                self.assertEqual(bool(image.any()), want > 0.0)
+                self.assertFalse(glow.any())
+        # All of a strap in sight is 1 however thin, one between two rays of
+        # the coarser silhouette too; and no other part of the frame's
+        # texels has rays of its own.
+        for half in (1.0, 0.6, 0.3):
+            strap = ('slab', sdf.box((0, 0, 6), (4, half, 1)), 'skin')
+            frame = sdf.look(sdf.Model().add('post', sdf.box((0, 0, 2), (5, 3, 1)), 'coat').add(*strap), 90, 42, 3.0, *above)
+            for fine in (3, 1):
+                alone = sdf.look(sdf.Model().add(*strap), 30 * fine, 14 * fine, float(fine), *above)
+                self.assertEqual(bool(alone.hit.any()), fine == 3 or half > 0.5)
+                self.assertEqual(ink.cut(frame, alone, materials, '#0b0b0e')[3], 1.0, (half, fine))
+        # A ray that grazes it may meet it in the frame and not alone.
+        alone = sdf.look(sdf.Model().add(*strap), 90, 42, 3.0, *above)
+        alone.hit[np.unravel_index(np.argmax(alone.hit), alone.hit.shape)] = False
+        self.assertEqual(ink.cut(frame, alone, materials, '#0b0b0e')[3], 1.0)
+        with self.assertRaisesRegex(ValueError, 'alone: .28, 60. texels, not .42, 90.'):
+            ink.cut(frame, sdf.look(sdf.Model().add(*strap), 60, 28, 2.0, *above), materials, '#0b0b0e')
+        # One out of the picture shows nothing of itself.
+        nowhere = sdf.look(sdf.Model().add('slab', sdf.box((99, 0, 2), (4, 2, 1)), 'skin'), 90, 42, 3.0, *above)
+        self.assertEqual(ink.cut(nowhere, nowhere, materials, '#0b0b0e')[3], 0.0)
 
 
 DIGEST = '99cc4c9c3c71bc5cccd5508b43b2dddf7f15ed2e5cf6fbbcafae480fa8935351'

@@ -311,7 +311,7 @@ What one more costs, at 12 bytes:
 
 So variety belongs in heads, hats, what is worn and the dyes, which cost next to nothing. A new set of clothes is the dear one.
 
-What a picture takes to draw: 3 to 5 seconds with the toolkit's tracer, on four workers at the most. The trial's own copy of it, `r6/fast.py`, starts each ray at the parts' bounds and lets go of it once it is done. It takes 0.3 seconds, and 0.9 for a thing in the hand. At that the whole library is about ten minutes on eleven workers, where today's tracer needs about five hours.
+What a picture takes to draw: about half a second with the toolkit's tracer, nearly all of it rays, when `sdf.window` tells it where in the frame the layer can be. The whole library is then about 40 minutes on the four workers a builder has at the most. The 3 to 5 seconds and the five hours that stood here were taken without that window. With it the trial's own tracer, `r6/fast.py`, saves a seventh at the most, and a few texels at the edges come out otherwise.
 
 ## What it asks of Step 12d
 
@@ -324,7 +324,7 @@ Its six items stand. The trial makes these of them more exact:
 5. **A weapon names two pictures**, in the hand and put away, where an item base's worn piece is one.
 6. **A piece may loop by itself**, as lightning does on a hand that is still.
 7. **The plain copy goes**, as [above](#what-it-holds). The fight's effects can go further: on a page without maps they take 4.6 MiB and not 13.7.
-8. **The faster tracer** goes into the toolkit with the cut layers. The locked families keep today's, unless the new one is shown to draw them the same to the texel.
+8. **The cut layers** are the toolkit's `sdf.window` and `ink.cut`. No faster tracer goes in with them: in a layer's window the trial's saves a seventh at the most, so today's stays, and the locked families are drawn as they were.
 
 There already, and enough: points a frame on a sheet, `Unlit`, a glow no tint reaches, a clip's `speed`. Nothing sets that speed by how fast someone walks yet, which is a line of the game's.
 
