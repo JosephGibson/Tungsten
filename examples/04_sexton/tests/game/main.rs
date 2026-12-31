@@ -30,11 +30,12 @@
 //! and fed, `thirty_days` the whole of the spiral, idle to its end and kept
 //! from it, `view` the keys that step its zoom, `fit` every screen at the
 //! windows and the words' extremes of its page, `screens` the shell's
-//! screen files, `parts` the parts of `tools/ui.md` in one file and `boot`
-//! the boot splash.
+//! screen files, `parts` the parts of `tools/ui.md` in one file, `boot`
+//! the boot splash and `art_limit` what the art takes of the GPU's memory.
 
 mod aim;
 mod annals;
+mod art_limit;
 mod blight;
 mod body;
 mod boot;

@@ -757,6 +757,65 @@ pub(super) fn pack_pages(decoded: &[Decoded], max_dim: u32) -> (PackResult, Page
 }
 
 /// Build one filter-class atlas; half-texel UV inset assumes no mipmaps.
+/// The pages a load would pack `manifest`'s sprites on, none larger than
+/// `max_dim` a side, with each one's filter and whether it carries maps. No
+/// page is drawn, and a file's texels are let go before the next is read.
+/// With `drawn` every sprite that may packs by its drawn box, whatever its
+/// entry says: all but one with insets and an Aseprite file's frames.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn art_pages(
+    manifest: &ResolvedManifest,
+    max_dim: u32,
+    drawn: bool,
+) -> anyhow::Result<Vec<(AtlasPage, FilterMode, bool)>> {
+    let mut by_filter: [Vec<Decoded>; 2] = Default::default();
+    for sprites in sprites_by_file(manifest) {
+        let chosen: Vec<ResolvedSprite> = sprites
+            .iter()
+            .map(|&(_, sprite)| {
+                let mut sprite = sprite.clone();
+                if drawn && sprite.nine_slice.is_none() && !is_aseprite_path(&sprite.path) {
+                    sprite.pack = Some(SpritePack::Drawn);
+                }
+                sprite
+            })
+            .collect();
+        let sprites: Vec<_> = sprites.iter().map(|&(id, _)| id).zip(&chosen).collect();
+        for mut entry in decode_file_sprites(&sprites)? {
+            // A load says so in its log alone and draws the sprite without,
+            // on a page a third the size.
+            if let Some(map) = &manifest.sprites[&entry.id].normal_path
+                && entry.normal_rgba.is_none()
+            {
+                let (map, id) = (map.display(), &entry.id);
+                anyhow::bail!("Failed to load '{map}', the normal map of sprite '{id}'");
+            }
+            entry.rgba = Vec::new();
+            entry.normal_rgba = entry.normal_rgba.map(|_| Vec::new());
+            entry.emissive_rgba = None;
+            let filter = manifest.sprites[&entry.id].filter;
+            by_filter[usize::from(filter == FilterMode::Linear)].push(entry);
+        }
+    }
+    let mut pages = Vec::new();
+    for (filter, decoded) in [FilterMode::Nearest, FilterMode::Linear]
+        .iter()
+        .zip(&by_filter)
+    {
+        if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
+            anyhow::bail!("Failed to pack sprites: {why}");
+        }
+        let (pack, maps) = shelve(decoded, max_dim);
+        pages.extend(
+            pack.pages
+                .into_iter()
+                .zip(maps)
+                .map(|(page, maps)| (page, *filter, maps)),
+        );
+    }
+    Ok(pages)
+}
+
 fn build_atlas_for_filter(
     filter: FilterMode,
     decoded: &[Decoded],

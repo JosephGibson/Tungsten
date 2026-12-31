@@ -1471,6 +1471,29 @@ impl core::marker::Unpin for tungsten::testing::Allocations
 impl core::marker::UnsafeUnpin for tungsten::testing::Allocations
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten::testing::Allocations
 impl core::panic::unwind_safe::UnwindSafe for tungsten::testing::Allocations
+#[non_exhaustive] pub struct tungsten::testing::ArtPage
+pub tungsten::testing::ArtPage::filter: tungsten_core::assets::manifest::FilterMode
+pub tungsten::testing::ArtPage::height: u32
+pub tungsten::testing::ArtPage::maps: bool
+pub tungsten::testing::ArtPage::width: u32
+impl tungsten::testing::ArtPage
+pub fn tungsten::testing::ArtPage::bytes(&self) -> u64
+impl core::clone::Clone for tungsten::testing::ArtPage
+pub fn tungsten::testing::ArtPage::clone(&self) -> tungsten::testing::ArtPage
+impl core::cmp::Eq for tungsten::testing::ArtPage
+impl core::cmp::PartialEq for tungsten::testing::ArtPage
+pub fn tungsten::testing::ArtPage::eq(&self, &tungsten::testing::ArtPage) -> bool
+impl core::fmt::Debug for tungsten::testing::ArtPage
+pub fn tungsten::testing::ArtPage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten::testing::ArtPage
+impl core::marker::StructuralPartialEq for tungsten::testing::ArtPage
+impl core::marker::Freeze for tungsten::testing::ArtPage
+impl core::marker::Send for tungsten::testing::ArtPage
+impl core::marker::Sync for tungsten::testing::ArtPage
+impl core::marker::Unpin for tungsten::testing::ArtPage
+impl core::marker::UnsafeUnpin for tungsten::testing::ArtPage
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten::testing::ArtPage
+impl core::panic::unwind_safe::UnwindSafe for tungsten::testing::ArtPage
 pub struct tungsten::testing::CounterGuard
 pub tungsten::testing::CounterGuard::allocated_bytes: u64
 pub tungsten::testing::CounterGuard::allocations: u64
@@ -1621,6 +1644,7 @@ impl core::marker::UnsafeUnpin for tungsten::testing::UiHarness
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten::testing::UiHarness
 impl !core::panic::unwind_safe::UnwindSafe for tungsten::testing::UiHarness
 pub fn tungsten::testing::allocations() -> tungsten::testing::Allocations
+pub fn tungsten::testing::art_pages(impl core::convert::AsRef<std::path::Path>, u32, bool) -> anyhow::Result<alloc::vec::Vec<tungsten::testing::ArtPage>>
 pub mod tungsten::transition
 pub enum tungsten::transition::TransitionEffect
 pub tungsten::transition::TransitionEffect::Dissolve

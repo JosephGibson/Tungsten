@@ -31,6 +31,8 @@
 //!
 //! A counter guard ([`CounterGuard`]) pins a window's allocations, ECS
 //! counts and sprite batches, so a test fails when a change adds work.
+//! [`art_pages`] packs a manifest's art without a GPU, for a test that
+//! holds it to a limit.
 
 #![deny(missing_docs)]
 
@@ -642,6 +644,60 @@ impl Harness {
             .get_resource_mut::<InputState>()
             .expect("InputState resource missing")
     }
+}
+
+/// One page of a manifest's art, as [`art_pages`] packs it.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArtPage {
+    /// Its width in texels.
+    pub width: u32,
+    /// Its height in texels.
+    pub height: u32,
+    /// Which filter's sprites it holds.
+    pub filter: FilterMode,
+    /// Whether it carries a normal map and an emissive mask, each its size.
+    pub maps: bool,
+}
+
+impl ArtPage {
+    /// What it takes of the GPU's memory: 4 bytes a texel, and 8 more with
+    /// its maps.
+    #[must_use]
+    pub fn bytes(&self) -> u64 {
+        let texel = if self.maps { 12 } else { 4 };
+        u64::from(self.width) * u64::from(self.height) * texel
+    }
+}
+
+/// The pages a load would pack the art of the manifest at `path` on, on a
+/// GPU whose textures are at most `max_side` a side: every sprite, sheet
+/// frame and Aseprite frame, its maps derived, with no GPU and no page
+/// drawn. A game sums their [`bytes`](ArtPage::bytes) to hold its art to a
+/// limit. With `drawn`, every sprite that may packs by its drawn box,
+/// whatever its entry says (`"pack": "drawn"`): what choosing it would
+/// save.
+///
+/// # Errors
+///
+/// The manifest's load error, a file that does not decode, a normal map that
+/// does not or is not its picture's size, or a sprite larger than a page.
+pub fn art_pages(
+    path: impl AsRef<Path>,
+    max_side: u32,
+    drawn: bool,
+) -> anyhow::Result<Vec<ArtPage>> {
+    let manifest = ResolvedManifest::load(path)?;
+    let pages = asset_loader::art_pages(&manifest, max_side, drawn)?;
+    Ok(pages
+        .into_iter()
+        .map(|(page, filter, maps)| ArtPage {
+            width: page.width,
+            height: page.height,
+            filter,
+            maps,
+        })
+        .collect())
 }
 
 /// The manifest's sprite names, sorted, and each one's file size from its

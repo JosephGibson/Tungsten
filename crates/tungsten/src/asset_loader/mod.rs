@@ -27,13 +27,13 @@ mod reload;
 pub(crate) mod room;
 mod scene;
 
-#[cfg(any(test, feature = "testing"))]
-pub(crate) use atlas::image_size;
 #[cfg(test)]
 pub(crate) use atlas::reload_cuts;
 pub use atlas::{
     AtlasRegistry, load_sprites, rebuild_atlas_for_filter, reload_sprite, reload_sprite_file,
 };
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use atlas::{art_pages, image_size};
 pub use prefab::{load_prefabs, reload_data, reload_prefab};
 pub(crate) use reload::reload_json_files;
 pub use reload::{
