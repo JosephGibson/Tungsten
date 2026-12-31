@@ -1,0 +1,13 @@
+{
+  "sprite": "hat",
+  "at": "head",
+  "place": 30,
+  "parts": [
+    "hat"
+  ],
+  "when": {
+    "none": [
+      "status.hooded"
+    ]
+  }
+}

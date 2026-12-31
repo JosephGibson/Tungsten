@@ -95,6 +95,9 @@
     },
     "grafted_dockhand": {
       "path": "prefabs/grafted_dockhand.json"
+    },
+    "hireling": {
+      "path": "prefabs/hireling.json"
     }
   },
   "data": {
@@ -287,6 +290,17 @@
       "rare": {
         "path": "data/monster_rarities/rare.json"
       }
+    },
+    "pieces": {
+      "smock": {
+        "path": "data/pieces/smock.json"
+      },
+      "head": {
+        "path": "data/pieces/head.json"
+      },
+      "cap": {
+        "path": "data/pieces/cap.json"
+      }
     }
   },
   "animations": {
@@ -325,6 +339,12 @@
     },
     "strider_ne": {
       "path": "animations/strider_ne.json"
+    },
+    "hireling_idle_se": {
+      "path": "animations/hireling_idle_se.json"
+    },
+    "hireling_walk_se": {
+      "path": "animations/hireling_walk_se.json"
     }
   },
   "sprites": {

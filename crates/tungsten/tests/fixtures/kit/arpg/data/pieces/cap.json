@@ -1,0 +1,9 @@
+{
+  "sprite": "cap",
+  "at": "head",
+  "place": 40,
+  "parts": [
+    "hat"
+  ],
+  "dye": "cloth"
+}

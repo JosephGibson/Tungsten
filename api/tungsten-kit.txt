@@ -4103,6 +4103,72 @@ impl core::marker::Unpin for tungsten_kit::PickupPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::PickupPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PickupPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PickupPlugin
+pub struct tungsten_kit::prelude::Piece
+impl core::clone::Clone for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::clone(&self) -> tungsten_kit::Piece
+impl core::cmp::PartialEq for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::eq(&self, &tungsten_kit::Piece) -> bool
+impl core::fmt::Debug for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Piece
+impl serde_core::ser::Serialize for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Piece
+impl core::marker::Send for tungsten_kit::Piece
+impl core::marker::Sync for tungsten_kit::Piece
+impl core::marker::Unpin for tungsten_kit::Piece
+impl core::marker::UnsafeUnpin for tungsten_kit::Piece
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Piece
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Piece
+pub struct tungsten_kit::prelude::Pieces
+impl tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Pieces::wear(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::Pieces::with_build(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Pieces::with_dye(self, impl core::convert::Into<alloc::string::String>, [u8; 4]) -> Self
+pub fn tungsten_kit::Pieces::with_piece(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::clone(&self) -> tungsten_kit::Pieces
+impl core::cmp::Eq for tungsten_kit::Pieces
+impl core::cmp::PartialEq for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::eq(&self, &tungsten_kit::Pieces) -> bool
+impl core::default::Default for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::default() -> tungsten_kit::Pieces
+impl core::fmt::Debug for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Pieces
+impl serde_core::ser::Serialize for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Pieces
+impl core::marker::Send for tungsten_kit::Pieces
+impl core::marker::Sync for tungsten_kit::Pieces
+impl core::marker::Unpin for tungsten_kit::Pieces
+impl core::marker::UnsafeUnpin for tungsten_kit::Pieces
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Pieces
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Pieces
+pub struct tungsten_kit::prelude::PiecesPlugin
+impl core::clone::Clone for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::clone(&self) -> tungsten_kit::PiecesPlugin
+impl core::default::Default for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::default() -> tungsten_kit::PiecesPlugin
+impl core::fmt::Debug for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::PiecesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::PiecesPlugin
+impl core::marker::Send for tungsten_kit::PiecesPlugin
+impl core::marker::Sync for tungsten_kit::PiecesPlugin
+impl core::marker::Unpin for tungsten_kit::PiecesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::PiecesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PiecesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PiecesPlugin
 pub struct tungsten_kit::prelude::Place
 impl tungsten_kit::Place
 pub fn tungsten_kit::Place::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -12897,6 +12963,72 @@ impl core::marker::Unpin for tungsten_kit::PickupPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::PickupPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PickupPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PickupPlugin
+pub struct tungsten_kit::Piece
+impl core::clone::Clone for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::clone(&self) -> tungsten_kit::Piece
+impl core::cmp::PartialEq for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::eq(&self, &tungsten_kit::Piece) -> bool
+impl core::fmt::Debug for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Piece
+impl serde_core::ser::Serialize for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Piece
+pub fn tungsten_kit::Piece::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Piece
+impl core::marker::Send for tungsten_kit::Piece
+impl core::marker::Sync for tungsten_kit::Piece
+impl core::marker::Unpin for tungsten_kit::Piece
+impl core::marker::UnsafeUnpin for tungsten_kit::Piece
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Piece
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Piece
+pub struct tungsten_kit::Pieces
+impl tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Pieces::wear(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::Pieces::with_build(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Pieces::with_dye(self, impl core::convert::Into<alloc::string::String>, [u8; 4]) -> Self
+pub fn tungsten_kit::Pieces::with_piece(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::clone(&self) -> tungsten_kit::Pieces
+impl core::cmp::Eq for tungsten_kit::Pieces
+impl core::cmp::PartialEq for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::eq(&self, &tungsten_kit::Pieces) -> bool
+impl core::default::Default for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::default() -> tungsten_kit::Pieces
+impl core::fmt::Debug for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Pieces
+impl serde_core::ser::Serialize for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Pieces
+pub fn tungsten_kit::Pieces::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Pieces
+impl core::marker::Send for tungsten_kit::Pieces
+impl core::marker::Sync for tungsten_kit::Pieces
+impl core::marker::Unpin for tungsten_kit::Pieces
+impl core::marker::UnsafeUnpin for tungsten_kit::Pieces
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Pieces
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Pieces
+pub struct tungsten_kit::PiecesPlugin
+impl core::clone::Clone for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::clone(&self) -> tungsten_kit::PiecesPlugin
+impl core::default::Default for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::default() -> tungsten_kit::PiecesPlugin
+impl core::fmt::Debug for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::PiecesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::PiecesPlugin
+pub fn tungsten_kit::PiecesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::PiecesPlugin
+impl core::marker::Send for tungsten_kit::PiecesPlugin
+impl core::marker::Sync for tungsten_kit::PiecesPlugin
+impl core::marker::Unpin for tungsten_kit::PiecesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::PiecesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PiecesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PiecesPlugin
 pub struct tungsten_kit::Place
 impl tungsten_kit::Place
 pub fn tungsten_kit::Place::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -15829,6 +15961,7 @@ pub const tungsten_kit::PATH_FOLLOW: &str
 pub const tungsten_kit::PERCEIVE: &str
 pub const tungsten_kit::PICKUP_MAGNET: &str
 pub const tungsten_kit::PICKUP_TICK: &str
+pub const tungsten_kit::PIECES_DRESS: &str
 pub const tungsten_kit::PLATFORMER_CONTROLLER: &str
 pub const tungsten_kit::POINT_FOLLOW: &str
 pub const tungsten_kit::PROJECTILE_TICK: &str

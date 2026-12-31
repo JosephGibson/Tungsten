@@ -1,0 +1,8 @@
+{
+  "sprite": "smock",
+  "place": 20,
+  "parts": [
+    "clothes"
+  ],
+  "dye": "cloth"
+}

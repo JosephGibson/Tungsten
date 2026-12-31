@@ -40,12 +40,13 @@
 //! brass arm that keeps its donor's name, seed and traits; the rare wand
 //! at half its condition, half as strong; and the piston blow, told which
 //! mana or tag refused it. Its step 11, the law's kit: a warlord's packs,
-//! each met and tallied inside one skip.
+//! each met and tallied inside one skip. Its step 12d, people in layers:
+//! hirelings in a smock and a cap, each drawn as one body.
 
 use std::collections::BTreeMap;
 
 use glam::Vec2;
-use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, Orientation};
+use tungsten_core::{AssetRegistry, CameraController, CameraRig, Entity, FixedRig, Orientation};
 use tungsten_render::SpriteInstance;
 
 use super::{DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
@@ -3424,5 +3425,145 @@ fn a_warlords_packs_are_met_inside_one_skip() {
             gaps.windows(2).all(|pair| pair[1] <= pair[0]) && gaps.first() > gaps.last(),
             "dt {dt}: each sooner than the last: {packs:?}"
         );
+    }
+}
+
+// Sexton's step 12d, people in layers. The fixtures draw nothing, so a
+// recipe registers each picture sized and without pixels, bodies and heads
+// on one texture and clothes on another: a batch two people shared shows.
+
+/// Registers sprite `id` on texture `page`, `size` px and without pixels,
+/// with its `anchor` and `points`.
+pub(super) fn picture(
+    harness: &mut Harness,
+    id: &str,
+    page: u32,
+    size: [u32; 2],
+    anchor: [f32; 2],
+    points: &[(&str, [f32; 2])],
+) {
+    use tungsten_core::assets::{FilterMode, TextureHandle, UvRect};
+    let assets = harness.world_mut().resource_mut::<AssetRegistry>();
+    assets.register_sprite(
+        id.to_owned(),
+        FilterMode::Nearest,
+        size[0],
+        size[1],
+        format!("{id}.png").into(),
+        TextureHandle(page),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    assets.set_sprite_frame(id, None, Some(anchor));
+    let points = points.iter().map(|&(name, at)| (name.to_owned(), at));
+    assets.set_sprite_points(id, points.collect());
+}
+
+/// The hireling's body and head on page 91, his smock and cap on page 92.
+fn hireling_pictures(harness: &mut Harness) {
+    for frame in ["idle_se_0", "walk_se_0", "walk_se_1"] {
+        let (size, anchor) = ([16, 32], [8.0, 30.0]);
+        let head = [("head_se", [8.0, 8.0])];
+        picture(
+            harness,
+            &format!("hireling_{frame}"),
+            91,
+            size,
+            anchor,
+            &head,
+        );
+        picture(harness, &format!("smock_{frame}"), 92, size, anchor, &[]);
+    }
+    picture(harness, "head_se", 91, [8, 8], [4.0, 7.0], &[]);
+    picture(harness, "cap_se", 92, [10, 4], [5.0, 6.0], &[]);
+}
+
+/// Two hirelings 2 px apart as drawn, the nearer spawned first: every
+/// picture of the farther draws before the nearer's first, standing and
+/// walking, though their bodies share a texture and their clothes another.
+#[test]
+fn two_hirelings_two_px_apart_never_interleave() {
+    // Each picture's texture and its place from its body's corner.
+    let dressed = [
+        (91, [0.0, 0.0]),
+        (92, [0.0, 0.0]),
+        (91, [4.0, 1.0]),
+        (92, [3.0, 2.0]),
+    ];
+    for dt in DTS {
+        let mut harness = vault(dt);
+        hireling_pictures(&mut harness);
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        spawn(&mut harness, "hireling", [162.0, 162.0]);
+        spawn(&mut harness, "hireling", [160.0, 160.0]);
+        for frame in 0..frames_for(0.5, dt) {
+            if frame == 3 {
+                harness.press_action("move_down");
+            }
+            harness.step(1);
+            let quads: Vec<(u32, Vec2)> = harness
+                .draw()
+                .expect("a completed frame")
+                .sprites
+                .iter()
+                .flat_map(|batch| {
+                    let texture = batch.texture.0;
+                    let quads = batch.instances.iter();
+                    quads.map(move |quad| (texture, Vec2::from(quad.position)))
+                })
+                .collect();
+            assert_eq!(quads.len(), 8, "dt {dt}, frame {frame}");
+            for person in quads.chunks(4) {
+                let corner = person[0].1;
+                let pictures: Vec<(u32, [f32; 2])> = person
+                    .iter()
+                    .map(|&(page, at)| (page, (at - corner).round().to_array()))
+                    .collect();
+                assert_eq!(pictures, dressed, "dt {dt}, frame {frame}");
+            }
+            let apart = quads[4].1 - quads[0].1;
+            assert_eq!(apart, Vec2::new(0.0, 2.0), "dt {dt}, frame {frame}");
+        }
+    }
+}
+
+/// A blow flashes the whole hireling: while his `hit_flash` runs, each of
+/// his pictures draws through its material with its colour, and once it is
+/// over none does.
+#[test]
+fn a_blow_flashes_every_piece_of_a_hireling() {
+    use crate::kit::{HIT_FLASH_MATERIAL, damage};
+    use tungsten_core::MaterialRegistry;
+
+    for dt in DTS {
+        let mut harness = vault(dt);
+        hireling_pictures(&mut harness);
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        let hireling = spawn(&mut harness, "hireling", [160.0, 160.0]);
+        // Each picture's material and the colour its block gives it.
+        let drawn = |harness: &Harness| -> Vec<_> {
+            let batches = harness.draw().expect("a completed frame").sprites.iter();
+            batches
+                .flat_map(|batch| {
+                    let color = batch.uniform_overrides.map(|block| block.vec4[0]);
+                    std::iter::repeat_n((batch.material_id, color), batch.instances.len())
+                })
+                .collect()
+        };
+        harness.step(1);
+        assert_eq!(drawn(&harness), [(None, None); 4], "dt {dt}");
+        damage(harness.world_mut(), hireling, 1.0);
+        harness.step(1);
+        let flash = harness
+            .world()
+            .resource::<MaterialRegistry>()
+            .get(HIT_FLASH_MATERIAL);
+        let struck = (flash, Some([1.0, 0.9, 0.8, 1.0]));
+        assert!(flash.is_some());
+        assert_eq!(drawn(&harness), [struck; 4], "dt {dt}: struck");
+        harness.step(frames_for(0.2, dt));
+        assert_eq!(drawn(&harness), [(None, None); 4], "dt {dt}: over");
     }
 }

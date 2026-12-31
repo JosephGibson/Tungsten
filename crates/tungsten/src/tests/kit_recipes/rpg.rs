@@ -44,12 +44,15 @@
 //! by night alone; two keepers of one `speakers` entry, each speaking
 //! under a name of its own; thorns that say why they cut a bare arm and
 //! not a brass hand; and two runs that each begin at the vale's first
-//! morning, with no world time between them.
+//! morning, with no world time between them. Its step 12d, people in
+//! layers: a porter whose coat keeps the frame he shows, through a load
+//! too, and whose hat bows with his head.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
-use tungsten_core::{CameraController, CameraState, Entity, Sprite};
+use tungsten_core::{AssetRegistry, CameraController, CameraState, Entity, Sprite, SpriteLayers};
 
+use super::arpg::picture;
 use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
     teleport, traced_steps,
@@ -4541,5 +4544,133 @@ fn each_run_begins_at_the_vales_first_morning() {
             end_run(harness.world_mut());
             harness.step(frames_for(1.0, dt));
         }
+    }
+}
+
+// Sexton's step 12d, people in layers: the porter, his pictures registered
+// sized and without pixels.
+
+/// The porter's pictures, `reversed` in the other order, so each has
+/// another ID. He bows in the middle frame of his walk.
+fn porter_pictures(harness: &mut Harness, reversed: bool) {
+    let (upright, bowed) = (("head_e", [8.0, 8.0]), ("head_e_bowed", [10.0, 10.0]));
+    let mut pictures = vec![
+        ("hat_e".to_owned(), [10, 6], [5.0, 5.0], None),
+        ("hat_e_bowed".to_owned(), [10, 8], [6.0, 6.0], None),
+    ];
+    for (frame, head) in [
+        ("idle_e_0", upright),
+        ("walk_e_0", upright),
+        ("walk_e_1", bowed),
+        ("walk_e_2", upright),
+    ] {
+        let (size, anchor) = ([16, 32], [8.0, 30.0]);
+        pictures.push((format!("porter_{frame}"), size, anchor, Some(head)));
+        pictures.push((format!("coat_{frame}"), size, anchor, None));
+    }
+    if reversed {
+        pictures.reverse();
+    }
+    for (id, size, anchor, head) in pictures {
+        picture(harness, &id, 90, size, anchor, head.as_slice());
+    }
+}
+
+/// The names of the porter's pictures with their places, back to front.
+fn porter_layers(harness: &Harness, porter: Entity) -> Vec<(&str, [i32; 2])> {
+    let world = harness.world();
+    let assets = world.resource::<AssetRegistry>();
+    let layers = world.get::<SpriteLayers>(porter).unwrap().0.iter();
+    layers
+        .map(|layer| (assets.sprite_name(layer.sprite).unwrap(), layer.at))
+        .collect()
+}
+
+/// The porter's coat is on the frame he shows, every frame: standing, from
+/// the first frame of his walk, and from the first after a load halfway
+/// through it into a fresh world whose pictures have other IDs.
+#[test]
+fn a_porters_coat_keeps_his_frame_through_a_clips_change_and_a_load() {
+    use std::collections::BTreeSet;
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    let yard = |dt: f32, reversed: bool| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        porter_pictures(&mut harness, reversed);
+        let porter = spawn(&mut harness, "porter", [64.0, 64.0]);
+        save::name(harness.world_mut(), porter, None, "porter").unwrap();
+        (harness, porter)
+    };
+    for dt in DTS {
+        let mut seen = BTreeSet::new();
+        let mut go = |harness: &mut Harness, porter: Entity, seconds: f32| {
+            for _ in 0..frames_for(seconds, dt) {
+                harness.step(1);
+                let sprite = harness.world().get::<Sprite>(porter).unwrap().asset_id;
+                let assets = harness.world().resource::<AssetRegistry>();
+                let shown = assets.sprite_name(sprite).unwrap();
+                let frame = shown.strip_prefix("porter_").unwrap();
+                let worn = porter_layers(harness, porter);
+                let worn: Vec<&str> = worn.iter().map(|&(name, _)| name).take(2).collect();
+                assert_eq!(worn, [shown, &format!("coat_{frame}")], "dt {dt}");
+                seen.insert(frame.to_owned());
+            }
+        };
+        let (mut harness, porter) = yard(dt, false);
+        go(&mut harness, porter, 0.1);
+        harness.press_action("move_right");
+        go(&mut harness, porter, 0.25);
+        let saved = capture_world(harness.world()).unwrap();
+        let walked = drawn_at(&harness, porter);
+
+        let (mut loaded, porter) = yard(dt, true);
+        restore_world(loaded.world_mut(), &saved, &(InRoom,)).unwrap();
+        loaded.press_action("move_right");
+        go(&mut loaded, porter, 0.25);
+        let on = drawn_at(&loaded, porter);
+        assert!(walked.x > 70.0 && on.x > walked.x + 5.0, "dt {dt}: {on}");
+        loaded.release_action("move_right");
+        go(&mut loaded, porter, 0.1);
+        let frames = ["idle_e_0", "walk_e_0", "walk_e_1", "walk_e_2"];
+        assert_eq!(seen, frames.map(str::to_owned).into(), "dt {dt}");
+    }
+}
+
+/// The porter's hat stands on his head's point and is the one that point
+/// names: another while he bows. Hooded, he wears none.
+#[test]
+fn a_porters_hat_bows_with_his_head() {
+    use std::collections::BTreeMap;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        porter_pictures(&mut harness, false);
+        let porter = spawn(&mut harness, "porter", [64.0, 64.0]);
+        harness.step(1);
+        let mut hats = BTreeMap::new();
+        for frame in 0..frames_for(0.4, dt) {
+            if frame == 1 {
+                harness.press_action("move_right");
+            }
+            let layers = porter_layers(&harness, porter);
+            let [(body, _), _, (hat, at)] = layers[..] else {
+                panic!("dt {dt}: {layers:?}");
+            };
+            hats.insert(body.to_owned(), (hat.to_owned(), at));
+            harness.step(1);
+        }
+        let upright = ("hat_e".to_owned(), [3, 3]);
+        let want = [
+            ("porter_idle_e_0", upright.clone()),
+            ("porter_walk_e_0", upright.clone()),
+            ("porter_walk_e_1", ("hat_e_bowed".to_owned(), [4, 4])),
+            ("porter_walk_e_2", upright),
+        ];
+        let want = want.map(|(body, hat)| (body.to_owned(), hat));
+        assert_eq!(hats, want.into(), "dt {dt}");
+        let tags = harness.world_mut().get_mut::<Tags>(porter).unwrap();
+        tags.insert("status.hooded");
+        harness.step(1);
+        assert_eq!(porter_layers(&harness, porter).len(), 2, "dt {dt}");
     }
 }

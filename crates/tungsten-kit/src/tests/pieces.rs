@@ -1,0 +1,569 @@
+use std::path::PathBuf;
+
+use super::*;
+use serde_json::{Value, json};
+use tungsten_core::assets::{AnimationData, AnimationFrame, FilterMode, TextureHandle, UvRect};
+use tungsten_core::{AnimationState, ComponentRegistry, Stage};
+
+use crate::{AnimationPlugin, HitStopPlugin, TagsPlugin, hit_stop};
+
+const DT: f32 = 1.0 / 60.0;
+const WHITE: [u8; 4] = [255; 4];
+
+/// A World with a clock and the plugins that dress a body: tags, hit stops,
+/// pieces and clips, the dresser between what runs after it and before.
+fn rig() -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(AssetRegistry::new());
+    world.insert_resource(AnimationRegistry::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new().build(&mut schedule, &mut world);
+    HitStopPlugin.build(&mut schedule, &mut world);
+    PiecesPlugin.build(&mut schedule, &mut world);
+    AnimationPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    (world, schedule)
+}
+
+/// Registers sprite `name`, 16 × 16 and anchored at `anchor`, with `points`.
+fn picture(world: &mut World, name: &str, anchor: [f32; 2], points: &[(&str, [f32; 2])]) {
+    let assets = world.resource_mut::<AssetRegistry>();
+    assets.register_sprite(
+        name.to_owned(),
+        FilterMode::Nearest,
+        16,
+        16,
+        PathBuf::from(format!("{name}.png")),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    assets.set_sprite_frame(name, None, Some(anchor));
+    let points = points.iter().map(|&(name, at)| (name.to_owned(), at));
+    assets.set_sprite_points(name, points.collect());
+}
+
+/// Registers the looping clip `id`, 100 ms a frame, of `<id>_0` and on, one
+/// for each of `points`, anchored at (8, 14).
+fn clip(world: &mut World, id: &str, points: &[&[(&str, [f32; 2])]]) {
+    let mut frames = Vec::new();
+    for (n, points) in points.iter().enumerate() {
+        let name = format!("{id}_{n}");
+        picture(world, &name, [8.0, 14.0], points);
+        frames.push(AnimationFrame {
+            sprite: world.resource::<AssetRegistry>().sprite_id(&name).unwrap(),
+            duration_ms: 100,
+            sound: None,
+        });
+    }
+    let clip = AnimationData {
+        looping: true,
+        frames,
+    };
+    let clips = world.resource_mut::<AnimationRegistry>();
+    clips.insert(id.to_owned(), clip);
+}
+
+/// Adds each of `entries`, an object of them by ID, to the `pieces` data.
+fn pieces(world: &mut World, entries: Value) {
+    let entries: BTreeMap<String, Piece> = serde_json::from_value(entries).unwrap();
+    for (id, piece) in entries {
+        world.resource_mut::<DataRegistry>().insert(id, piece);
+    }
+}
+
+/// Someone playing `clip` in `wear`.
+fn person(world: &mut World, clip: &str, wear: Pieces) -> Entity {
+    let assets = world.resource::<AssetRegistry>();
+    let first = assets.sprite_id(&format!("{clip}_0")).unwrap();
+    world.spawn_with((Sprite::new(first), AnimationState::new(clip), wear))
+}
+
+/// `person` in `wear`, in that order.
+fn wearing(wear: &[&str]) -> Pieces {
+    wear.iter()
+        .fold(Pieces::new("person"), |pieces, &id| pieces.with_piece(id))
+}
+
+/// One frame of `seconds`: the clock and its fixed steps, then
+/// `post_update`.
+fn frame(world: &mut World, schedule: &mut Schedule, seconds: f32) {
+    world.resource_mut::<Time>().advance_frame(seconds);
+    for _ in 0..world.resource::<Time>().fixed_steps_this_frame() {
+        world.resource_mut::<Time>().enter_fixed_step();
+        schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    }
+    world.resource_mut::<Time>().leave_fixed_steps();
+    schedule.run_stage(Stage::PostUpdate, world, |_, _| {});
+}
+
+/// `holder`'s stack, back to front: each picture's name, place and tint.
+fn stack(world: &World, holder: Entity) -> Vec<(&str, [i32; 2], [u8; 4])> {
+    let assets = world.resource::<AssetRegistry>();
+    let layers = world.get::<SpriteLayers>(holder).unwrap();
+    let layers = layers.0.iter();
+    layers
+        .map(|layer| {
+            let name = assets.sprite_name(layer.sprite).unwrap();
+            (name, layer.at, layer.color)
+        })
+        .collect()
+}
+
+/// The names alone.
+fn names(world: &World, holder: Entity) -> Vec<&str> {
+    let stack = stack(world, holder);
+    stack.into_iter().map(|(name, _, _)| name).collect()
+}
+
+#[test]
+fn clothes_keep_the_bodys_frame_and_a_hat_takes_its_points_picture() {
+    let (mut world, mut schedule) = rig();
+    clip(
+        &mut world,
+        "person_walk_se",
+        &[
+            &[("hand_se", [1.0, 1.0]), ("head_se", [8.0, 4.0])],
+            &[("head_se_bowed", [10.5, 6.4])],
+            &[("header_se", [8.0, 4.0])],
+            &[("head", [8.0, 5.0])],
+        ],
+    );
+    for n in 0..4 {
+        picture(&mut world, &format!("smock_walk_se_{n}"), [6.0, 10.0], &[]);
+    }
+    picture(&mut world, "hat_se", [3.0, 5.0], &[]);
+    picture(&mut world, "hat_se_bowed", [3.0, 7.0], &[]);
+    picture(&mut world, "heap", [8.0, 14.0], &[]);
+    pieces(
+        &mut world,
+        json!({ "smock": { "sprite": "smock" }, "hat": { "sprite": "hat", "at": "head" } }),
+    );
+    let walker = person(&mut world, "person_walk_se", wearing(&["smock", "hat"]));
+
+    // The smock's anchor (6, 10) on the body's (8, 14), the hat's on the
+    // head's point, each frame's own: a half texel goes up.
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        frame(&mut world, &mut schedule, 0.0);
+        seen.push(
+            stack(&world, walker)
+                .into_iter()
+                .map(|(name, at, _)| (name.to_owned(), at))
+                .collect::<Vec<_>>(),
+        );
+        frame(&mut world, &mut schedule, 0.1);
+    }
+    let body = |n: usize| {
+        [
+            (format!("person_walk_se_{n}"), [0, 0]),
+            (format!("smock_walk_se_{n}"), [2, 4]),
+        ]
+    };
+    let hat = |name: &str, at| (name.to_owned(), at);
+    assert_eq!(seen[0], [&body(0)[..], &[hat("hat_se", [5, -1])]].concat());
+    assert_eq!(
+        seen[1],
+        [&body(1)[..], &[hat("hat_se_bowed", [8, -1])]].concat()
+    );
+    assert_eq!(seen[2], body(2), "no point of the head's: no hat");
+    assert_eq!(
+        seen[3],
+        [&body(3)[..], &[hat("hat_se", [5, 0])]].concat(),
+        "a point named `head` alone asks for the body's facing"
+    );
+
+    // A sprite that is none of the person's draws alone, and he dresses
+    // again once he is back.
+    let heap = world.resource::<AssetRegistry>().sprite_id("heap").unwrap();
+    world.remove_component::<AnimationState>(walker);
+    let shown = world.get::<Sprite>(walker).unwrap().asset_id;
+    world.get_mut::<Sprite>(walker).unwrap().asset_id = heap;
+    frame(&mut world, &mut schedule, 0.0);
+    assert!(stack(&world, walker).is_empty());
+    world.get_mut::<Sprite>(walker).unwrap().asset_id = shown;
+    frame(&mut world, &mut schedule, 0.0);
+    assert_eq!(names(&world, walker).len(), 3);
+}
+
+#[test]
+fn of_two_points_that_start_alike_the_one_with_the_facing_is_taken() {
+    let (mut world, mut schedule) = rig();
+    let off = ("hand_off_se", [2.0, 2.0]);
+    clip(
+        &mut world,
+        "person_hold_se",
+        &[
+            &[off, ("hand_se", [9.0, 9.0])],
+            &[off, ("hand_se_low", [9.0, 9.0])],
+            // Turned further round than the body: neither has its facing.
+            &[off, ("hand_w", [9.0, 9.0])],
+            &[off],
+        ],
+    );
+    for tail in ["se", "se_low", "w", "off_se"] {
+        picture(&mut world, &format!("lamp_{tail}"), [0.0, 0.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({ "lamp": { "sprite": "lamp", "at": "hand" } }),
+    );
+    let holder = person(&mut world, "person_hold_se", wearing(&["lamp"]));
+    for (seconds, lamp, at) in [
+        (0.0, "lamp_se", [9, 9]),
+        (0.1, "lamp_se_low", [9, 9]),
+        (0.1, "lamp_w", [9, 9]),
+        (0.1, "lamp_off_se", [2, 2]),
+    ] {
+        frame(&mut world, &mut schedule, seconds);
+        assert_eq!(stack(&world, holder)[1], (lamp, at, WHITE));
+    }
+}
+
+#[test]
+fn a_later_piece_stands_in_for_the_parts_it_names() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);
+    for name in ["trunk", "smock", "plate"] {
+        picture(&mut world, &format!("{name}_idle_s_0"), [8.0, 14.0], &[]);
+    }
+    for name in ["head", "hat", "helm", "cap"] {
+        picture(&mut world, &format!("{name}_s"), [3.0, 5.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({
+            "trunk": { "sprite": "trunk", "parts": ["trunk"] },
+            "smock": { "sprite": "smock", "parts": ["clothes"] },
+            "head": { "sprite": "head", "at": "head", "parts": ["head"] },
+            "hat": { "sprite": "hat", "at": "head", "parts": ["hat"] },
+            "plate": { "sprite": "plate", "parts": ["body", "trunk", "clothes"] },
+            "helm": { "sprite": "helm", "at": "head", "parts": ["head", "hat"] },
+            "lost_helm": { "sprite": "helm", "at": "neck", "parts": ["head", "hat"] },
+            "cap": { "sprite": "cap", "at": "head", "parts": ["hat"] },
+        }),
+    );
+    let townsman = ["trunk", "smock", "head", "hat"];
+    for (over, want) in [
+        (
+            &[][..],
+            &[
+                "person_idle_s_0",
+                "trunk_idle_s_0",
+                "smock_idle_s_0",
+                "head_s",
+                "hat_s",
+            ][..],
+        ),
+        // The plate is the body too, and a helm the head and its hat.
+        (&["plate", "helm"], &["plate_idle_s_0", "helm_s"]),
+        // The cap has the hat's place, so the helm is not drawn and takes
+        // no head's.
+        (
+            &["plate", "helm", "cap"],
+            &["head_s", "plate_idle_s_0", "cap_s"],
+        ),
+        // What a frame has no point for takes no part.
+        (
+            &["plate", "lost_helm"],
+            &["head_s", "hat_s", "plate_idle_s_0"],
+        ),
+    ] {
+        let wear = wearing(&[&townsman[..], over].concat());
+        let holder = person(&mut world, "person_idle_s", wear);
+        frame(&mut world, &mut schedule, DT);
+        assert_eq!(names(&world, holder), want, "{over:?}");
+    }
+}
+
+#[test]
+fn a_piece_shows_while_its_tags_hold() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);
+    picture(&mut world, "hat_s", [3.0, 5.0], &[]);
+    picture(&mut world, "lamp_s", [3.0, 5.0], &[]);
+    pieces(
+        &mut world,
+        json!({
+            "hat": { "sprite": "hat", "at": "head", "when": { "none": ["bareheaded"] } },
+            "lamp": { "sprite": "lamp", "at": "head", "when": { "all": ["working"] } },
+        }),
+    );
+    let holder = person(&mut world, "person_idle_s", wearing(&["hat", "lamp"]));
+    let mut shown = Vec::new();
+    for tags in [
+        None,
+        Some(Tags::new(["working"])),
+        Some(Tags::new(["bareheaded", "working"])),
+        Some(Tags::new(["working.late"])),
+    ] {
+        if let Some(tags) = tags {
+            world.insert(holder, tags);
+        }
+        frame(&mut world, &mut schedule, DT);
+        shown.push(names(&world, holder)[1..].join(" "));
+    }
+    assert_eq!(shown, ["hat_s", "hat_s lamp_s", "lamp_s", "hat_s lamp_s"]);
+}
+
+#[test]
+fn a_dye_tints_the_pieces_that_name_it_alone() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[]]);
+    for name in ["smock", "sash", "belt"] {
+        picture(&mut world, &format!("{name}_idle_s_0"), [8.0, 14.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({
+            "smock": { "sprite": "smock", "dye": "cloth" },
+            "sash": { "sprite": "sash", "dye": "sash" },
+            "belt": { "sprite": "belt" },
+        }),
+    );
+    let (madder, woad) = ([150, 40, 40, 255], [40, 60, 150, 255]);
+    let wear = wearing(&["smock", "sash", "belt"]);
+    let holder = person(
+        &mut world,
+        "person_idle_s",
+        wear.clone().with_dye("cloth", madder),
+    );
+    let tints = |world: &World| -> Vec<[u8; 4]> {
+        let stack = stack(world, holder);
+        stack.into_iter().map(|(_, _, tint)| tint).collect()
+    };
+    frame(&mut world, &mut schedule, DT);
+    assert_eq!(tints(&world), [WHITE, madder, WHITE, WHITE]);
+    let both = wear.with_dye("cloth", woad).with_dye("sash", madder);
+    world.insert(holder, both);
+    frame(&mut world, &mut schedule, DT);
+    assert_eq!(tints(&world), [WHITE, woad, madder, WHITE]);
+}
+
+#[test]
+fn a_loop_runs_while_its_holder_stands_still() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[("hand", [3.0, 9.0])]]);
+    for n in 0..3 {
+        picture(&mut world, &format!("sparks_s_{n}"), [3.0, 5.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({ "sparks": { "sprite": "sparks", "at": "hand", "loop": { "frames": 3, "seconds": 0.055 } } }),
+    );
+    let holder = person(&mut world, "person_idle_s", wearing(&["sparks"]));
+    let shown = |world: &mut World, schedule: &mut Schedule, frames: &[f32]| -> String {
+        let shown = frames.iter().map(|&seconds| {
+            frame(world, schedule, seconds);
+            let shown = names(world, holder)[1];
+            shown.strip_prefix("sparks_s_").unwrap().to_owned()
+        });
+        shown.collect()
+    };
+    // Each picture 0.055 s, 3.3 frames.
+    let run = shown(&mut world, &mut schedule, &[DT; 11]);
+    assert_eq!(run, "00011122200");
+    // A stop of four steps holds it as it holds his clip, and it goes on
+    // from there.
+    hit_stop(&mut world, holder, 4.0 * DT);
+    let run = shown(&mut world, &mut schedule, &[DT; 10]);
+    assert_eq!(run, "0000001112");
+    // Of a frame of two steps, one of them stopped, it runs the other.
+    hit_stop(&mut world, holder, DT);
+    let run = shown(&mut world, &mut schedule, &[2.0 * DT, DT, DT]);
+    assert_eq!(run, "220");
+}
+
+#[test]
+fn a_builds_own_picture_goes_first() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);
+    for name in ["smock_idle_s_0", "smock_lean_idle_s_0", "hat_s"] {
+        picture(&mut world, name, [8.0, 14.0], &[]);
+    }
+    pieces(
+        &mut world,
+        json!({ "smock": { "sprite": "smock" }, "hat": { "sprite": "hat", "at": "head" } }),
+    );
+    let wear = wearing(&["smock", "hat"]);
+    for (wear, want) in [
+        (wear.clone(), "smock_idle_s_0"),
+        (wear.clone().with_build("lean"), "smock_lean_idle_s_0"),
+        (wear.with_build("heavy"), "smock_idle_s_0"),
+    ] {
+        let holder = person(&mut world, "person_idle_s", wear);
+        frame(&mut world, &mut schedule, DT);
+        assert_eq!(names(&world, holder), ["person_idle_s_0", want, "hat_s"]);
+    }
+    assert!(world.resource::<Wardrobe>().missed.is_empty());
+}
+
+#[test]
+fn pieces_go_by_their_pictures_place() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_turn_s", &[&[], &[]]);
+    for name in ["cloak", "smock", "apron", "arm"] {
+        for n in 0..2 {
+            picture(&mut world, &format!("{name}_turn_s_{n}"), [8.0, 14.0], &[]);
+        }
+    }
+    // The arm before the body in the first frame and behind it in the
+    // second; the body's own place in the second lies over the smock's.
+    let assets = world.resource_mut::<AssetRegistry>();
+    for (name, place) in [
+        ("arm_turn_s_0", 900),
+        ("arm_turn_s_1", -900),
+        ("person_turn_s_1", 60),
+    ] {
+        assets.set_sprite_place(name, Some(place));
+    }
+    pieces(
+        &mut world,
+        json!({
+            "arm": { "sprite": "arm", "place": 70 },
+            "apron": { "sprite": "apron", "place": 50 },
+            "smock": { "sprite": "smock", "place": 50 },
+            "cloak": { "sprite": "cloak", "place": -1 },
+        }),
+    );
+    let holder = person(
+        &mut world,
+        "person_turn_s",
+        wearing(&["arm", "smock", "apron", "cloak"]),
+    );
+    frame(&mut world, &mut schedule, 0.0);
+    let order = |world: &World| -> Vec<String> {
+        let names = names(world, holder).into_iter();
+        names
+            .map(|name| name.split('_').next().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(order(&world), ["cloak", "person", "smock", "apron", "arm"]);
+    frame(&mut world, &mut schedule, 0.1);
+    assert_eq!(order(&world), ["arm", "cloak", "smock", "apron", "person"]);
+}
+
+#[test]
+fn a_missing_picture_is_said_once() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_walk_s", &[&[], &[]]);
+    picture(&mut world, "smock_walk_s_0", [8.0, 14.0], &[]);
+    pieces(&mut world, json!({ "smock": { "sprite": "smock" } }));
+    let wear = wearing(&["smock", "gone"]).with_build("lean");
+    let holder = person(&mut world, "person_walk_s", wear.clone());
+    let other = person(&mut world, "person_walk_s", wear);
+    // Its name goes in as it is said, and once in it is not said again.
+    let said = |world: &World| world.resource::<Wardrobe>().missed.clone();
+    frame(&mut world, &mut schedule, 0.0);
+    assert_eq!(names(&world, holder), ["person_walk_s_0", "smock_walk_s_0"]);
+    assert_eq!(said(&world), ["the piece `gone`".to_owned()].into());
+    for _ in 0..4 {
+        frame(&mut world, &mut schedule, 0.1);
+    }
+    frame(&mut world, &mut schedule, 0.1);
+    for holder in [holder, other] {
+        assert_eq!(names(&world, holder), ["person_walk_s_1"]);
+    }
+    assert_eq!(
+        said(&world),
+        ["the piece `gone`", "the sprite `smock_walk_s_1`"]
+            .map(str::to_owned)
+            .into()
+    );
+    let mut missed = said(&world);
+    assert!(!miss(&mut missed, "the piece `gone`".to_owned()));
+    assert!(miss(&mut missed, "the piece `lost`".to_owned()));
+}
+
+#[test]
+fn a_holder_that_stands_still_looks_nothing_up() {
+    type Change = fn(&mut World, Entity);
+
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[], &[]]);
+    for n in 0..2 {
+        picture(&mut world, &format!("smock_idle_s_{n}"), [8.0, 14.0], &[]);
+    }
+    pieces(&mut world, json!({ "smock": { "sprite": "smock" } }));
+    let holder = person(&mut world, "person_idle_s", wearing(&["smock"]));
+    frame(&mut world, &mut schedule, DT);
+    assert_eq!(names(&world, holder).len(), 2);
+    // A stack emptied by hand stays so while nothing it hangs on changes,
+    // and is made again by each thing that does.
+    let undress = |world: &mut World| world.get_mut::<SpriteLayers>(holder).unwrap().0.clear();
+    let changes: [(&str, Change); 5] = [
+        ("a frame", |world, holder| {
+            let state = world.get_mut::<AnimationState>(holder).unwrap();
+            state.frame_index = 1;
+        }),
+        ("a tag", |world, holder| {
+            world.insert(holder, Tags::new(["cold"]));
+        }),
+        ("what he wears", |world, holder| {
+            let wear = wearing(&["smock"]).with_dye("cloth", [9; 4]);
+            world.insert(holder, wear);
+        }),
+        ("the data", |world, _| {
+            pieces(world, json!({ "hat": { "sprite": "hat", "at": "head" } }));
+        }),
+        ("the sprites", |world, _| {
+            let assets = world.resource_mut::<AssetRegistry>();
+            assets.set_sprite_place("smock_idle_s_1", Some(4));
+        }),
+    ];
+    for (what, change) in changes {
+        undress(&mut world);
+        for _ in 0..3 {
+            frame(&mut world, &mut schedule, 0.001);
+        }
+        assert!(names(&world, holder).is_empty(), "before {what}");
+        change(&mut world, holder);
+        frame(&mut world, &mut schedule, 0.001);
+        assert_eq!(names(&world, holder).len(), 2, "{what}");
+    }
+}
+
+#[test]
+fn a_bodys_names_are_checked_at_the_load() {
+    let (mut world, _) = rig();
+    clip(&mut world, "person_idle_s", &[&[]]);
+    pieces(&mut world, json!({ "smock": { "sprite": "smock" } }));
+    let check = |value: Value| {
+        let components = world.resource::<ComponentRegistry>();
+        components
+            .check_in(PIECES, &value, &world)
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(
+        check(json!({ "frames": "person", "wear": ["smock"] })),
+        Ok(())
+    );
+    for (value, want) in [
+        (
+            json!({ "frames": "person_idle_s" }),
+            "field `frames`: unknown animation prefix `person_idle_s`",
+        ),
+        (
+            json!({ "frames": "pers" }),
+            "field `frames`: unknown animation prefix `pers`",
+        ),
+        (
+            json!({ "frames": "person", "wear": ["smock", "smok"] }),
+            "field `wear.1`: unknown pieces `smok`",
+        ),
+        (
+            json!({ "frames": "person", "worn": [] }),
+            "unknown field `worn`",
+        ),
+    ] {
+        let error = check(value).unwrap_err();
+        assert!(error.contains(want), "{error}");
+    }
+    let hat = |value: Value| serde_json::from_value::<DataRef<Piece>>(value).unwrap();
+    let hat = hat(json!({ "sprite": "hat", "when": { "all": ["cold"] } }));
+    let missing = hat.check(&world, "hat").unwrap_err();
+    assert_eq!((&*missing.field, &*missing.id), ("hat.when.all.0", "cold"));
+}

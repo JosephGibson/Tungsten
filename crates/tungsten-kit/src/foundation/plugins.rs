@@ -61,6 +61,7 @@ use crate::present::depth::DepthSortPlugin;
 use crate::present::facing::FacingPlugin;
 use crate::present::health_bar::HealthBarPlugin;
 use crate::present::looks::LooksPlugin;
+use crate::present::pieces::PiecesPlugin;
 use crate::react::counters::CountersPlugin;
 use crate::react::cues::CuesPlugin;
 use crate::react::level::LevelPlugin;
@@ -107,8 +108,8 @@ impl KitPlugins {
     /// the top-down mover, zone, action input, the camera target, the camera
     /// rigs, stats, counters, cooldown, spawn children, cues, linear motion,
     /// the oscillator, steering, follow, orbit, knockback, the speed limit,
-    /// wrap, stay in view, aim, facing, the character animator, the point
-    /// follower, depth sort,
+    /// wrap, stay in view, aim, facing, the character animator, a
+    /// body's pieces, the point follower, depth sort,
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
@@ -154,6 +155,7 @@ impl KitPlugins {
             .with(AimPlugin)
             .with(FacingPlugin)
             .with(CharacterAnimatorPlugin)
+            .with(PiecesPlugin)
             .with(AtPointPlugin)
             .with(DepthSortPlugin)
             .with(HitPlugin)

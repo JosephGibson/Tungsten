@@ -79,6 +79,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
         ("aim", "Aim"),
         ("facing", "Facing"),
         ("character_animator", "CharacterAnimator"),
+        ("pieces", "Pieces"),
         ("depth_sort", "DepthSort"),
         ("hitbox", "Hitbox"),
         ("hurtbox", "Hurtbox"),
@@ -109,7 +110,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
     for label in ["Intent", "Source", "Parent", "Children", "LocalOffset"] {
         assert!(labels.contains(&label), "{label}");
     }
-    assert_eq!(described.iter().count(), 71);
+    assert_eq!(described.iter().count(), 72);
 }
 
 #[test]
@@ -157,7 +158,7 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
     );
     assert_eq!(
         described.iter().count(),
-        81,
+        82,
         "the kit's, the sim's and the build's"
     );
 }

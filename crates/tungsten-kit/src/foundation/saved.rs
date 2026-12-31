@@ -79,6 +79,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("pattern", PATTERN),
     ("penetration", RULE),
     ("perception", PERCEPTION),
+    ("pieces", PRESENTATION),
     ("points", RULE),
     ("smart_object", SMART_OBJECT),
     ("spawn_children", HIERARCHY),

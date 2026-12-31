@@ -272,6 +272,9 @@
     },
     "road_warden": {
       "path": "prefabs/road_warden.json"
+    },
+    "porter": {
+      "path": "prefabs/porter.json"
     }
   },
   "data": {
@@ -645,6 +648,14 @@
       "rare": {
         "path": "data/monster_rarities/rare.json"
       }
+    },
+    "pieces": {
+      "coat": {
+        "path": "data/pieces/coat.json"
+      },
+      "hat": {
+        "path": "data/pieces/hat.json"
+      }
     }
   },
   "animations": {
@@ -656,6 +667,12 @@
     },
     "warden_throw": {
       "path": "animations/warden_throw.json"
+    },
+    "porter_idle_e": {
+      "path": "animations/porter_idle_e.json"
+    },
+    "porter_walk_e": {
+      "path": "animations/porter_walk_e.json"
     }
   },
   "rooms": {

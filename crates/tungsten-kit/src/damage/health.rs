@@ -1192,6 +1192,7 @@ impl Plugin for HealthPlugin {
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(round_trip::<HitFlashDef>),
         );

@@ -1,0 +1,8 @@
+{
+  "sprite": "head",
+  "at": "head",
+  "place": 30,
+  "parts": [
+    "head"
+  ]
+}

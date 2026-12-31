@@ -424,6 +424,8 @@
 //!   [`FacingPlugin`]: the way an entity faces, turning it when asked.
 //!   [`AtPoint`] and [`AtPointPlugin`]: a child at a named point of its
 //!   parent's drawn sprite each frame, a light on it with it, `at_point`.
+//!   [`Pieces`], [`Piece`] and [`PiecesPlugin`]: a body drawn as one with
+//!   the pieces it wears, each one's picture picked by the body's frame.
 //!   [`Looks`], [`TagLook`] and [`LooksPlugin`]: looks an entity shows
 //!   while its tags pass a filter, growing in over their time and mirrored
 //!   by its facing. [`HealthBar`] and [`HealthBarPlugin`]: a bar over an
@@ -660,6 +662,7 @@ pub use present::labels::{LABEL_TICK, LabelStyle, float_label, float_label_on};
 pub use present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, Looks, LooksPlugin, Overlay, TagLook,
 };
+pub use present::pieces::{PIECES_DRESS, Piece, Pieces, PiecesPlugin};
 pub use present::sound::SoundOnEvent;
 pub use react::counters::{Counters, CountersPlugin, Flags};
 pub use react::cues::{CUES, CueAction, CueEvent, CueListener, Cues, CuesOnEvent, CuesPlugin};
@@ -712,19 +715,19 @@ pub mod prelude {
         Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal, NavPlugin, Navigator,
         Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin, Output, Parent,
         ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload, Penetration,
-        Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
-        PlatformerControllerPlugin, PointsPlugin, Projectile, ProjectileBounced, ProjectileExpired,
-        ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
-        SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,
-        SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
-        StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
-        TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
-        Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves,
-        WavesPlugin, WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered,
-        ZonePlugin, burst, carried_by, carrier_of, carry, cursor_to_world, damage,
-        despawn_recursive, end_effect, ensure_phases, face_toward, find_path, float_label, heal,
-        hit_stop, kill, knock_back, navigate, release, spawn_child, start_waves, steered_direction,
-        stimulate, stopped, use_ability,
+        Phase, PickedUp, Pickup, PickupPlugin, Piece, Pieces, PiecesPlugin, Place,
+        PlatformerController, PlatformerControllerPlugin, PointsPlugin, Projectile,
+        ProjectileBounced, ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction,
+        Refresh, Resist, Scaled, Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren,
+        SpawnChildrenPlugin, SpawnWith, Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin,
+        StateMachine, StateMachinePlugin, Stats, StatsPlugin, StayInView, StayInViewPlugin,
+        Steering, SteeringPlugin, Struck, TagFilter, TagLook, Tags, TagsPlugin, Target,
+        TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind, Trigger, TriggerEntered,
+        TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves, WavesPlugin, WeightedTable,
+        WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by,
+        carrier_of, carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases,
+        face_toward, find_path, float_label, heal, hit_stop, kill, knock_back, navigate, release,
+        spawn_child, start_waves, steered_direction, stimulate, stopped, use_ability,
     };
 }
 

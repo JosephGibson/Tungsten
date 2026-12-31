@@ -223,7 +223,7 @@ component hit_flash: A flash of colour on the sprite when `damage` hits the enti
   field seconds: f32 (> 0) = 0.1 — how long the flash fades over
   field min_interval: f32 (>= 0) = 0.0 — game seconds a start waits after the last one: a hit or a `flash` cue within them leaves the flash as it runs
   field shield: [r, g, b, a] = null — the colour of a hit the entity's `shield` takes whole; `color` when left out
-  genres: platformer, top_down, shooter
+  genres: platformer, top_down, shooter, arpg
   sample: {}
 component hit_site: The site a hazard's hits land at, on the hitter beside its hitbox.
   field site: text — a site name; on a target whose plan lacks it, the hit lands at a site the covers draw
@@ -400,6 +400,13 @@ component pickup: Collected once by the first entity whose hurtbox it meets and 
   events: PickedUp
   genres: platformer, top_down, rpg, arpg, sim
   sample: { "shape": { "circle": 6 } }
+component pieces: Draws the entity's sprite and the pieces it wears as one body, each piece's picture picked by the frame the sprite shows, so they step, sort, flip, flash and tint together; unsaved, so a game that changes it in play registers it.
+  field frames: text — how its sprites' and clips' names start: `<frames>_<clip>_<facing>_<n>` and `<frames>_<clip>_<facing>`; the load checks that a clip does; it draws alone while it shows another sprite
+  field build: text = null — a piece's picture for this build, `<sprite>_<build>_…`, goes before the one all builds share
+  field wear: list of text = [] — `pieces` IDs, over the body in this order where their places are equal; the load checks each
+  field dyes: dye name → [r, g, b, a], each 0 to 255, as a sprite's `color` = {} — the colours its pieces name, each times the sprite's own
+  genres: rpg, arpg
+  sample: { "frames": "person" }
 component platformer_controller: A side-view character on a kinematic body: it runs, jumps and falls, stops at walls, lands on floors and rides moving platforms.
   field run_speed: f32 (> 0) — world pixels per second at full run
   field jump_speed: f32 (> 0) — the jump's upward speed; it peaks at jump_speed² / 2g
@@ -1583,6 +1590,19 @@ shape perception_sight: A perceiver's sight: its range and cone, how often it lo
   field smoke: tag filter = null — the tile cells that hide a target, by their tags: a material and its statuses' grants
   field dark: shape perception_dark = null — how near a target in the dark must be
   sample: { "range": 320, "see": { "any": ["team.player"] } }
+shape piece: A piece of a body, a `pieces` entry: its picture is `<sprite>_<build>_<tail>`, else `<sprite>_<tail>`, the tail given by the body's frame.
+  field sprite: text — how its pictures' names start; a missing one is said once and not drawn
+  field at: text = null — the start of a point's name on the body's frame: what follows it is the tail, the body's facing where nothing does, and the picture's anchor stands on it; of two, the one that goes on with the body's facing, else the shorter; none, none shown; without `at` the tail is the body's own name past `frames`, anchor on anchor
+  field place: i64 (>= -2147483648, <= 2147483647) = 0 — from back to front, a higher one nearer, for a picture whose manifest entry has no `place`
+  field parts: list of text = [] — the parts it stands in for, `body` the body's own picture: the last piece drawn of a part has it, and an earlier one that names it is not drawn
+  field dye: text = null — the wearer's dye of this name tints it
+  field when: tag filter = {} — it shows while the wearer's tags pass; the load checks each
+  field loop: shape piece_loop = null — its pictures end in `_0`, `_1` and on, by turns
+  sample: { "sprite": "smock" }
+shape piece_loop: A piece's pictures shown by turns, over and over, on its wearer's own time, which a hit stop holds.
+  field frames: u32 (>= 1) — how many
+  field seconds: f32 (> 0) — how long each shows
+  sample: { "frames": 3, "seconds": 0.1 }
 shape place_payload: A prefab set down by its centre at the aim's point, a `nearest` or `random` target's centre or the entity's `aim` point, from the entity; refused before anything is spent with no point or one past the range (`no_target`), its body there meeting a solid tile or a body that is not dynamic, the entity's own aside (`no_room`), or its cap refusing it, the use's earlier spawns and places counted (`capped`).
   field prefab: prefab ID — the manifest prefab; the load checks the ID
   field range: f32 (> 0) = null — world pixels from the entity's centre; any distance when left out
@@ -2102,6 +2122,7 @@ kind monster_rarities: A `monster_rarity_entry`: a monster rarity's weight at a 
 kind offers: An `offers`: what a `level` draws at each level up.
 kind passive_trees: A `passive_tree`: its starts and its nodes, linked either way, each with lines its holder takes while it is allocated.
 kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
+kind pieces: A piece of a body in the shape piece: the pictures it shows on each frame of whoever wears it.
 kind populations: A `populations` entry: an area's unnamed members by group, made at its first load and kept as rows while it is unloaded (redo 8.9's second part).
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
 kind rarities: A `rarity`: an item rarity's weight at a roll, its affix counts and caps, its names and its unique fallback.
