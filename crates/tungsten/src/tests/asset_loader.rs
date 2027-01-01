@@ -1498,16 +1498,20 @@ fn a_sheets_frames_pack_as_their_own_images_would() {
     );
     let pack = |manifest: &Path| {
         let manifest = ResolvedManifest::load(manifest).unwrap();
-        let [nearest, linear] = super::atlas::decode_sprites(&manifest).unwrap();
-        assert!(linear.is_empty());
-        let (pack, canvases) = super::atlas::pack_pages(&nearest, 256);
-        let mut placed: Vec<_> = pack
-            .sprites
-            .iter()
+        let (world, target) = load_on(&manifest, HeadlessTarget::of_side(256));
+        let atlas = world.resource::<AtlasRegistry>();
+        assert!(atlas.linear_pages.is_empty());
+        let mut placed: Vec<_> = atlas
+            .packed
+            .values()
             .map(|p| (p.id.clone(), p.page, p.x, p.y, p.width, p.height))
             .collect();
         placed.sort();
-        (pack.pages, placed, canvases.albedo)
+        let pages = atlas.nearest_pages.iter();
+        let pages: Vec<_> = pages.map(|page| target.pages[page].clone()).collect();
+        let sizes: Vec<_> = pages.iter().map(|page| page.size).collect();
+        let albedo: Vec<_> = pages.into_iter().map(|page| page.picture).collect();
+        (sizes, placed, albedo)
     };
     let (sheet_pages, sheet_placed, sheet_albedo) = pack(&sheet);
     let (file_pages, file_placed, file_albedo) = pack(&files);
@@ -2541,12 +2545,11 @@ fn points_reach_the_registry_on_every_path() {
         r#"{"sheets": {"walk": {"path": "walk.png", "frame": [16, 16], "points": {"hand": [[3, 9], [4, 9]]}}}}"#,
     );
     let resolved = ResolvedManifest::load(&manifest).unwrap();
-    // Packed: the decode carries each frame's points to its registration.
-    let [nearest, _] = super::atlas::decode_sprites(&resolved).unwrap();
-    let hands: Vec<Option<[f32; 2]>> = nearest
-        .iter()
-        .map(|decoded| decoded.points().get("hand").copied())
-        .collect();
+    // Packed: each frame registers with its points.
+    let world = headless(&resolved);
+    let sprites = world.resource::<AssetRegistry>();
+    let hands = ["walk_0", "walk_1", "walk_2", "walk_3"]
+        .map(|id| sprites.get_sprite(id).unwrap().point("hand"));
     assert_eq!(
         hands,
         [Some([3.0, 9.0]), Some([4.0, 9.0]), None, None],
@@ -2588,12 +2591,10 @@ fn boxes_reach_the_registry_on_every_path() {
             "boxes": {"body": [4, 2, 8, 14], "hurt": [[3, 3, 6, 9], [4, 3, 6, 9]]}}}}"#,
     );
     let resolved = ResolvedManifest::load(&manifest).unwrap();
-    // Packed: the decode carries each frame's boxes to its registration.
-    let [nearest, _] = super::atlas::decode_sprites(&resolved).unwrap();
-    let hurts: Vec<Option<[f32; 4]>> = nearest
-        .iter()
-        .map(|decoded| decoded.boxes().get("hurt").copied())
-        .collect();
+    // Packed: each frame registers with its boxes.
+    let world = headless(&resolved);
+    let sprites = world.resource::<AssetRegistry>();
+    let hurts = ["walk_0", "walk_1", "walk_2", "walk_3"].map(|id| sprites.sprite_box(id, "hurt"));
     assert_eq!(
         hurts,
         [
@@ -2789,7 +2790,7 @@ fn a_recipe_sprite_loads_lit_with_the_maps_its_files_would_give() {
         }}"##,
     );
     let manifest = ResolvedManifest::load(&manifest_path).unwrap();
-    let [nearest, _] = super::atlas::decode_sprites(&manifest).unwrap();
+    let nearest = decoded(&manifest);
     let decoded = |id: &str| nearest.iter().find(|d| d.id == id).unwrap();
     // The derived maps go up the path the decoded files take, byte for byte.
     assert_eq!(decoded("lamp").normal(), Some(normal.as_slice()));
@@ -2877,7 +2878,7 @@ fn a_sheet_cell_and_an_aseprite_frame_derive_apart_from_their_neighbours() {
         }"#,
     );
     let manifest = ResolvedManifest::load(&manifest_path).unwrap();
-    let [nearest, _] = super::atlas::decode_sprites(&manifest).unwrap();
+    let nearest = decoded(&manifest);
     let normal = |id: &str| {
         nearest
             .iter()
@@ -2938,11 +2939,23 @@ fn headless(manifest: &ResolvedManifest) -> World {
 
 /// A world with `manifest` loaded whole, and the target that holds its pages.
 fn whole_load(manifest: &ResolvedManifest) -> (World, HeadlessTarget) {
+    load_on(manifest, HeadlessTarget::default())
+}
+
+/// A world with `manifest` loaded whole on `target`, and the target.
+fn load_on(manifest: &ResolvedManifest, mut target: HeadlessTarget) -> (World, HeadlessTarget) {
     let mut world = load_world();
-    let mut target = HeadlessTarget::default();
     let mut plan = LoadPlan::new(manifest.clone(), &mut world);
     while plan.run_next_into(&mut world, &mut target).unwrap() {}
     (world, target)
+}
+
+/// Every sprite of `manifest`, cut from its file as a load cuts it.
+fn decoded(manifest: &ResolvedManifest) -> Vec<super::atlas::Decoded> {
+    super::atlas::sprites_by_file(manifest)
+        .iter()
+        .flat_map(|sprites| super::atlas::decode_file_sprites(sprites).unwrap())
+        .collect()
 }
 
 /// The recipes `world` holds for `lamp`.
@@ -3609,4 +3622,357 @@ fn a_place_reaches_the_registry_and_follows_the_manifest() {
         reload_manifest_sprites(&crate_manifest(&dir, rest), &mut world, &mut target);
         assert_eq!(of(&world), wanted);
     }
+}
+
+/// `count` pictures, `p000` on, each of 9 to 15 texels a side and like no
+/// other, in `dir`; and a manifest of them, each entry with `rest`'s for its
+/// number, a comma first.
+fn many_pictures(dir: &Path, count: u32, rest: impl Fn(u32) -> String) -> ResolvedManifest {
+    let entries: Vec<String> = (0..count)
+        .map(|n| {
+            let (width, height) = (9 + n * 5 % 7, 9 + n * 3 % 7);
+            let whole = [0, 0, width, height];
+            write_boxed(dir, &format!("p{n:03}"), [width, height], whole, n as u8);
+            format!(r#""p{n:03}": {{"path": "p{n:03}.png"{}}}"#, rest(n))
+        })
+        .collect();
+    manifest_of(
+        dir,
+        &format!(r#"{{"sprites": {{{}}}}}"#, entries.join(", ")),
+    )
+}
+
+/// An entry's maps, derived, for one picture in three.
+fn a_third_lit(n: u32) -> &'static str {
+    match n % 3 {
+        0 => r##", "normal_map": {"derive": "bevel"}, "emissive_mask": {"colors": ["#0a0a05"]}"##,
+        _ => "",
+    }
+}
+
+/// That every sprite of `manifest` is on its page as its file has it, with
+/// its maps on a page that carries them, a plain one's flat and dark; and
+/// that the pages are clear around them, flat and dark.
+fn assert_drawn(manifest: &ResolvedManifest, world: &World, target: &HeadlessTarget) {
+    let assets = world.resource::<AssetRegistry>();
+    let atlas = world.resource::<AtlasRegistry>();
+    let blank = [[0; 4], [128, 128, 255, 255], [0; 4]];
+    let mut around = target.pages.clone();
+    for picture in decoded(manifest) {
+        let (id, (rgba, [width, height])) = (&picture.id, picture.picture());
+        let page = assets.get_sprite(id).unwrap().atlas;
+        let maps = target.pages[&page].maps.is_some();
+        assert!(
+            maps || picture.normal().is_none(),
+            "{id}: maps for a lit one"
+        );
+        let wanted = [Some(rgba), picture.normal(), picture.emissive()];
+        let texels = (width * height) as usize;
+        for (map, texel) in held(world, target, id)
+            .1
+            .iter()
+            .zip(wanted.iter().zip(blank))
+        {
+            let wanted = texel.0.map(<[u8]>::to_vec);
+            assert!(*map == wanted.unwrap_or(texel.1.repeat(texels)), "{id}");
+        }
+        let cell = &atlas.packed[id];
+        let at = [cell.x, cell.y, cell.width, cell.height];
+        let HeadlessPage {
+            size,
+            picture,
+            maps,
+        } = around.get_mut(&page).unwrap();
+        for (map, texel) in std::iter::once(picture)
+            .chain(maps.iter_mut().flatten())
+            .zip(blank)
+        {
+            write_cell(map, *size, &texel.repeat(texels), at);
+        }
+    }
+    for page in around.values() {
+        let maps = std::iter::once(&page.picture).chain(page.maps.iter().flatten());
+        for (map, texel) in maps.zip(blank) {
+            assert!(map.chunks(4).all(|at| at == texel), "blank around them");
+        }
+    }
+}
+
+/// A page of [`HeadlessTarget::of_side`]`(64)`, in texels.
+const SMALL_PAGE: usize = 64 * 64;
+
+#[test]
+fn a_page_is_let_go_before_the_next_file_is_read() {
+    // Packed whole, a third lit; then by their boxes, the lit apart.
+    for (pack, groups) in [("", 1), (r#", "pack": "drawn""#, 2)] {
+        let dir = tempdir();
+        let manifest = many_pictures(&dir, 120, |n| format!("{}{pack}", a_third_lit(n)));
+        let mut world = load_world();
+        let mut target = HeadlessTarget::of_side(64);
+        let mut plan = LoadPlan::new(manifest.clone(), &mut world);
+        for file in 0..120 {
+            let (pages, held) = (target.pages.len(), target.held());
+            plan.run_next_into(&mut world, &mut target).unwrap();
+            // Less than a page of each group waits, and no staging copy; a
+            // file that fills a page lets that page's pictures go.
+            assert!(
+                target.held() < groups * SMALL_PAGE,
+                "{file}: {}",
+                target.held()
+            );
+            assert_eq!(target.staged, 0, "{file}");
+            assert_eq!(target.pages.len() > pages, target.held() < held, "{file}");
+            // Nothing registers before its class is whole.
+            assert_eq!(world.resource::<AssetRegistry>().sprite_names().count(), 0);
+        }
+        assert!(target.pages.len() > 3, "{}", target.pages.len());
+        while plan.run_next_into(&mut world, &mut target).unwrap() {}
+        assert_eq!((target.held(), target.staged), (0, 0));
+        assert_drawn(&manifest, &world, &target);
+        // A count of the art has the load's pages.
+        let opened = target
+            .uploads
+            .iter()
+            .filter_map(|page| target.pages.get(page));
+        let opened: Vec<_> = opened
+            .map(|page| (page.size, page.maps.is_some()))
+            .collect();
+        let listed = art_pages(&manifest, 64, false).unwrap().into_iter();
+        let listed: Vec<_> = listed
+            .map(|(page, _, maps)| ([page.width, page.height], maps))
+            .collect();
+        assert_eq!(listed, opened);
+    }
+}
+
+#[test]
+fn a_kinds_last_pictures_wait_for_the_pack() {
+    use tungsten_core::assets::atlas::pack_shelf_held;
+    use tungsten_core::assets::{PackInput, PackedSprite, pack_shelf};
+    let dir = tempdir();
+    // Four nearest pictures of every kind, a page a kind, among 120 of a
+    // linear class.
+    let nearest = [
+        (3, r#", "normal_map": {"derive": "bevel"}"#),
+        (20, ""),
+        (
+            37,
+            r#", "pack": "drawn", "normal_map": {"derive": "relief"}"#,
+        ),
+        (119, r#", "pack": "drawn""#),
+    ];
+    let manifest = many_pictures(&dir, 124, |n| {
+        let chosen = nearest.iter().find(|(at, _)| *at == n);
+        chosen.map_or(r#", "filter": "linear""#.into(), |(_, rest)| {
+            (*rest).to_string()
+        })
+    });
+    let mut world = load_world();
+    let mut target = HeadlessTarget::of_side(64);
+    let mut plan = LoadPlan::new(manifest.clone(), &mut world);
+    for _ in 0..124 {
+        plan.run_next_into(&mut world, &mut target).unwrap();
+    }
+    // Every page so far is the linear class's, and its last pictures and the
+    // nearest ones wait.
+    let (early, waiting) = (target.pages.len(), target.held());
+    assert!(early > 3, "{early}");
+    plan.run_next_into(&mut world, &mut target).unwrap();
+    let pages = world.resource::<AtlasRegistry>().nearest_pages.clone();
+    assert_eq!((pages.len(), target.pages.len()), (3, early + 3));
+    assert!(target.held() > 0 && target.held() < waiting);
+    plan.run_next_into(&mut world, &mut target).unwrap();
+    assert_eq!(target.held(), 0);
+    assert!(target.pages.len() > early + 3, "the linear class's last");
+
+    // The nearest class has the sizes, cells and UVs it has beside no other:
+    // the packer's, a pack a kind, in one order.
+    while plan.run_next_into(&mut world, &mut target).unwrap() {}
+    assert_drawn(&manifest, &world, &target);
+    let assets = world.resource::<AssetRegistry>();
+    let atlas = world.resource::<AtlasRegistry>();
+    let kinds: [(&[&str], _); 3] = [
+        (
+            &["p003", "p020"],
+            pack_shelf as fn(&[PackInput<'_>], _, _) -> _,
+        ),
+        (&["p037"], pack_shelf_held),
+        (&["p119"], pack_shelf_held),
+    ];
+    let input = |id| {
+        let asset = assets.get_sprite(id).unwrap();
+        PackInput {
+            id,
+            width: asset.width,
+            height: asset.height,
+        }
+    };
+    for (index, (ids, packer)) in kinds.into_iter().enumerate() {
+        let inputs: Vec<PackInput<'_>> = ids.iter().map(|id| input(id)).collect();
+        let pack = packer(&inputs, 64, 1);
+        assert_eq!([atlas.page_sizes[&pages[index]]], pack.pages.as_slice());
+        for cell in pack.sprites {
+            let asset = assets.get_sprite(&cell.id).unwrap();
+            assert_eq!(asset.atlas, pages[index]);
+            let page = index as u32;
+            assert_eq!(atlas.packed[&cell.id], PackedSprite { page, ..cell });
+        }
+    }
+    // A page drawn early is a full one, so the linear class takes a page more
+    // at most than one pack of it all.
+    let linear = assets.sprite_names().map(input);
+    let linear: Vec<_> = linear
+        .filter(|input| assets.get_sprite(input.id).unwrap().filter == FilterMode::Linear)
+        .collect();
+    let (pages, whole) = (atlas.linear_pages.len(), pack_shelf(&linear, 64, 1));
+    assert_eq!(linear.len(), 120);
+    assert!(pages <= whole.pages.len() + 1, "{pages} pages");
+}
+
+#[test]
+fn a_page_goes_up_a_band_of_rows_at_a_time() {
+    // Two pictures side by side over the first band's end, and one under
+    // them, on a page of a band and a part.
+    let dir = tempdir();
+    for (name, width, height) in [("tall", 300, 600), ("wide", 700, 560), ("low", 90, 200)] {
+        image::RgbaImage::from_fn(width, height, |x, y| {
+            image::Rgba([x as u8, y as u8, (x / 256 * 16 + y / 256) as u8, 255])
+        })
+        .save(dir.join(format!("{name}.png")))
+        .unwrap();
+    }
+    let manifest = manifest_of(
+        &dir,
+        r##"{"sprites": {
+            "tall": {"path": "tall.png", "pack": "drawn", "normal_map": {"derive": "relief"},
+                     "emissive_mask": {"colors": ["#010203"]}},
+            "wide": {"path": "wide.png", "pack": "drawn", "normal_map": {"derive": "bevel"}},
+            "low": {"path": "low.png", "pack": "drawn", "normal_map": {"derive": "bevel"}}
+        }}"##,
+    );
+    let (world, target) = load_on(&manifest, HeadlessTarget::of_side(1024));
+    let pages = &world.resource::<AtlasRegistry>().nearest_pages;
+    assert_eq!(pages.len(), 1);
+    assert_eq!(target.pages[&pages[0]].size, [1024, 803]);
+    // The two maps of a band are the most staged at once.
+    assert_eq!(target.most_staged, 2 * 1024 * 512 * 4);
+    assert_drawn(&manifest, &world, &target);
+}
+
+#[test]
+fn a_repack_holds_a_page_at_a_time_and_keeps_its_handles() {
+    let dir = tempdir();
+    let manifest = many_pictures(&dir, 120, |n| a_third_lit(n).to_string());
+    let (mut world, mut target) = load_on(&manifest, HeadlessTarget::of_side(64));
+    let handles = |world: &World| world.resource::<AtlasRegistry>().nearest_pages.clone();
+    let first = handles(&world);
+    assert!(first.len() > 3, "{}", first.len());
+    let mut edit = |name: &str, side: u32, shade: u8, world: &mut World| {
+        let path = write_boxed(&dir, name, [side; 2], [0, 0, side, side], shade);
+        target.most_held = 0;
+        super::atlas::reload_file(&path, world, &mut target).unwrap();
+        (target.most_held, target.staged, target.pages.clone())
+    };
+
+    // The first file grows past its cell, which packs the class again, a
+    // page at a time, under the handles it had.
+    let (held, staged, pages) = edit("p000", 30, 200, &mut world);
+    assert!(held > 0 && held < SMALL_PAGE, "{held}");
+    assert_eq!(staged, 0);
+    let second = handles(&world);
+    let kept = first.len().min(second.len());
+    assert_eq!(second[..kept], first[..kept]);
+    assert_eq!(pages.len(), second.len(), "no fresh page is left over");
+    let assets = world.resource::<AssetRegistry>();
+    assert_eq!(assets.get_sprite("p000").unwrap().width, 30);
+
+    // Most of them shrink in their cells, then one grows: the class needs
+    // fewer pages, and the ones over go.
+    for n in 1..110 {
+        assert_eq!(edit(&format!("p{n:03}"), 4, n, &mut world).0, 0);
+    }
+    edit("p000", 31, 210, &mut world);
+    let third = handles(&world);
+    assert!(third.len() < second.len(), "{} pages", third.len());
+    assert_eq!(third, second[..third.len()]);
+    assert_eq!(target.pages.len(), third.len());
+    assert_drawn(&manifest, &world, &target);
+}
+
+#[test]
+fn a_failed_repack_drops_its_fresh_pages() {
+    let dir = tempdir();
+    let manifest = many_pictures(&dir, 120, |n| a_third_lit(n).to_string());
+    let (mut world, mut target) = load_on(&manifest, HeadlessTarget::of_side(64));
+    let (pages, handles) = (
+        target.pages.clone(),
+        world.resource::<AtlasRegistry>().nearest_pages.clone(),
+    );
+    let last = dir.join("p119.png").canonicalize().unwrap();
+    // The first file grows, and the last does not decode, or is larger than
+    // a page: the pages drawn before it is read go, and the old ones stand.
+    let breaks: [(&str, &dyn Fn()); 2] = [
+        ("half saved", &|| fs::write(&last, "half saved").unwrap()),
+        ("too large", &|| {
+            write_flat(&dir, "p119", [63, 4], 9);
+        }),
+    ];
+    for (how, broken) in breaks {
+        broken();
+        let opened = target.uploads.len();
+        let grown = write_boxed(&dir, "p000", [30; 2], [0, 0, 30, 30], 200);
+        super::atlas::reload_file(&grown, &mut world, &mut target).unwrap();
+        assert!(target.uploads.len() > opened + 3, "{how}: pages were drawn");
+        assert!(target.pages == pages, "{how}: the last pages stand");
+        let atlas = world.resource::<AtlasRegistry>();
+        assert_eq!(atlas.nearest_pages, handles, "{how}");
+        assert_eq!(atlas.owed(FilterMode::Nearest), Some("p119"), "{how}");
+    }
+    // Mended, the class is packed with both.
+    write_boxed(&dir, "p119", [12; 2], [0, 0, 12, 12], 59);
+    super::atlas::reload_file(&last, &mut world, &mut target).unwrap();
+    let atlas = world.resource::<AtlasRegistry>();
+    assert_eq!(atlas.owed(FilterMode::Nearest), None);
+    assert_eq!(target.pages.len(), atlas.nearest_pages.len());
+    assert_drawn(&manifest, &world, &target);
+}
+
+#[test]
+fn a_failed_load_drops_its_pages_and_registers_none() {
+    let dir = tempdir();
+    let manifest = many_pictures(&dir, 120, |n| a_third_lit(n).to_string());
+    fs::write(dir.join("p119.png"), "half saved").unwrap();
+    type Load = fn(&ResolvedManifest, &mut World, &mut HeadlessTarget) -> anyhow::Result<()>;
+    let loads: [(&str, Load); 2] = [
+        ("a plan", |manifest, world, target| {
+            let mut plan = LoadPlan::new(manifest.clone(), world);
+            while plan.run_next_into(world, target)? {}
+            Ok(())
+        }),
+        ("load_sprites", |manifest, world, target| {
+            super::atlas::load_sprites_into(manifest, world, target)
+        }),
+    ];
+    for (how, load) in loads {
+        let mut world = load_world();
+        let mut target = HeadlessTarget::of_side(64);
+        let err = load(&manifest, &mut world, &mut target).unwrap_err();
+        assert!(format!("{err:#}").contains("p119.png"), "{how}: {err:#}");
+        assert!(target.uploads.len() > 3, "{how}: pages were drawn");
+        assert!(target.pages.is_empty(), "{how}: and dropped");
+        let assets = world.resource::<AssetRegistry>();
+        assert_eq!(assets.sprite_names().count(), 0, "{how}");
+        let atlas = world.get_resource::<AtlasRegistry>();
+        assert!(atlas.is_none_or(|atlas| atlas.nearest_pages.is_empty()));
+    }
+    // Mended, both load it, alike.
+    write_boxed(&dir, "p119", [12; 2], [0, 0, 12, 12], 59);
+    let [by_plan, by_call] = loads.map(|(_, load)| {
+        let mut world = load_world();
+        let mut target = HeadlessTarget::of_side(64);
+        load(&manifest, &mut world, &mut target).unwrap();
+        assert_drawn(&manifest, &world, &target);
+        target.pages
+    });
+    assert_eq!(by_plan, by_call);
 }

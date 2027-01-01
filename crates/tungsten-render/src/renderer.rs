@@ -38,7 +38,7 @@ use crate::screenshot::{
 use crate::shader_hot_reload::{
     ShaderError, ShaderModuleCache, build_validated, naga_capabilities,
 };
-use crate::sprite::{SpriteBatch, SpritePipeline};
+use crate::sprite::{PageKind, SpriteBatch, SpritePipeline};
 use crate::surface::{
     device_format_flags, device_format_usages, hdr_scene_format, msaa_sample_count,
     present_mode_label, resolve_max_frame_latency, resolve_present_mode, surface_extent,
@@ -843,6 +843,46 @@ impl Renderer {
             height,
             filter,
         );
+    }
+
+    /// Opens a clear page of `kind` under `handle`, in place of what is
+    /// there. [`Self::write_subtexture`] fills it, and
+    /// [`Self::write_subtexture_lit`] the maps of a lit one, in as many parts
+    /// as the caller likes, so a load never holds a whole page beside its
+    /// texture.
+    ///
+    /// # Panics
+    ///
+    /// On zero dimensions.
+    pub fn open_page(
+        &mut self,
+        handle: TextureHandle,
+        kind: PageKind,
+        width: u32,
+        height: u32,
+        filter: FilterMode,
+    ) {
+        self.sprite_pipeline
+            .open_page(&self.device, handle, kind, width, height, filter);
+    }
+
+    /// Puts page `from` under handle `to`, in place of what is there, so
+    /// that everything that names `to` draws the new page.
+    ///
+    /// # Panics
+    ///
+    /// When no page is under `from`.
+    pub fn move_page(&mut self, from: TextureHandle, to: TextureHandle) {
+        self.sprite_pipeline.move_page(from, to);
+    }
+
+    /// Waits until the GPU has taken every texture write so far, which lets
+    /// their staging copies go: a write keeps one, the size of what it
+    /// writes, until a submit after it has finished. For a load between its
+    /// parts; a frame's own submits do it for what is written while playing.
+    pub fn finish_uploads(&self) {
+        self.queue.submit(None);
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
     /// Mint renderer-owned texture handle.

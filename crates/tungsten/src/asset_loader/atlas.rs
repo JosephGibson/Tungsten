@@ -7,22 +7,25 @@
 //! emissive mask from its own cut, and the map goes up the path a decoded
 //! sibling takes (redo 8.3). A sprite whose entry packs it by its drawn box
 //! keeps that box of its cut alone, on pages of such sprites, and registers
-//! at its whole size.
+//! at its whole size. A load and a repack hold what waits for a page and no
+//! more: once the pictures of a kind fill one it is drawn, uploaded a part
+//! at a time and let go ([`Class`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::aseprite;
 use tungsten_core::assets::atlas::pack_shelf_held;
 use tungsten_core::assets::manifest::{ResolvedSprite, SpritePack, is_aseprite_path};
 use tungsten_core::assets::{
-    AtlasPage, FilterMode, MapRecipes, PackInput, PackResult, PackedSprite, ResolvedManifest,
-    TextureHandle, UvRect, drawn_box, oversized, pack_shelf,
+    AtlasPage, FilterMode, MapRecipes, PackInput, PackedSprite, ResolvedManifest, TextureHandle,
+    UvRect, drawn_box, oversized, pack_shelf,
 };
 use tungsten_core::{AssetRegistry, SpriteAlpha, World};
 use tungsten_render::Renderer;
+use tungsten_render::sprite::PageKind;
 
-use super::LoadTarget;
+use super::{LoadTarget, PageTarget};
 
 /// Live atlas pages plus sprite packed rects for hot reload.
 #[derive(Debug, Default)]
@@ -66,6 +69,12 @@ impl AtlasRegistry {
         }
     }
 
+    /// Holds `pages` as `filter`'s live ones.
+    fn set_pages(&mut self, filter: FilterMode, pages: &[(TextureHandle, AtlasPage)]) {
+        self.page_sizes.extend(pages.iter().copied());
+        *self.page_handles_mut(filter) = pages.iter().map(|page| page.0).collect();
+    }
+
     fn set_owed(&mut self, filter: FilterMode, stopped_by: Option<String>) {
         self.owed[usize::from(filter == FilterMode::Linear)] = stopped_by;
     }
@@ -89,39 +98,15 @@ impl AtlasRegistry {
 /// Decoded CPU-side sprite awaiting atlas packing.
 pub(super) struct Decoded {
     pub(super) id: String,
-    path: PathBuf,
+    filter: FilterMode,
     /// Its pixels' size, the whole sprite's or its kept box's.
     width: u32,
     height: u32,
     rgba: Vec<u8>,
-    /// M29 optional sibling normal-map path (for hot-reload + load-side decode).
-    normal_path: Option<PathBuf>,
-    /// M29 optional sibling emissive-mask path.
-    emissive_path: Option<PathBuf>,
     /// M29 decoded sibling normal-map RGBA, dimensions == albedo.
     normal_rgba: Option<Vec<u8>>,
     /// M29 decoded sibling emissive RGB-promoted to RGBA, dimensions == albedo.
     emissive_rgba: Option<Vec<u8>>,
-    /// Redo 8.3: the recipes its maps derived by, from the manifest entry.
-    recipes: MapRecipes,
-    /// M46 nine-slice insets from the manifest entry; `None` on a repack,
-    /// which keeps the registered ones.
-    nine_slice: Option<[u32; 4]>,
-    /// Redo 7.9: the sheet frame and anchor from the manifest entry,
-    /// registered with the sprite; `None` on a repack, as `nine_slice`.
-    rect: Option<[u32; 4]>,
-    anchor: Option<[f32; 2]>,
-    /// Redo 7.10p: the named points from the manifest entry; empty on a
-    /// repack, which keeps the registered ones.
-    points: BTreeMap<String, [f32; 2]>,
-    /// Redo 8.3: the named boxes from the manifest entry; empty on a
-    /// repack, as `points`.
-    boxes: BTreeMap<String, [f32; 4]>,
-    /// Its place in a stack from the manifest entry; none on a repack, as
-    /// `points`.
-    place: Option<i32>,
-    /// How its entry packs it.
-    pack: Option<SpritePack>,
     /// Redo 7.15: what its whole cut holds, measured where it was cut from
     /// its file, while its pixels are warm; the pack registers it. A measure
     /// inside the pack reads every sprite's pixels cold and lengthens the
@@ -144,16 +129,10 @@ struct Measured {
 }
 
 impl Decoded {
-    /// Its named points, as the packed sprite registers them.
+    /// Its picture, as the pack draws it, and its size.
     #[cfg(test)]
-    pub(super) fn points(&self) -> &BTreeMap<String, [f32; 2]> {
-        &self.points
-    }
-
-    /// Its named boxes, as the packed sprite registers them.
-    #[cfg(test)]
-    pub(super) fn boxes(&self) -> &BTreeMap<String, [f32; 4]> {
-        &self.boxes
+    pub(super) fn picture(&self) -> (&[u8], [u32; 2]) {
+        (&self.rgba, [self.width, self.height])
     }
 
     /// Its normal map, as the pack draws it, when it is lit.
@@ -423,31 +402,13 @@ pub(super) fn decode_file_sprites(
         let lit = cut.normal.is_some();
         Decoded {
             id: id.clone(),
-            path: sprite.path.clone(),
+            filter: sprite.filter,
             width: cut.width,
             height: cut.height,
-            pack: sprite.pack,
             measured,
             rgba: cut.rgba,
-            normal_path: if lit {
-                sprite.normal_path.clone()
-            } else {
-                None
-            },
-            emissive_path: if lit {
-                sprite.emissive_path.clone()
-            } else {
-                None
-            },
             emissive_rgba: if lit { cut.emissive } else { None },
             normal_rgba: cut.normal,
-            recipes: sprite.recipes.clone(),
-            nine_slice: sprite.nine_slice,
-            rect: sprite.rect,
-            anchor: sprite.anchor,
-            points: sprite.points.clone(),
-            boxes: sprite.boxes.clone(),
-            place: sprite.place,
         }
     };
     if let [(id, sprite)] = sprites
@@ -470,19 +431,6 @@ pub(super) fn decode_file_sprites(
             Ok(decoded(id, sprite, cut))
         })
         .collect()
-}
-
-/// Every sprite of `manifest` decoded, each file once, by filter: nearest,
-/// then linear.
-pub(super) fn decode_sprites(manifest: &ResolvedManifest) -> anyhow::Result<[Vec<Decoded>; 2]> {
-    let mut by_filter: [Vec<Decoded>; 2] = Default::default();
-    for sprites in sprites_by_file(manifest) {
-        for entry in decode_file_sprites(&sprites)? {
-            let filter = manifest.sprites[&entry.id].filter;
-            by_filter[usize::from(filter == FilterMode::Linear)].push(entry);
-        }
-    }
-    Ok(by_filter)
 }
 
 /// Decoded M29 siblings of one sprite: the normal map as RGBA and the
@@ -542,9 +490,12 @@ fn premultiplied(raw: &[u8]) -> Vec<u8> {
     rgb
 }
 
-/// Flat-normal RGBA canvas of `texels` texels: tangent-space (0.5, 0.5, 1.0).
+/// A flat normal map's texel: tangent-space (0.5, 0.5, 1.0).
+const FLAT_NORMAL: [u8; 4] = [128, 128, 255, 255];
+
+/// Flat-normal RGBA canvas of `texels` texels.
 fn flat_normal_canvas(texels: usize) -> Vec<u8> {
-    [128, 128, 255, 255].repeat(texels)
+    FLAT_NORMAL.repeat(texels)
 }
 
 /// Copy `height` rows of `width` RGBA texels from the tightly packed `src`
@@ -565,96 +516,227 @@ fn blit_rows(
     }
 }
 
-/// RGBA canvases for the pages of a pack, one a page: albedo, and on a page
-/// with maps, flat-normal and zero-emissive canvases holding the lit
-/// siblings.
-pub(super) struct PageCanvases {
-    pub(super) albedo: Vec<Vec<u8>>,
-    /// Empty for a page with no maps; so is `emissive`.
-    normal: Vec<Vec<u8>>,
-    emissive: Vec<Vec<u8>>,
+/// The pictures that may share a page. What packs whole has pages of powers
+/// of two, as it had before a sprite could choose. What packs by its drawn
+/// box has pages as high as what they hold, the lit's with maps and the
+/// rest's without, so no plain picture carries maps for a lit one's sake.
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    Whole,
+    DrawnLit,
+    DrawnPlain,
 }
 
-/// Blit every packed sprite of `pack` into its page canvases, `lit` saying
-/// which pages carry maps.
-fn blit_pages(pack: &PackResult, by_id: &HashMap<&str, &Decoded>, lit: &[bool]) -> PageCanvases {
-    let texels = |page: &AtlasPage| (page.width as usize) * (page.height as usize);
-    let maps = |blank: fn(usize) -> Vec<u8>| -> Vec<Vec<u8>> {
-        let pages = pack.pages.iter().zip(lit);
-        pages
-            .map(|(page, lit)| blank(if *lit { texels(page) } else { 0 }))
-            .collect()
-    };
-    let clear = |texels: usize| vec![0u8; texels * 4];
-    let mut canvases = PageCanvases {
-        albedo: pack.pages.iter().map(|p| clear(texels(p))).collect(),
-        normal: maps(flat_normal_canvas),
-        emissive: maps(clear),
-    };
-    for packed in &pack.sprites {
-        let src = by_id[packed.id.as_str()];
-        let page = packed.page as usize;
-        let page_width = pack.pages[page].width as usize;
-        let at = (packed.x as usize, packed.y as usize);
-        let (width, height) = (packed.width as usize, packed.height as usize);
-        blit_rows(
-            &mut canvases.albedo[page],
-            page_width,
-            at,
-            &src.rgba,
-            width,
-            height,
-        );
-        if let Some(normal) = &src.normal_rgba {
-            blit_rows(
-                &mut canvases.normal[page],
-                page_width,
-                at,
-                normal,
-                width,
-                height,
-            );
+/// A picture on its way to a page, and then on it.
+struct Waiting {
+    id: String,
+    measured: Measured,
+    lit: bool,
+    /// Its cell's size.
+    size: [u32; 2],
+    /// Where its texels start in each of its [`Store`]'s buffers that has any.
+    at: [Option<usize>; 3],
+}
+
+/// The pictures of one group that wait for a page.
+#[derive(Default)]
+struct Store {
+    waiting: Vec<Waiting>,
+    /// Their texels end to end, a buffer a map: the pictures, the normal
+    /// maps, the emissive masks. A buffer this large goes back to the system
+    /// when it is let go, where one a picture would stay with the allocator.
+    texels: [Vec<u8>; 3],
+    /// The texels their cells take, each with the padding beside it.
+    cells: u64,
+}
+
+impl Store {
+    /// Puts `picture`, and the texels of each map it has, at the end.
+    fn push(&mut self, mut picture: Waiting, maps: [Option<&[u8]>; 3]) {
+        for ((at, texels), map) in picture.at.iter_mut().zip(&mut self.texels).zip(maps) {
+            *at = map.map(|map| {
+                texels.extend_from_slice(map);
+                texels.len() - map.len()
+            });
         }
-        if let Some(emissive) = &src.emissive_rgba {
-            blit_rows(
-                &mut canvases.emissive[page],
-                page_width,
-                at,
-                emissive,
-                width,
-                height,
-            );
+        let [width, height] = picture.size.map(u64::from);
+        self.cells += (width + 1) * (height + 1);
+        self.waiting.push(picture);
+    }
+}
+
+/// One filter class on its way to its pages, a load's or a repack's: what
+/// waits for a page, a store a [`Group`]; the pages drawn; and the pictures
+/// on them, a cell's `page` being its page's place here.
+#[derive(Default)]
+pub(super) struct Class {
+    stores: [Store; 3],
+    pages: Vec<(TextureHandle, AtlasPage)>,
+    placed: Vec<(Waiting, PackedSprite)>,
+}
+
+impl Class {
+    /// Takes `picture` in with its group, and once the group's cells pass a
+    /// page's area draws its full pages on `target`. A picture larger than a
+    /// page holds is refused: its ID, and why.
+    fn take(
+        &mut self,
+        picture: Decoded,
+        target: &mut dyn PageTarget,
+    ) -> Result<(), (String, String)> {
+        let side = target.max_2d_texture_dimension();
+        let too_large = pack_inputs([&picture], side).1.map(|(_, why)| why);
+        if let Some(why) = too_large {
+            return Err((picture.id, why));
+        }
+        let (normal, emissive) = (&picture.normal_rgba, &picture.emissive_rgba);
+        let maps = [Some(&picture.rgba), normal.as_ref(), emissive.as_ref()];
+        let lit = normal.is_some();
+        let group = match picture.measured.kept {
+            None => Group::Whole,
+            Some(_) if lit => Group::DrawnLit,
+            Some(_) => Group::DrawnPlain,
+        };
+        let waiting = Waiting {
+            id: picture.id,
+            measured: picture.measured,
+            lit,
+            size: [picture.width, picture.height],
+            at: [None; 3],
+        };
+        let kept = maps.map(|map| map.filter(|_| target.draws()).map(Vec::as_slice));
+        let store = &mut self.stores[group as usize];
+        store.push(waiting, kept);
+        if store.cells > u64::from(side).pow(2) {
+            self.draw(group, picture.filter, false, target);
+        }
+        #[cfg(test)]
+        target.holds(picture.filter, self.held());
+        Ok(())
+    }
+
+    /// Draws what still waits: the class is whole.
+    fn finish(&mut self, filter: FilterMode, target: &mut dyn PageTarget) {
+        for group in [Group::Whole, Group::DrawnLit, Group::DrawnPlain] {
+            self.draw(group, filter, true, target);
+        }
+        #[cfg(test)]
+        target.holds(filter, self.held());
+    }
+
+    /// Shelves `group`'s pictures and draws their pages on `target`: all but
+    /// the last, which may have room yet and whose pictures wait on, or with
+    /// `rest` that one too.
+    fn draw(&mut self, group: Group, filter: FilterMode, rest: bool, target: &mut dyn PageTarget) {
+        let store = std::mem::take(&mut self.stores[group as usize]);
+        let inputs = store.waiting.iter().map(|picture| PackInput {
+            id: &picture.id,
+            width: picture.size[0],
+            height: picture.size[1],
+        });
+        let (inputs, side) = (
+            inputs.collect::<Vec<_>>(),
+            target.max_2d_texture_dimension(),
+        );
+        let pack = if group == Group::Whole {
+            pack_shelf(&inputs, side, 1)
+        } else {
+            pack_shelf_held(&inputs, side, 1)
+        };
+        let first = self.pages.len() as u32;
+        let drawn = pack.pages.len() - usize::from(!rest);
+        for (index, &size) in pack.pages[..drawn].iter().enumerate() {
+            let pictures = store.waiting.iter().zip(&pack.sprites);
+            let pictures: Vec<_> = pictures
+                .filter(|(_, cell)| cell.page as usize == index)
+                .collect();
+            // Of whole pictures, a page carries maps when one on it is lit.
+            let kind = if pictures.iter().any(|(picture, _)| picture.lit) {
+                PageKind::Lit
+            } else {
+                PageKind::Plain
+            };
+            let page = target.allocate_texture_handle();
+            target.open_page(page, kind, size.width, size.height, filter);
+            if target.draws() {
+                draw_page((page, size, kind), &pictures, &store.texels, target);
+            }
+            self.pages.push((page, size));
+        }
+        for (picture, mut cell) in store.waiting.into_iter().zip(pack.sprites) {
+            if cell.page as usize >= drawn {
+                let bytes = cell.width as usize * cell.height as usize * 4;
+                let maps = [0, 1, 2].map(|map| {
+                    let at = picture.at[map]?;
+                    Some(&store.texels[map][at..at + bytes])
+                });
+                self.stores[group as usize].push(picture, maps);
+            } else {
+                cell.page += first;
+                self.placed.push((picture, cell));
+            }
         }
     }
-    canvases
+
+    /// Drops the pages drawn so far, when the class fails.
+    fn drop_pages(&self, target: &mut dyn PageTarget) {
+        for &(page, _) in &self.pages {
+            target.drop_texture(page);
+        }
+    }
+
+    /// The texels of every picture that waits.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        let stores = self.stores.iter();
+        stores.map(|store| store.texels[0].len() / 4).sum()
+    }
 }
 
-/// Upload each page canvas under its handle, then its maps when it has them;
-/// the lit pipeline samples the picture already there.
-fn upload_pages(
-    target: &mut dyn LoadTarget,
-    handles: &[TextureHandle],
-    pack: &PackResult,
-    canvases: &PageCanvases,
-    filter: FilterMode,
+/// The rows of a page drawn at a time: 16 MiB a map, on the widest.
+const BAND: u32 = 512;
+
+/// Draws `pictures` into their cells of a page, from the maps in `texels`:
+/// [`BAND`] rows at a time, the picture and then a lit page's maps, each
+/// part's staging copy let go before the next is drawn. Where a page holds
+/// nothing it is clear, its normal flat and its glow dark.
+fn draw_page(
+    (page, size, kind): (TextureHandle, AtlasPage, PageKind),
+    pictures: &[(&Waiting, &PackedSprite)],
+    texels: &[Vec<u8>; 3],
+    target: &mut dyn PageTarget,
 ) {
-    for (index, page) in pack.pages.iter().enumerate() {
-        target.upload_texture(
-            handles[index],
-            &canvases.albedo[index],
-            page.width,
-            page.height,
-            filter,
-        );
-        if !canvases.normal[index].is_empty() {
-            target.upload_lit_texture(
-                handles[index],
-                &canvases.normal[index],
-                &canvases.emissive[index],
-                page.width,
-                page.height,
-                filter,
-            );
+    let (width, lit) = (size.width as usize, kind == PageKind::Lit);
+    // Map `map` of every picture where it falls in `part`, whose first row
+    // is `top`, over `blank`.
+    let draw = |map: usize, blank: [u8; 4], part: &mut [u8], top: u32| {
+        part.as_chunks_mut().0.fill(blank);
+        let end = top + (part.len() / (width * 4)) as u32;
+        for (picture, cell) in pictures {
+            let (from, to) = (cell.y.max(top), (cell.y + cell.height).min(end));
+            if let Some(at) = picture.at[map].filter(|_| from < to) {
+                let row = cell.width as usize;
+                let src = &texels[map][at + (from - cell.y) as usize * row * 4..];
+                let at = (cell.x as usize, (from - top) as usize);
+                blit_rows(part, width, at, src, row, (to - from) as usize);
+            }
+        }
+    };
+    let bytes = |rows: u32| width * rows as usize * 4;
+    let mut part = vec![0; bytes(BAND.min(size.height))];
+    let mut glow = vec![0; if lit { part.len() } else { 0 }];
+    for top in (0..size.height).step_by(BAND as usize) {
+        let rows = BAND.min(size.height - top);
+        let part = &mut part[..bytes(rows)];
+        draw(0, [0; 4], part, top);
+        target.write_subtexture(page, part, 0, top, size.width, rows);
+        target.finish_uploads();
+        if lit {
+            let glow = &mut glow[..bytes(rows)];
+            draw(1, FLAT_NORMAL, part, top);
+            draw(2, [0; 4], glow, top);
+            target.write_subtexture_lit(page, part, glow, 0, top, size.width, rows);
+            target.finish_uploads();
         }
     }
 }
@@ -711,56 +793,53 @@ pub(super) fn quad_uv(
     }
 }
 
-/// One filter class's sprites on its pages, and which pages carry maps:
-/// three packs, each on pages of its own. What packs whole is packed as it
-/// was before a sprite could choose, on pages of powers of two, all with
-/// maps when any of it is lit. What packs by its drawn box has pages as
-/// high as what they hold, the lit's with maps and the rest's without, so
-/// no plain picture carries maps for a lit one's sake.
-fn shelve(decoded: &[Decoded], max_dim: u32) -> (PackResult, Vec<bool>) {
-    let lit = |d: &&Decoded| d.normal_rgba.is_some();
-    let (whole, drawn): (Vec<&Decoded>, Vec<&Decoded>) =
-        decoded.iter().partition(|d| d.measured.kept.is_none());
-    let (drawn_lit, drawn_plain): (Vec<&Decoded>, Vec<&Decoded>) = drawn.into_iter().partition(lit);
-    let whole_lit = whole.iter().any(lit);
-    let mut all = PackResult {
-        pages: Vec::new(),
-        sprites: Vec::new(),
-    };
-    let mut maps = Vec::new();
-    for (sprites, held, lit) in [
-        (whole, false, whole_lit),
-        (drawn_lit, true, true),
-        (drawn_plain, true, false),
-    ] {
-        let (inputs, _) = pack_inputs(sprites, max_dim);
-        let packed = if held {
-            pack_shelf_held(&inputs, max_dim, 1)
-        } else {
-            pack_shelf(&inputs, max_dim, 1)
-        };
-        let first = all.pages.len() as u32;
-        all.pages.extend(packed.pages);
-        all.sprites
-            .extend(packed.sprites.into_iter().map(|sprite| PackedSprite {
-                page: first + sprite.page,
-                ..sprite
-            }));
-        maps.resize(all.pages.len(), lit);
+/// A target that lists the pages of a load and draws none.
+#[cfg(any(test, feature = "testing"))]
+struct ListedPages {
+    side: u32,
+    pages: Vec<(AtlasPage, FilterMode, bool)>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl PageTarget for ListedPages {
+    fn draws(&self) -> bool {
+        false
     }
-    (all, maps)
+    fn max_2d_texture_dimension(&self) -> u32 {
+        self.side
+    }
+    fn allocate_texture_handle(&mut self) -> TextureHandle {
+        TextureHandle(self.pages.len() as u32)
+    }
+    fn upload_texture(&mut self, _: TextureHandle, _: &[u8], _: u32, _: u32, _: FilterMode) {}
+    fn open_page(
+        &mut self,
+        _: TextureHandle,
+        kind: PageKind,
+        width: u32,
+        height: u32,
+        filter: FilterMode,
+    ) {
+        let page = AtlasPage { width, height };
+        self.pages.push((page, filter, kind == PageKind::Lit));
+    }
+    fn write_subtexture(&mut self, _: TextureHandle, _: &[u8], _: u32, _: u32, _: u32, _: u32) {}
+    fn write_subtexture_lit(
+        &mut self,
+        _: TextureHandle,
+        _: &[u8],
+        _: &[u8],
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+    ) {
+    }
+    fn finish_uploads(&mut self) {}
+    fn move_page(&mut self, _: TextureHandle, _: TextureHandle) {}
+    fn drop_texture(&mut self, _: TextureHandle) {}
 }
 
-/// The CPU half of one filter class's pack: `decoded` shelf-packed, and
-/// each page's canvases with every sprite blitted in.
-pub(super) fn pack_pages(decoded: &[Decoded], max_dim: u32) -> (PackResult, PageCanvases) {
-    let (pack, lit) = shelve(decoded, max_dim);
-    let by_id: HashMap<&str, &Decoded> = decoded.iter().map(|d| (d.id.as_str(), d)).collect();
-    let canvases = blit_pages(&pack, &by_id, &lit);
-    (pack, canvases)
-}
-
-/// Build one filter-class atlas; half-texel UV inset assumes no mipmaps.
 /// The pages a load would pack `manifest`'s sprites on, none larger than
 /// `max_dim` a side, with each one's filter and whether it carries maps. No
 /// page is drawn, and a file's texels are let go before the next is read.
@@ -772,7 +851,11 @@ pub(crate) fn art_pages(
     max_dim: u32,
     drawn: bool,
 ) -> anyhow::Result<Vec<(AtlasPage, FilterMode, bool)>> {
-    let mut by_filter: [Vec<Decoded>; 2] = Default::default();
+    let mut classes: [Class; 2] = Default::default();
+    let mut listed = ListedPages {
+        side: max_dim,
+        pages: Vec::new(),
+    };
     for sprites in sprites_by_file(manifest) {
         let chosen: Vec<ResolvedSprite> = sprites
             .iter()
@@ -785,7 +868,8 @@ pub(crate) fn art_pages(
             })
             .collect();
         let sprites: Vec<_> = sprites.iter().map(|&(id, _)| id).zip(&chosen).collect();
-        for mut entry in decode_file_sprites(&sprites)? {
+        let pictures = decode_file_sprites(&sprites)?;
+        for entry in &pictures {
             // A load says so in its log alone and draws the sprite without,
             // on a page a third the size.
             if let Some(map) = &manifest.sprites[&entry.id].normal_path
@@ -794,77 +878,73 @@ pub(crate) fn art_pages(
                 let (map, id) = (map.display(), &entry.id);
                 anyhow::bail!("Failed to load '{map}', the normal map of sprite '{id}'");
             }
-            entry.rgba = Vec::new();
-            entry.normal_rgba = entry.normal_rgba.map(|_| Vec::new());
-            entry.emissive_rgba = None;
-            let filter = manifest.sprites[&entry.id].filter;
-            by_filter[usize::from(filter == FilterMode::Linear)].push(entry);
         }
+        take_file(&mut classes, Ok(pictures), &mut listed)?;
     }
-    let mut pages = Vec::new();
-    for (filter, decoded) in [FilterMode::Nearest, FilterMode::Linear]
+    for (filter, class) in [FilterMode::Nearest, FilterMode::Linear]
         .iter()
-        .zip(&by_filter)
+        .zip(&mut classes)
     {
-        if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
-            anyhow::bail!("Failed to pack sprites: {why}");
-        }
-        let (pack, maps) = shelve(decoded, max_dim);
-        pages.extend(
-            pack.pages
-                .into_iter()
-                .zip(maps)
-                .map(|(page, maps)| (page, *filter, maps)),
-        );
+        class.finish(*filter, &mut listed);
     }
-    Ok(pages)
+    Ok(listed.pages)
 }
 
-fn build_atlas_for_filter(
+/// Takes in the pictures that one file `decoded` to, each with its filter's
+/// class. A file that did not decode, or a picture larger than a page holds,
+/// ends the load: the pages drawn so far are dropped, and none of their
+/// sprites registers.
+pub(super) fn take_file(
+    classes: &mut [Class; 2],
+    decoded: anyhow::Result<Vec<Decoded>>,
+    target: &mut dyn PageTarget,
+) -> anyhow::Result<()> {
+    let taken = decoded.and_then(|pictures| {
+        pictures.into_iter().try_for_each(|picture| {
+            let class = &mut classes[usize::from(picture.filter == FilterMode::Linear)];
+            let taken = class.take(picture, target);
+            taken.map_err(|(_, why)| anyhow::anyhow!("Failed to pack sprites: {why}"))
+        })
+    });
+    if taken.is_err() {
+        for class in std::mem::take(classes) {
+            class.drop_pages(target);
+        }
+    }
+    taken
+}
+
+/// Registers the sprites of `class`, whose pages are all drawn, each as its
+/// entry in `sprites` has it.
+fn register_class(
     filter: FilterMode,
-    decoded: &[Decoded],
-    target: &mut dyn LoadTarget,
+    class: &Class,
+    sprites: &HashMap<String, ResolvedSprite>,
     registry: &mut AssetRegistry,
     atlas_registry: &mut AtlasRegistry,
-    max_dim: u32,
-) -> Vec<TextureHandle> {
-    if decoded.is_empty() {
-        atlas_registry.page_handles_mut(filter).clear();
-        return Vec::new();
-    }
-
-    // `load_sprites` refused oversized sprites before calling this.
-    let (pack, canvases) = pack_pages(decoded, max_dim);
-    let by_id: HashMap<&str, &Decoded> = decoded.iter().map(|d| (d.id.as_str(), d)).collect();
-    let page_handles: Vec<TextureHandle> = pack
-        .pages
-        .iter()
-        .map(|_| target.allocate_texture_handle())
-        .collect();
-    upload_pages(target, &page_handles, &pack, &canvases, filter);
-
-    for packed in &pack.sprites {
-        let src = by_id[packed.id.as_str()];
+) {
+    for (src, packed) in &class.placed {
+        let sprite = &sprites[&src.id];
         let Measured {
             size,
             alpha,
             drawn,
             kept,
         } = src.measured;
-        let uv = quad_uv(packed, pack.pages[packed.page as usize], size, kept);
-        let atlas = page_handles[packed.page as usize];
+        let (atlas, page) = class.pages[packed.page as usize];
+        let uv = quad_uv(packed, page, size, kept);
         // Lit by its normal map, a decoded sibling's or a recipe's (redo 8.3).
-        let lit_atlas = src.normal_rgba.is_some().then_some(atlas);
+        let lit_atlas = src.lit.then_some(atlas);
         registry.register_sprite(
             src.id.clone(),
             filter,
             size[0],
             size[1],
-            src.path.clone(),
+            sprite.path.clone(),
             atlas,
             uv,
-            src.normal_path.clone(),
-            src.emissive_path.clone(),
+            sprite.normal_path.clone().filter(|_| src.lit),
+            sprite.emissive_path.clone().filter(|_| src.lit),
             lit_atlas,
         );
         // Redo 7.15: what its alpha channel holds, and where, measured at
@@ -872,107 +952,98 @@ fn build_atlas_for_filter(
         registry.set_sprite_alpha(&src.id, alpha);
         registry.set_sprite_drawn(&src.id, drawn);
         registry.set_sprite_kept(&src.id, kept);
-        atlas_registry.set_pack(&src.id, src.pack);
+        atlas_registry.set_pack(&src.id, sprite.pack);
         // M46: the manifest's nine-slice insets, carried onto the asset.
-        if src.nine_slice.is_some() {
-            registry.set_sprite_nine_slice(&src.id, src.nine_slice);
+        if sprite.nine_slice.is_some() {
+            registry.set_sprite_nine_slice(&src.id, sprite.nine_slice);
         }
         // Redo 7.9: a sheet frame's place and the anchor.
-        if src.rect.is_some() || src.anchor.is_some() {
-            registry.set_sprite_frame(&src.id, src.rect, src.anchor);
+        if sprite.rect.is_some() || sprite.anchor.is_some() {
+            registry.set_sprite_frame(&src.id, sprite.rect, sprite.anchor);
         }
         // Redo 7.10p: its named points.
-        if !src.points.is_empty() {
-            registry.set_sprite_points(&src.id, src.points.clone());
+        if !sprite.points.is_empty() {
+            registry.set_sprite_points(&src.id, sprite.points.clone());
         }
         // Redo 8.3: its named boxes.
-        if !src.boxes.is_empty() {
-            registry.set_sprite_boxes(&src.id, src.boxes.clone());
+        if !sprite.boxes.is_empty() {
+            registry.set_sprite_boxes(&src.id, sprite.boxes.clone());
         }
-        registry.set_sprite_place(&src.id, src.place);
+        registry.set_sprite_place(&src.id, sprite.place);
         // Redo 8.3: its recipes, which a reload and a repack derive by.
-        if src.recipes.is_empty() {
+        if sprite.recipes.is_empty() {
             atlas_registry.recipes.remove(&src.id);
         } else {
             atlas_registry
                 .recipes
-                .insert(src.id.clone(), src.recipes.clone());
+                .insert(src.id.clone(), sprite.recipes.clone());
         }
         atlas_registry.packed.insert(src.id.clone(), packed.clone());
     }
 
-    for (handle, page) in page_handles.iter().zip(&pack.pages) {
-        atlas_registry.page_sizes.insert(*handle, *page);
-    }
-    atlas_registry
-        .page_handles_mut(filter)
-        .clone_from(&page_handles);
-    page_handles
+    atlas_registry.set_pages(filter, &class.pages);
 }
 
-/// Load sprites into filter-class atlases and update `AtlasRegistry`.
+/// Load sprites into filter-class atlases and update `AtlasRegistry`. A load
+/// that fails leaves no page and registers no sprite.
 pub fn load_sprites(
     manifest: &ResolvedManifest,
     world: &mut World,
     renderer: &mut Renderer,
 ) -> anyhow::Result<()> {
-    let [decoded_nearest, decoded_linear] = decode_sprites(manifest)?;
-    let max_dim = renderer.max_2d_texture_dimension();
-    for decoded in [&decoded_nearest, &decoded_linear] {
-        if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
-            anyhow::bail!("Failed to pack sprites: {why}");
-        }
+    load_sprites_into(manifest, world, renderer)
+}
+
+/// [`load_sprites`] on any target of pages.
+pub(super) fn load_sprites_into(
+    manifest: &ResolvedManifest,
+    world: &mut World,
+    target: &mut dyn PageTarget,
+) -> anyhow::Result<()> {
+    let mut classes: [Class; 2] = Default::default();
+    for sprites in sprites_by_file(manifest) {
+        take_file(&mut classes, decode_file_sprites(&sprites), target)?;
     }
     // Sorted-name interning gives a manifest the same sprite IDs every run;
-    // the packer registers in `HashMap` order.
+    // the sprites register in the order they are drawn.
     world
         .get_resource_mut::<AssetRegistry>()
         .expect("AssetRegistry resource missing")
         .intern_sprites(manifest.sprites.keys().map(String::as_str));
-    let nearest = pack_filter(FilterMode::Nearest, &decoded_nearest, world, renderer)?;
-    let linear = pack_filter(FilterMode::Linear, &decoded_linear, world, renderer)?;
+    let ([nearest, linear], sprites) = (classes, &manifest.sprites);
+    let (near, nearest) = pack_filter(FilterMode::Nearest, nearest, sprites, world, target);
+    let (far, linear) = pack_filter(FilterMode::Linear, linear, sprites, world, target);
     log::info!(
         "Packed {} sprites → {} atlas pages ({nearest} nearest + {linear} linear)",
-        decoded_nearest.len() + decoded_linear.len(),
+        near + far,
         nearest + linear,
     );
     Ok(())
 }
 
-/// One filter class's decoded sprites packed, uploaded and registered on
-/// `AtlasRegistry`, refused when one is larger than a page; their names
-/// must be interned. The pages' count. A load unit (redo 7.9).
+/// One filter class's last pages drawn and its sprites registered on
+/// `AtlasRegistry`, each as its entry in `sprites` has it; their names must
+/// be interned. How many sprites, and on how many pages. A load unit (redo
+/// 7.9).
 pub(super) fn pack_filter(
     filter: FilterMode,
-    decoded: &[Decoded],
+    mut class: Class,
+    sprites: &HashMap<String, ResolvedSprite>,
     world: &mut World,
-    target: &mut dyn LoadTarget,
-) -> anyhow::Result<usize> {
-    let max_dim = target.max_2d_texture_dimension();
-    if let (_, Some((_, why))) = pack_inputs(decoded, max_dim) {
-        anyhow::bail!("Failed to pack sprites: {why}");
-    }
+    target: &mut dyn PageTarget,
+) -> (usize, usize) {
+    class.finish(filter, target);
     // Borrow split: `AtlasRegistry` plus `AssetRegistry`.
     let mut atlas_registry = world
         .get_resource_mut::<AtlasRegistry>()
         .map(std::mem::take)
         .unwrap_or_default();
-    let pages = {
-        let registry = world
-            .get_resource_mut::<AssetRegistry>()
-            .expect("AssetRegistry resource missing");
-        build_atlas_for_filter(
-            filter,
-            decoded,
-            target,
-            registry,
-            &mut atlas_registry,
-            max_dim,
-        )
-        .len()
-    };
+    let registry = world
+        .get_resource_mut::<AssetRegistry>()
+        .expect("AssetRegistry resource missing");
+    register_class(filter, &class, sprites, registry, &mut atlas_registry);
     world.insert_resource(atlas_registry);
-    Ok(pages)
+    (class.placed.len(), class.pages.len())
 }
 
 /// Hot-reload sprite; D-031 requires between-frame drain before handle drops.
@@ -1329,7 +1400,8 @@ struct RepackEntry {
 /// the class is owed the repack: the next reload of the files of the sprite
 /// that stopped it, or of the manifest, tries again. A sprite with a recipe
 /// derives its maps again from its cut (redo 8.3); one without a file,
-/// `engine_white`, is on no page of the class and stays as it is.
+/// `engine_white`, is on no page of the class and stays as it is. Its new
+/// pages are drawn beside the last ones and take their handles once all are.
 pub fn rebuild_atlas_for_filter(
     filter: FilterMode,
     world: &mut World,
@@ -1352,7 +1424,7 @@ pub(super) fn repack_filter(
             .resource_mut::<AtlasRegistry>()
             .set_owed(filter, Some(stopped_by));
     };
-    let entries: Vec<RepackEntry> = {
+    let mut entries: Vec<RepackEntry> = {
         let registry = world
             .get_resource::<AssetRegistry>()
             .expect("AssetRegistry resource missing");
@@ -1407,8 +1479,13 @@ pub(super) fn repack_filter(
         return Ok(());
     }
 
-    // Redo 7.9: each file decodes once, its sprites cut from it.
-    let mut decoded: Vec<Decoded> = Vec::with_capacity(entries.len());
+    // Redo 7.9: each file decodes once, its sprites cut from it. They stand
+    // together, so that a file is let go before the next is read.
+    entries.sort_by_cached_key(|entry| {
+        let (path, normal, emissive) = (&entry.path, &entry.normal_path, &entry.emissive_path);
+        (path.clone(), normal.clone(), emissive.clone())
+    });
+    let mut class = Class::default();
     let mut files: HashMap<(PathBuf, Option<PathBuf>, Option<PathBuf>), DecodedFile> =
         HashMap::new();
     for RepackEntry {
@@ -1423,6 +1500,7 @@ pub(super) fn repack_filter(
     {
         let key = (path.clone(), normal_path.clone(), emissive_path.clone());
         if !files.contains_key(&key) {
+            files.clear();
             let file = match DecodedFile::open(
                 &path,
                 normal_path.as_deref(),
@@ -1441,6 +1519,7 @@ pub(super) fn repack_filter(
                         id,
                         path.display()
                     );
+                    class.drop_pages(target);
                     owe(world, id);
                     return Ok(());
                 }
@@ -1468,6 +1547,7 @@ pub(super) fn repack_filter(
         if (normal_path.is_some() && cut.normal.is_none())
             || (emissive_path.is_some() && cut.emissive.is_none())
         {
+            class.drop_pages(target);
             owe(world, id.clone());
             anyhow::bail!(
                 "Rebuild {filter:?} atlas: sprite '{id}' has an invalid lit sibling; keeping previous atlas"
@@ -1475,36 +1555,25 @@ pub(super) fn repack_filter(
         }
         let measured = cut.pack_as(pack, filter);
         let lit = cut.normal.is_some();
-        decoded.push(Decoded {
+        let picture = Decoded {
             id,
-            path,
+            filter,
             width: cut.width,
             height: cut.height,
-            pack,
             measured,
             rgba: cut.rgba,
-            normal_path: if lit { normal_path } else { None },
-            emissive_path: if lit { emissive_path } else { None },
             emissive_rgba: if lit { cut.emissive } else { None },
             normal_rgba: cut.normal,
-            recipes,
-            nine_slice: None,
-            rect: None,
-            anchor: None,
-            points: BTreeMap::new(),
-            boxes: BTreeMap::new(),
-            place: None,
-        });
+        };
+        if let Err((id, why)) = class.take(picture, target) {
+            log::error!("Rebuild {filter:?} atlas: {why}; keeping previous atlas");
+            class.drop_pages(target);
+            owe(world, id);
+            return Ok(());
+        }
     }
     drop(files);
-
-    let max_dim = target.max_2d_texture_dimension();
-    if let (_, Some((id, why))) = pack_inputs(&decoded, max_dim) {
-        log::error!("Rebuild {filter:?} atlas: {why}; keeping previous atlas");
-        owe(world, id.to_string());
-        return Ok(());
-    }
-    let (pack, canvases) = pack_pages(&decoded, max_dim);
+    class.finish(filter, target);
 
     let mut atlas_registry = world
         .get_resource_mut::<AtlasRegistry>()
@@ -1512,38 +1581,31 @@ pub(super) fn repack_filter(
         .unwrap_or_default();
     let old_handles: Vec<TextureHandle> = atlas_registry.page_handles(filter).to_vec();
 
-    let mut new_handles: Vec<TextureHandle> = Vec::with_capacity(pack.pages.len());
-    for i in 0..pack.pages.len() {
-        if i < old_handles.len() {
-            new_handles.push(old_handles[i]);
-        } else {
-            new_handles.push(target.allocate_texture_handle());
-        }
+    for ((page, _), &h) in class.pages.iter_mut().zip(&old_handles) {
+        target.move_page(*page, h);
+        *page = h;
     }
-    for &h in old_handles.iter().skip(new_handles.len()) {
+    for &h in old_handles.iter().skip(class.pages.len()) {
         target.drop_texture(h);
         atlas_registry.page_sizes.remove(&h);
     }
-
-    let by_id: HashMap<&str, &Decoded> = decoded.iter().map(|d| (d.id.as_str(), d)).collect();
-    upload_pages(target, &new_handles, &pack, &canvases, filter);
 
     {
         let registry = world
             .get_resource_mut::<AssetRegistry>()
             .expect("AssetRegistry resource missing");
-        for packed in &pack.sprites {
-            let src = by_id[packed.id.as_str()];
+        for (src, packed) in &class.placed {
             let Measured {
                 size,
                 alpha,
                 drawn,
                 kept,
             } = src.measured;
+            let (atlas, page) = class.pages[packed.page as usize];
             registry.update_sprite_entry(
                 &src.id,
-                new_handles[packed.page as usize],
-                quad_uv(packed, pack.pages[packed.page as usize], size, kept),
+                atlas,
+                quad_uv(packed, page, size, kept),
                 size[0],
                 size[1],
             );
@@ -1551,24 +1613,16 @@ pub(super) fn repack_filter(
             registry.set_sprite_drawn(&src.id, drawn);
             registry.set_sprite_kept(&src.id, kept);
             // Rebuild lit-atlas marker after a repack.
-            let lit_atlas = if src.normal_rgba.is_some() {
-                Some(new_handles[packed.page as usize])
-            } else {
-                None
-            };
-            registry.update_sprite_lit_atlas(&src.id, lit_atlas);
+            registry.update_sprite_lit_atlas(&src.id, src.lit.then_some(atlas));
         }
     }
 
-    for packed in &pack.sprites {
+    for (_, packed) in &class.placed {
         atlas_registry
             .packed
             .insert(packed.id.clone(), packed.clone());
     }
-    for (handle, page) in new_handles.iter().zip(&pack.pages) {
-        atlas_registry.page_sizes.insert(*handle, *page);
-    }
-    *atlas_registry.page_handles_mut(filter) = new_handles;
+    atlas_registry.set_pages(filter, &class.pages);
     atlas_registry.set_owed(filter, None);
 
     world.insert_resource(atlas_registry);

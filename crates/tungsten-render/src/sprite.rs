@@ -165,6 +165,16 @@ const SPRITE_VERTICES: &[SpriteVertex] = &[
     },
 ];
 
+/// What a page opened for a load to fill holds
+/// ([`Renderer::open_page`](crate::Renderer::open_page)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageKind {
+    /// Pictures alone, 4 bytes a texel.
+    Plain,
+    /// Pictures with their normal maps and emissive masks, 12 bytes a texel.
+    Lit,
+}
+
 /// Texture pool entry; sampler filter baked into bind group.
 struct GpuTexture {
     texture: wgpu::Texture,
@@ -770,6 +780,22 @@ impl SpritePipeline {
             expected,
         );
 
+        self.open_page(device, handle, PageKind::Plain, width, height, filter);
+        self.write_subtexture(queue, handle, rgba_data, 0, 0, width, height);
+    }
+
+    /// Opens a clear page of `kind` under `handle`, in place of what is
+    /// there. [`Self::write_subtexture`] fills it, and
+    /// [`Self::write_subtexture_lit`] the maps of a lit one.
+    pub fn open_page(
+        &mut self,
+        device: &wgpu::Device,
+        handle: TextureHandle,
+        kind: PageKind,
+        width: u32,
+        height: u32,
+        filter: FilterMode,
+    ) {
         let size = wgpu::Extent3d {
             width,
             height,
@@ -786,24 +812,6 @@ impl SpritePipeline {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-
-        counters::write_texture(
-            &self.counts,
-            queue,
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            rgba_data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * width),
-                rows_per_image: Some(height),
-            },
-            size,
-        );
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -835,6 +843,23 @@ impl SpritePipeline {
             },
         );
         self.lit_textures.remove(&handle);
+        if kind == PageKind::Lit {
+            self.open_maps(device, handle, filter);
+        }
+    }
+
+    /// Puts page `from` under handle `to`, in place of what is there.
+    ///
+    /// # Panics
+    /// Panics when no page is under `from`.
+    pub fn move_page(&mut self, from: TextureHandle, to: TextureHandle) {
+        let page = self.textures.remove(&from);
+        let page = page.expect("move_page: handle not in pool");
+        self.textures.insert(to, page);
+        self.lit_textures.remove(&to);
+        if let Some(maps) = self.lit_textures.remove(&from) {
+            self.lit_textures.insert(to, maps);
+        }
     }
 
     /// Copy RGBA rectangle into existing atlas page.
@@ -939,6 +964,16 @@ impl SpritePipeline {
             "upload_lit_texture: the maps are not the size of the page's picture"
         );
 
+        self.open_maps(device, handle, filter);
+        let (normal, emissive) = (normal_rgba, emissive_rgba);
+        self.write_subtexture_lit(queue, handle, normal, emissive, 0, 0, width, height);
+    }
+
+    /// Opens the clear maps of the page whose picture is under `handle`, of
+    /// its size, in a lit bundle that samples that picture.
+    fn open_maps(&mut self, device: &wgpu::Device, handle: TextureHandle, filter: FilterMode) {
+        let picture = &self.textures[&handle].texture;
+        let size = picture.size();
         let normal = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("lit_normal_{}", handle.0)),
             size,
@@ -959,25 +994,6 @@ impl SpritePipeline {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        for (tex, src) in [(&normal, normal_rgba), (&emissive, emissive_rgba)] {
-            counters::write_texture(
-                &self.counts,
-                queue,
-                wgpu::TexelCopyTextureInfo {
-                    texture: tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                src,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * width),
-                    rows_per_image: Some(height),
-                },
-                size,
-            );
-        }
         let albedo_view = picture.create_view(&wgpu::TextureViewDescriptor::default());
         let normal_view = normal.create_view(&wgpu::TextureViewDescriptor::default());
         let emissive_view = emissive.create_view(&wgpu::TextureViewDescriptor::default());

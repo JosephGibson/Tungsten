@@ -18,7 +18,7 @@ use tungsten_core::physics::{PhysicsLayers, PhysicsMaterials};
 use tungsten_core::ui::{ScreenFile, Theme, ThemeFile, UiScreenRegistry, UiThemeRegistry};
 use tungsten_core::{AssetRegistry, SpriteAlpha, World};
 use tungsten_render::Renderer;
-use tungsten_render::sprite::TextureHandles;
+use tungsten_render::sprite::{PageKind, TextureHandles};
 
 mod atlas;
 pub(crate) mod check;
@@ -888,10 +888,14 @@ fn cross_check(manifest: &ResolvedManifest, world: &mut World) -> anyhow::Result
     prefab::check_all_map_objects(world)
 }
 
-/// What a load's units need from the renderer (redo 7.9): the
-/// [`Renderer`], or [`HeadlessTarget`], which mints handles and uploads
-/// nothing.
-pub(crate) trait LoadTarget {
+/// What the pages of a load or a repack are drawn on: the [`Renderer`], a
+/// target that lists them, or a test's.
+pub(crate) trait PageTarget {
+    /// Whether it takes what is on a page. One that only lists the pages
+    /// does not, so nothing is kept for it to draw.
+    fn draws(&self) -> bool {
+        true
+    }
     fn max_2d_texture_dimension(&self) -> u32;
     fn allocate_texture_handle(&mut self) -> TextureHandle;
     fn upload_texture(
@@ -902,17 +906,16 @@ pub(crate) trait LoadTarget {
         height: u32,
         filter: FilterMode,
     );
-    /// The maps of the page `upload_texture` put `handle`'s picture on.
-    fn upload_lit_texture(
+    /// Opens an empty page, for the writes below to fill.
+    fn open_page(
         &mut self,
         handle: TextureHandle,
-        normal: &[u8],
-        emissive: &[u8],
+        kind: PageKind,
         width: u32,
         height: u32,
         filter: FilterMode,
     );
-    /// A cell of the page `handle` written in place: its picture.
+    /// A part of the page `handle`: its picture.
     fn write_subtexture(
         &mut self,
         handle: TextureHandle,
@@ -922,7 +925,7 @@ pub(crate) trait LoadTarget {
         width: u32,
         height: u32,
     );
-    /// The same cell's maps, on a page that has them.
+    /// The same part's maps, on a page that has them.
     #[allow(clippy::too_many_arguments)] // `Renderer::write_subtexture_lit`'s
     fn write_subtexture_lit(
         &mut self,
@@ -934,7 +937,21 @@ pub(crate) trait LoadTarget {
         width: u32,
         height: u32,
     );
+    /// Lets the staging copies of the writes so far go.
+    fn finish_uploads(&mut self);
+    /// Puts page `from` under handle `to`, in place of what is there.
+    fn move_page(&mut self, from: TextureHandle, to: TextureHandle);
     fn drop_texture(&mut self, handle: TextureHandle);
+    /// The texels of `filter`'s pictures that wait for a page, told after
+    /// each picture, for a test to count.
+    #[cfg(test)]
+    fn holds(&mut self, _filter: FilterMode, _texels: usize) {}
+}
+
+/// What a load's units need from the renderer (redo 7.9): the
+/// [`Renderer`], or [`HeadlessTarget`], which mints handles and uploads
+/// nothing.
+pub(crate) trait LoadTarget: PageTarget {
     fn load_font(&mut self, id: &str, data: Vec<u8>);
     fn set_font_families(
         &mut self,
@@ -966,7 +983,7 @@ pub(crate) trait LoadTarget {
     );
 }
 
-impl LoadTarget for Renderer {
+impl PageTarget for Renderer {
     fn max_2d_texture_dimension(&self) -> u32 {
         Renderer::max_2d_texture_dimension(self)
     }
@@ -983,16 +1000,15 @@ impl LoadTarget for Renderer {
     ) {
         Renderer::upload_texture(self, handle, rgba, width, height, filter);
     }
-    fn upload_lit_texture(
+    fn open_page(
         &mut self,
         handle: TextureHandle,
-        normal: &[u8],
-        emissive: &[u8],
+        kind: PageKind,
         width: u32,
         height: u32,
         filter: FilterMode,
     ) {
-        Renderer::upload_lit_texture(self, handle, normal, emissive, width, height, filter);
+        Renderer::open_page(self, handle, kind, width, height, filter);
     }
     fn write_subtexture(
         &mut self,
@@ -1017,9 +1033,18 @@ impl LoadTarget for Renderer {
     ) {
         Renderer::write_subtexture_lit(self, handle, normal, emissive, x, y, width, height);
     }
+    fn finish_uploads(&mut self) {
+        Renderer::finish_uploads(self);
+    }
+    fn move_page(&mut self, from: TextureHandle, to: TextureHandle) {
+        Renderer::move_page(self, from, to);
+    }
     fn drop_texture(&mut self, handle: TextureHandle) {
         Renderer::drop_texture(self, handle);
     }
+}
+
+impl LoadTarget for Renderer {
     fn load_font(&mut self, id: &str, data: Vec<u8>) {
         Renderer::load_font(self, id, data);
     }
@@ -1072,7 +1097,7 @@ impl LoadTarget for Renderer {
 /// reach no device.
 struct NoDevice;
 
-impl LoadTarget for NoDevice {
+impl PageTarget for NoDevice {
     fn max_2d_texture_dimension(&self) -> u32 {
         unreachable!("a headless load packs nothing")
     }
@@ -1082,16 +1107,8 @@ impl LoadTarget for NoDevice {
     fn upload_texture(&mut self, _: TextureHandle, _: &[u8], _: u32, _: u32, _: FilterMode) {
         unreachable!("a headless load uploads nothing")
     }
-    fn upload_lit_texture(
-        &mut self,
-        _: TextureHandle,
-        _: &[u8],
-        _: &[u8],
-        _: u32,
-        _: u32,
-        _: FilterMode,
-    ) {
-        unreachable!("a headless load uploads nothing")
+    fn open_page(&mut self, _: TextureHandle, _: PageKind, _: u32, _: u32, _: FilterMode) {
+        unreachable!("a headless load packs nothing")
     }
     fn write_subtexture(&mut self, _: TextureHandle, _: &[u8], _: u32, _: u32, _: u32, _: u32) {
         unreachable!("a headless load uploads nothing")
@@ -1108,9 +1125,18 @@ impl LoadTarget for NoDevice {
     ) {
         unreachable!("a headless load uploads nothing")
     }
+    fn finish_uploads(&mut self) {
+        unreachable!("a headless load uploads nothing")
+    }
+    fn move_page(&mut self, _: TextureHandle, _: TextureHandle) {
+        unreachable!("a headless load packs nothing")
+    }
     fn drop_texture(&mut self, _: TextureHandle) {
         unreachable!("a headless load packs nothing")
     }
+}
+
+impl LoadTarget for NoDevice {
     fn load_font(&mut self, _: &str, _: Vec<u8>) {
         unreachable!("a headless load loads no font")
     }
@@ -1162,7 +1188,7 @@ impl HeadlessPage {
 }
 
 /// A load target with no device (redo 7.9): handles from a counter at 0,
-/// as a renderer's, shader IDs by name, and every upload counted and its
+/// as a renderer's, shader IDs by name, and every texture counted and its
 /// page kept here.
 #[cfg(test)]
 #[derive(Debug, Default)]
@@ -1170,16 +1196,47 @@ pub(crate) struct HeadlessTarget {
     handles: TextureHandles,
     white: Option<TextureHandle>,
     shader_ids: HashMap<String, ShaderAssetId>,
-    /// The handles uploaded to, in order.
+    /// The handles whose textures were made, in order.
     pub(crate) uploads: Vec<TextureHandle>,
     /// The live pages by handle; `engine_white`'s texel is not one.
     pub(crate) pages: HashMap<TextureHandle, HeadlessPage>,
+    /// The side of the largest page it takes: 8192 where a test sets none.
+    pub(crate) side: Option<u32>,
+    /// The bytes its writes have staged since they were last let go, and the
+    /// most at once.
+    pub(crate) staged: usize,
+    pub(crate) most_staged: usize,
+    /// The texels of each filter's pictures that wait for a page, nearest and
+    /// linear, and the most of both after any picture.
+    pub(crate) waiting: [usize; 2],
+    pub(crate) most_held: usize,
 }
 
 #[cfg(test)]
-impl LoadTarget for HeadlessTarget {
+impl HeadlessTarget {
+    /// One whose pages are at most `side` a side.
+    pub(crate) fn of_side(side: u32) -> Self {
+        Self {
+            side: Some(side),
+            ..Self::default()
+        }
+    }
+
+    /// The texels of every picture that waits for a page.
+    pub(crate) fn held(&self) -> usize {
+        self.waiting.iter().sum()
+    }
+
+    fn stage(&mut self, bytes: usize) {
+        self.staged += bytes;
+        self.most_staged = self.most_staged.max(self.staged);
+    }
+}
+
+#[cfg(test)]
+impl PageTarget for HeadlessTarget {
     fn max_2d_texture_dimension(&self) -> u32 {
-        8192
+        self.side.unwrap_or(8192)
     }
     fn allocate_texture_handle(&mut self) -> TextureHandle {
         self.handles.allocate()
@@ -1193,7 +1250,6 @@ impl LoadTarget for HeadlessTarget {
         _: FilterMode,
     ) {
         self.uploads.push(handle);
-        // Its old maps go with its old picture, as the renderer drops them.
         let page = HeadlessPage {
             size: [width, height],
             picture: rgba.to_vec(),
@@ -1201,22 +1257,24 @@ impl LoadTarget for HeadlessTarget {
         };
         self.pages.insert(handle, page);
     }
-    fn upload_lit_texture(
+    fn open_page(
         &mut self,
         handle: TextureHandle,
-        normal: &[u8],
-        emissive: &[u8],
+        kind: PageKind,
         width: u32,
         height: u32,
         _: FilterMode,
     ) {
         self.uploads.push(handle);
-        let page = self
-            .pages
-            .get_mut(&handle)
-            .expect("a lit page's picture goes up before its maps");
-        assert_eq!(page.size, [width, height], "maps of the picture's size");
-        page.maps = Some([normal.to_vec(), emissive.to_vec()]);
+        // Not clear, as a device's is, so that a test sees what no write
+        // filled.
+        let texels = || vec![0xAA; (width * height * 4) as usize];
+        let page = HeadlessPage {
+            size: [width, height],
+            picture: texels(),
+            maps: (kind == PageKind::Lit).then(|| [texels(), texels()]),
+        };
+        self.pages.insert(handle, page);
     }
     fn write_subtexture(
         &mut self,
@@ -1227,6 +1285,7 @@ impl LoadTarget for HeadlessTarget {
         width: u32,
         height: u32,
     ) {
+        self.stage(rgba.len());
         let page = self.pages.get_mut(&handle).expect("a live page");
         write_cell(&mut page.picture, page.size, rgba, [x, y, width, height]);
     }
@@ -1240,15 +1299,31 @@ impl LoadTarget for HeadlessTarget {
         width: u32,
         height: u32,
     ) {
+        self.stage(normal.len() + emissive.len());
         let page = self.pages.get_mut(&handle).expect("a live page");
         let maps = page.maps.as_mut().expect("a lit page");
         for (map, cell) in maps.iter_mut().zip([normal, emissive]) {
             write_cell(map, page.size, cell, [x, y, width, height]);
         }
     }
+    fn finish_uploads(&mut self) {
+        self.staged = 0;
+    }
+    fn move_page(&mut self, from: TextureHandle, to: TextureHandle) {
+        let page = self.pages.remove(&from).expect("a live page");
+        self.pages.insert(to, page);
+    }
     fn drop_texture(&mut self, handle: TextureHandle) {
         self.pages.remove(&handle);
     }
+    fn holds(&mut self, filter: FilterMode, texels: usize) {
+        self.waiting[usize::from(filter == FilterMode::Linear)] = texels;
+        self.most_held = self.most_held.max(self.held());
+    }
+}
+
+#[cfg(test)]
+impl LoadTarget for HeadlessTarget {
     fn load_font(&mut self, _: &str, _: Vec<u8>) {}
     fn set_font_families(&mut self, _: &HashMap<String, ResolvedFontFamily>, _: &[String]) {}
     fn resolve_or_allocate_shader_id(&mut self, id: &str) -> ShaderAssetId {
@@ -1299,9 +1374,10 @@ fn write_cell(rgba: &mut [u8], size: [u32; 2], cell: &[u8], [x, y, width, height
 #[non_exhaustive]
 pub enum LoadUnit {
     /// One image file's sprites decoded: a sprite's file, or a sheet's,
-    /// its frames cut from it.
+    /// its frames cut from it. The pages they fill are drawn and uploaded.
     Sprites(PathBuf),
-    /// One filter class's atlas packed, uploaded and registered.
+    /// One filter class's last pages packed and uploaded, and its sprites
+    /// registered.
     Pack(FilterMode),
     /// One animation: a file's, or an Aseprite tag's clip (redo 8.3).
     Animation(String),
@@ -1348,25 +1424,28 @@ pub struct LoadTimings {
     pub sprites: f64,
     /// The sound units' decoding.
     pub sounds: f64,
-    /// The pack units: packing, uploads and registering.
+    /// Packing, uploads and registering: the pack units, and what a sprite
+    /// unit does past its decode.
     pub pack: f64,
 }
 
 /// A merged manifest's load as units (redo 7.9), in [`load_all`]'s order:
-/// each image file's sprites decoded, each filter's pack and upload, each
-/// animation file, each font, the families, the themes, the shaders, the
-/// materials, each sound, each tilemap, the particle meshes, the particle
-/// configs, the physics names, the prefabs and data, the cross-checks. A
-/// window runs them in slices between boot frames; [`load_all`] runs them
-/// at once. A unit's error is the load's.
+/// each image file's sprites decoded and the atlas pages they fill uploaded,
+/// each filter's last pages, each animation file, each font, the families,
+/// the themes, the shaders, the materials, each sound, each tilemap, the
+/// particle meshes, the particle configs, the physics names, the prefabs and
+/// data, the cross-checks. A window runs them in slices between boot frames;
+/// [`load_all`] runs them at once. A unit's error is the load's, and ends it:
+/// a sprite unit's drops the pages drawn so far.
 pub struct LoadPlan {
     manifest: ResolvedManifest,
     units: Vec<LoadUnit>,
     next: usize,
     /// Each sprite unit's sprite IDs, in its unit's order.
     files: Vec<Vec<String>>,
-    /// Decoded sprites awaiting their filter's pack: nearest, then linear.
-    decoded: [Vec<atlas::Decoded>; 2],
+    /// The sprites between their file and their filter's pack: nearest, then
+    /// linear.
+    classes: [atlas::Class; 2],
     timings: LoadTimings,
 }
 
@@ -1433,7 +1512,7 @@ impl LoadPlan {
             units,
             next: 0,
             files,
-            decoded: Default::default(),
+            classes: Default::default(),
             timings: LoadTimings::default(),
         }
     }
@@ -1499,21 +1578,27 @@ impl LoadPlan {
     }
 
     /// Runs every unit left with no renderer (redo 7.9), as the `boot` row's
-    /// counter guard measures a load: sprite files decode and the sounds,
-    /// animations, themes, maps, particles, physics names and prefabs load
-    /// as a window's load does, while the packs, fonts, shaders, materials,
-    /// post effects and particle meshes, which need a device, are skipped, so no sprite
-    /// registers, and with them the cross-checks, which read the packed
-    /// sprites. It gives the manifest back.
+    /// counter guard measures a load: sprite files decode, their pictures let
+    /// go with no page to wait for, and the sounds, animations, themes, maps,
+    /// particles, physics names and prefabs load as a window's load does,
+    /// while the packs, fonts, shaders, materials, post effects and particle
+    /// meshes, which need a device, are skipped, so no sprite registers, and
+    /// with them the cross-checks, which read the packed sprites. It gives
+    /// the manifest back.
     ///
     /// # Errors
     ///
     /// The first unit's error.
     pub fn run_headless(mut self, world: &mut World) -> anyhow::Result<ResolvedManifest> {
+        check_reserved(&self.manifest)?;
         while let Some(unit) = self.units.get(self.next) {
+            if matches!(unit, LoadUnit::Sprites(_)) {
+                self.decode_unit()?;
+            }
             if matches!(
                 unit,
-                LoadUnit::Pack(_)
+                LoadUnit::Sprites(_)
+                    | LoadUnit::Pack(_)
                     | LoadUnit::Font(_)
                     | LoadUnit::FontFamilies
                     | LoadUnit::Shaders
@@ -1530,6 +1615,19 @@ impl LoadPlan {
         Ok(self.manifest)
     }
 
+    /// The pictures of the sprite unit that is next.
+    fn decode_unit(&self) -> anyhow::Result<Vec<atlas::Decoded>> {
+        let file = self.units[..self.next]
+            .iter()
+            .filter(|unit| matches!(unit, LoadUnit::Sprites(_)))
+            .count();
+        let sprites: Vec<_> = self.files[file]
+            .iter()
+            .map(|id| (id, &self.manifest.sprites[id]))
+            .collect();
+        atlas::decode_file_sprites(&sprites)
+    }
+
     /// `run_next` into any load target.
     pub(crate) fn run_next_into(
         &mut self,
@@ -1544,29 +1642,21 @@ impl LoadPlan {
         if self.next == 0 {
             check_reserved(manifest)?;
         }
+        // What a sprite unit spends past its decode, in ms.
+        let mut packing = 0.0;
         match &unit {
             LoadUnit::Sprites(_) => {
-                let file = self.units[..self.next]
-                    .iter()
-                    .filter(|unit| matches!(unit, LoadUnit::Sprites(_)))
-                    .count();
-                let sprites: Vec<_> = self.files[file]
-                    .iter()
-                    .map(|id| (id, &manifest.sprites[id]))
-                    .collect();
-                for decoded in atlas::decode_file_sprites(&sprites)? {
-                    let filter = manifest.sprites[&decoded.id].filter;
-                    self.decoded[usize::from(filter == FilterMode::Linear)].push(decoded);
-                }
+                let pictures = self.decode_unit();
+                let start = Instant::now();
+                atlas::take_file(&mut self.classes, pictures, target)?;
+                packing = start.elapsed().as_secs_f64() * 1000.0;
             }
             LoadUnit::Pack(filter) => {
-                let decoded =
-                    std::mem::take(&mut self.decoded[usize::from(*filter == FilterMode::Linear)]);
-                let pages = atlas::pack_filter(*filter, &decoded, world, target)?;
-                log::info!(
-                    "Packed {} {filter:?} sprites → {pages} atlas pages",
-                    decoded.len()
-                );
+                let class =
+                    std::mem::take(&mut self.classes[usize::from(*filter == FilterMode::Linear)]);
+                let (sprites, pages) =
+                    atlas::pack_filter(*filter, class, &manifest.sprites, world, target);
+                log::info!("Packed {sprites} {filter:?} sprites → {pages} atlas pages");
                 // The last pack: the reserved white texel after every page.
                 if *filter == FilterMode::Linear {
                     register_engine_white(world, target);
@@ -1595,7 +1685,10 @@ impl LoadPlan {
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         self.timings.units += ms;
         match unit {
-            LoadUnit::Sprites(_) => self.timings.sprites += ms,
+            LoadUnit::Sprites(_) => {
+                self.timings.sprites += ms - packing;
+                self.timings.pack += packing;
+            }
             LoadUnit::Sound(_) => self.timings.sounds += ms,
             LoadUnit::Pack(_) => self.timings.pack += ms,
             _ => {}
