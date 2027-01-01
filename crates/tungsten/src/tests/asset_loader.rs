@@ -2943,8 +2943,16 @@ fn whole_load(manifest: &ResolvedManifest) -> (World, HeadlessTarget) {
 }
 
 /// A world with `manifest` loaded whole on `target`, and the target.
-fn load_on(manifest: &ResolvedManifest, mut target: HeadlessTarget) -> (World, HeadlessTarget) {
-    let mut world = load_world();
+fn load_on(manifest: &ResolvedManifest, target: HeadlessTarget) -> (World, HeadlessTarget) {
+    load_into(manifest, load_world(), target)
+}
+
+/// `world` with `manifest` loaded whole into it on `target`, and the target.
+fn load_into(
+    manifest: &ResolvedManifest,
+    mut world: World,
+    mut target: HeadlessTarget,
+) -> (World, HeadlessTarget) {
     let mut plan = LoadPlan::new(manifest.clone(), &mut world);
     while plan.run_next_into(&mut world, &mut target).unwrap() {}
     (world, target)
@@ -3310,8 +3318,47 @@ fn manifest_of(dir: &Path, json: &str) -> ResolvedManifest {
     ResolvedManifest::load(&path).unwrap()
 }
 
+/// A normal's or a glow's texel without the alpha that no shader reads.
+fn opaque([x, y, z, _]: [u8; 4]) -> [u8; 4] {
+    [x, y, z, 255]
+}
+
+/// A texel of a lit page where nothing is drawn: clear, its normal flat and
+/// its glow dark.
+const BLANK: [[u8; 4]; 3] = [[0; 4], [128, 128, 255, 255], [0, 0, 0, 255]];
+
+/// Page `handle`'s layers: its picture, and on a lit one its normals and its
+/// glows. A palette page's are read from its words by the palettes as the
+/// target was last written them, and are blank where it is clear.
+fn layers(target: &HeadlessTarget, handle: TextureHandle) -> Vec<Vec<u8>> {
+    let page = &target.pages[&handle];
+    if page.palette {
+        let [colors, normals, glows] = &target.palettes;
+        let texels = page.picture.as_chunks::<4>().0.iter().map(|word| {
+            let word = u32::from_le_bytes(*word);
+            if word == 0 {
+                return BLANK;
+            }
+            let (pair, normal) = (word & 0x1fff, word >> 13);
+            [
+                colors[&pair],
+                opaque(normals[&normal]),
+                opaque(glows[&pair]),
+            ]
+        });
+        let texels: Vec<_> = texels.collect();
+        let layer = |map: usize| texels.iter().flat_map(|texel| texel[map]).collect();
+        return (0..3).map(layer).collect();
+    }
+    let maps = page.maps.iter().flatten().map(|map| {
+        let texels = map.as_chunks::<4>().0.iter();
+        texels.flat_map(|&texel| opaque(texel)).collect()
+    });
+    std::iter::once(page.picture.clone()).chain(maps).collect()
+}
+
 /// The box of sprite `id` its cell holds, and that box's texels on its
-/// page: the picture's, and on a page with maps, the maps'.
+/// page's [`layers`].
 fn held(world: &World, target: &HeadlessTarget, id: &str) -> ([u32; 4], Vec<Vec<u8>>) {
     let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
     let cell = &world.resource::<AtlasRegistry>().packed[id];
@@ -3328,8 +3375,8 @@ fn held(world: &World, target: &HeadlessTarget, id: &str) -> ([u32; 4], Vec<Vec<
         assert!((high - last).abs() < 1e-3, "{id}: {high}, {last}");
     }
     let at = [cell.x, cell.y, kept[2], kept[3]];
-    let layers = std::iter::once(&page.picture).chain(page.maps.iter().flatten());
-    let texels = layers.map(|rgba| crop(rgba, page.size[0], at)).collect();
+    let layers = layers(target, asset.atlas).into_iter();
+    let texels = layers.map(|rgba| crop(&rgba, page.size[0], at)).collect();
     (kept, texels)
 }
 
@@ -3413,7 +3460,8 @@ fn chosen_frames_share_no_page_with_the_rest() {
         let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
         let page = &target.pages[&asset.atlas];
         assert_eq!((asset.width, asset.height), (16, 24), "its whole size");
-        (asset.atlas, page.size, page.maps.is_some())
+        let maps = held(&world, &target, id).1.len() == 3;
+        (asset.atlas, page.size, maps)
     };
     // The rest on a page as before; a lit one's cut with maps and a plain
     // one's without, each page a power of two wide and as high as the cell
@@ -3471,8 +3519,16 @@ fn a_lit_frames_maps_are_cut_with_its_picture() {
             (3, 3),
             "{id}: a picture, two maps"
         );
-        for (whole, cut) in whole.iter().zip(&cut) {
-            assert_eq!(*cut, crop(whole, all[2], kept), "{id}");
+        let whole = [0, 1, 2].map(|map| crop(&whole[map], all[2], kept));
+        assert_eq!(cut[0], whole[0], "{id}");
+        for at in (0..cut[0].len()).step_by(4) {
+            // A linear one's maps are textures of their own. A nearest one's
+            // are in its words, and where it is clear nothing reads them.
+            if cut[0][at + 3] > 0 || id.starts_with("soft") {
+                for map in [1, 2] {
+                    assert_eq!(cut[map][at..at + 4], whole[map][at..at + 4], "{id}");
+                }
+            }
         }
         // What is measured of it is the whole's, and so is what it keeps.
         let of = |world: &World| {
@@ -3656,45 +3712,35 @@ fn a_third_lit(n: u32) -> &'static str {
 fn assert_drawn(manifest: &ResolvedManifest, world: &World, target: &HeadlessTarget) {
     let assets = world.resource::<AssetRegistry>();
     let atlas = world.resource::<AtlasRegistry>();
-    let blank = [[0; 4], [128, 128, 255, 255], [0; 4]];
-    let mut around = target.pages.clone();
+    let pages = target.pages.keys();
+    let mut around: HashMap<TextureHandle, Vec<Vec<u8>>> =
+        pages.map(|&page| (page, layers(target, page))).collect();
     for picture in decoded(manifest) {
         let (id, (rgba, [width, height])) = (&picture.id, picture.picture());
-        let page = assets.get_sprite(id).unwrap().atlas;
-        let maps = target.pages[&page].maps.is_some();
-        assert!(
-            maps || picture.normal().is_none(),
-            "{id}: maps for a lit one"
-        );
-        let wanted = [Some(rgba), picture.normal(), picture.emissive()];
+        let shown = held(world, target, id).1;
+        let lit = picture.normal().is_some();
+        assert!(shown.len() == 3 || !lit, "{id}: maps for a lit one");
+        let map = |map: &[u8]| -> Vec<u8> {
+            let texels = map.as_chunks::<4>().0.iter();
+            texels.flat_map(|&texel| opaque(texel)).collect()
+        };
+        let wanted = [
+            Some(rgba.to_vec()),
+            picture.normal().map(map),
+            picture.emissive().map(map),
+        ];
         let texels = (width * height) as usize;
-        for (map, texel) in held(world, target, id)
-            .1
-            .iter()
-            .zip(wanted.iter().zip(blank))
-        {
-            let wanted = texel.0.map(<[u8]>::to_vec);
-            assert!(*map == wanted.unwrap_or(texel.1.repeat(texels)), "{id}");
+        for (shown, (wanted, blank)) in shown.iter().zip(wanted.into_iter().zip(BLANK)) {
+            assert!(*shown == wanted.unwrap_or(blank.repeat(texels)), "{id}");
         }
-        let cell = &atlas.packed[id];
+        let (cell, page) = (&atlas.packed[id], assets.get_sprite(id).unwrap().atlas);
         let at = [cell.x, cell.y, cell.width, cell.height];
-        let HeadlessPage {
-            size,
-            picture,
-            maps,
-        } = around.get_mut(&page).unwrap();
-        for (map, texel) in std::iter::once(picture)
-            .chain(maps.iter_mut().flatten())
-            .zip(blank)
-        {
-            write_cell(map, *size, &texel.repeat(texels), at);
+        for (layer, blank) in around.get_mut(&page).unwrap().iter_mut().zip(BLANK) {
+            write_cell(layer, target.pages[&page].size, &blank.repeat(texels), at);
         }
     }
-    for page in around.values() {
-        let maps = std::iter::once(&page.picture).chain(page.maps.iter().flatten());
-        for (map, texel) in maps.zip(blank) {
-            assert!(map.chunks(4).all(|at| at == texel), "blank around them");
-        }
+    for (layer, blank) in around.values().flat_map(|layers| layers.iter().zip(BLANK)) {
+        assert!(layer.chunks(4).all(|at| at == blank), "blank around them");
     }
 }
 
@@ -3735,11 +3781,14 @@ fn a_page_is_let_go_before_the_next_file_is_read() {
             .iter()
             .filter_map(|page| target.pages.get(page));
         let opened: Vec<_> = opened
-            .map(|page| (page.size, page.maps.is_some()))
+            .map(|page| (page.size, page.maps.is_some(), page.palette))
             .collect();
         let listed = art_pages(&manifest, 64, false).unwrap().into_iter();
         let listed: Vec<_> = listed
-            .map(|(page, _, maps)| ([page.width, page.height], maps))
+            .map(|(page, _, kind)| {
+                let size = [page.width, page.height];
+                (size, kind == PageKind::Lit, kind == PageKind::Palette)
+            })
             .collect();
         assert_eq!(listed, opened);
     }
@@ -3832,7 +3881,8 @@ fn a_kinds_last_pictures_wait_for_the_pack() {
 #[test]
 fn a_page_goes_up_a_band_of_rows_at_a_time() {
     // Two pictures side by side over the first band's end, and one under
-    // them, on a page of a band and a part.
+    // them, on a page of a band and a part. It has maps, since each has more
+    // colors than the palettes take.
     let dir = tempdir();
     for (name, width, height) in [("tall", 300, 600), ("wide", 700, 560), ("low", 90, 200)] {
         image::RgbaImage::from_fn(width, height, |x, y| {
@@ -3975,4 +4025,407 @@ fn a_failed_load_drops_its_pages_and_registers_none() {
         target.pages
     });
     assert_eq!(by_plan, by_call);
+}
+
+/// A world whose palettes have room for `room` pairs, the clear one counted,
+/// and normals.
+fn world_with_room(room: [usize; 2]) -> World {
+    let mut world = load_world();
+    *super::atlas::palettes_of(&mut world) = Some(super::atlas::Palettes {
+        set: PagePalettes::with_room(room),
+        written: [0; 2],
+    });
+    world
+}
+
+/// How many pairs and normals the palettes of `world` hold.
+fn palette_counts(world: &World) -> [usize; 2] {
+    let atlas = world.resource::<AtlasRegistry>();
+    atlas.palettes.as_ref().unwrap().set.counts()
+}
+
+/// The entry of a lit picture packed by its box, its maps derived from it:
+/// every color of it an edge, and one of them a glow.
+const LIT_DRAWN: &str = r##", "pack": "drawn", "normal_map": {"derive": "bevel"},
+    "emissive_mask": {"colors": ["#1e145a"]}"##;
+
+#[test]
+fn a_lit_drawn_picture_packs_at_four_bytes_a_texel() {
+    let dir = tempdir();
+    // Clear texels in its box, of colors of their own, and translucent ones.
+    image::RgbaImage::from_fn(24, 18, |x, y| {
+        image::Rgba([
+            x as u8 * 10,
+            y as u8 * 10,
+            90,
+            [255, 0, 130][(x + y * 2) as usize % 3],
+        ])
+    })
+    .save(dir.join("lace.png"))
+    .unwrap();
+    // Two frames, and a lamp whose maps are files.
+    write_boxed(&dir, "walk", [32, 16], [3, 2, 20, 11], 90);
+    write_boxed(&dir, "lamp", [12, 12], [5, 6, 7, 6], 120);
+    write_boxed(&dir, "lamp_n", [12, 12], [0, 0, 12, 12], 200);
+    write_boxed(&dir, "lamp_e", [12, 12], [6, 7, 3, 3], 250);
+    let manifest = manifest_of(
+        &dir,
+        &format!(
+            r#"{{"sprites": {{
+                "lace": {{"path": "lace.png"{LIT_DRAWN}}},
+                "lamp": {{"path": "lamp.png", "pack": "drawn", "normal_map": "lamp_n.png",
+                         "emissive_mask": "lamp_e.png"}}
+            }}, "sheets": {{"walk": {{"path": "walk.png", "frame": [16, 16]{LIT_DRAWN}}}}}}}"#
+        ),
+    );
+    // With no room for a texel the same pictures are on a page with maps.
+    let (world, target) = whole_load(&manifest);
+    let target_of = HeadlessTarget::default;
+    let (maps_world, maps) = load_into(&manifest, world_with_room([0, 0]), target_of());
+    let only = |world: &World| {
+        let pages = &world.resource::<AtlasRegistry>().nearest_pages;
+        assert_eq!(pages.len(), 1);
+        pages[0]
+    };
+    let (page, maps_page) = (only(&world), only(&maps_world));
+    let (words, with_maps) = (&target.pages[&page], &maps.pages[&maps_page]);
+    assert!(words.palette && with_maps.maps.is_some() && page == maps_page);
+    assert_eq!(words.size, with_maps.size);
+    let texels = (words.size[0] * words.size[1]) as usize;
+    assert_eq!(
+        [words.bytes(), with_maps.bytes()],
+        [texels * 4, texels * 12]
+    );
+    for id in ["lace", "lamp", "walk_0", "walk_1"] {
+        let of = |world: &World| {
+            let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+            let cell = world.resource::<AtlasRegistry>().packed[id].clone();
+            (cell, asset.uv, asset.kept, asset.lit_atlas)
+        };
+        assert_eq!(of(&world), of(&maps_world), "{id}");
+    }
+    let (shown, wanted) = (layers(&target, page), layers(&maps, maps_page));
+    let mut drawn = 0;
+    for at in (0..texels * 4).step_by(4) {
+        let texel = |layers: &[Vec<u8>]| [0, 1, 2].map(|map| layers[map][at..at + 4].to_vec());
+        if wanted[0][at + 3] == 0 {
+            assert_eq!(words.picture[at..at + 4], [0; 4], "a clear one is word 0");
+        } else {
+            assert_eq!(texel(&shown), texel(&wanted));
+            drawn += 1;
+        }
+    }
+    // Two in three of the lace, the lamp and both frames.
+    assert_eq!(drawn, 24 * 18 * 2 / 3 + 7 * 6 + 20 * 11);
+    assert!(shown[2].chunks(4).any(|glow| glow[0] > 0), "a glow to read");
+}
+
+#[test]
+fn a_picture_past_the_palettes_keeps_its_maps() {
+    let dir = tempdir();
+    // One color and one normal each, and between them one of 48 colors.
+    for (name, shade) in [("a", 40), ("c", 80), ("flat", 128)] {
+        write_flat(&dir, name, [8, 6], shade);
+    }
+    write_boxed(&dir, "b", [8, 6], [0, 0, 8, 6], 120);
+    let entry = |id: &str| {
+        format!(r#""{id}": {{"path": "{id}.png", "pack": "drawn", "normal_map": "flat.png"}}"#)
+    };
+    let sprites = ["a", "b", "c"].map(entry).join(", ");
+    let manifest = manifest_of(&dir, &format!(r#"{{"sprites": {{{sprites}}}}}"#));
+    // Room for two colors beside the clear one, or for 48: then the first
+    // takes one, and the next has one too few.
+    for pairs in [3, 49] {
+        let target = HeadlessTarget::default();
+        let (world, target) = load_into(&manifest, world_with_room([pairs, 1]), target);
+        let page = |id: &str| {
+            let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+            assert_eq!(asset.lit_atlas, Some(asset.atlas), "{id}");
+            asset.atlas
+        };
+        assert_eq!(page("a"), page("c"), "{pairs}");
+        assert!(target.pages[&page("a")].palette, "{pairs}");
+        assert!(target.pages[&page("b")].maps.is_some(), "{pairs}");
+        assert_eq!(palette_counts(&world), [3, 1], "{pairs}: none of the 48");
+        assert_drawn(&manifest, &world, &target);
+    }
+    // The log counts both, and says nothing of a class with neither.
+    let note = |mut world: World, manifest: &ResolvedManifest| {
+        let (mut target, mut classes) = (HeadlessTarget::default(), Default::default());
+        for sprites in super::atlas::sprites_by_file(manifest) {
+            let pictures = super::atlas::decode_file_sprites(&sprites);
+            let palettes = super::atlas::palettes_of(&mut world);
+            super::atlas::take_file(&mut classes, pictures, palettes, &mut target).unwrap();
+        }
+        let ([nearest, _], sprites) = (classes, &manifest.sprites);
+        let (world, target) = (&mut world, &mut target);
+        super::atlas::pack_filter(FilterMode::Nearest, nearest, sprites, world, target)
+    };
+    let one = ", 1 of them a palette page";
+    assert_eq!(
+        note(world_with_room([3, 1]), &manifest),
+        (
+            3,
+            2,
+            format!("{one}; sprites the palettes had no room for: 1")
+        )
+    );
+    assert_eq!(note(load_world(), &manifest), (3, 1, one.to_string()));
+    let plain = flat_manifest(&dir, &["a", "c"]);
+    assert_eq!(note(load_world(), &plain), (2, 1, String::new()));
+}
+
+#[test]
+fn a_changed_picture_shows_on_its_palette_page() {
+    let dir = tempdir();
+    let path = write_boxed(&dir, "lamp", [16, 16], [4, 4, 6, 6], 90);
+    write_boxed(&dir, "wall", [16, 16], [0, 0, 16, 16], 120);
+    let normals = write_boxed(&dir, "wall_n", [16, 16], [0, 0, 16, 16], 200);
+    let manifest = manifest_of(
+        &dir,
+        &format!(
+            r#"{{"sprites": {{"lamp": {{"path": "lamp.png"{LIT_DRAWN}}},
+                "wall": {{"path": "wall.png", "pack": "drawn", "normal_map": "wall_n.png"}}}}}}"#
+        ),
+    );
+    let (mut world, mut target) = whole_load(&manifest);
+    let uploads = target.uploads.len();
+    let mut edit = |path: &Path| {
+        let counts = palette_counts(&world);
+        super::atlas::reload_file(path, &mut world, &mut target).unwrap();
+        assert_eq!(target.uploads.len(), uploads, "in its cell");
+        // Each reads as a start with the change has it, and round them the
+        // page is clear.
+        let (fresh_world, fresh) = whole_load(&manifest);
+        for id in ["lamp", "wall"] {
+            let of = |world: &World, target: &HeadlessTarget| held(world, target, id);
+            assert_eq!(of(&world, &target), of(&fresh_world, &fresh), "{id}");
+        }
+        let atlas = world.resource::<AtlasRegistry>();
+        let page = &target.pages[&atlas.nearest_pages[0]];
+        let cell = &atlas.packed["lamp"];
+        let at = [cell.x, cell.y, cell.width, cell.height];
+        let words = crop(&page.picture, page.size[0], at);
+        let drawn = words.chunks(4).filter(|word| *word != [0; 4]).count();
+        (palette_counts(&world) != counts, drawn)
+    };
+    // New colors in a smaller box, whose tail is clear; then a wall's
+    // normals alone; then colors the palettes have.
+    write_boxed(&dir, "lamp", [16, 16], [5, 3, 5, 6], 200);
+    assert_eq!(edit(&path), (true, 30));
+    write_boxed(&dir, "wall_n", [16, 16], [0, 0, 16, 16], 210);
+    assert_eq!(edit(&normals), (true, 30));
+    write_boxed(&dir, "lamp", [16, 16], [4, 4, 6, 6], 90);
+    assert_eq!(edit(&path), (false, 36));
+}
+
+#[test]
+fn a_full_palette_repacks_at_a_reload() {
+    let dir = tempdir();
+    write_flat(&dir, "lamp", [8, 8], 40);
+    write_flat(&dir, "wall", [8, 8], 80);
+    write_flat(&dir, "flat", [8, 8], 128);
+    let entry = |id: &str| {
+        format!(r#""{id}": {{"path": "{id}.png", "pack": "drawn", "normal_map": "flat.png"}}"#)
+    };
+    let sprites = ["lamp", "wall"].map(entry).join(", ");
+    let manifest = manifest_of(&dir, &format!(r#"{{"sprites": {{{sprites}}}}}"#));
+    // Both fit, and the palettes are full.
+    let target = HeadlessTarget::default();
+    let (mut world, mut target) = load_into(&manifest, world_with_room([3, 1]), target);
+    let kinds = |world: &World, target: &HeadlessTarget| {
+        ["lamp", "wall"].map(|id| {
+            let asset = world.resource::<AssetRegistry>().get_sprite(id).unwrap();
+            let page = &target.pages[&asset.atlas];
+            (page.palette, page.maps.is_some())
+        })
+    };
+    let (palette, maps) = ((true, false), (false, true));
+    assert_eq!(kinds(&world, &target), [palette, palette]);
+    // A color they have is written in place. A new one has no room, so the
+    // class repacks and the picture is on a page with maps. With both there
+    // the palette page's handle has that page, and a color the palettes have
+    // is written to it as it is.
+    for (id, shade, opened, pages) in [
+        ("lamp", 80, 0, [palette, palette]),
+        ("lamp", 90, 2, [maps, palette]),
+        ("wall", 100, 1, [maps, maps]),
+        ("lamp", 80, 0, [maps, maps]),
+    ] {
+        let uploads = target.uploads.len();
+        let path = write_flat(&dir, id, [8, 8], shade);
+        super::atlas::reload_file(&path, &mut world, &mut target).unwrap();
+        assert_eq!(target.uploads.len(), uploads + opened, "{id} {shade}");
+        assert_eq!(kinds(&world, &target), pages, "{id} {shade}");
+        assert_eq!(palette_counts(&world), [3, 1], "{id} {shade}");
+        assert_drawn(&manifest, &world, &target);
+    }
+}
+
+#[test]
+fn a_failed_repack_leaves_the_palette_pages_right() {
+    let dir = tempdir();
+    let manifest = many_pictures(&dir, 120, |_| LIT_DRAWN.to_string());
+    // A color each, so that the palettes have room for them all.
+    for (id, sprite) in &manifest.sprites {
+        let (width, height) = image::image_dimensions(&sprite.path).unwrap();
+        write_flat(&dir, id, [width, height], id[1..].parse().unwrap());
+    }
+    let (mut world, mut target) = load_on(&manifest, HeadlessTarget::of_side(64));
+    let counts = palette_counts(&world);
+    let handles = world.resource::<AtlasRegistry>().nearest_pages.clone();
+    assert!(handles.len() > 3, "{}", handles.len());
+    let shown = |target: &HeadlessTarget| -> Vec<_> {
+        handles.iter().map(|&page| layers(target, page)).collect()
+    };
+    let before = shown(&target);
+    // The first grows, with colors of its own, and the last is half saved.
+    // The one before it has new ones too, and waits for its page as the
+    // repack fails.
+    let [first, waits, last] = ["p000", "p118", "p119"].map(|id| {
+        let path = dir.join(format!("{id}.png")).canonicalize().unwrap();
+        (fs::read(&path).unwrap(), path)
+    });
+    fs::write(&last.1, "half saved").unwrap();
+    write_boxed(&dir, "p000", [30; 2], [0, 0, 30, 30], 200);
+    let cell = &world.resource::<AtlasRegistry>().packed["p118"];
+    let (width, height) = (cell.width, cell.height);
+    write_boxed(&dir, "p118", [width, height], [0, 0, width, height], 240);
+    super::atlas::reload_file(&first.1, &mut world, &mut target).unwrap();
+    let atlas = world.resource::<AtlasRegistry>();
+    assert_eq!(atlas.owed(FilterMode::Nearest), Some("p119"));
+    assert!(palette_counts(&world)[0] > counts[0] + 30 * 30);
+    assert!(target.palettes[0].len() > counts[0], "pages were drawn");
+    assert_eq!(shown(&target), before);
+
+    // Its colors are in the set since, and the device has had none of them.
+    for (bytes, path) in [&first, &last] {
+        fs::write(path, bytes).unwrap();
+    }
+    let counts = palette_counts(&world);
+    assert!(target.palettes[0].len() < counts[0], "some were not drawn");
+    super::atlas::reload_file(&waits.1, &mut world, &mut target).unwrap();
+    assert_eq!(palette_counts(&world), counts);
+    assert_drawn(&manifest, &world, &target);
+}
+
+#[test]
+fn a_second_load_goes_on_with_the_palettes() {
+    // The renderer has one set of palettes, and the first load's sprites
+    // still draw from their page.
+    type Load = fn(
+        &ResolvedManifest,
+        &mut World,
+        &mut HeadlessTarget,
+        &mut dyn FnMut(&mut World, &mut HeadlessTarget),
+    );
+    let loads: [Load; 2] = [
+        // As a plan runs, made before the first one's picture changes.
+        |manifest, world, target, change| {
+            let mut plan = LoadPlan::new(manifest.clone(), world);
+            change(world, target);
+            while plan.run_next_into(world, target).unwrap() {}
+        },
+        |manifest, world, target, change| {
+            change(world, target);
+            super::atlas::load_sprites_into(manifest, world, target).unwrap();
+        },
+    ];
+    for load in loads {
+        let [first, second] = [(0, "lamp"), (100, "wall")].map(|(shade, id)| {
+            let dir = tempdir();
+            write_boxed(&dir, id, [16, 16], [4, 4, 6, 6], shade);
+            let sprite = format!(r#""{id}": {{"path": "{id}.png"{LIT_DRAWN}}}"#);
+            (
+                manifest_of(&dir, &format!(r#"{{"sprites": {{{sprite}}}}}"#)),
+                dir,
+            )
+        });
+        let (mut world, mut target) = whole_load(&first.0);
+        // Each as a start with the change has it.
+        let assert_held = |world: &World, target: &HeadlessTarget, manifest, id: &str| {
+            let (fresh_world, fresh) = whole_load(manifest);
+            assert_eq!(
+                held(world, target, id),
+                held(&fresh_world, &fresh, id),
+                "{id}"
+            );
+        };
+        let change = |world: &mut World, target: &mut HeadlessTarget, shade: u8| {
+            let path = write_boxed(&first.1, "lamp", [16, 16], [4, 4, 6, 6], shade);
+            let (counts, uploads) = (palette_counts(world), target.uploads.len());
+            super::atlas::reload_file(&path, world, target).unwrap();
+            assert!(palette_counts(world)[0] > counts[0]);
+            assert_eq!(target.uploads.len(), uploads, "in its cell");
+            assert_held(world, target, &first.0, "lamp");
+        };
+        load(&second.0, &mut world, &mut target, &mut |world, target| {
+            change(world, target, 50);
+        });
+        assert_held(&world, &target, &first.0, "lamp");
+        assert_held(&world, &target, &second.0, "wall");
+        // The first one's page is a palette page still.
+        change(&mut world, &mut target, 150);
+        assert_held(&world, &target, &second.0, "wall");
+    }
+}
+
+#[test]
+fn the_art_counts_a_palette_page_at_four_bytes() {
+    use crate::testing::{ArtPage, art_pages};
+    let dir = tempdir();
+    for (name, shade) in [("lamp", 90), ("wall", 120), ("rug", 150)] {
+        write_boxed(&dir, name, [16, 24], [4, 5, 6, 9], shade);
+    }
+    write_flat(&dir, "glow", [16, 24], 0);
+    let derived = r#""normal_map": {"derive": "bevel"}"#;
+    let manifest = |lamp: &str| {
+        let sprites = format!(
+            r#"{{"sprites": {{"lamp": {{"path": "lamp.png", {lamp}}},
+                "wall": {{"path": "wall.png", {derived}}},
+                "rug": {{"path": "rug.png", "pack": "drawn"}}}}}}"#
+        );
+        manifest_of(&dir, &sprites);
+        dir.join("manifest.json")
+    };
+    let lit = format!(r#""pack": "drawn", {derived}, "emissive_mask": "glow.png""#);
+    let pages = art_pages(manifest(&lit), 8192, false).unwrap();
+    let of = |page: &ArtPage| {
+        (
+            [page.width, page.height],
+            page.maps,
+            page.palette,
+            page.bytes(),
+        )
+    };
+    // The palettes with the page, two of 128 x 64 texels and one of 1024 x
+    // 512: every page of them has room for.
+    let palettes = (128 * 64 * 2 + 1024 * 512) * 4;
+    let wanted = [
+        ([32, 32], true, false, 32 * 32 * 12),
+        ([8, 11], false, true, 8 * 11 * 4 + palettes),
+        ([8, 11], false, false, 8 * 11 * 4),
+    ];
+    assert_eq!(pages.iter().map(of).collect::<Vec<_>>(), wanted);
+    // Every one that may by its drawn box: the wall is on the lamp's page.
+    let pages = art_pages(manifest(&lit), 8192, true).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        of(&pages[0]),
+        ([16, 11], false, true, 16 * 11 * 4 + palettes)
+    );
+
+    // A load draws a picture without the glow that does not load, and the
+    // palettes without its colors, so the count refuses it. One that is not
+    // lit has no glow to miss.
+    write_flat(&dir, "glow", [16, 23], 0);
+    let error = art_pages(manifest(&lit), 8192, false)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("glow.png', the emissive mask of sprite 'lamp'"),
+        "{error}"
+    );
+    let plain = r#""pack": "drawn", "emissive_mask": "glow.png""#;
+    assert_eq!(art_pages(manifest(plain), 8192, false).unwrap().len(), 2);
 }

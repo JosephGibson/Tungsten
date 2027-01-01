@@ -48,6 +48,7 @@ use tungsten_core::ui::PaintList;
 use tungsten_core::{
     AssetRegistry, AudioCommand, Binding, EventQueue, InputState, MaterialRegistry, Voice, World,
 };
+use tungsten_render::sprite::PageKind;
 use tungsten_render::{
     DebugLineInstance, GpuLight, LightUbo, MeshParticleBatch, QuadInstance, SpriteBatch,
     TextSection, WorldLabelRun,
@@ -658,15 +659,24 @@ pub struct ArtPage {
     pub filter: FilterMode,
     /// Whether it carries a normal map and an emissive mask, each its size.
     pub maps: bool,
+    /// Whether it is a palette page: lit as one with maps, its texels numbers
+    /// into the palettes, where a lit picture packed by its drawn box goes
+    /// under a nearest filter.
+    pub palette: bool,
 }
 
 impl ArtPage {
+    /// The palettes' bytes: two of 128 × 64 texels and one of 1024 × 512.
+    const PALETTES: u64 = 4 * (2 * 128 * 64 + 1024 * 512);
+
     /// What it takes of the GPU's memory: 4 bytes a texel, and 8 more with
-    /// its maps.
+    /// its maps. A palette page has its palettes counted with it, 2.1 MiB
+    /// that a game with several holds once.
     #[must_use]
     pub fn bytes(&self) -> u64 {
         let texel = if self.maps { 12 } else { 4 };
-        u64::from(self.width) * u64::from(self.height) * texel
+        let palettes = if self.palette { Self::PALETTES } else { 0 };
+        u64::from(self.width) * u64::from(self.height) * texel + palettes
     }
 }
 
@@ -680,8 +690,9 @@ impl ArtPage {
 ///
 /// # Errors
 ///
-/// The manifest's load error, a file that does not decode, a normal map that
-/// does not or is not its picture's size, or a sprite larger than a page.
+/// The manifest's load error, a file that does not decode, a lit sprite's
+/// normal map or emissive mask that does not or is not its picture's size, or
+/// a sprite larger than a page.
 pub fn art_pages(
     path: impl AsRef<Path>,
     max_side: u32,
@@ -691,11 +702,12 @@ pub fn art_pages(
     let pages = asset_loader::art_pages(&manifest, max_side, drawn)?;
     Ok(pages
         .into_iter()
-        .map(|(page, filter, maps)| ArtPage {
+        .map(|(page, filter, kind)| ArtPage {
             width: page.width,
             height: page.height,
             filter,
-            maps,
+            maps: kind == PageKind::Lit,
+            palette: kind == PageKind::Palette,
         })
         .collect())
 }

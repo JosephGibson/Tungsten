@@ -12,6 +12,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use example_03_fixtures::lighting::{LAMPS, lamp_at};
 use example_03_fixtures::seams::{
@@ -784,22 +785,31 @@ fn capture_lamps(fixture: &str, cap: &str, tiles: &str) -> (Rgba, String) {
 
 /// [`capture_lamps`] run in the tree at `root`.
 fn capture_lamps_in(root: &Path, fixture: &str, cap: &str, tiles: &str) -> (Rgba, String) {
+    let scene = [
+        ("TUNGSTEN_FIXTURE", "lighting"),
+        ("TUNGSTEN_LIGHTING_FIXTURE", fixture),
+        ("TUNGSTEN_RENDER_LIGHT_CAP", cap),
+        ("TUNGSTEN_RENDER_LIGHT_TILES", tiles),
+    ];
+    capture_in(root, &scene)
+}
+
+/// Frame 5 of the scene that `scene`'s variables choose, run in the tree at
+/// `root`, and the run's log.
+fn capture_in(root: &Path, scene: &[(&str, &str)]) -> (Rgba, String) {
+    static CAPTURES: AtomicU32 = AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!(
-        "tungsten-lamps-{}-{cap}-{tiles}.png",
-        fixture.replace([':', '+'], "-")
+        "tungsten-scene-{}-{}.png",
+        std::process::id(),
+        CAPTURES.fetch_add(1, Ordering::Relaxed)
     ));
-    if path.exists() {
-        let _ = std::fs::remove_file(&path);
-    }
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_example-03-fixtures"))
         .current_dir(root)
-        .env("TUNGSTEN_FIXTURE", "lighting")
-        .env("TUNGSTEN_LIGHTING_FIXTURE", fixture)
-        .env("TUNGSTEN_RENDER_LIGHT_CAP", cap)
-        .env("TUNGSTEN_RENDER_LIGHT_TILES", tiles)
         .env_remove("TUNGSTEN_CAPTURE_DIRECT")
         .env_remove("TUNGSTEN_RENDER_HDR")
+        .env_remove("TUNGSTEN_RENDER_MSAA")
         .env_remove("TUNGSTEN_RENDER_DEPTH_SORT")
+        .envs(scene.iter().copied())
         .env("TUNGSTEN_SMOKE_FRAMES", "8")
         .env("TUNGSTEN_CAPTURE_FRAME", "5")
         .env("TUNGSTEN_CAPTURE_RESOLUTION", "1280x720")
@@ -814,6 +824,7 @@ fn capture_lamps_in(root: &Path, fixture: &str, cap: &str, tiles: &str) -> (Rgba
         output.status
     );
     let image = Rgba::read(&path);
+    let _ = std::fs::remove_file(&path);
     assert_eq!((image.width, image.height), (1280, 720));
     (image, log)
 }
@@ -976,6 +987,181 @@ fn a_lit_file_without_the_tiles_draws_the_blocks_sixteen() {
 #[cfg(unix)]
 const ASSETS: &str = "examples/03_fixtures/assets";
 
+/// The crate's manifest, and the engine's, which every scene loads with it.
+#[cfg(unix)]
+const MANIFEST: &str = "examples/03_fixtures/assets/manifest.json";
+#[cfg(unix)]
+const ENGINES: &str = "assets/manifest.json";
+
+/// The bytes of the manifest at `path` once `edit` has had each sprite and
+/// each sheet, with its ID.
+#[cfg(unix)]
+fn manifest_with(path: &str, edit: impl Fn(&str, &mut serde_json::Value)) -> Vec<u8> {
+    let bytes = std::fs::read(workspace_root().join(path)).expect("read the manifest");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&bytes).expect("the manifest is JSON");
+    for section in ["sprites", "sheets"] {
+        let entries = manifest.get_mut(section).and_then(|it| it.as_object_mut());
+        for (id, entry) in entries.into_iter().flatten() {
+            edit(id, entry);
+        }
+    }
+    serde_json::to_vec(&manifest).expect("write the manifest")
+}
+
+/// Both manifests with two plain pictures of the crate's lit, so that a lit
+/// page is read by every way there is, and the lit ones that `drawn` names
+/// packed by their drawn box. `seams_white` is the `seams` scene's backdrop,
+/// which the plain pipeline draws, and its strip, a lit layer: solid batches,
+/// both. The icon of the `ui` scene's `labels` page is drawn by the UI.
+#[cfg(unix)]
+fn lit_manifests(drawn: impl Fn(&str) -> bool) -> Vec<(&'static str, Vec<u8>)> {
+    let edit = |id: &str, entry: &mut serde_json::Value| {
+        if id == "ex05_icon" {
+            entry["path"] = "seams/half.png".into();
+        }
+        if ["ex05_icon", "seams_white"].contains(&id) {
+            entry["normal_map"] = serde_json::json!({ "derive": "bevel" });
+        }
+        if entry.get("normal_map").is_some() && drawn(id) {
+            entry["pack"] = "drawn".into();
+        }
+    };
+    [ENGINES, MANIFEST]
+        .map(|path| (path, manifest_with(path, edit)))
+        .into()
+}
+
+/// That a run's `log` packs the nearest sprites on a palette page among
+/// others, and refuses the palettes none.
+#[cfg(unix)]
+fn assert_on_a_palette_page(log: &str) {
+    let packed = log.lines().find(|line| line.contains(" Nearest sprites →"));
+    let packed = packed.unwrap_or_else(|| panic!("no nearest class packed:\n{log}"));
+    assert!(packed.contains(", 1 of them a palette page"), "{packed}");
+    assert!(!packed.contains("had no room for"), "{packed}");
+}
+
+/// A lit picture packed by its drawn box takes four bytes a texel, a number
+/// of a color and a glow and one of a normal, and draws what it draws with
+/// its picture and its two maps whole (`sexton` step 13f), pixel for pixel:
+/// by each of the pipelines that read a page, with and without the depth
+/// test, multisampling, a float frame and the lights' tiles; an isometric
+/// floor, a room and who stands in it; and an icon on a screen. The crypt and
+/// the house are not here, whose manifests a stage does not replace.
+#[cfg(unix)]
+#[test]
+fn a_palette_page_draws_what_three_maps_draw() {
+    if !gated() {
+        return;
+    }
+    let seams = ("TUNGSTEN_FIXTURE", "seams");
+    let sorted = ("TUNGSTEN_RENDER_DEPTH_SORT", "gpu_depth");
+    let sampled = ("TUNGSTEN_RENDER_MSAA", "4");
+    let lamps = [
+        ("TUNGSTEN_FIXTURE", "lighting"),
+        ("TUNGSTEN_LIGHTING_FIXTURE", "lamps"),
+    ];
+    let cap = |cap| [lamps[0], lamps[1], ("TUNGSTEN_RENDER_LIGHT_CAP", cap)];
+    let scenes: [&[(&str, &str)]; 10] = [
+        &[seams],
+        &[seams, sorted],
+        &[seams, sampled],
+        &[seams, sorted, sampled, ("TUNGSTEN_RENDER_HDR", "rg11b10")],
+        &cap("64"),
+        &cap("16"),
+        &[("TUNGSTEN_FIXTURE", "town_iso")],
+        &[("TUNGSTEN_FIXTURE", "sim_night")],
+        &[("TUNGSTEN_FIXTURE", "items")],
+        &[
+            ("TUNGSTEN_FIXTURE", "ui"),
+            ("TUNGSTEN_UI_LAB_FIXTURE", "labels"),
+        ],
+    ];
+    let [whole, drawn] = [false, true].map(|drawn| {
+        super::post_regression::stage_with_files("palette", &lit_manifests(|_| drawn))
+    });
+    for scene in scenes {
+        let (maps, log) = capture_in(&whole, scene);
+        assert!(!log.contains("a palette page"), "{scene:?}:\n{log}");
+        let (palette, log) = capture_in(&drawn, scene);
+        assert_on_a_palette_page(&log);
+        assert_eq!(differing(&palette, &maps), 0, "pixels apart in {scene:?}");
+    }
+    for stage in [whole, drawn] {
+        let _ = std::fs::remove_dir_all(stage);
+    }
+}
+
+/// A game's own lit file in the place of the engine's. One without the
+/// palette pages' entries leaves those to the engine's, which the log says,
+/// and so draws nothing otherwise. One that has them draws both kinds of
+/// page. And one whose palette entry builds no pipeline, which Naga does not
+/// see, is refused whole: its other entry, which turns what it draws red,
+/// reaches no frame.
+#[cfg(unix)]
+#[test]
+fn a_lit_file_without_the_palette_entries_keeps_the_engines() {
+    if !gated() {
+        return;
+    }
+    const FILE: &str = "assets/shaders/lit_sprite.wgsl";
+    const RED: &str = "if (in.tint.a > -1.0) { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }";
+    const FOREIGN: &str = "if (textureLoad(t_foreign, vec2<u32>(0u), 0).a > 1.0) { discard; }";
+    let engine = std::fs::read_to_string(workspace_root().join(FILE)).expect("the lit file");
+    let first = |source: &str, entry: &str, line: &str| {
+        let head = format!("fn {entry}(in: VertexOutput) -> @location(0) vec4<f32> {{\n");
+        assert_eq!(source.matches(&head).count(), 1, "{entry}");
+        source.replace(&head, &format!("{head}    {line}\n"))
+    };
+    let red = first(&engine, "fs_main", RED);
+    let foreign = "@group(1) @binding(9)\nvar t_foreign: texture_2d<f32>;\n";
+    // The scene's lit strip on a page with maps and its other lit pictures on
+    // a palette page.
+    let run = |file: &str| {
+        let mut files = lit_manifests(|id| id != "seams_white");
+        files.push((FILE, file.as_bytes().to_vec()));
+        let stage = super::post_regression::stage_with_files("lit_sprite", &files);
+        let (frame, log) = capture_in(&stage, &[("TUNGSTEN_FIXTURE", "seams")]);
+        let _ = std::fs::remove_dir_all(&stage);
+        assert_on_a_palette_page(&log);
+        (frame, log)
+    };
+    let (usual, log) = run(&engine);
+    assert!(!log.contains("load_shaders 'lit_sprite'"), "{log}");
+    for (what, file, says, turns) in [
+        (
+            "no palette entry",
+            engine.replace("fn fs_palette", "fn fs_other"),
+            "shader 'lit_sprite' has no `fs_palette`: palette pages keep the engine's",
+            false,
+        ),
+        (
+            "its own for a page with maps",
+            red.clone(),
+            "Loaded shader 'lit_sprite'",
+            true,
+        ),
+        (
+            "its own for a palette page",
+            first(&engine, "fs_palette", RED),
+            "Loaded shader 'lit_sprite'",
+            true,
+        ),
+        (
+            "red, and a palette entry that builds no pipeline",
+            foreign.to_string() + &first(&red, "fs_palette", FOREIGN),
+            "shader 'lit_sprite' pipeline failed validation",
+            false,
+        ),
+    ] {
+        let (frame, log) = run(&file);
+        assert!(log.contains(says), "{what}: no {says:?}:\n{log}");
+        let apart = differing(&frame, &usual);
+        assert_eq!(apart > 0, turns, "{what}: {apart} pixels apart:\n{log}");
+    }
+}
+
 /// When a stage's picture takes another's bytes.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -986,18 +1172,17 @@ enum Changed {
 }
 
 /// The scene's frame 295 in a stage whose `tungsten.json` names the crate's
-/// manifest, so that the run watches its folder, and the run's log. The
-/// picture `to` of `assets/seams` takes `from`'s bytes as `when` says, as it
-/// runs once the log says that the pages are packed. At 240 frames a second
-/// the frame is over a second past the start.
+/// manifest, as `manifest` has it, so that the run watches its folder, and
+/// the run's log. The picture `to` of `assets/seams` takes `from`'s bytes as
+/// `when` says, as it runs once the log says that the pages are packed. At
+/// 240 frames a second the frame is over a second past the start.
 #[cfg(unix)]
-fn capture_watched(from: &str, to: &str, when: Changed) -> (Rgba, String) {
+fn capture_watched(from: &str, to: &str, when: Changed, manifest: &[u8]) -> (Rgba, String) {
     let read =
         |path: &str| std::fs::read(workspace_root().join(path)).expect("read a stage's file");
     let mut config: serde_json::Value =
         serde_json::from_slice(&read("tungsten.json")).expect("the root config is JSON");
-    config["assets"] =
-        serde_json::json!({ "manifest": format!("{ASSETS}/manifest.json"), "hot_reload": true });
+    config["assets"] = serde_json::json!({ "manifest": MANIFEST, "hot_reload": true });
     let (from, to) = (
         format!("{ASSETS}/seams/{from}"),
         format!("{ASSETS}/seams/{to}"),
@@ -1011,6 +1196,7 @@ fn capture_watched(from: &str, to: &str, when: Changed) -> (Rgba, String) {
         "watched",
         &[
             ("tungsten.json", config.to_string().into_bytes()),
+            (MANIFEST, manifest.to_vec()),
             (&to, read(first)),
         ],
     );
@@ -1052,33 +1238,51 @@ fn capture_watched(from: &str, to: &str, when: Changed) -> (Rgba, String) {
 
 /// A picture changed on disk shows as the scene runs: the frame of a start
 /// with the change, by a write in its own cell where it is the size it was,
-/// and by a repack of its class where it is three times as wide.
+/// and by a repack of its class where it is three times as wide. So it does
+/// on a palette page, where the grown one's normals, derived from it, grow
+/// with it.
 #[cfg(unix)]
 #[test]
 fn a_picture_changed_on_disk_shows_as_the_scene_runs() {
     if !gated() {
         return;
     }
-    for (from, to, how) in [
+    let margin = |entry: &serde_json::Value| entry["path"] == "seams/margin.png";
+    let as_it_is = manifest_with(MANIFEST, |_, _| {});
+    let on_palettes = manifest_with(MANIFEST, |_, entry| {
+        if margin(entry) {
+            entry["normal_map"] = serde_json::json!({ "derive": "bevel" });
+        }
+        if entry.get("normal_map").is_some() {
+            entry["pack"] = "drawn".into();
+        }
+    });
+    let edits = [
         (
             "lit_n.png",
             "lit.png",
             "Hot-reloaded sprite 'seams_lit' (32x32, Nearest) in-place",
         ),
         ("stack.png", "margin.png", "rebuilding Nearest atlas"),
-    ] {
-        let (before, _) = capture_watched(from, to, Changed::Never);
-        let (changed, log) = capture_watched(from, to, Changed::AsItRuns);
-        let (started, _) = capture_watched(from, to, Changed::BeforeItStarts);
-        assert!(log.contains(how), "{to}: no {how:?}:\n{log}");
-        assert!(
-            differing(&changed, &before) > 0,
-            "{to}: the change did not show:\n{log}"
-        );
-        assert_eq!(
-            differing(&changed, &started),
-            0,
-            "{to}: pixels apart from a start with the change:\n{log}"
-        );
+    ];
+    for (palette, manifest) in [(false, &as_it_is), (true, &on_palettes)] {
+        for (from, to, how) in edits {
+            let (before, _) = capture_watched(from, to, Changed::Never, manifest);
+            let (changed, log) = capture_watched(from, to, Changed::AsItRuns, manifest);
+            let (started, _) = capture_watched(from, to, Changed::BeforeItStarts, manifest);
+            if palette {
+                assert_on_a_palette_page(&log);
+            }
+            assert!(log.contains(how), "{to}: no {how:?}:\n{log}");
+            assert!(
+                differing(&changed, &before) > 0,
+                "{to}: the change did not show:\n{log}"
+            );
+            assert_eq!(
+                differing(&changed, &started),
+                0,
+                "{to}: pixels apart from a start with the change:\n{log}"
+            );
+        }
     }
 }

@@ -1475,6 +1475,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten::testing::Allocations
 pub tungsten::testing::ArtPage::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten::testing::ArtPage::height: u32
 pub tungsten::testing::ArtPage::maps: bool
+pub tungsten::testing::ArtPage::palette: bool
 pub tungsten::testing::ArtPage::width: u32
 impl tungsten::testing::ArtPage
 pub fn tungsten::testing::ArtPage::bytes(&self) -> u64

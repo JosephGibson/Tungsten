@@ -17,8 +17,8 @@ use tungsten_core::assets::{
 use tungsten_core::physics::{PhysicsLayers, PhysicsMaterials};
 use tungsten_core::ui::{ScreenFile, Theme, ThemeFile, UiScreenRegistry, UiThemeRegistry};
 use tungsten_core::{AssetRegistry, SpriteAlpha, World};
-use tungsten_render::Renderer;
 use tungsten_render::sprite::{PageKind, TextureHandles};
+use tungsten_render::{PagePalettes, Renderer};
 
 mod atlas;
 pub(crate) mod check;
@@ -937,6 +937,8 @@ pub(crate) trait PageTarget {
         width: u32,
         height: u32,
     );
+    /// What `palettes` holds past `from`, for every palette page to read.
+    fn write_palettes(&mut self, palettes: &PagePalettes, from: [usize; 2]);
     /// Lets the staging copies of the writes so far go.
     fn finish_uploads(&mut self);
     /// Puts page `from` under handle `to`, in place of what is there.
@@ -1033,6 +1035,9 @@ impl PageTarget for Renderer {
     ) {
         Renderer::write_subtexture_lit(self, handle, normal, emissive, x, y, width, height);
     }
+    fn write_palettes(&mut self, palettes: &PagePalettes, from: [usize; 2]) {
+        Renderer::write_palettes(self, palettes, from);
+    }
     fn finish_uploads(&mut self) {
         Renderer::finish_uploads(self);
     }
@@ -1125,6 +1130,9 @@ impl PageTarget for NoDevice {
     ) {
         unreachable!("a headless load uploads nothing")
     }
+    fn write_palettes(&mut self, _: &PagePalettes, _: [usize; 2]) {
+        unreachable!("a headless load packs nothing")
+    }
     fn finish_uploads(&mut self) {
         unreachable!("a headless load uploads nothing")
     }
@@ -1174,9 +1182,11 @@ impl LoadTarget for NoDevice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HeadlessPage {
     pub(crate) size: [u32; 2],
+    /// Its picture, or on a palette page its words.
     pub(crate) picture: Vec<u8>,
     /// Its normal and emissive maps, on a lit page.
     pub(crate) maps: Option<[Vec<u8>; 2]>,
+    pub(crate) palette: bool,
 }
 
 #[cfg(test)]
@@ -1200,6 +1210,9 @@ pub(crate) struct HeadlessTarget {
     pub(crate) uploads: Vec<TextureHandle>,
     /// The live pages by handle; `engine_white`'s texel is not one.
     pub(crate) pages: HashMap<TextureHandle, HeadlessPage>,
+    /// What the palettes' numbers were last written as: the pairs' colors,
+    /// the normals and the pairs' glows.
+    pub(crate) palettes: [HashMap<u32, [u8; 4]>; 3],
     /// The side of the largest page it takes: 8192 where a test sets none.
     pub(crate) side: Option<u32>,
     /// The bytes its writes have staged since they were last let go, and the
@@ -1254,6 +1267,7 @@ impl PageTarget for HeadlessTarget {
             size: [width, height],
             picture: rgba.to_vec(),
             maps: None,
+            palette: false,
         };
         self.pages.insert(handle, page);
     }
@@ -1273,6 +1287,7 @@ impl PageTarget for HeadlessTarget {
             size: [width, height],
             picture: texels(),
             maps: (kind == PageKind::Lit).then(|| [texels(), texels()]),
+            palette: kind == PageKind::Palette,
         };
         self.pages.insert(handle, page);
     }
@@ -1304,6 +1319,19 @@ impl PageTarget for HeadlessTarget {
         let maps = page.maps.as_mut().expect("a lit page");
         for (map, cell) in maps.iter_mut().zip([normal, emissive]) {
             write_cell(map, page.size, cell, [x, y, width, height]);
+        }
+    }
+    fn write_palettes(&mut self, palettes: &PagePalettes, from: [usize; 2]) {
+        let to = palettes.counts();
+        // Each number's entry, as the word that has it and no other reads.
+        for (which, shift, maps) in [(0, 0, &[0, 2][..]), (1, 13, &[1][..])] {
+            for number in from[which] as u32..to[which] as u32 {
+                let texel = palettes.texel((number << shift).to_le_bytes());
+                for &map in maps {
+                    self.palettes[map].insert(number, texel[map]);
+                    self.stage(4);
+                }
+            }
         }
     }
     fn finish_uploads(&mut self) {
@@ -1648,15 +1676,16 @@ impl LoadPlan {
             LoadUnit::Sprites(_) => {
                 let pictures = self.decode_unit();
                 let start = Instant::now();
-                atlas::take_file(&mut self.classes, pictures, target)?;
+                let palettes = atlas::palettes_of(world);
+                atlas::take_file(&mut self.classes, pictures, palettes, target)?;
                 packing = start.elapsed().as_secs_f64() * 1000.0;
             }
             LoadUnit::Pack(filter) => {
                 let class =
                     std::mem::take(&mut self.classes[usize::from(*filter == FilterMode::Linear)]);
-                let (sprites, pages) =
+                let (sprites, pages, note) =
                     atlas::pack_filter(*filter, class, &manifest.sprites, world, target);
-                log::info!("Packed {sprites} {filter:?} sprites → {pages} atlas pages");
+                log::info!("Packed {sprites} {filter:?} sprites → {pages} atlas pages{note}");
                 // The last pack: the reserved white texel after every page.
                 if *filter == FilterMode::Linear {
                     register_engine_white(world, target);
