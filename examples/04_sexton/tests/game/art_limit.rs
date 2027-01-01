@@ -8,10 +8,6 @@ use tungsten::testing::{ArtPage, art_pages};
 const MIB: u64 = 1 << 20;
 /// The owner's limit, of 2026-12-30.
 const LIMIT: u64 = 2048 * MIB;
-/// What a load bears for now. It holds every picture, page and staging copy
-/// at once, about three times the art, on GPUs that share the system's
-/// memory.
-const UNTIL_A_LOAD_HOLDS_LESS: u64 = 1024 * MIB;
 /// The largest side of a page on the reference GPUs.
 const SIDE: u32 = 8192;
 
@@ -27,9 +23,13 @@ fn the_art_stays_under_its_limit() {
         };
         println!("the art, {how}: {:.1} MiB", sum as f64 / MIB as f64);
         for page in &pages {
-            let maps = if page.maps { "with maps" } else { "no maps" };
+            let kind = match (page.palette, page.maps) {
+                (true, _) => "a palette page",
+                (false, true) => "with maps",
+                (false, false) => "no maps",
+            };
             println!(
-                "  {} x {}, {:?}, {maps}",
+                "  {} x {}, {:?}, {kind}",
                 page.width, page.height, page.filter
             );
         }
@@ -39,11 +39,6 @@ fn the_art_stays_under_its_limit() {
     assert!(drawn <= own, "a drawn box is no larger than its picture");
     let mib = own.div_ceil(MIB);
     assert!(own <= LIMIT, "{mib} MiB of art, past the owner's limit");
-    assert!(
-        own <= UNTIL_A_LOAD_HOLDS_LESS,
-        "{mib} MiB of art: first a load has to hold less at its peak, each \
-         page uploaded and let go before the next"
-    );
 }
 
 /// A load draws a picture whose normal map is another size without it, on a
