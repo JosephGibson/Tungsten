@@ -1,31 +1,69 @@
 # People
 
-How every person of this game is put together: one skeleton in two builds, clothes that follow it, arms of their own, and everything else hung on a point. So a new look is a line of piece names, and a new weapon is one model and the holds its kind already has. `direction.md` says how a person is drawn, and [`props.md`](props.md#the-clips) what a body must be able to do. In the game's roadmap Step 12d gives the engine what this asks for, Step 13 draws the library, Step 13c puts the Sexton on the same points, and Step 15 rolls the town's people from it and has them mind a drawn weapon. Change a line here only together with the people that follow from it.
+How every person of this game is put together: one skeleton, five bodies and a giant over it, clothes that follow them, a head in pieces, arms of their own, and everything else hung on a point. So a new look is a line of piece names and dyes, a new body is a row of numbers, and a new weapon is one model and the holds its kind already has. `direction.md` says how a person is drawn, and [`props.md`](props.md#the-clips) what a body must be able to do. In the game's roadmap Step 12d gave the engine what this asks for, Step 13 draws the library, Step 13c puts the Sexton on the same points, Step 13d lets the player make and name them, and Step 15 rolls the town's people from it and has them mind a drawn weapon. Change a line here only together with the people that follow from it.
 
-The owner settled it in rounds on 2026-12-29 and 30, over a mockup that stays on the machine it was made on, in `examples/04_sexton/target/tungsten/mockup/people/`. They took the stronger of two looks on the second round, the crowd on the fourth, gave their last notes on the fifth, and accepted the sixth, which has them done. In `round6/`, `index.html` shows them moving; `crowd-noon.png`, `crowd-lamp.png` and `everyone.png` show its 31 people, and `changed.png`, `shields.png`, `guns.png` and `one-handed-and-two.png` each weapon in each state. `r6/` is the code that drew them. The pictures settle what a person wears, and how they hold a thing and use it. Step 13 draws them again, to `direction.md`.
+The owner settled it in rounds over mockups that stay on the machine they were made on. Step 12c's, on 2026-12-29 and 30, in `examples/04_sexton/target/tungsten/mockup/people/`, settled what a person wears and how they hold a thing and use it. Step 12e's, from 2026-12-30 to 2027-01-01, in `people-pass/` beside it, drew the same people better and made them various enough for the player to build their own Sexton from what every neighbour is built from.
+
+**Step 13 draws from `people-pass/accepted/`**, to `direction.md`, and redesigns nothing. `pictures/` holds every accepted picture, `code/` the painter that drew them, `kinds.json` who may look how, and `README.md` how to draw a piece again and how to check it. Where a picture and a line of this page disagree, the picture wins.
 
 ## How one is put together
 
-A person is 5 to 18 pictures laid over one another, 13 as a rule: a Warden has the fewest, the Prior the most.
+A person is 8 to 25 pictures laid over one another: a Warden in a helm has the fewest, a priest with further hands and a great book the most.
 
-| Piece | A picture for each | Where it goes | Builds |
+| Piece | A picture for each | Where it goes | Bodies |
 | --- | --- | --- | --- |
-| **The trunk**, and each set of clothes over it | frame of the body, and facing | on the body's own frame | one each |
-| **The legs**: a boot, a piston, a stilt | the same | the same | shared |
+| **The trunk and the neck**, and each set of clothes over them | frame of the body, and facing | on the body's own frame | one each |
+| **The legs**: a boot, or a leg of iron | the same | the same | shared by the men and the gaunt; one for each woman, whose legs are shorter |
 | **The upper arms**, in a rolled sleeve or a coat's | pose of the arm, and facing | on its shoulder's point | one each |
-| **Below the elbow**: a forearm, or a coat's cuff and the hand it lets out | the same | the same | shared |
+| **Below the elbow**, with the hand free | the same | the same | one each |
+| **Below the elbow**, with something in the hand | the same | the same | shared |
 | **What a hand holds** | hold, and facing | on the same shoulder's point | shared |
-| **The head**, and what is on it | facing, upright and bowed | on the neck's point | shared |
-| **What is on the chest or the back** | facing, straight and bent | on the neck's point | one each; a weapon put away there is shared |
-| **What is on the belt** | facing | on the belt's point | shared |
+| **The head's pieces**, and what is on it | facing, upright, bowed and lying | on the neck's point | shared |
+| **What is on the chest or the back** | facing, straight, bent and lying | on the neck's point | one each; a weapon put away there is shared |
+| **What is on the belt** | facing, and lying; what hangs low has one more for low poses | on the belt's point | one each; a weapon put away there is shared |
 
-- **Cut by what hides it.** Each piece is traced alone, and what hides it is cut away, so the pieces read as one drawing. An arm does not know which clothes are behind it: it is cut by a stand-in for the body, and so fits any. This read right in every clip the trial drew: `idle`, `walk`, `work`, `carry` and the fight's. The other clips are not drawn yet.
+The champion shares nothing: they are drawn at their own size, with their own gear.
+
+- **Cut by what hides it.** Each piece is traced alone, and what hides it is cut away, so the pieces read as one drawing. An arm does not know which clothes are behind it: it is cut by a stand-in for the body, and so fits any.
 - **Arms apart from the body.** Whoever walks can take aim, and whoever works can do it with an iron arm, with no new picture of the body.
-- **Two builds.** Lean is the one the trial drew. Heavy is to stand on the same joints, broader in the trunk and the upper arm. It is only counted here, so Step 13 shows it beside the lean one before it draws clothes for it. A Warden's plate hides the build, and serves both.
+- **A place on the body, not a number.** Every garment reads its place from the body's row, so all of them fit a new one. A hard part keeps its size on a broad body and moves.
+- **Clothes go along the legs.** A skirt follows a path from the waist over the hip and the knee to the hem, so it lies on the lap of whoever sits and never on the floor through them. Its folds are a function of the place on it, so they stay where they are from one frame to the next.
+
+## The bodies
+
+Each is a row of numbers over the lean man: how wide and deep the trunk is at eight heights, how thick an arm and a leg are at three joints, how far a skirt stands off, a bust, a paunch, a stoop. All stand on the same joints. `code/kit/bodies.py` has them.
+
+| Body | Who has it | What is its own |
+| --- | --- | --- |
+| `man_lean` | most men | the build of Step 12c |
+| `man_heavy` | townsmen, blades | a paunch, thick arms, a full face |
+| `woman_lean` | most women | narrower shoulders and waist, broader hips; her legs are .89 of a man's, so she stands 40 px |
+| `woman_heavy` | townswomen | fat and not large: hips, belly and bust, hands that hang farther out; the same height |
+| `gaunt` | either sex: the poor, the ill, many of the clergy and the cultists | a narrow chest that hangs a little forward, thin limbs, loose cloth; a hollow face of each sex |
+| `giant` | the Wardens' champion, several at once; never the player | broad, a small head, legs wider apart, drawn at 1.375 the size in texels of everyone's: 58 px |
+
+- **A woman is told by her outline** at game size, and nobody is sexualised.
+- **Height is a number.** An ordinary person is 39, 42 or 45 px: the same pictures at 15/16, 1 or 17/16. So a short person keeps an adult's proportions. No gaunt woman is tall. The champion has one height.
+- **Free hands are each body's own.** The shared ones left gaps at a thin waist. In a hold every body keeps the lean man's elbow, hand and thing, and its own upper arm reaches to it.
+
+## The head
+
+A head is laid from the back to the front, every part a small picture that all bodies share:
+
+1. `face_man` or `face_woman`, each also `_gaunt` and `_full`, in the skin's dye. The neck is a piece of its own under the clothes, in the same dye.
+2. `eyes_man` or `eyes_woman`: lids, whites, nostrils and mouth. No dye reaches them, so the darkest skin keeps them.
+3. Scars and ink, one of six: `scar_cut`, `scar_burn`, `scar_stitched`, `ink_verse`, `ink_tally`, `ink_sign`. They follow the bone. They are never called marks, which are a stage of corruption, and never pink or violet.
+4. A beard, on men: `short`, `full`, `moustache`, `forked`.
+5. The hair with its brows, in the hair's dye: `bald` (brows alone), `cropped`, `swept`, `long`, `pinned`, `braid`, `bob`, `tonsure`, `mohawk`, `mullet`, `spikes`, `topknot`, `matted`.
+6. A graft, a mask, a hat.
+
+- **Under a hat the hair is another picture.** Every style names the piece that shows of it under a brim, in a hood and out of a coif; several styles share one. `mohawk` shows nothing under a hat. A beard hangs out over the roll of a hood in pictures of its own. Under a helm nothing shows.
+- **Metal in hair** (the rings of a braid and of a forked beard) is a picture of its own, so no dye reaches it.
+- **Seen from behind**, an iron jaw and what is strapped round the head lie under long hair.
 
 ## The clips
 
-The 19 of `props.md`. A clip costs a frame of the body only where no other clip has that body, and a pose of the arm only where no other has that arm. A dash is one that it borrows.
+The 19 of `props.md`, and the two Step 12e posed for sneaking. A clip costs a frame of the body only where no other clip has that body, and a pose of the arm only where no other has that arm. A dash is one that it borrows.
 
 | Clip | Frames | Body, its own | Arms, their own | Notes |
 | --- | --- | --- | --- | --- |
@@ -40,17 +78,21 @@ The 19 of `props.md`. A clip costs a frame of the body only where no other clip 
 | `strike` | 4 | – | – | the fight's `coil`, `mid` and `through`, a tool held as a mace is |
 | `shovel` | 4 | 4 | 4 | never a Warden |
 | `haul` | 4 | 4 | 4 | never a Warden |
-| `kneel` | 2 | 2 | 2 | |
-| `sit` | 2 | 2 | 2 | |
+| `kneel` | 2 | 2 | 2 | 520 ms a frame |
+| `sit` | 2 | 2 | 2 | 520 ms a frame |
 | `eat` | 3 | – | 3 | `sit`'s body |
-| `lie` | 1 | 1 | 1 | |
+| `lie` | 1 | 1 | 1 | on the back, asleep or dead |
+| `crouch` | 2 | 2 | 2 | 520 ms a frame: still and low, a knee by the ground, a hand down to steady it |
+| `sneak` | 6 | 6 | 6 | 150 ms a frame, in short steps: bent over their own feet, each foot let down on its toe |
 | `talk` | 3 | – | 3 | `idle`'s body |
 | `shoot` | 2 | – | – | the fight's `ready` or `garde`, by [the gun](#in-every-state) |
 | `hurt` | 1 | 1 | 1 | |
 | `fall` | 4 | 4 | 4 | |
 | **The fight** | – | 10 | its holds | below |
 
-That is 52 frames of the body, and 40 of a Warden's plate. The fight's ten stand for every weapon:
+That is 60 frames of the body, and 48 of a Warden's plate. In every low clip the weapon goes where the body needs it to: creeping or crouched, whatever is in the hand is held ready; to sit, kneel or lie it is put away.
+
+The fight's ten stand for every weapon:
 
 - `ready`, two frames that breathe at 520 ms: the left foot ahead, the knees bent, the chest a little turned. `garde`, two more: side-on, the right foot ahead, for a pistol and a thin blade.
 - `coil`, wound up. `mid`, half way through the blow. `through`, where it ends, the chest turned the other way and the back foot on its toes.
@@ -58,7 +100,7 @@ That is 52 frames of the body, and 40 of a Warden's plate. The fight's ten stand
 
 ## The points
 
-Four, on every frame of the body. A sheet holds them today, as its `points`. These are the first frame of `idle`, in px from the ground point, right and down:
+Four, on every frame of the body, and every body has its own: `pictures/<body>/points.json` has each frame's. These are the lean man's in the first frame of `idle`, in px from the ground point, right and down:
 
 | Facing | Neck | Belt | Right shoulder | Left shoulder |
 | --- | --- | --- | --- | --- |
@@ -70,7 +112,7 @@ Four, on every frame of the body. A sheet holds them today, as its `points`. The
 
 A frame of the body also says which picture a hung piece shows on it:
 
-- the head bowed, where the body leans or nods far; the chest and the back bent, where it bends far;
+- the head bowed, where the body leans or nods far; the chest and the back bent, where it bends far; each of them lying, in `lie`;
 - the chest and the back a facing further round, where the fight turns them: `garde`, `through` and `lunge` one way, `coil` the other.
 
 A gun has a point of its own at its muzzle, for its flash, and a lantern one at its flame, for its light.
@@ -95,7 +137,14 @@ From the back to the front:
 14. The path of a blow, then the nearer thing, which left it.
 15. Sparks, and a flash on this side of the body.
 
-The place is the picture's and not the piece's: an arm is behind the body in one hold and before it in the next. So each picture of an arm, and of a thing in a hand, keeps three measures taken as it is traced: whether it is before the body, whether it is over the chest, and how near it is. Two things in two hands are weighed against each other once, for every pair of holds the actions put together, and kept as a table: 2,169 pairs.
+The place is the picture's and not the piece's: an arm is behind the body in one hold and before it in the next. So each picture of an arm, and of a thing in a hand, keeps three measures taken as it is traced: whether it is before the body, whether it is over the chest, and how near it is. Two things in two hands are weighed against each other once, for every pair of holds the actions put together, and kept as a table.
+
+Four rules came with Step 12e's people:
+
+- **What hangs over both shoulders** (the habit's mantle and hood, a cape, the hymn-box's mantle, the levy's shoulder plates) goes over both upper arms, always.
+- **What goes round someone under an arm** (a bandolier, a satchel's strap, a sling, the straps of a pack or an organ or the great book, a padded vest, plated ribs) goes under that side's sleeve.
+- **What is aimed** lies on both arms and under the shoulder it is set to. Seen from behind, all three come before the head.
+- **In plate, a table decides.** A Warden's shoulder plates are pictures of their own, and what an arm and a weapon lie before or behind is measured once on the solids, for every hold and facing, and kept: 1,625 rows for a Warden and 1,745 for the champion, in `code/kit/over.json`. It is measured again when a weapon changes its shape.
 
 ## The facings
 
@@ -103,46 +152,54 @@ Five are drawn, `s`, `se`, `e`, `ne` and `n`. The other three, `sw`, `w` and `nw
 
 A shield may not change sides: it stays on the left arm. So whoever carries one is posed the other way about for those three facings, and then turned over. It takes seven of the fight's frames, the arms and what they hold, drawn once more in `se`, `e` and `ne`, and a line of its own in [the count](#what-it-holds). Standing and walking, their body is turned over as anyone's is.
 
-The Sexton is drawn in all eight today, and his iron arm never changes sides. Whether he keeps all eight is Step 13c's to settle (Q20).
+Today's Sexton is drawn in all eight. The created one is made of these pieces and so has five, unless Step 13c settles it otherwise (Q20).
 
 ## What they wear
 
-The names are the pieces' IDs.
+The names are the pieces' IDs. A name in brackets is drawn by itself with the piece before it.
 
 | Where | Pieces |
 | --- | --- |
-| **Clothes** | `smock`; `overall`, a works' suit; `coat`, to the shin; `apron`, over a smock or a suit; `plate`, a Warden's, with its own arms, `mail` |
-| **Heads** | `shaven`, `pinned`, `bearded`, `heavy`, `wired` |
-| **Before the face** | `mask`, a smoke mask; `respirator`; `goggles`; `oculi`, three lenses in an iron plate |
-| **Hats** | `cap`, `cloth_head` (a coif), `pilgrim`, `hood`, `cowl`, `pot` (a levy's helmet), `peaked` (an officer's); `visor`, a Warden's helm, in place of the head |
-| **Chest** | `cape`, `rig` (a priest's mantle and the hymn-box), `flak` (a padded vest), `bandolier`, `satchel`, `rosary` |
-| **Back** | `pack` (bottled air), `organ` (pipes and candles), `halfcape` |
-| **Belt** | `kit` (pouches), `book`, `office` (the day's prayers on a strip, sealed), `censer`, `keys` |
+| **Clothes** | `smock`; `overall`, a works' suit; `coat`, to the shin; `habit`, the Sexton's red one; `apron`, over a smock or a suit; `plate`, a Warden's, with its own arms, `mail`, and shoulder plates, `pad` |
+| **Legs** | `boot`, in brown leather or black |
+| **The habit's own** | `mantle`, `hood_down` or `habit_hood` up |
+| **Before the face** | `mask`, a smoke mask; `respirator`, which leaves the eyes bare; `goggles`; `oculi`, a cluster of lenses in an iron plate, the small one on top red |
+| **Hats** | `cap`, `cloth_head` (a coif), `pilgrim` with its candles lit, `hood`, `cowl` (`cowl_band`), `pot` (a levy's helmet), `peaked` (an officer's); `visor`, a Warden's helm, in place of the head, and `commander`, open before the face, with a crest of horsehair |
+| **Chest** | `cape` (`cape_chain`), `rig` (a priest's mantle and the hymn-box), `flak` (`flak_pads`), the levy's armour: a stamped breastplate and a back plate on two straps, two plates over the belly and a round one on each shoulder; `bandolier`, `satchel`, `rosary` |
+| **Back** | `pack` (`pack_hose`), bottled air; `organ` (pipes and candles); `tome`, a great book in chains; `halfcape` (`halfcape_front`). What two straps hold shows them on the chest (`straps`), and a gun on the back its `sling` |
+| **Belt** | `kit` (pouches), `book` on a chain, with a skull and seals; `office` (the day's prayers on a strip, sealed), `censer` on a long chain, smoking, `keys` |
+| **Rich and poor** | `collar`, `chain` (of office), `seals` on a cord, `page` pinned to the breast; `patches` and a rope for a belt |
 
-Who wears what, for Step 13's first outfits. `r6/cast.py` has a line for each of the 31.
+- **Rich and poor** are told by these, by the dye and by boots, never by a garment of their own.
+- **What moves by itself** is four pictures a turn: a censer's smoke at 210 ms, and an outside lung, which breathes in six steps over its four pictures (620, 240, 240, 480, 330 and 330 ms).
 
-| Who | What tells them |
-| --- | --- |
-| **Wardens** | Plate and helm, all alike. Rank is what lies over it: keys, a half cape, a bare head under a peaked cap |
-| **The clergy** | A long coat in bone, black or madder, the hymn-box, the day's office. The higher they stand, the less is left of them: a novice has one lit eye, a cantor three lenses and an iron arm, the Prior two iron arms and further hands |
-| **Censers** | The clergy's soldiers: madder, a cowl, three lenses, both arms iron, an arc gun, claws or a plasma rifle |
-| **The levy** | Townsfolk under arms: a works' suit or a field coat in drab, a pot helmet, a padded vest, a beam rifle |
-| **Hired blades and raiders** | Coats and suits in drab, peat and rust, a vest, a bandolier, a respirator; revolvers, a rifle, a saw; a hook, an iron jaw, a piston |
-| **The works** | A suit and an apron, goggles or a smoke mask, bottled air or a cooling frame; an iron arm or a piston where the work took a limb |
-| **The town** | Smocks and coats, a coif, a hood, a pilgrim's hat; a satchel, a rosary, a lantern. They have the least iron of anyone |
+Who may wear what, how often, and with what body, skin, hair, beard, scars and ink, is `kinds.json`: a table of odds for each kind, which Step 15 rolls from. A kind names only what differs from `anyone`. One seed is always the same person, every value has a draw of its own, so a new row moves nobody, and a named person can be set by hand. `code/roll.js` is the roll and `code/roll_check.mjs` holds it to its odds.
+
+| Kind | In 30 | What tells them |
+| --- | --- | --- |
+| **The town** | 9 | Smocks and coats in every dye, a coif, a hood, a pilgrim's hat; a satchel, a rosary, a lantern, a sack. The rich have a chain, a collar and black boots, the poor patches and a rope. The least iron of anyone |
+| **The works** | 7 | A suit and an apron, a cap, a coif; bottled air, a cooling frame, an outside lung; an iron arm or a digger's hand where the work took one; a hammer, a shovel, a cell |
+| **Wardens** | 4 | Plate and helm, all alike, a maul, a mace and shield, a gun. Rank is what lies over it: keys, a half cape, an officer's cap over a bare head, a commander's crest. Six men in seven |
+| **Warden champions** | 1 | Plate at a head and a half over a crowd, and one weapon of their own size, a club more often than not |
+| **The levy** | 3 | Townsfolk under arms: a works' suit or a field coat in drab, the breastplate, a pot helmet, a beam rifle |
+| **The clergy** | 3 | A long coat in bone, black, peat or madder, the hymn-box, the day's office, the great book on one back in five. The higher they stand, the less is left of them: a novice has wires and one lit eye, the highest two iron arms and further hands |
+| **Censers** | 1 | The clergy's soldiers: madder, a cowl, a cluster of lenses, both arms iron, an arc gun, a plasma rifle or a claw |
+| **Hired blades and raiders** | 2 | Coats and suits in drab, peat and rust, the levy's breastplate second-hand, a bandolier, a respirator; revolvers, a rifle, a saw; a hook, an iron jaw |
+
+Two kinds stand outside the crowd of a town: **corrupted raiders** and **corrupted cultists**. Most of them have a skin nobody is born with.
 
 ## Cybernetics
 
-They go by the body's sites, so a neighbour's and the Sexton's are the same picture on the same point (SX3). Nine of the game's 15 graft bases were drawn:
+They go by the body's sites, so a neighbour's and the Sexton's are the same picture on the same point (SX3).
 
-| Site | Drawn | For Step 13c |
-| --- | --- | --- |
-| **Head** | `lit_eye`, `two_lenses`, `choir_ear` | – |
-| **Torso** | `bellows_lung`, `cooling_frame` | `plated_ribs` |
-| **Arm** | `iron_arm`, either side; `hook_arm`, the left | `breech_arm`, `grave_hand`, `quick_hand`; the hook on the right |
-| **Leg** | `piston_leg`, either side; `stilt`, the right | `braced_leg`, `iron_shin`; the stilt on the left |
+| Site | Pieces |
+| --- | --- |
+| **Head** | `eye`, one lit eye; `lenses`, two; `ear`, a choir's |
+| **Torso** | `lung`, an outside lung of flesh in an iron tray, which breathes; `frame`, a cooling frame, on the back; `plated_ribs` |
+| **Arm**, either side | `iron`; `hook`; `breech`, a boxed gun for a forearm; `grave`, a digger's worn hand; `quick`, a fine one of brass and glass |
+| **Leg**, either side | `piston`; `stilt`; `braced`; `shin` |
 
-Two more were drawn that are no graft of the game: an iron jaw, and the priests' further hands (`conduits`), three jointed hoses from the back with a taper, a lens and a claw. They are looks until a base is written for them. A graft's piece takes its base's ID.
+All of the game's 15 graft bases are drawn now. Three more are looks and no graft of the game until a base is written for them: an iron jaw (`jaw`), the plugs and wires of a novice (`wires`), and the priests' further hands (`conduits`): three jointed arms of gun metal from the back, with a skull that looks about through a red lens, a lamp and a claw. A graft's piece takes its base's ID.
 
 ## What they hold
 
@@ -163,17 +220,20 @@ Each is one model, set in either hand, on the hip or on the back by a line of nu
 | **Combat knife** `knife` | 13 × 3 | before the belly | a clipped point, a saw along its back |
 | **Saw sword** `sawsword` | 31 × 10 | back | a chain saw's engine and bar, a guard over the hand; down its back the chain runs under a riveted cover |
 | **Saw axe** `sawaxe` | 31 × 16 | back | a flared bit with a chain round its edge, the engine behind it for a weight. Bare iron, no paint |
-| **Shock mace** `mace` | 24 × 8 | right hip | one-handed: a short haft, two studded bands with the heat between them |
-| **Shock maul** `maul` | 36 × 10 | back | two-handed: a drum in three studded bands, a haft as long as a leg |
+| **Shock mace** `mace` | 23 × 7 | right hip | one-handed, and flanged: six blades of steel round a dark core, each drawn out to a point where it is broadest, and a short spike on top; a thin broken line of heat between them |
+| **Shock maul** `maul` | 36 × 10 | back | two-handed: a drum in three studded bands, its coils dull iron with one thin broken line that still burns; a haft as long as a leg |
 | **Storm hammer** `storm` | 33 × 17 | back | two halves of a block of iron, held apart by the light between them |
-| **Parish halberd** `halberd` | 66 × 18 | back | a priest's, and a machine: a toothed wheel turns about a lit lens, the bit rides round it on two rams; a skull at the foot of the point |
-| **The sign** `crozier` | 59 × 8 | back | an iron staff wound with cable, the parish's sign at its head |
-| **Tuned claw** `claw` | 29 × 9 | never | a boxed gauntlet with three skulls, four talons as long as a shin, their edges lit |
+| **Champion's club** `brickclub` | 33 × 13 | back | two-handed, the champion's own: one short block of forged steel on a long bare haft, both ends beaten out, a corner gone, rust and old blood |
+| **Parish halberd** `halberd` | 70 × 18 | back | a priest's, and a machine: a toothed wheel that a pinion turns, a skull with a metal eye set in its hub, an axe's bit with its edge lit, a long beak, a long point |
+| **The sign** `crozier` | 62 × 13 | back | an iron staff wound with cable; at its end, on a drum with the parish's sign, a gilt eagle with one head, always in line with the staff, its wings spread square to it |
+| **Tuned claw** `claw` | 29 × 9 | never | a boxed gauntlet, four long talons and a short hooked one at the thumb. Dark steel: only a line along the outer half of each is lit |
 | **Shield** `shield` | 14 × 24 | back | a tall bowed wall with cut corners, a barred glass, a gilt eagle. Bare iron within, two ribs and a grip |
-| **Lantern** `lantern` | 4 × 8 | left hip | four posts, a hipped lid, a flame |
+| **Lantern** `lantern` | 4 × 10 | left hip | a tall iron ring, four posts, a peaked lid with light in the gap, a flame |
 | **Shovel** `shovel` | 34 × 6 | never | stood on its blade |
 
-A hammer, a crate, a sack and a lit cell are held too, and never put away. A second pistol goes on the left hip.
+A hammer, a crate, a sack and a lit cell are held too, and never put away. A sack goes over the shoulder, its neck in one fist. A second pistol goes on the left hip. A lantern is set on the ground beside whoever sits, kneels or lies down.
+
+**The champion has every one of these at its ordinary size**, and every weapon once more at 1.375 of it, as `xl_<name>`, which is how theirs are seen. They fire long guns from the hip and carry a heavy one low at the side.
 
 ### In every state
 
@@ -190,10 +250,12 @@ All guns share three states: put away, held, aiming. Weapons for a blow have put
 | **Maul, hammer** | over the shoulder | `ready`, both hands, head up | a swing across | a slam that throws up a ring of dust |
 | **Halberd, the sign** | upright by the foot, its head up, the edge ahead | `ready`, levelled, the point ahead | a thrust | a sweep right round |
 | **Claws** | hanging open | `ready`, one low and back, one high and ahead | a swipe across with the right | both at once, the right down, the left up |
-| **Lantern** | low | held up | – | – |
+| **Lantern** | low | held out ahead at the chest, the light before the hip | – | – |
 
 - **With a shield.** Whatever is held in one hand goes with one. A blade's guard is then over the shoulder, a duelling sword cuts as a broad one does, and a pistol is aimed square on. The shield moves with the body: carried low by the side, before them in the guard, forward as they wind up, up under a high blow, swung open to let the blow by.
 - **Two pistols** are aimed square on, one in each hand, and fire together.
+- **Low.** Creeping or crouched, a weapon is held ready, in the same hold as standing. Nothing is aimed or struck from there yet.
+- **Clear of the armour.** Every hold keeps its weapon out of the shoulder plates, the helm and the breast, on all six bodies. `code/padfit.py` measures it.
 
 How long, in ms: before the blow lands, while it does, and after it.
 
@@ -215,7 +277,7 @@ These are the times the owner saw. They are data, so play may change them. Step 
 
 ### How a hold is made
 
-- **One line each.** Which stance the body is in, where the fist is, which way the thing lies and its edge, and how far along it the second hand is. `r6/fight.py` has all of them. A new weapon of a kind above needs its model and no new hold.
+- **One line each.** Which stance the body is in, where the fist is, which way the thing lies and its edge, and how far along it the second hand is. `code/kit/fight.py` has all of them. A new weapon of a kind above needs its model and no new hold.
 - **Within reach.** A check lists every hold that asks a limb to be longer than it is. None does. Step 13 keeps the check.
 - **Elbows under the shoulders** in a guard. A raised elbow reads as a wing.
 - **The free arm works.** It swings the other way as a counterweight, goes to the belt, or rises behind a fencer.
@@ -231,9 +293,9 @@ Nothing makes anyone put a weapon away, in any state or place. But people mind i
 ## How the hard pieces are shaped
 
 - **Plate lies half way between cut and round.** Each plate is the even mix of two solids, one cut from flat planes and one turned. Flat planes alone read as a box, turned ones alone as an egg.
-- **The Wardens' eagle** is their mark of authority: one bird with one head, its wings raised, in gilt. It is on the breast, the shoulder, the shield, the slug pistol and the storm hammer, all of them the Wardens', and on nothing else.
-- **The parish's gear** is a toothed wheel that turns, on the halberd. It is a part of a machine and holds no skull.
-- **Skulls** are mounted, as `direction.md` has them: on the claws, the halberd, the relic sword and the street gun.
+- **The eagle** is authority's mark: one bird with one head, in gilt. Its wings are raised on the Wardens' breast, shoulder, shield, slug pistol and storm hammer, spread level on the levy's breastplate, and square to the staff on the sign, where it goes as the staff goes. A cuff of braid has it small.
+- **The parish's gear** is a toothed wheel, on the halberd, turned by a pinion beside it. A whole skull is set in its hub. That is the one place where a skull and a wheel meet, at the owner's word, and it is a machine at work there, never a badge: no other piece takes it.
+- **Skulls** are mounted, as `direction.md` has them: on the halberd, the relic sword, the street gun, the belt's book and the great book. Two are machines, each with a red lens for one eye: the halberd's, and the one that looks about at the end of a priest's further hand.
 - **Detail at this size** is a dark gap or a lit edge, a texel or two wide. A part thinner than two texels is lost.
 
 ## What glows
@@ -244,78 +306,103 @@ Each light has one meaning, so a glow says whose a thing is.
 | --- | --- |
 | **Electric cyan** | the arc: arc gun, storm hammer, claws |
 | **Blue** | a relic's fire, and plasma |
-| **Red** | the law: a helm's slit; the heat in a maul and a mace; beam weapons |
-| **Green glass** | the parish's machines: priests' lenses, cybernetics, the halberd, a revolver's charges |
+| **Red** | the law: a helm's slit, beam weapons. The heat in a maul and a mace, a thin broken line in dull iron. A machine's eye, one small lens: the two skulls', and the top one of a cluster |
+| **Green glass** | the parish's machines: priests' lenses, cybernetics, the halberd's edge, a revolver's charges |
 | **Amber** | flame: a lantern, candles, a shot of powder |
 
 - A glow lies on the air round it at a tenth of its strength by day and a quarter by a lamp. In the crowd by night, the weapons and the lenses are what is seen first.
 - Loose lightning is three pictures, 85 ms each, only while the hand is still, and none once the thing is put away. A bolt or a spark lasts 45 ms a picture.
-- A blow leaves its path in the air: a flat crescent in steps of alpha, in the colour of what made it. A lit weapon's is as strong at night as by day, and plain steel's dims with the hour. A shot leaves a flash, a beam, a ball or a bolt.
+- A blow leaves its path in the air: a flat crescent in steps of alpha, in the colour of what made it. A lit weapon's is as strong at night as by day, and plain steel's dims with the hour. A maul's and a mace's is plain iron's, with two thin lines of ember in it where the hot lines pass. A shot leaves a flash, a beam, a ball or a bolt.
+- A charged head lets go where it lands: a white star, sparks, and pale bolts that run out along the ground or over whoever is struck, four pictures of 45 ms, with no red in them.
 
 ## The dyes
 
-A dye multiplies a piece's own steps. Cloth is painted undyed and a graft in bare metal, so the piece is held once.
+A dye multiplies a piece's own steps, so the piece is held once and a new colour costs no picture. Cloth, skin and hair are painted without colour, a graft in bare metal.
 
-| Dye | Multiplier | Dye | Multiplier |
+| Cloth | Multiplier | Cloth | Multiplier |
 | --- | --- | --- | --- |
-| `ochre` | .74, .50, .19 | `rust` | .60, .30, .14 |
-| `woad` | .26, .40, .54 | `slate` | .22, .27, .33 |
+| `ochre` | .84, .52, .12 | `rust` | .70, .27, .09 |
+| `woad` | .21, .40, .64 | `slate` | .22, .27, .33 |
 | `black` | .10, .10, .115 | `white` | 1, 1, 1 |
-| `moss` | .27, .35, .17 | `drab` | .30, .32, .20 |
-| `madder` | .56, .20, .12 | `linen` | .62, .55, .44 |
-| `bone` | .86, .76, .57 | `brass`, a metal | .70, .50, .20 |
-| `grey` | .46, .45, .43 | `iron`, a metal | .27, .26, .275 |
-| `peat` | .27, .19, .12 | `steel`, a metal | .62, .63, .65 |
+| `moss` | .27, .35, .17 | `drab` | .26, .29, .16 |
+| `madder` | .56, .20, .12 | `linen` | 1, .77, .37 |
+| `bone` | 1, .94, .76 | `oxblood` | .50, .035, .033 |
+| `grey` | .20, .20, .207 | `brass`, a metal | .70, .50, .20 |
+| `peat` | .27, .19, .12 | `iron`, a metal | .27, .26, .275 |
+| | | `steel`, a metal | .62, .63, .65 |
 
-- **A person takes three.** The first is for the smock, the suit or the coat, sleeves and all. The second is for the coif, the hood, the cowl, the cape and the half cape. The third is a metal, for every graft and iron limb.
-- **Nothing else is dyed**: not plate, leather, weapons, skin or hair, and nothing that glows.
+Seven moved on 2026-12-30 off the ground the owner approved, where they had been lost: `grey` now lies under it, `linen` and `bone` over it, and `ochre`, `rust`, `woad` and `drab` lean harder on their own hue.
+
+| Skin | The skin | A scar on it | Ink on it |
+| --- | --- | --- | --- |
+| `fair` | .762, .584, .468 | .84, .64, .50 | .042, .058, .072 |
+| `ruddy` | .72, .42, .30 | .80, .49, .37 | .042, .052, .062 |
+| `olive` | .52, .37, .23 | .64, .43, .31 | .032, .042, .052 |
+| `brown` | .27, .155, .095 | .43, .27, .19 | .018, .021, .027 |
+| `dark` | .150, .088, .058 | .31, .20, .145 | .36, .36, .33 |
+| `wan` | .80, .76, .66 | .90, .72, .63 | .05, .066, .08 |
+| `green`, sickly | .30, .425, .165 | .40, .19, .13 | .028, .045, .038 |
+| `purple` | .185, .085, .245 | .36, .29, .30 | .42, .41, .40 |
+| `grey`, dark | .105, .105, .118 | .27, .27, .285 | .42, .43, .42 |
+
+The last three are corruption's. Only corrupted raiders and cultists have them, about seven raiders in ten and eight cultists, and the creator shows them barred.
+
+| Hair | Multiplier | Hair | Multiplier |
+| --- | --- | --- | --- |
+| `jet` | .045, .042, .045 | `ash` | .40, .40, .40 |
+| `umber` | .16, .085, .045 | `snow` | .90, .90, .88 |
+| `chestnut` | .31, .125, .055 | `green` | .095, .27, .075 |
+| `copper` | .54, .17, .04 | `blue` | .055, .15, .40 |
+| `straw` | .72, .47, .19 | `purple` | .17, .055, .25 |
+| `flax` | .90, .74, .46 | `crimson` | .46, .022, .03 |
+
+- **A person takes three for what they wear.** The first is for the smock, the suit or the coat, sleeves and all. The second is for the coif, the hood, the cowl, the cape and the half cape. The third is a metal, for the iron limbs and the grafts that take one.
+- **And two for themselves**: a skin, for the face, the neck, the forearms and the hands, and a hair, for hair, brows and beard.
+- **Black boots** are the brown ones under .215, .42, .74.
+- **Nothing else is dyed**: not plate, the red habit, leather, weapons, gun metal, eyes or mouths, and nothing that glows. A dye takes the whole picture, so a page, a seal or a brass pin on dyed cloth is a small piece worn over it.
 
 ## What it holds
 
-The whole library, from the trial's own pictures by what is drawn in each, scaled to the 19 clips. In MiB with its maps, at the 16 bytes a texel the game packs today and at the 12 it would without the plain copy of the albedo:
+The whole library, by what is drawn in each picture, scaled from Step 12e's clips to all 21. In MiB with its maps, at the 12 bytes a texel the game packs since Step 12d took the plain copy out:
 
-| Part | Pictures | At 16 | At 12 |
-| --- | --- | --- | --- |
-| The trunk and five sets of clothes | 1,500 | 99.8 | 74.9 |
-| Legs | 1,300 | 18.6 | 13.9 |
-| Arms | 9,080 | 79.6 | 59.7 |
-| On the chest, the back and the belt | 145 | 3.8 | 2.8 |
-| Weapons put away | 175 | 9.9 | 7.4 |
-| Heads, hats, masks, cybernetics on the head | 210 | 2.5 | 1.9 |
-| What is held | 875 | 33.6 | 25.2 |
-| A shield-bearer from the west | 1,239 | 25.3 | 19.0 |
-| **The lean build** | **14,524** | **273.2** | **204.9** |
-| The heavy build's own | about 3,800 | 108.7 | 81.5 |
-| **Both builds** | about 18,300 | **381.9** | **286.4** |
-| The paths of blows, flashes and dust | – | 18.2 | 13.7 |
-| **All of it** | – | **400.1** | **300.1** |
+| Part | Pictures | MiB |
+| --- | --- | --- |
+| Shared by the five bodies: heads, hair, hats, men's legs, what is held, the forearms that hold it | 17,900 | 169 |
+| The lean man's own | 11,100 | 178 |
+| The heavy man's | 11,100 | 208 |
+| The lean woman's, legs among them | 14,100 | 188 |
+| The heavy woman's, legs among them | 14,100 | 226 |
+| The gaunt body's | 11,100 | 158 |
+| The champion's, with every weapon a second time at their size | 5,600 | 250 |
+| The paths of blows, flashes and dust | – | 14 |
+| **All of it** | **about 84,800** | **1,390** |
 
-Q18's limit was 1,024 MiB when this was counted and is 2,048 since 2026-12-30, so what is left is 1,024 more than it says here. Against the 1,024, in which `places.md` leaves the people, the demons, the fight's effects, Step 18's machines and the icons 181 with the plain copy and 392 without it:
+Of a body's own, the clothes are 97 to 126 MiB, the arms in every sleeve 53 to 72, and what is worn over them 7 to 9. So variety costs in clothes and bodies, and next to nothing in heads.
 
-- **With the plain copy it does not fit**, not even one build: 273 of 181.
-- **Without it, it fits**: 300 of 392. That leaves about 92 for the demons, the other effects, the machines and the icons.
+Q18's limit is 2,048 MiB. At the same 12 bytes the places take 531 of it, and today's art 92 once all of it that may is packed by its drawn box (the roadmap's follow-ups). So about 35 are left for the demons, the other effects, Step 18's machines and the icons, which is too little. The library is also past the 1 GiB at which Step 13f, lighter loading, runs ahead of Step 13 (the roadmap's §6), and that step looks at how many bytes such a texel needs. Nothing was cut for it: 65 MiB are the left-hand gun arm, digger's hand and quick hand, which no one in `kinds.json` wears yet.
 
-So Step 12d drops the plain copy. It is the same picture uploaded a second time, for sprites drawn without light, and nothing on the screen changes when both share one.
+What one more costs:
 
-What one more costs, at 12 bytes:
+| One more | Pictures | MiB |
+| --- | --- | --- |
+| Body, with every garment, clip and worn thing | 12,300 | 191 |
+| Garment, on one body; on all five | 321; 1,605 | 17; 85 |
+| Frame of a new pose, on one body; on all six | 205; – | 3.2; 18 |
+| Kind of forearm, with its hand | – | 11 |
+| Kind of leg | – | 7.2 |
+| Weapon, in the hand and put away | – | 3.8 |
+| Hairstyle | 15 | 0.14 |
+| Beard | 15 | 0.04 |
+| Scar or tattoo | 15 | 0.01 |
+| Colour of cloth, skin or hair; a height | 0 | 0 |
 
-| One more | MiB |
-| --- | --- |
-| Set of clothes | 11.6 in each build |
-| Kind of forearm with its hand | 5.5 to 6.3 a side |
-| Kind of leg | 2.5 to 3.1 a side |
-| Weapon in the hand | 0.8; a pistol 0.1, a long gun 0.3, a blade 1.3, a claw 2.0, the storm hammer 2.4, the halberd 4.0 |
-| Weapon put away | 0.3; the halberd 1.5 |
-| Worn thing | 0.2; the largest, the organ, 0.4 |
-| Head, hat or mask | 0.1; the largest, a pilgrim's hat, 0.2 |
+`crouch`'s two frames are 36 MiB on all six bodies, `sneak`'s six 109.
 
-So variety belongs in heads, hats, what is worn and the dyes, which cost next to nothing. A new set of clothes is the dear one.
-
-What a picture takes to draw: about half a second with the toolkit's tracer, nearly all of it rays, when `sdf.window` tells it where in the frame the layer can be. The whole library is then about 40 minutes on the four workers a builder has at the most. The 3 to 5 seconds and the five hours that stood here were taken without that window. With it the trial's own tracer, `r6/fast.py`, saves a seventh at the most, and a few texels at the edges come out otherwise.
+A picture takes about half a second to draw with the toolkit's tracer, so the library is some three hours on the four workers a builder has at the most.
 
 ## What it asks of Step 12d
 
-Its six items stand. The trial makes these of them more exact:
+Step 12d landed them on 2026-12-31 (`D-361`), and the people of Step 12e stand on the same eight.
 
 1. **The order is a picture's.** A layer's place among its holder's changes from one frame to the next, with [the measures](#what-covers-what) kept beside each picture, and for two hands with a table of pairs.
 2. **Three ways to follow a holder.** On its clip and frame, as clothes do. On a point with a clip of its own, as an arm does over any body. On a point with a picture that the holder's frame picks: upright or bowed, this facing or the next.
@@ -344,26 +431,42 @@ There already, and enough: points a frame on a sheet, `Unlit`, a glow no tint re
   | The law's red | `#240806` `#4a100c` `#7e1e14` `#aa3120` `#d05338` `#ee8a66` |
   | Drab | `#13140f` `#24261b` `#3a3d2b` `#55593f` `#747858` `#979a78` |
   | Pale skin | `#2d1b1a` `#573633` `#85594f` `#ae8274` `#cda999` `#e2c9b6` |
-  | Wan skin | `#2b2422` `#4f4540` `#7b6c63` `#a3938a` `#c6b8ac` `#ded3c6` |
-  | Hair | `#0f0c0b` `#1f1815` `#352a24` `#50423a` |
-  | Grey hair, and tin | `#1c1b1c` `#3a3838` `#5d5955` `#87817a` `#b3aca1` |
+  | Tin | `#1c1b1c` `#3a3838` `#5d5955` `#87817a` `#b3aca1` |
   | Red wax | `#220506` `#4d0c0e` `#80181a` `#b03328` |
   | The arc | `#03222a` `#06485a` `#008db4` `#00d2f2` `#74efff` `#eafdff` |
   | A relic's fire | `#060b2a` `#10206e` `#1b3fd0` `#2f6bff` `#63a0ff` `#a9ccff` `#eef5ff` |
   | The law's light | `#3a0604` `#8c140a` `#e8301a` `#ff7a4a` `#ffd0a8` |
+  | Skin without colour | `#332224` `#624547` `#96716f` `#c4a5a3` `#e7d6d6` `#ffffff` |
+  | Hair without colour | `#26262a` `#4c4b50` `#7a7879` `#aba7a4` `#dcd8d2` |
+  | Gun metal | `#0c0d0f` `#191b1e` `#292c30` `#3d4145` `#565b60` `#757b7f` `#9ca1a4` `#c8cbcc` |
+  | Forged steel | `#0f0f12` `#1d1d21` `#313137` `#494950` `#65656b` `#858481` `#aaa69e` `#cbc6ba` |
+  | The levy's paint | `#100f0f` `#1b1b19` `#292a27` `#3a3b36` `#4d4e47` `#65665b` `#848375` `#a7a492` |
+  | Horsehair, in oxblood | `#240806` `#430e0a` `#741a11` `#a32a1b` `#cb4029` `#e8694a` |
+  | The habit's cloth | `#1c0809` `#320f10` `#4c1617` `#681e1d` `#842624` `#a02e2b` |
+  | Flesh, of a lung | `#150506` `#2b0a09` `#481210` `#6b1b16` `#8c281d` `#a93a29` `#bd4f38` `#f0d4b6` |
+  | Rust | `#1d0f0a` `#381d14` `#573021` `#784731` `#986244` |
+  | Old blood | `#120707` `#260c0a` `#3f130f` `#5a1c15` |
+  | Hessian | `#291e14` `#41301f` `#5b452d` `#775d3f` `#947853` `#b0946c` |
+  | Rubber | `#0f0f11` `#19191c` `#26262b` `#36363c` `#4a4a51` `#63636a` `#7e7d82` |
+  | Heat in iron | `#3a0604` `#7a130b` `#b3200f` `#d42a17` `#f0502c` |
+  | An ember's line | `#571810` `#a03a1c` `#e0752f` `#ffc98a` |
+  | A struck charge | `#7a2414` `#d8582a` `#ffb070` `#fff4e2` |
 
   Gilt is brass with tallow's top step over it. Wood, pages and green glass are [`places.md`](places.md#colours)'s `oak`, `page` and `green`. It has a leather, a linen and a red wax too, close to these: Step 13 keeps one of each.
 - **Brass.** "Never a face": gilt is one, on an eagle and a relic's wings.
 - **Cyan.** "The Sexton's two lenses, his alone": the arc is a cyan too, purer and brighter. His own ramp stays his.
 - **Light.** "What glows is an emissive mask of amber's, gaze's or cyan's upper three steps and nothing else": the arc, a relic's fire, the law's light and the green glass glow as well.
 - **Scale.** A held thing's frame is 184 × 156 px with the ground point at (92, 104), for a halberd at full reach.
-- **Never.** Two things it bars are drawn now, at the owner's word: a gear, as a part of a machine, and plate over the whole body. The Wardens' eagle has one head. A skull in a cog, an eagle with two heads, a walking shrine and a throned corpse stay barred, and so does any other game's name, faction or mark.
+- **Never.** Three things it bars are drawn now, at the owner's word: a gear, as a part of a machine; a skull in that gear's hub, on the halberd alone, where the wheel turns round it and neither is a badge; and plate over the whole body. The Wardens' eagle has one head. A skull in a cog as an emblem, an eagle with two heads, a walking shrine and a throned corpse stay barred, and so does any other game's name, faction or mark.
+- **Wax.** The great book and the belt's hang red wax seals on ribbons, at the owner's word. Lead stays the seal of the parish.
+- **Violet** is corruption's, with magenta, pink and a strong teal: a purple skin and nothing else of a person. Purple hair is a dyer's.
 
 The Original IP line changes in the same commit, in this game's `AGENTS.md` and in [the concept](../../../docs/plans/sexton/README.md). It bars that plate too, and a clergy that is part machine, and the owner has asked for both. The rest of the line stands.
 
 ## What nobody has seen yet
 
-- **The heavy build**, and the clips past `idle`, `walk`, `work`, `carry` and the fight.
-- **Six graft bases**, and the hook and the stilt on their other sides.
+- **The clips past** `idle`, `walk`, `work`, `carry`, `sit`, `kneel`, `lie`, `crouch`, `sneak` and the fight.
+- **The paths of the champion's own-size weapons.** Their blows are drawn at that size, what the blow leaves in the air is not.
+- **A blow or a shot from a crouch.**
 - **Tools in their own clips**: a shovel that digs, a hammer that breaks. They are not in the count above, and would add about half a MiB.
-- **Wealth.** The trial's 31 are written by hand, by what they do. How a rich neighbour differs from a poor one is Step 13's to show, and Step 15 rolls it.
+- **A breath in the engine.** The lungs' pictures are not seen equally long, and a piece's `loop` has one time for all of them (`piece.loop`, Step 12d). Either it takes a time for each, as a limb's poses do, or Step 13 lists the four pictures under eight names, about a MiB more.

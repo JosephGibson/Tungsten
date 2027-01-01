@@ -68,6 +68,7 @@ The menus, which the template's shell runs and the game lays out:
 | --- | --- | --- | --- | --- |
 | 8c | Title | the game's name and version, and how old his newest save is | goes on, begins, loads, opens the settings, quits | the **column** at the left, its **name** over five **menu slips**; at the right **him** on a plinth before a rose window wider than the body's, with ten **candles** |
 | 8c | New Game | the three difficulties, and the health each gives | picks one | the title, with three **difficulties** and a **deed** back in place of its slips |
+| 13d | The creator, after New Game and its difficulty | who the Sexton will be: whoever is being made, as the world will draw them | makes them and names them, lets the page roll someone else, turns them about, begins | the title's ground with the plinth in the middle and **whoever is made** on it; a pane of black iron at either side, four **choices of a body** at the left under the **name's field**, four of a head at the right; two **deeds** |
 | 8c | Settings | each setting and what it is set to, on five tabs | sets it, or puts a tab back as it came | the menus' **page**, its tabs' names on the **rail**; on the **glass** **bands** of **settings**, each with a **choice**, a **slider** or a **switch**; two **deeds** |
 | 8c | Key bindings | what each action is bound to: two keys and a pad's button | binds one, or puts one or all back | the menus' **page**; on the **glass** a list of **choices**, an action a row, with its **track**; two **deeds** |
 | 8c | Saves, until Step 20 leaves a run one | each save: where he was, how long ago, how long he had played, and what is wrong with it | loads it, saves over it, deletes it | the menus' **page**; on the **glass** a list of **saves** under two **bands**, with its **track**; a **deed** |
@@ -157,6 +158,25 @@ Every word and sign here has a dark outline one pixel wide and no ground of its 
 | **Notice** | The hour's tile, 36 px high, in the middle of the foot's line: one line of words | **Shown**, for 2.5 seconds, a newer one under it. **Gone** |
 | **Tooltip** | The same tile beside the thing it explains, at most 320u wide | **Shown**, once the pointer or the keys have stood there for half a second. **Gone** |
 | **Pointer** | 30 × 36 px, the same over everything: a lancet's blade over a diamond, one leaf in bone and one in brass. The tip, at (2, 2), is the spot | **Shown** while the mouse drives, and in the running world while the keys do, since the gun shoots at it. **Gone** while the keys drive a screen, and while a pad drives anything |
+
+### The creator
+
+The owner accepted it on 2026-12-31, over a page that stays on the machine it was made on and still runs: `examples/04_sexton/target/tungsten/mockup/people-pass/accepted/code/creator/index.html`. Nothing in it is an icon of a person: each picture is cut from the person who is being made, drawn by the same code from the same pieces, so a new hairstyle or a new dye shows here with no drawing for the page.
+
+| Part | What it is | Its states |
+| --- | --- | --- |
+| **Whoever is made** | The person on the plinth, at three times their size in the world, in the red habit, its hood down. Behind them a drawing in the print's green: their own body twice over, arms and legs spread, in a circle and a square, with a rule beside it that says their height. It is drawn for each body and height | **Standing**, **walking**, **turning**; dragged with the pointer they turn an eighth each 44 px |
+| **Name's field** | A paper slip with the name on it, and *Another* beside its title, which rolls one of the parish's | **Being written:** glass, with a mark where the next letter goes, at most 22 letters. Enter keeps it, Esc puts back what stood |
+| **Words to choose from** | Sex and height: a row of words | **Chosen:** glass |
+| **Bodies** | Lean, heavy, gaunt: the bare outline of each, of the sex that is chosen | The same |
+| **Swatches** | Skin and hair: a square a colour, in what the dye makes of the picture's own lit step. Its word stands beside the row's title | **Chosen:** brass round it. **Under the pointer:** its word in place of the chosen one's. **Barred**, the three skins that are corruption's: a stroke across it, and *only by corruption* in red while the pointer is on it. They cannot be chosen |
+| **Heads** | Hairstyles, beards, scars and ink: the head of whoever is made, wearing each. Scars and ink are shown on a shaven one | **Chosen:** glass. **Cannot:** the beards of a woman are dim, with *men only* in red |
+
+- **Keys alone or the mouse alone reach everything.** Up and down go from row to row, down the left pane and then the right; left and right change what stands there; Tab crosses over; Enter writes the name or presses a deed; Q and E turn, W walks, R rolls someone else.
+- **Every colour has a word**, so nobody has to tell two by eye.
+- **Someone else** rolls one of the town from `kinds.json`, now and then with a raider's hair. It never rolls a barred skin.
+- **Begin** asks nothing: the name and the look may both be left as they were rolled.
+- **No count, no hint and no status line** stands on it, as on every pane.
 
 ### Him
 
@@ -346,6 +366,7 @@ What the mockup did not show, each with the default its step starts from. A step
 | --- | --- | --- |
 | A card longer than its glass, which is full at two gauges, two bands and three lines | The print gives way first, to 104 px, for two lines more; then the lines scroll between the title and the deeds | 9 |
 | Talk, the map and a bark | As the list lays them out | 15, 17, 19 |
+| The creator on a pad, which types no name | *Another* gives one | 13d |
 | Every other page of the list, but for those that are in the game | As the list lays them out, from these parts | its own |
 
 What a screen file cannot hold, and Rust draws on the UI tree: the tracery, and Step 9's cords with it, which are meshes; a window's light, cut at its fuel's height; where a press goes next when it is not to the nearest; the moves that answer play, a shake, a flash, a slide of words; frames that turn by a clock; and what hangs over a thing or a person in the world. Lists, pictures, the menus' rows, the corners and the opening moves are the files' and the theme's.
