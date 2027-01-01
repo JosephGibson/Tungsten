@@ -1,6 +1,6 @@
-# Engine: lighter loading (`sexton` step 13f) — draft
+# Engine: lighter loading (`sexton` step 13f) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** A load holds little beyond the pages it fills, a lit picture packed by its drawn box takes four bytes a texel in place of twelve, and a start shares its decode with the worker threads the engine already has. With all the art planned for the game, 94,670 pictures, a start then stays under 3 GiB at its peak and 2 GiB once settled; today it takes 8.2 and 4.2.
 - **non-goals:**
   - Letting art go by place. Everything stays loaded, the owner's answer (§2.1).

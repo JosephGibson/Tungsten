@@ -70,74 +70,75 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Creates `to` and links every entry of `from` into it, except `skip`.
+/// Puts `path` of the workspace `root` into `stage`: the bytes `files` has
+/// for it, a folder of such entries where one of them is below it, and else a
+/// link. How many of `files` it wrote.
 #[cfg(unix)]
-fn mirror(from: &Path, to: &Path, skip: &str) {
-    std::fs::create_dir_all(to).expect("create the staged directory");
-    for entry in std::fs::read_dir(from).expect("read the workspace directory") {
-        let entry = entry.expect("read a directory entry");
-        if entry.file_name() != skip {
-            std::os::unix::fs::symlink(entry.path(), to.join(entry.file_name()))
-                .expect("link a workspace entry into the stage");
-        }
+fn place(root: &Path, stage: &Path, path: &Path, files: &[(&str, Vec<u8>)]) -> usize {
+    if let Some((_, bytes)) = files.iter().find(|(file, _)| Path::new(file) == path) {
+        std::fs::write(stage.join(path), bytes).expect("write a staged file");
+        return 1;
     }
+    let holds = |(file, _): &(&str, Vec<u8>)| Path::new(file).starts_with(path);
+    if files.iter().any(holds) {
+        std::fs::create_dir_all(stage.join(path)).expect("create a staged folder");
+        let entries = std::fs::read_dir(root.join(path)).expect("read a workspace folder");
+        return entries
+            .map(|entry| path.join(entry.expect("read a folder entry").file_name()))
+            .map(|inside| place(root, stage, &inside, files))
+            .sum();
+    }
+    std::os::unix::fs::symlink(root.join(path), stage.join(path))
+        .expect("link a workspace entry into the stage");
+    0
 }
 
-/// A directory the scene can run in: everything it reads is a link into
-/// the workspace, except `file`, a path from the workspace root under one of
-/// the scene's two asset trees, whose text went through `edit`.
+/// A directory the scene can run in: everything it reads, two config files
+/// and two asset trees, is a link into the workspace, except `files`, paths
+/// from the workspace root, each of which holds the bytes beside it.
 #[cfg(unix)]
-pub(crate) fn stage_with_edited_file(file: &str, edit: impl Fn(&str) -> String) -> PathBuf {
-    use std::os::unix::fs::symlink;
-
+pub(crate) fn stage_with_files(name: &str, files: &[(&str, Vec<u8>)]) -> PathBuf {
     let root = workspace_root()
         .canonicalize()
         .expect("canonical workspace root");
     // Tests run in parallel and two may stage the same file: one directory
     // per call.
     static STAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let stem = Path::new(file)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .expect("the staged file's name");
     let stage = std::env::temp_dir().join(format!(
-        "tungsten-post-regression-stage-{stem}-{}-{}",
+        "tungsten-fixtures-stage-{name}-{}-{}",
         std::process::id(),
         STAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).expect("create the stage");
-    for config in ["tungsten.json", "input.json"] {
-        symlink(root.join(config), stage.join(config)).expect("link a config file");
-    }
-
-    let mut staged = false;
-    for tree in ["assets", "examples/03_fixtures/assets"] {
-        let (from, to) = (root.join(tree), stage.join(tree));
-        std::fs::create_dir_all(to.parent().expect("a tree has a parent"))
-            .expect("create the staged tree's parent");
-        let Ok(inside) = Path::new(file).strip_prefix(tree) else {
-            symlink(&from, &to).expect("link an asset tree");
-            continue;
-        };
-        // Each directory down to the file is a directory of links, less the
-        // entry the next level stands in for.
-        let mut below = PathBuf::new();
-        for part in inside.components() {
-            mirror(
-                &from.join(&below),
-                &to.join(&below),
-                part.as_os_str().to_str().expect("a UTF-8 path"),
-            );
-            below.push(part);
-        }
-        staged = true;
-    }
-    assert!(staged, "{file} is under neither asset tree");
-
-    let source = std::fs::read_to_string(root.join(file)).expect("read the file to stage");
-    std::fs::write(stage.join(file), edit(&source)).expect("write the edited file");
+    std::fs::create_dir_all(stage.join("examples/03_fixtures")).expect("create the stage");
+    let staged: usize = [
+        "tungsten.json",
+        "input.json",
+        "assets",
+        "examples/03_fixtures/assets",
+    ]
+    .iter()
+    .map(|path| place(&root, &stage, Path::new(path), files))
+    .sum();
+    assert_eq!(
+        staged,
+        files.len(),
+        "a file under none of what a stage holds"
+    );
     stage
+}
+
+/// [`stage_with_files`] of the one file `file`, whose text went through
+/// `edit`.
+#[cfg(unix)]
+pub(crate) fn stage_with_edited_file(file: &str, edit: impl Fn(&str) -> String) -> PathBuf {
+    let source =
+        std::fs::read_to_string(workspace_root().join(file)).expect("read the file to stage");
+    let stem = Path::new(file)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("the staged file's name");
+    stage_with_files(stem, &[(file, edit(&source).into_bytes())])
 }
 
 /// [`stage_with_edited_file`] for the stock shader `name`.

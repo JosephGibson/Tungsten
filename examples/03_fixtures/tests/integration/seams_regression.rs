@@ -971,3 +971,114 @@ fn a_lit_file_without_the_tiles_draws_the_blocks_sixteen() {
         "pixels apart from the frame a cap of 16 draws"
     );
 }
+
+/// The crate's assets from the workspace root.
+#[cfg(unix)]
+const ASSETS: &str = "examples/03_fixtures/assets";
+
+/// When a stage's picture takes another's bytes.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Changed {
+    Never,
+    AsItRuns,
+    BeforeItStarts,
+}
+
+/// The scene's frame 295 in a stage whose `tungsten.json` names the crate's
+/// manifest, so that the run watches its folder, and the run's log. The
+/// picture `to` of `assets/seams` takes `from`'s bytes as `when` says, as it
+/// runs once the log says that the pages are packed. At 240 frames a second
+/// the frame is over a second past the start.
+#[cfg(unix)]
+fn capture_watched(from: &str, to: &str, when: Changed) -> (Rgba, String) {
+    let read =
+        |path: &str| std::fs::read(workspace_root().join(path)).expect("read a stage's file");
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&read("tungsten.json")).expect("the root config is JSON");
+    config["assets"] =
+        serde_json::json!({ "manifest": format!("{ASSETS}/manifest.json"), "hot_reload": true });
+    let (from, to) = (
+        format!("{ASSETS}/seams/{from}"),
+        format!("{ASSETS}/seams/{to}"),
+    );
+    let first = if when == Changed::BeforeItStarts {
+        &from
+    } else {
+        &to
+    };
+    let stage = super::post_regression::stage_with_files(
+        "watched",
+        &[
+            ("tungsten.json", config.to_string().into_bytes()),
+            (&to, read(first)),
+        ],
+    );
+    let (path, log) = (stage.join("capture.png"), stage.join("log.txt"));
+    let mut run = std::process::Command::new(env!("CARGO_BIN_EXE_example-03-fixtures"))
+        .current_dir(&stage)
+        .env("TUNGSTEN_FIXTURE", "seams")
+        .env_remove("TUNGSTEN_CAPTURE_DIRECT")
+        .env_remove("TUNGSTEN_RENDER_HDR")
+        .env_remove("TUNGSTEN_RENDER_DEPTH_SORT")
+        .env("TUNGSTEN_DISPLAY_FRAME_RATE_CAP", "240")
+        .env("TUNGSTEN_SMOKE_FRAMES", "300")
+        .env("TUNGSTEN_CAPTURE_FRAME", "295")
+        .env("TUNGSTEN_CAPTURE_RESOLUTION", "1280x720")
+        .env("TUNGSTEN_CAPTURE_PATH", &path)
+        .env("RUST_LOG", "info")
+        .stderr(std::fs::File::create(&log).expect("create the run's log"))
+        .spawn()
+        .expect("run example-03-fixtures");
+    let said = || std::fs::read_to_string(&log).expect("read the run's log");
+    if when == Changed::AsItRuns {
+        while !said().contains("Packed ") {
+            let ended = run.try_wait().expect("ask after the run");
+            assert!(ended.is_none(), "it ended before its pack:\n{}", said());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::fs::write(stage.join(&to), read(&from)).expect("change the staged picture");
+    }
+    let status = run.wait().expect("wait for the run");
+    let log = said();
+    assert!(
+        status.success(),
+        "example-03-fixtures exited with {status:?}:\n{log}"
+    );
+    let image = Rgba::read(&path);
+    let _ = std::fs::remove_dir_all(&stage);
+    (image, log)
+}
+
+/// A picture changed on disk shows as the scene runs: the frame of a start
+/// with the change, by a write in its own cell where it is the size it was,
+/// and by a repack of its class where it is three times as wide.
+#[cfg(unix)]
+#[test]
+fn a_picture_changed_on_disk_shows_as_the_scene_runs() {
+    if !gated() {
+        return;
+    }
+    for (from, to, how) in [
+        (
+            "lit_n.png",
+            "lit.png",
+            "Hot-reloaded sprite 'seams_lit' (32x32, Nearest) in-place",
+        ),
+        ("stack.png", "margin.png", "rebuilding Nearest atlas"),
+    ] {
+        let (before, _) = capture_watched(from, to, Changed::Never);
+        let (changed, log) = capture_watched(from, to, Changed::AsItRuns);
+        let (started, _) = capture_watched(from, to, Changed::BeforeItStarts);
+        assert!(log.contains(how), "{to}: no {how:?}:\n{log}");
+        assert!(
+            differing(&changed, &before) > 0,
+            "{to}: the change did not show:\n{log}"
+        );
+        assert_eq!(
+            differing(&changed, &started),
+            0,
+            "{to}: pixels apart from a start with the change:\n{log}"
+        );
+    }
+}
