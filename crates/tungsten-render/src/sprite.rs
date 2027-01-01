@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bytemuck::{Pod, Zeroable};
 use tungsten_core::assets::{FilterMode, MaterialAssetId, TextureHandle};
@@ -7,6 +7,7 @@ use tungsten_core::tween::UniformOverrideBlock;
 use crate::counters::{self, Counts};
 use crate::lit_sprite::LitSpritePipeline;
 use crate::material::{MaterialPipeline, MaterialSlot};
+use crate::palette::{PALETTE_ENTRIES, PALETTE_SIZES, PagePalettes};
 use crate::post::ParamSlots;
 use crate::shader_hot_reload::build_validated;
 
@@ -165,6 +166,42 @@ const SPRITE_VERTICES: &[SpriteVertex] = &[
     },
 ];
 
+pub(crate) const SPRITE_SHADER_SOURCE: &str = include_str!("../../../assets/shaders/sprite.wgsl");
+
+/// The fragment entries of both sprite files: a batch's, then a solid one's.
+pub(crate) const PAGE_ENTRIES: [&str; 2] = ["fs_main", "fs_solid"];
+
+/// A palette page's group 1, one for every pipeline that reads such a page:
+/// the nearest sampler, the page, and the palettes, the pairs' colors, their
+/// glows and the normals. Each file's entries read what they need of it.
+pub(crate) const PALETTE_BINDINGS: [wgpu::BindGroupLayoutEntry; 5] = {
+    const fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+        wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        }
+    }
+    const NEAREST: wgpu::BindingType =
+        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering);
+    const TEXTURE: wgpu::BindingType = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    [
+        entry(3, NEAREST),
+        entry(4, TEXTURE),
+        entry(5, TEXTURE),
+        entry(6, TEXTURE),
+        entry(7, TEXTURE),
+    ]
+};
+
+/// A tested pipeline, and under the depth sort the solid one beside it.
+pub(crate) type PipelinePair = (wgpu::RenderPipeline, Option<wgpu::RenderPipeline>);
+
 /// What a page opened for a load to fill holds
 /// ([`Renderer::open_page`](crate::Renderer::open_page)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +210,9 @@ pub enum PageKind {
     Plain,
     /// Pictures with their normal maps and emissive masks, 12 bytes a texel.
     Lit,
+    /// The same as words of [`PagePalettes`], 4 bytes a texel, under a
+    /// nearest filter alone: words don't mix.
+    Palette,
 }
 
 /// Texture pool entry; sampler filter baked into bind group.
@@ -180,6 +220,8 @@ struct GpuTexture {
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     filter: FilterMode,
+    /// Whether it is a palette page, which the palettes' pipelines alone read.
+    palette: bool,
 }
 
 /// M29 lit-texture pool entry: parallel albedo / normal / emissive views all
@@ -299,6 +341,33 @@ pub(crate) fn clip_scissor(view_proj: &glam::Mat4, clip: [f32; 4], target: (u32,
         Scissor::Rect([x0, y0, x1 - x0, y1 - y0])
     } else {
         Scissor::Nothing
+    }
+}
+
+/// What a batch draws with; adjacent batches of one key don't rebind.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub(crate) enum PipelineKey {
+    BuiltIn { solid: bool, palette: bool },
+    Material(MaterialAssetId),
+    Lit { solid: bool, palette: bool },
+}
+
+impl PipelineKey {
+    /// The key of `batch`, whose `material` is its own where that one has a
+    /// pipeline, on a palette page or not. Lit wins over a material
+    /// (`D-061`), and so does a palette page: a material would sample a word
+    /// there, so its batch draws plain.
+    pub(crate) fn of(
+        batch: &SpriteBatch,
+        material: Option<MaterialAssetId>,
+        solid: bool,
+        palette: bool,
+    ) -> Self {
+        match material {
+            _ if batch.lit => Self::Lit { solid, palette },
+            Some(id) if !palette => Self::Material(id),
+            _ => Self::BuiltIn { solid, palette },
+        }
     }
 }
 
@@ -425,6 +494,9 @@ pub struct SpritePipeline {
     /// Under `DepthSortMode::GpuDepth`, the pipeline a solid batch draws
     /// with: `fs_solid`, writing depth (redo 7.15).
     pipeline_solid: Option<wgpu::RenderPipeline>,
+    /// The two for a palette page, built with the first one or from a game's
+    /// own file that has their entries.
+    pub(crate) palette_pipelines: Option<PipelinePair>,
     /// The frame's turns and each batch's first instance, kept between
     /// frames.
     turns: Vec<Turn>,
@@ -442,6 +514,12 @@ pub struct SpritePipeline {
     /// M29 lit bind-group layout used by `LitSpritePipeline` and the lit
     /// texture pool. Three texture views + one sampler.
     lit_texture_bind_group_layout: wgpu::BindGroupLayout,
+    palette_bind_group_layout: wgpu::BindGroupLayout,
+    /// The palettes, in `PALETTE_BINDINGS`' order, made with the first
+    /// palette page.
+    palettes: Option<[wgpu::Texture; 3]>,
+    /// The palette pages a material was asked for on, each logged once.
+    plain_materials: HashSet<TextureHandle>,
     sampler_nearest: wgpu::Sampler,
     sampler_linear: wgpu::Sampler,
     textures: HashMap<TextureHandle, GpuTexture>,
@@ -475,9 +553,7 @@ impl SpritePipeline {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sprite_shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                include_str!("../../../assets/shaders/sprite.wgsl").into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SPRITE_SHADER_SOURCE.into()),
         });
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -577,6 +653,12 @@ impl SpritePipeline {
                 ],
             });
 
+        let palette_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("sprite_palette_bgl"),
+                entries: &PALETTE_BINDINGS,
+            });
+
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sprite_pipeline_layout"),
             bind_group_layouts: &[
@@ -593,6 +675,7 @@ impl SpritePipeline {
             surface_format,
             sample_count,
             depth_write.then_some(false),
+            PAGE_ENTRIES,
         );
         let pipeline_solid = depth_write.then(|| {
             build_sprite_pipeline(
@@ -602,6 +685,7 @@ impl SpritePipeline {
                 surface_format,
                 sample_count,
                 Some(true),
+                PAGE_ENTRIES,
             )
         });
 
@@ -640,6 +724,7 @@ impl SpritePipeline {
         Self {
             pipeline,
             pipeline_solid,
+            palette_pipelines: None,
             turns: Vec::new(),
             starts: Vec::new(),
             view_proj: glam::Mat4::IDENTITY,
@@ -652,6 +737,9 @@ impl SpritePipeline {
             camera_bind_group_layout,
             texture_bind_group_layout,
             lit_texture_bind_group_layout,
+            palette_bind_group_layout,
+            palettes: None,
+            plain_materials: HashSet::new(),
             sampler_nearest,
             sampler_linear,
             textures: HashMap::new(),
@@ -679,12 +767,76 @@ impl SpritePipeline {
         &self.texture_bind_group_layout
     }
 
-    /// The bind group of an uploaded page, for the UI pipeline's image
-    /// batches (M46); `None` for a handle nothing uploaded.
-    pub(crate) fn texture_bind_group(&self, handle: TextureHandle) -> Option<&wgpu::BindGroup> {
-        self.textures
-            .get(&handle)
-            .map(|texture| &texture.bind_group)
+    /// The group 1 of page `handle` for a `lit` reader or a plain one, its
+    /// filter, and whether it is a palette page, which that reader draws by
+    /// its pipeline for one. `None` for a handle nothing uploaded, and for a
+    /// lit reader a page with no maps.
+    pub(crate) fn page(
+        &self,
+        handle: TextureHandle,
+        lit: bool,
+    ) -> Option<(&wgpu::BindGroup, FilterMode, bool)> {
+        let page = self.textures.get(&handle)?;
+        if lit && !page.palette {
+            let maps = self.lit_textures.get(&handle)?;
+            return Some((&maps.bind_group, maps.filter, false));
+        }
+        Some((&page.bind_group, page.filter, page.palette))
+    }
+
+    /// A palette page's bind-group layout (group 1).
+    pub(crate) fn palette_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.palette_bind_group_layout
+    }
+
+    /// The pipelines of a palette page's batches that are not lit, from
+    /// `module`'s entries for it, in the states the others draw in.
+    pub(crate) fn palette_pair(
+        &self,
+        device: &wgpu::Device,
+        module: &wgpu::ShaderModule,
+        surface_format: wgpu::TextureFormat,
+        sample_count: u32,
+        depth_write: bool,
+    ) -> Result<PipelinePair, String> {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sprite_palette_pipeline_layout"),
+            bind_group_layouts: &[
+                Some(&self.camera_bind_group_layout),
+                Some(&self.palette_bind_group_layout),
+            ],
+            immediate_size: 0,
+        });
+        let build = |depth| {
+            build_sprite_pipeline(
+                device,
+                module,
+                &layout,
+                surface_format,
+                sample_count,
+                depth,
+                PALETTE_ENTRIES,
+            )
+        };
+        build_validated(device, || {
+            let tested = build(depth_write.then_some(false));
+            (tested, depth_write.then(|| build(Some(true))))
+        })
+    }
+
+    /// The pipeline of a batch that is neither lit nor a material's.
+    fn built_in(&self, solid: bool, palette: bool) -> Option<&wgpu::RenderPipeline> {
+        let (tested, solid_one) = if palette {
+            let (tested, solid_one) = self.palette_pipelines.as_ref()?;
+            (tested, solid_one)
+        } else {
+            (&self.pipeline, &self.pipeline_solid)
+        };
+        if solid {
+            solid_one.as_ref()
+        } else {
+            Some(tested)
+        }
     }
 
     /// M29 lit-texture bind-group layout (group 1) used by `LitSpritePipeline`.
@@ -724,6 +876,7 @@ impl SpritePipeline {
                     surface_format,
                     sample_count,
                     write,
+                    PAGE_ENTRIES,
                 )
             })
         };
@@ -787,6 +940,9 @@ impl SpritePipeline {
     /// Opens a clear page of `kind` under `handle`, in place of what is
     /// there. [`Self::write_subtexture`] fills it, and
     /// [`Self::write_subtexture_lit`] the maps of a lit one.
+    ///
+    /// # Panics
+    /// Panics on a palette page under a linear filter.
     pub fn open_page(
         &mut self,
         device: &wgpu::Device,
@@ -796,6 +952,11 @@ impl SpritePipeline {
         height: u32,
         filter: FilterMode,
     ) {
+        if kind == PageKind::Palette {
+            assert_eq!(filter, FilterMode::Nearest, "a palette page's filter");
+            self.open_palette_page(device, handle, width, height);
+            return;
+        }
         let size = wgpu::Extent3d {
             width,
             height,
@@ -840,11 +1001,119 @@ impl SpritePipeline {
                 texture,
                 bind_group,
                 filter,
+                palette: false,
             },
         );
         self.lit_textures.remove(&handle);
         if kind == PageKind::Lit {
             self.open_maps(device, handle, filter);
+        }
+    }
+
+    /// Opens a clear palette page, and with the first the palettes it reads.
+    fn open_palette_page(
+        &mut self,
+        device: &wgpu::Device,
+        handle: TextureHandle,
+        width: u32,
+        height: u32,
+    ) {
+        let texture = |label: &str, format, [width, height]: [u32; 2]| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let (srgb, linear) = (
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        let [colors, glows, normals] = &*self.palettes.get_or_insert_with(|| {
+            let [pairs, normals] = PALETTE_SIZES;
+            [
+                texture("palette_colors", srgb, pairs),
+                texture("palette_glows", linear, pairs),
+                texture("palette_normals", linear, normals),
+            ]
+        });
+        let label = format!("palette_page_{}", handle.0);
+        let page = texture(&label, linear, [width, height]);
+        let views = [&page, colors, glows, normals]
+            .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 3,
+            resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
+        }];
+        for (binding, view) in (4..).zip(&views) {
+            entries.push(wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            });
+        }
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(&label),
+            layout: &self.palette_bind_group_layout,
+            entries: &entries,
+        });
+        self.textures.insert(
+            handle,
+            GpuTexture {
+                texture: page,
+                bind_group,
+                filter: FilterMode::Nearest,
+                palette: true,
+            },
+        );
+        self.lit_textures.remove(&handle);
+    }
+
+    /// Writes what `palettes` holds past `from`, its counts when it was last
+    /// written, where every palette page reads it.
+    ///
+    /// # Panics
+    /// Panics before a palette page is opened.
+    pub fn write_palettes(&self, queue: &wgpu::Queue, palettes: &PagePalettes, from: [usize; 2]) {
+        let textures = self
+            .palettes
+            .as_ref()
+            .expect("write_palettes: no palette page is open");
+        for (texture, (row, texels)) in textures.iter().zip(palettes.rows(from)) {
+            let width = texture.width();
+            let height = texels.len() as u32 / (4 * width);
+            if height == 0 {
+                continue;
+            }
+            counters::write_texture(
+                &self.counts,
+                queue,
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: row, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &texels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * width),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
     }
 
@@ -1145,7 +1414,8 @@ impl SpritePipeline {
     ///
     /// M29: when `batch.lit` is set, the renderer pulls the lit texture
     /// bundle from `self.lit_textures` (group 1, three views + sampler) and
-    /// uses `lit_sprite_pipeline` + `lighting_bind_group` (group 2). `lit`
+    /// uses the first of `lit_sprite_pipelines`, or the second on a palette
+    /// page, + `lighting_bind_group` (group 2). `lit`
     /// wins over `material_id` when both are present. Redo 7.9: a lit batch
     /// binds its uniform block at group 3, the k-th lit batch with one slot
     /// k, and a lit batch without one a zeroed block, so it draws as before.
@@ -1163,7 +1433,7 @@ impl SpritePipeline {
         render_pass: &mut wgpu::RenderPass<'_>,
         batches: &[SpriteBatch],
         material_pipelines: &HashMap<MaterialAssetId, MaterialPipeline>,
-        lit_sprite_pipeline: Option<&LitSpritePipeline>,
+        lit_sprite_pipelines: [Option<&LitSpritePipeline>; 2],
         lighting_bind_group: Option<&wgpu::BindGroup>,
         target: (u32, u32),
     ) {
@@ -1212,16 +1482,6 @@ impl SpritePipeline {
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
         render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
 
-        // Pipeline-key tracking covers built-in / material / lit, in that
-        // order of precedence, each with its solid variant; adjacent batches
-        // of one key don't rebind. Material precedence remains; lit wins
-        // over material.
-        #[derive(PartialEq, Clone, Copy)]
-        enum PipelineKey {
-            BuiltIn { solid: bool },
-            Material(MaterialAssetId),
-            Lit { solid: bool },
-        }
         let mut last_pipeline_key: Option<PipelineKey> = None;
 
         // Each batch's first instance in the upload, and the frame's turns.
@@ -1260,13 +1520,17 @@ impl SpritePipeline {
             let end = start + (count as wgpu::BufferAddress) * instance_stride;
 
             // Decide pipeline up-front.
+            let page = self.page(batch.texture, lit);
+            let palette = page.is_some_and(|(_, _, palette)| palette);
             let lit_resources = if lit {
                 match (
-                    self.lit_textures.get(&batch.texture),
-                    lit_sprite_pipeline,
+                    page,
+                    lit_sprite_pipelines[usize::from(palette)],
                     lighting_bind_group,
                 ) {
-                    (Some(lit), Some(pipeline), Some(bg)) => Some((lit, pipeline, bg)),
+                    (Some((group, filter, _)), Some(pipeline), Some(bg)) => {
+                        Some((group, filter, pipeline, bg))
+                    }
                     _ => None,
                 }
             } else {
@@ -1281,29 +1545,21 @@ impl SpritePipeline {
                 continue;
             }
 
-            let material_pipeline = if lit {
-                None
-            } else {
-                batch.material_id.and_then(|id| material_pipelines.get(&id))
-            };
-
-            let pipeline_key = if lit {
-                PipelineKey::Lit { solid: turn.solid }
-            } else if let Some(mp) = material_pipeline {
-                PipelineKey::Material(mp.material_id)
-            } else {
-                PipelineKey::BuiltIn { solid: turn.solid }
+            let material = batch
+                .material_id
+                .filter(|id| material_pipelines.contains_key(id));
+            let pipeline_key = PipelineKey::of(batch, material, turn.solid, palette);
+            let material_pipeline = match pipeline_key {
+                PipelineKey::Material(id) => material_pipelines.get(&id),
+                _ => None,
             };
 
             if last_pipeline_key != Some(pipeline_key) {
                 // A solid turn comes only under the depth test, which
                 // built the solid pipelines.
                 match pipeline_key {
-                    PipelineKey::BuiltIn { solid: false } => {
-                        render_pass.set_pipeline(&self.pipeline);
-                    }
-                    PipelineKey::BuiltIn { solid: true } => {
-                        if let Some(pipeline) = &self.pipeline_solid {
+                    PipelineKey::BuiltIn { solid, palette } => {
+                        if let Some(pipeline) = self.built_in(solid, palette) {
                             render_pass.set_pipeline(pipeline);
                         }
                     }
@@ -1312,8 +1568,8 @@ impl SpritePipeline {
                     }
                     // The frame's lit pipeline: the block's loop, or the
                     // tiles' walk in a frame of more than 16 lights.
-                    PipelineKey::Lit { solid } => {
-                        if let Some(pipeline) = lit_resources.unwrap().1.frame_pipeline(solid) {
+                    PipelineKey::Lit { solid, .. } => {
+                        if let Some(pipeline) = lit_resources.unwrap().2.frame_pipeline(solid) {
                             render_pass.set_pipeline(pipeline);
                         }
                     }
@@ -1321,17 +1577,17 @@ impl SpritePipeline {
                 last_pipeline_key = Some(pipeline_key);
             }
 
-            if let Some((lit, pipeline, lighting_bg)) = lit_resources {
-                if batch.filter != lit.filter {
+            if let Some((group, filter, pipeline, lighting_bg)) = lit_resources {
+                if batch.filter != filter {
                     log::warn!(
                         "lit sprite batch filter {:?} != lit pool filter {:?} for handle {:?}",
                         batch.filter,
-                        lit.filter,
+                        filter,
                         batch.texture
                     );
                     continue;
                 }
-                render_pass.set_bind_group(1, &lit.bind_group, &[]);
+                render_pass.set_bind_group(1, group, &[]);
                 render_pass.set_bind_group(2, lighting_bg, &[]);
                 let layout = &pipeline.flash_bind_group_layout;
                 let flash = if let Some(block) = &batch.uniform_overrides {
@@ -1353,20 +1609,20 @@ impl SpritePipeline {
                 };
                 render_pass.set_bind_group(3, &flash.bind_group, &[]);
             } else {
-                let Some(gpu_tex) = self.textures.get(&batch.texture) else {
+                let Some((group, filter, _)) = page else {
                     log::warn!("Missing GPU texture for handle {:?}", batch.texture);
                     continue;
                 };
-                if batch.filter != gpu_tex.filter {
+                if batch.filter != filter {
                     log::warn!(
                         "sprite batch filter {:?} != pool filter {:?} for handle {:?}",
                         batch.filter,
-                        gpu_tex.filter,
+                        filter,
                         batch.texture
                     );
                     continue;
                 }
-                render_pass.set_bind_group(1, &gpu_tex.bind_group, &[]);
+                render_pass.set_bind_group(1, group, &[]);
                 if let Some(mp) = material_pipeline {
                     let payload = batch
                         .uniform_overrides
@@ -1390,6 +1646,11 @@ impl SpritePipeline {
                         counters::write_buffer(&self.counts, queue, &slot.ubo, 0, &payload);
                     }
                     render_pass.set_bind_group(2, &slot.bind_group, &[]);
+                } else if material.is_some() && self.plain_materials.insert(batch.texture) {
+                    log::warn!(
+                        "a material cannot read palette page {:?}: its sprites draw plain there",
+                        batch.texture
+                    );
                 }
             }
 
@@ -1433,6 +1694,7 @@ fn build_sprite_pipeline(
     surface_format: wgpu::TextureFormat,
     sample_count: u32,
     depth: Option<bool>,
+    entries: [&str; 2],
 ) -> wgpu::RenderPipeline {
     // `depth`: no depth state, or the test with (`Some(true)`, a solid
     // batch's `fs_solid`) or without a write.
@@ -1452,7 +1714,7 @@ fn build_sprite_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(if solid { "fs_solid" } else { "fs_main" }),
+            entry_point: Some(entries[usize::from(solid)]),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface_format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),

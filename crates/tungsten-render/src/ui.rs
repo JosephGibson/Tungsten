@@ -408,6 +408,8 @@ const MESH_VERTEX_CAPACITY: usize = 256;
 /// The UI primitive pipeline and the frame's uploaded items.
 pub struct UiPipeline {
     pipeline: wgpu::RenderPipeline,
+    /// The pipeline of an image on a palette page, built with the first one.
+    palette_pipeline: Option<wgpu::RenderPipeline>,
     /// The mesh pipeline (M57): plain coloured triangles, no texture.
     mesh_pipeline: wgpu::RenderPipeline,
     vertex_buffer: wgpu::Buffer,
@@ -442,10 +444,7 @@ impl UiPipeline {
         texture_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let counts = Counts::boxed();
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ui_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
-        });
+        let shader = ui_shader(device);
 
         let viewport_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ui_viewport_uniform"),
@@ -532,46 +531,8 @@ impl UiPipeline {
             ],
         });
 
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ui_pipeline_layout"),
-            bind_group_layouts: &[Some(&viewport_layout), Some(texture_layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ui_pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[Some(Vertex::desc()), Some(UiInstance::desc())],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            // The overlay target is single-sample with no depth.
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
-        });
+        let layouts = [&viewport_layout, texture_layout];
+        let pipeline = build_ui_pipeline(device, &shader, layouts, format, "fs_main");
 
         let mesh_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui_mesh_pipeline_layout"),
@@ -627,6 +588,7 @@ impl UiPipeline {
 
         Self {
             pipeline,
+            palette_pipeline: None,
             mesh_pipeline,
             vertex_buffer,
             viewport_buffer,
@@ -748,6 +710,22 @@ impl UiPipeline {
         );
     }
 
+    /// Builds the pipeline of an image on a palette page, whose group 1 is
+    /// of `layout`, unless it stands.
+    pub(crate) fn build_palette(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        layout: &wgpu::BindGroupLayout,
+    ) {
+        if self.palette_pipeline.is_none() {
+            let layouts = [&self.pipeline.get_bind_group_layout(0), layout];
+            let shader = ui_shader(device);
+            let pipeline = build_ui_pipeline(device, &shader, layouts, format, "fs_palette");
+            self.palette_pipeline = Some(pipeline);
+        }
+    }
+
     /// The items `upload` built, in paint order.
     pub(crate) fn items(&self) -> &[DrawItem] {
         &self.items
@@ -776,11 +754,14 @@ impl UiPipeline {
             return;
         };
         pass.set_scissor_rect(x, y, width, height);
-        pass.set_pipeline(&self.pipeline);
+        let page = texture.and_then(|handle| sprites.page(handle, false));
+        let (pipeline, page) = match (page, &self.palette_pipeline) {
+            (Some((page, _, false)), _) => (&self.pipeline, page),
+            (Some((page, _, true)), Some(pipeline)) => (pipeline, page),
+            _ => (&self.pipeline, &self.white_bind_group),
+        };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.viewport_bind_group, &[]);
-        let page = texture
-            .and_then(|handle| sprites.texture_bind_group(handle))
-            .unwrap_or(&self.white_bind_group);
         pass.set_bind_group(1, page, &[]);
         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -808,6 +789,64 @@ impl UiPipeline {
         pass.set_vertex_buffer(0, self.mesh_buffer.slice(..));
         counters::draw(&self.counts, pass, vertices.clone(), 0..1);
     }
+}
+
+fn ui_shader(device: &wgpu::Device) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ui_shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
+    })
+}
+
+/// The primitives' pipeline by fragment entry `entry`, over the viewport's
+/// layout and its page's.
+fn build_ui_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layouts: [&wgpu::BindGroupLayout; 2],
+    format: wgpu::TextureFormat,
+    entry: &str,
+) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("ui_pipeline_layout"),
+        bind_group_layouts: &layouts.map(Some),
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("ui_pipeline"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[Some(Vertex::desc()), Some(UiInstance::desc())],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        // The overlay target is single-sample with no depth.
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState {
+            count: 1,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 fn create_mesh_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {

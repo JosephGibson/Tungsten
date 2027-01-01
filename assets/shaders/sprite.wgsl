@@ -77,3 +77,35 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     return texel * in.tint;
 }
+
+// A palette page (`sexton` step 13f): each texel is a 32-bit word, whose low
+// 13 bits number a pair of the page's palettes, a picture's color and its
+// glow, and the rest a normal. A batch that is not lit reads the color alone.
+// `palette.rs` writes the words; a nearest sampler alone can read them.
+@group(1) @binding(3)
+var s_page: sampler;
+@group(1) @binding(4)
+var t_page: texture_2d<f32>;
+@group(1) @binding(5)
+var t_colors: texture_2d<f32>;
+
+fn palette_color(uv: vec2<f32>) -> vec4<f32> {
+    let b = vec4<u32>(round(textureSample(t_page, s_page, uv) * 255.0));
+    let c = b.x | ((b.y & 31u) << 8u);
+    return textureLoad(t_colors, vec2<u32>(c & 127u, c >> 7u), 0);
+}
+
+// `fs_main` and `fs_solid` on a palette page.
+@fragment
+fn fs_palette(in: VertexOutput) -> @location(0) vec4<f32> {
+    return palette_color(in.tex_coord) * in.tint;
+}
+
+@fragment
+fn fs_palette_solid(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = palette_color(in.tex_coord);
+    if (texel.a < 0.5) {
+        discard;
+    }
+    return texel * in.tint;
+}

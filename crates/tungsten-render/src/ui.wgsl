@@ -108,6 +108,36 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, alpha);
 }
 
+// A palette page's image (`sexton` step 13f): `fs_main`, its sample the
+// color that the page's word numbers, as `sprite.wgsl`'s `palette_color`
+// reads it.
+@group(1) @binding(3)
+var s_page: sampler;
+@group(1) @binding(4)
+var t_page: texture_2d<f32>;
+@group(1) @binding(5)
+var t_colors: texture_2d<f32>;
+
+@fragment
+fn fs_palette(in: VertexOutput) -> @location(0) vec4<f32> {
+    let b = vec4<u32>(round(textureSample(t_page, s_page, in.uv) * 255.0));
+    let c = b.x | ((b.y & 31u) << 8u);
+    let sampled = textureLoad(t_colors, vec2<u32>(c & 127u, c >> 7u), 0);
+    let radius = min(in.params.y, min(in.half_size.x, in.half_size.y));
+    let outer = rounded_box(in.local, in.half_size, radius);
+    let coverage = clamp(0.5 - outer, 0.0, 1.0);
+    let inner_coverage = clamp(0.5 - (outer + in.params.x), 0.0, 1.0);
+    let fill = in.fill * sampled;
+    let fill_alpha = fill.a * inner_coverage;
+    let border_alpha = in.border.a * (coverage - inner_coverage);
+    let alpha = fill_alpha + border_alpha;
+    if alpha <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let rgb = (fill.rgb * fill_alpha + in.border.rgb * border_alpha) / alpha;
+    return vec4<f32>(rgb, alpha);
+}
+
 struct MeshInput {
     @location(0) position: vec2<f32>,
     @location(1) color: vec4<f32>,

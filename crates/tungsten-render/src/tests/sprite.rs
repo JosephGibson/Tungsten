@@ -244,3 +244,31 @@ fn a_turned_camera_keeps_every_pixel_the_box_reaches() {
         assert!(py >= y as f32 && py <= (y + h) as f32, "{corner:?}: y {py}");
     }
 }
+
+#[test]
+fn a_material_on_a_palette_page_draws_plain() {
+    use PipelineKey::{BuiltIn, Lit, Material};
+    let built = Some(MaterialAssetId(7));
+    let key = |lit, material: Option<MaterialAssetId>, solid, palette| {
+        let batch = turn_batch(0, solid, lit, Some(7));
+        PipelineKey::of(&batch, material, solid, palette)
+    };
+    for palette in [false, true] {
+        for solid in [false, true] {
+            // A lit batch draws the lit shader whatever material it names
+            // (`D-061`), and one whose material has no pipeline draws plain.
+            assert_eq!(key(true, built, solid, palette), Lit { solid, palette });
+            assert_eq!(key(false, None, solid, palette), BuiltIn { solid, palette });
+        }
+    }
+    // A material samples its page's texel, and a palette page holds a word.
+    assert_eq!(
+        key(false, built, false, false),
+        Material(MaterialAssetId(7))
+    );
+    let plain = BuiltIn {
+        solid: false,
+        palette: true,
+    };
+    assert_eq!(key(false, built, false, true), plain);
+}

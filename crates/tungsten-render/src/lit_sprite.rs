@@ -40,6 +40,9 @@ pub struct LitSpritePipeline {
     /// Whether the frame being recorded walks tiles: which pair it draws
     /// with ([`Self::set_frame_tiled`]).
     frame_tiled: bool,
+    /// The fragment entries it draws by, the tested pipelines' and the solid
+    /// ones': a page with maps has its own, and a palette page its own.
+    entries: [&'static str; 2],
     pub pipeline_layout: wgpu::PipelineLayout,
     /// Group 3: a batch's `UniformOverrideBlock`, 256 bytes (`D-101`).
     pub flash_bind_group_layout: wgpu::BindGroupLayout,
@@ -57,6 +60,7 @@ impl LitSpritePipeline {
         surface_format: wgpu::TextureFormat,
         sample_count: u32,
         depth_write: bool,
+        entries: [&'static str; 2],
     ) -> Self {
         let flash_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -90,6 +94,7 @@ impl LitSpritePipeline {
             sample_count,
             depth_write.then_some(false),
             false,
+            entries,
         );
         let pipeline_solid = depth_write.then(|| {
             build_lit_sprite_pipeline(
@@ -100,6 +105,7 @@ impl LitSpritePipeline {
                 sample_count,
                 Some(true),
                 false,
+                entries,
             )
         });
         Self {
@@ -108,6 +114,7 @@ impl LitSpritePipeline {
             wants_tiled: false,
             tiled: None,
             frame_tiled: false,
+            entries,
             pipeline_layout,
             flash_bind_group_layout,
         }
@@ -148,6 +155,7 @@ impl LitSpritePipeline {
                     sample_count,
                     write,
                     true,
+                    self.entries,
                 )
             })
         };
@@ -226,6 +234,7 @@ impl LitSpritePipeline {
                     sample_count,
                     write,
                     false,
+                    self.entries,
                 )
             })
         };
@@ -244,6 +253,7 @@ impl LitSpritePipeline {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // `LitSpritePipeline::new`'s, as it takes them
 fn build_lit_sprite_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -252,6 +262,7 @@ fn build_lit_sprite_pipeline(
     sample_count: u32,
     depth: Option<bool>,
     tiled: bool,
+    entries: [&str; 2],
 ) -> wgpu::RenderPipeline {
     // `depth` as the sprite pipeline's: none, tested, or tested and written
     // by a solid batch's `fs_solid`.
@@ -290,7 +301,7 @@ fn build_lit_sprite_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some(if solid { "fs_solid" } else { "fs_main" }),
+            entry_point: Some(entries[usize::from(solid)]),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface_format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),

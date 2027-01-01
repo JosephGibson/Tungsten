@@ -19,6 +19,7 @@ use crate::material::{
     MaterialPipeline, PendingMaterial, PendingMaterials, build_material_pipeline,
 };
 use crate::mesh_particle::{MeshParticleBatch, MeshParticlePipeline};
+use crate::palette::{PALETTE_ENTRIES, PagePalettes, has_palette_entries};
 use crate::post::bloom::{
     BLOOM_COMPOSITE_SHADER_NAME, BLOOM_DOWNSAMPLE_SHADER_NAME, BLOOM_SHADERS,
     BLOOM_THRESHOLD_SHADER_NAME, BLOOM_UPSAMPLE_SHADER_NAME, BloomShaderIds, BloomStageKind,
@@ -38,7 +39,9 @@ use crate::screenshot::{
 use crate::shader_hot_reload::{
     ShaderError, ShaderModuleCache, build_validated, naga_capabilities,
 };
-use crate::sprite::{PageKind, SpriteBatch, SpritePipeline};
+use crate::sprite::{
+    PAGE_ENTRIES, PageKind, PipelinePair, SPRITE_SHADER_SOURCE, SpriteBatch, SpritePipeline,
+};
 use crate::surface::{
     device_format_flags, device_format_usages, hdr_scene_format, msaa_sample_count,
     present_mode_label, resolve_max_frame_latency, resolve_present_mode, surface_extent,
@@ -201,6 +204,9 @@ pub struct Renderer {
     stack_scratch: PostStack,
     /// M29 lit sprite pipeline; rebuilt on `lit_sprite` shader hot-reload.
     lit_sprite_pipeline: LitSpritePipeline,
+    /// The same on a palette page, built with the first one or from a game's
+    /// own lit file that has its entries.
+    lit_palette_pipeline: Option<LitSpritePipeline>,
     /// M29 per-frame lighting UBO + bind group bound at group 2 of the lit
     /// pipeline. Resize does not invalidate this; the buffer + bind group
     /// stay live across surface reconfigures.
@@ -495,7 +501,7 @@ impl Renderer {
             adapter.get_downlevel_capabilities().flags,
         ));
         let sprite_shader_id = ShaderAssetId(0);
-        let sprite_src = include_str!("../../../assets/shaders/sprite.wgsl").to_string();
+        let sprite_src = SPRITE_SHADER_SOURCE.to_string();
         shader_cache
             .upload(&device, sprite_shader_id, SPRITE_SHADER_NAME, sprite_src)
             .expect("compile-time sprite shader must validate");
@@ -671,6 +677,7 @@ impl Renderer {
             scene_format,
             sample_count,
             depth_attached,
+            PAGE_ENTRIES,
         );
         // A cap past the block's 16 can pack a frame that walks tiles.
         if light_cap > crate::lighting::LIT_LIGHT_CAP as u32 {
@@ -781,6 +788,7 @@ impl Renderer {
             run_scratch: Vec::new(),
             stack_scratch: PostStack::default(),
             lit_sprite_pipeline,
+            lit_palette_pipeline: None,
             lighting,
             materials: HashMap::new(),
             pending_materials: PendingMaterials::default(),
@@ -849,11 +857,13 @@ impl Renderer {
     /// there. [`Self::write_subtexture`] fills it, and
     /// [`Self::write_subtexture_lit`] the maps of a lit one, in as many parts
     /// as the caller likes, so a load never holds a whole page beside its
-    /// texture.
+    /// texture. A palette page takes [`PagePalettes::pack`]'s words by the
+    /// first, and [`Self::write_palettes`] what they number; the first one
+    /// builds the pipelines that read them.
     ///
     /// # Panics
     ///
-    /// On zero dimensions.
+    /// On zero dimensions, and on a palette page under a linear filter.
     pub fn open_page(
         &mut self,
         handle: TextureHandle,
@@ -862,8 +872,22 @@ impl Renderer {
         height: u32,
         filter: FilterMode,
     ) {
+        if kind == PageKind::Palette {
+            self.build_palette_pipelines();
+        }
         self.sprite_pipeline
             .open_page(&self.device, handle, kind, width, height, filter);
+    }
+
+    /// Writes what `palettes` holds past `from`, its counts when it was last
+    /// written, where every palette page reads it.
+    ///
+    /// # Panics
+    ///
+    /// Before a palette page is opened.
+    pub fn write_palettes(&self, palettes: &PagePalettes, from: [usize; 2]) {
+        self.sprite_pipeline
+            .write_palettes(&self.queue, palettes, from);
     }
 
     /// Puts page `from` under handle `to`, in place of what is there, so
@@ -983,7 +1007,7 @@ impl Renderer {
     /// (`D-296`'s rank), not the first of a longer list.
     #[must_use]
     pub fn light_cap(&self) -> u32 {
-        if self.lit_sprite_pipeline.has_tiled() {
+        if self.can_walk_tiles() {
             self.lighting.cap()
         } else {
             self.lighting
@@ -998,9 +1022,80 @@ impl Renderer {
     fn set_frame_tiles(&mut self, sprite_batches: &[SpriteBatch]) {
         let lit = sprite_batches.iter().any(|batch| batch.lit);
         let packed = self.frame_lights.as_ref().map_or(0, FrameLights::count);
-        self.frame_tiles =
-            self.lit_sprite_pipeline.has_tiled() && self.lighting.walks_tiles(lit, packed);
+        self.frame_tiles = self.can_walk_tiles() && self.lighting.walks_tiles(lit, packed);
         self.lit_sprite_pipeline.set_frame_tiled(self.frame_tiles);
+        if let Some(palette) = &mut self.lit_palette_pipeline {
+            palette.set_frame_tiled(self.frame_tiles);
+        }
+    }
+
+    /// Whether every lit pipeline can walk the lights' tiles, a page with
+    /// maps' and a palette page's: a game's own file may build one of them,
+    /// and the engine's the other.
+    fn can_walk_tiles(&self) -> bool {
+        let palette = self.lit_palette_pipeline.as_ref();
+        self.lit_sprite_pipeline.has_tiled() && palette.is_none_or(LitSpritePipeline::has_tiled)
+    }
+
+    /// A palette page's pipelines for batches that are not lit, from
+    /// `module`'s entries.
+    fn sprite_palette(&self, module: &wgpu::ShaderModule) -> Result<PipelinePair, String> {
+        self.sprite_pipeline.palette_pair(
+            &self.device,
+            module,
+            self.scene_format(),
+            self.sample_count,
+            matches!(self.depth_sort, DepthSortMode::GpuDepth),
+        )
+    }
+
+    /// Its lit ones, those of a frame that walks tiles among them where the
+    /// cap can ask for one.
+    fn lit_palette(&self, module: &wgpu::ShaderModule) -> Result<LitSpritePipeline, String> {
+        let depth_write = matches!(self.depth_sort, DepthSortMode::GpuDepth);
+        let (format, samples) = (self.scene_format(), self.sample_count);
+        let mut lit = build_validated(&self.device, || {
+            LitSpritePipeline::new(
+                &self.device,
+                module,
+                self.sprite_pipeline.camera_bind_group_layout(),
+                self.sprite_pipeline.palette_bind_group_layout(),
+                &self.lighting.bind_group_layout,
+                format,
+                samples,
+                depth_write,
+                PALETTE_ENTRIES,
+            )
+        })?;
+        if self.lighting.cap() > crate::lighting::LIT_LIGHT_CAP as u32 {
+            lit.build_tiled(&self.device, module, format, samples, depth_write);
+        }
+        Ok(lit)
+    }
+
+    /// Builds the palette pages' pipelines that do not stand, from the
+    /// engine's own files: a game's file with the entries built its own when
+    /// it was taken.
+    fn build_palette_pipelines(&mut self) {
+        let engine = |wgsl: &str| {
+            self.device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("palette_page_shader"),
+                    source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+                })
+        };
+        if self.sprite_pipeline.palette_pipelines.is_none() {
+            let pair = self.sprite_palette(&engine(SPRITE_SHADER_SOURCE));
+            let pair = pair.expect("compile-time sprite shader must build");
+            self.sprite_pipeline.palette_pipelines = Some(pair);
+        }
+        if self.lit_palette_pipeline.is_none() {
+            let lit = self.lit_palette(&engine(LIT_SPRITE_SHADER_SOURCE));
+            self.lit_palette_pipeline = Some(lit.expect("compile-time lit shader must build"));
+        }
+        let (format, sprites) = (self.surface_config.format, &self.sprite_pipeline);
+        self.ui_pipeline
+            .build_palette(&self.device, format, sprites.palette_bind_group_layout());
     }
 
     /// M31 upload or replace the geometry of one particle mesh (`D-093`).
@@ -1158,7 +1253,7 @@ impl Renderer {
         wgsl: String,
         module: wgpu::ShaderModule,
     ) -> Result<(), ShaderError> {
-        self.rebuild_shader_pipelines(name, id, &module)
+        self.rebuild_shader_pipelines(name, id, &wgsl, &module)
             .map_err(|report| ShaderError::Pipeline {
                 name: name.to_string(),
                 report,
@@ -1201,10 +1296,16 @@ impl Renderer {
         &mut self,
         name: &str,
         id: ShaderAssetId,
+        wgsl: &str,
         module: &wgpu::ShaderModule,
     ) -> Result<(), String> {
         let depth_write = matches!(self.depth_sort, DepthSortMode::GpuDepth);
+        // Every pipeline of a file is built before one of them is put in
+        // place, so no frame draws by two revisions of it.
         if name == SPRITE_SHADER_NAME {
+            let palette = has_palette_entries(name, wgsl)
+                .then(|| self.sprite_palette(module))
+                .transpose()?;
             self.sprite_pipeline.rebuild_with_shader(
                 &self.device,
                 module,
@@ -1212,6 +1313,9 @@ impl Renderer {
                 self.sample_count,
                 depth_write,
             )?;
+            if palette.is_some() {
+                self.sprite_pipeline.palette_pipelines = palette;
+            }
         }
         if matches!(
             name,
@@ -1237,6 +1341,9 @@ impl Renderer {
             )?;
         }
         if name == LIT_SPRITE_SHADER_NAME {
+            let palette = has_palette_entries(name, wgsl)
+                .then(|| self.lit_palette(module))
+                .transpose()?;
             self.lit_sprite_pipeline.rebuild_with_shader(
                 &self.device,
                 module,
@@ -1244,6 +1351,9 @@ impl Renderer {
                 self.sample_count,
                 depth_write,
             )?;
+            if palette.is_some() {
+                self.lit_palette_pipeline = palette;
+            }
         }
         // A stock post effect's pipeline; a no-op for any other name.
         self.post_stack
@@ -2417,7 +2527,10 @@ impl Renderer {
                         debug_quads,
                         debug_lines,
                         &self.materials,
-                        &self.lit_sprite_pipeline,
+                        [
+                            Some(&self.lit_sprite_pipeline),
+                            self.lit_palette_pipeline.as_ref(),
+                        ],
                         &self.lighting,
                         attachment,
                     );
@@ -2802,7 +2915,7 @@ fn record_main_draws<'a>(
     debug_quads: &[QuadInstance],
     debug_lines: &[DebugLineInstance],
     materials: &'a HashMap<MaterialAssetId, MaterialPipeline>,
-    lit_sprite_pipeline: &'a LitSpritePipeline,
+    lit_sprite_pipelines: [Option<&'a LitSpritePipeline>; 2],
     lighting: &'a LightingResources,
     target: (u32, u32),
 ) {
@@ -2817,7 +2930,7 @@ fn record_main_draws<'a>(
         render_pass,
         sprite_batches,
         materials,
-        Some(lit_sprite_pipeline),
+        lit_sprite_pipelines,
         Some(&lighting.bind_group),
         target,
     );

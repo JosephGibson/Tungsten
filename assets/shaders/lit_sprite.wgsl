@@ -196,6 +196,52 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
     return lit(in, texel, normal, glow);
 }
 
+// A palette page (`sexton` step 13f) in place of the three maps: each texel
+// is a 32-bit word, whose low 13 bits number a pair of the page's palettes, a
+// picture's color and its glow, and the rest a normal. `palette.rs` writes
+// the words; `s_lit` is the nearest sampler there, which alone can read them.
+@group(1) @binding(4)
+var t_page: texture_2d<f32>;
+@group(1) @binding(5)
+var t_colors: texture_2d<f32>;
+@group(1) @binding(6)
+var t_glows: texture_2d<f32>;
+@group(1) @binding(7)
+var t_normals: texture_2d<f32>;
+
+struct Texel {
+    color: vec4<f32>,
+    normal: vec4<f32>,
+    glow: vec4<f32>,
+};
+
+fn palette_texel(uv: vec2<f32>) -> Texel {
+    let b = vec4<u32>(round(textureSample(t_page, s_lit, uv) * 255.0));
+    let c = b.x | ((b.y & 31u) << 8u);
+    let n = (b.y >> 5u) | (b.z << 3u) | (b.w << 11u);
+    var out: Texel;
+    out.color = textureLoad(t_colors, vec2<u32>(c & 127u, c >> 7u), 0);
+    out.glow = textureLoad(t_glows, vec2<u32>(c & 127u, c >> 7u), 0);
+    out.normal = textureLoad(t_normals, vec2<u32>(n & 1023u, n >> 10u), 0);
+    return out;
+}
+
+// `fs_main` and `fs_solid` on a palette page.
+@fragment
+fn fs_palette(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = palette_texel(in.tex_coord);
+    return lit(in, texel.color, texel.normal, texel.glow);
+}
+
+@fragment
+fn fs_palette_solid(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = palette_texel(in.tex_coord);
+    if (texel.color.a < 0.5) {
+        discard;
+    }
+    return lit(in, texel.color, texel.normal, texel.glow);
+}
+
 // A point term's share in a cone's beam (8.1's third plan): exactly 1 for a
 // point light, whose term the product's last factor leaves as it was, and
 // at a cone's own point; else from 0 outside the beam to 1 within three
