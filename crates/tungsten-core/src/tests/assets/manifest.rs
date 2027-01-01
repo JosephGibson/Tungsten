@@ -1416,6 +1416,102 @@ fn a_path_may_climb_only_within_its_manifests_folder() {
     }
 }
 
+#[test]
+fn a_folder_read_once_resolves_as_each_file_alone() {
+    let tmp = tempdir();
+    let game = tmp.join("game");
+    write_file(&tmp, "outside.png");
+    write_file(&game, "hero.png");
+    write_file(&game, "sprites/walk.png");
+    std::fs::create_dir_all(game.join("sprites/folder.png")).unwrap();
+    // A link to a file beside it, one that leaves the game's folder, one to
+    // nothing, and two folders that are links, one of them out of it.
+    #[cfg(unix)]
+    for (to, link) in [
+        ("walk.png", "sprites/link.png"),
+        ("../../outside.png", "sprites/out.png"),
+        ("gone.png", "sprites/broken.png"),
+        ("sprites", "linked"),
+        ("..", "outer"),
+    ] {
+        std::os::unix::fs::symlink(to, game.join(link)).unwrap();
+    }
+
+    // What `rel` resolves to, and the issues a checking sink keeps. With
+    // `alone` the sink holds its folder as unreadable, so the path goes the
+    // way every path went before a folder was read for them all.
+    let resolved = |rel: &str, checks: bool, alone: bool| {
+        let mut issues = Vec::new();
+        let mut sink = Sink::first();
+        if checks {
+            sink.every = Some(Every {
+                issues: &mut issues,
+                folder: game.canonicalize().unwrap(),
+                root: PathBuf::new(),
+                declared: HashMap::new(),
+            });
+        }
+        if alone {
+            let folder = rel.rsplit_once('/').map_or("", |(folder, _)| folder);
+            sink.folders.insert(game.join(folder), None);
+        }
+        let missing = |path| ManifestError::MissingFile {
+            id: "hero".into(),
+            path,
+        };
+        let path = resolve_file(&game, rel, &mut sink, || "sprites.hero".into(), missing);
+        let path = path.map_err(|error| error.to_string());
+        drop(sink);
+        (path, messages(&issues))
+    };
+
+    let plain = [
+        "hero.png",
+        "./hero.png",
+        "sprites/walk.png",
+        "sprites//walk.png",
+        "sprites/../hero.png",
+    ];
+    let others = [
+        "sprites/WALK.png",
+        "sprites/link.png",
+        "sprites/out.png",
+        "sprites/broken.png",
+        "sprites/gone.png",
+        "gone/walk.png",
+        "sprites/folder.png",
+        "sprites/walk.png/",
+        "sprites/.",
+        "sprites/..",
+        "",
+    ];
+    let either = [
+        "linked/walk.png",
+        "outer/outside.png",
+        "../outside.png",
+        "sprites/../../outside.png",
+    ];
+    for rel in plain.into_iter().chain(others).chain(either) {
+        for checks in [false, true] {
+            let (found, alone) = (resolved(rel, checks, false), resolved(rel, checks, true));
+            assert_eq!(found, alone, "'{rel}', checks: {checks}");
+        }
+    }
+    // The folder answers for a plain file under its own name and for no
+    // other path, and is read once however many it answers for.
+    let mut sink = Sink::first();
+    for rel in plain {
+        let path = sink.plain_file(&game, rel).expect(rel);
+        assert_eq!(path, game.join(rel).canonicalize().unwrap(), "{rel}");
+    }
+    for rel in others {
+        assert_eq!(sink.plain_file(&game, rel), None, "'{rel}'");
+    }
+    std::fs::rename(game.join("hero.png"), game.join("villain.png")).unwrap();
+    assert!(sink.plain_file(&game, "hero.png").is_some());
+    assert_eq!(sink.plain_file(&game, "villain.png"), None);
+}
+
 /// A file at `name` holding only a PNG's signature and header, `width` ×
 /// `height`: all a sheet's frames read.
 fn write_png_header(dir: &Path, name: &str, width: u32, height: u32) -> PathBuf {

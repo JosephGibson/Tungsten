@@ -289,7 +289,9 @@ pub mod tungsten_render::palette
 pub struct tungsten_render::palette::PagePalettes
 impl tungsten_render::palette::PagePalettes
 pub fn tungsten_render::palette::PagePalettes::counts(&self) -> [usize; 2]
+pub fn tungsten_render::palette::PagePalettes::merge(&mut self, &mut [u8], &[alloc::vec::Vec<u64>; 2], [usize; 2]) -> bool
 pub fn tungsten_render::palette::PagePalettes::pack(&mut self, &[u8], &[u8], core::option::Option<&[u8]>) -> core::option::Option<alloc::vec::Vec<u8>>
+pub fn tungsten_render::palette::PagePalettes::pack_ahead(&self, &[u8], &[u8], core::option::Option<&[u8]>) -> core::option::Option<(alloc::vec::Vec<u8>, [alloc::vec::Vec<u64>; 2])>
 pub fn tungsten_render::palette::PagePalettes::texel(&self, [u8; 4]) -> [[u8; 4]; 3]
 pub fn tungsten_render::palette::PagePalettes::with_room([usize; 2]) -> Self
 impl core::clone::Clone for tungsten_render::palette::PagePalettes
@@ -1567,7 +1569,9 @@ impl !core::panic::unwind_safe::UnwindSafe for tungsten_render::mesh_particle::M
 pub struct tungsten_render::PagePalettes
 impl tungsten_render::palette::PagePalettes
 pub fn tungsten_render::palette::PagePalettes::counts(&self) -> [usize; 2]
+pub fn tungsten_render::palette::PagePalettes::merge(&mut self, &mut [u8], &[alloc::vec::Vec<u64>; 2], [usize; 2]) -> bool
 pub fn tungsten_render::palette::PagePalettes::pack(&mut self, &[u8], &[u8], core::option::Option<&[u8]>) -> core::option::Option<alloc::vec::Vec<u8>>
+pub fn tungsten_render::palette::PagePalettes::pack_ahead(&self, &[u8], &[u8], core::option::Option<&[u8]>) -> core::option::Option<(alloc::vec::Vec<u8>, [alloc::vec::Vec<u64>; 2])>
 pub fn tungsten_render::palette::PagePalettes::texel(&self, [u8; 4]) -> [[u8; 4]; 3]
 pub fn tungsten_render::palette::PagePalettes::with_room([usize; 2]) -> Self
 impl core::clone::Clone for tungsten_render::palette::PagePalettes

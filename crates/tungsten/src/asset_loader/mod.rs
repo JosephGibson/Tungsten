@@ -1403,6 +1403,8 @@ fn write_cell(rgba: &mut [u8], size: [u32; 2], cell: &[u8], [x, y, width, height
 pub enum LoadUnit {
     /// One image file's sprites decoded: a sprite's file, or a sheet's,
     /// its frames cut from it. The pages they fill are drawn and uploaded.
+    /// Where the World's map workers fork, the files after it decode with
+    /// it, and their own units find them ready.
     Sprites(PathBuf),
     /// One filter class's last pages packed and uploaded, and its sprites
     /// registered.
@@ -1469,8 +1471,9 @@ pub struct LoadPlan {
     manifest: ResolvedManifest,
     units: Vec<LoadUnit>,
     next: usize,
-    /// Each sprite unit's sprite IDs, in its unit's order.
-    files: Vec<Vec<String>>,
+    /// The sprite units' files. Those units come first, so that a unit's
+    /// place is its file's.
+    files: atlas::Files,
     /// The sprites between their file and their filter's pack: nearest, then
     /// linear.
     classes: [atlas::Class; 2],
@@ -1501,11 +1504,9 @@ impl LoadPlan {
             world.insert_resource(tungsten_core::assets::RoomRegistry::new());
         }
 
-        let files: Vec<Vec<String>> = atlas::sprites_by_file(&manifest)
-            .into_iter()
-            .map(|sprites| sprites.into_iter().map(|(id, _)| id.clone()).collect())
-            .collect();
+        let files = atlas::Files::new(&manifest, false);
         let mut units: Vec<LoadUnit> = files
+            .sprites
             .iter()
             .map(|ids| LoadUnit::Sprites(manifest.sprites[&ids[0]].path.clone()))
             .collect();
@@ -1621,7 +1622,7 @@ impl LoadPlan {
         check_reserved(&self.manifest)?;
         while let Some(unit) = self.units.get(self.next) {
             if matches!(unit, LoadUnit::Sprites(_)) {
-                self.decode_unit()?;
+                self.files.decode(self.next, &mut self.manifest, world)?;
             }
             if matches!(
                 unit,
@@ -1643,19 +1644,6 @@ impl LoadPlan {
         Ok(self.manifest)
     }
 
-    /// The pictures of the sprite unit that is next.
-    fn decode_unit(&self) -> anyhow::Result<Vec<atlas::Decoded>> {
-        let file = self.units[..self.next]
-            .iter()
-            .filter(|unit| matches!(unit, LoadUnit::Sprites(_)))
-            .count();
-        let sprites: Vec<_> = self.files[file]
-            .iter()
-            .map(|id| (id, &self.manifest.sprites[id]))
-            .collect();
-        atlas::decode_file_sprites(&sprites)
-    }
-
     /// `run_next` into any load target.
     pub(crate) fn run_next_into(
         &mut self,
@@ -1674,7 +1662,7 @@ impl LoadPlan {
         let mut packing = 0.0;
         match &unit {
             LoadUnit::Sprites(_) => {
-                let pictures = self.decode_unit();
+                let pictures = self.files.decode(self.next, &mut self.manifest, world);
                 let start = Instant::now();
                 let palettes = atlas::palettes_of(world);
                 atlas::take_file(&mut self.classes, pictures, palettes, target)?;

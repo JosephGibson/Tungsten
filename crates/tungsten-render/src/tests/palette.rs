@@ -28,9 +28,14 @@ fn texel(pair: u32, normal: u32) -> Texel {
     ]
 }
 
+/// `texels` as a picture, its normal map and its glow.
+fn maps(texels: &[Texel]) -> [Vec<u8>; 3] {
+    [0, 1, 2].map(|which| texels.iter().flat_map(|texel| texel[which]).collect())
+}
+
 fn packed(set: &mut PagePalettes, texels: &[Texel]) -> Option<Vec<[u8; 4]>> {
-    let map = |which: usize| -> Vec<u8> { texels.iter().flat_map(|texel| texel[which]).collect() };
-    let words = set.pack(&map(0), &map(1), Some(&map(2)))?;
+    let [picture, normal, glow] = maps(texels);
+    let words = set.pack(&picture, &normal, Some(&glow))?;
     assert_eq!(words.len(), 4 * texels.len());
     Some(words.as_chunks::<4>().0.to_vec())
 }
@@ -117,6 +122,89 @@ fn a_picture_past_the_room_changes_nothing() {
     let many = |pairs: u32| -> Vec<Texel> { (0..pairs).map(|n| texel(n, 0)).collect() };
     assert_eq!(packed(&mut set, &many(8192)), None);
     assert!(packed(&mut set, &many(8191)).is_some());
+}
+
+/// Packs `pictures` in turn and, beside that, ahead of their turns against
+/// the set as it stands and then merged in order: both give each the same
+/// words, or refuse it, and leave the same set. Which were refused.
+fn merged_as_packed(set: &mut PagePalettes, pictures: &[Vec<Texel>]) -> Vec<bool> {
+    let ahead = |picture: &Vec<Texel>| {
+        let [rgba, normal, glow] = maps(picture);
+        set.pack_ahead(&rgba, &normal, Some(&glow))
+    };
+    let (ahead, ends): (Vec<_>, _) = (pictures.iter().map(ahead).collect(), set.counts());
+    let mut serial = set.clone();
+    let mut refused = Vec::new();
+    for (at, (picture, ahead)) in pictures.iter().zip(ahead).enumerate() {
+        let words = ahead.and_then(|(mut words, lacked)| {
+            let merged = set.merge(&mut words, &lacked, ends);
+            merged.then(|| words.as_chunks::<4>().0.to_vec())
+        });
+        assert_eq!(words, packed(&mut serial, picture), "picture {at}");
+        assert_eq!(*set, serial, "after picture {at}");
+        refused.push(words.is_none());
+    }
+    refused
+}
+
+#[test]
+fn palettes_merged_in_order_are_the_serial_ones() {
+    // Pictures whose values come again in the ones after them, clear texels
+    // among them, in batches of several lengths, with room for them all and
+    // with room for some.
+    let mut rng = Pcg32::seeded(0x13F);
+    let mut seeded = |texels: u32| -> Vec<Texel> {
+        let texels = (0..texels).map(|_| {
+            let mut texel = texel(rng.next_u32() % 400, rng.next_u32() % 500);
+            if rng.next_u32().is_multiple_of(8) {
+                texel[0][3] = 0;
+            }
+            texel
+        });
+        texels.collect()
+    };
+    let pictures: Vec<Vec<Texel>> = (0..48).map(|at| seeded(1 + at % 40)).collect();
+    let all = usize::MAX;
+    for (room, some_refused) in [
+        ([all, all], false),
+        ([150, all], true),
+        ([all, 150], true),
+        ([150, 150], true),
+    ] {
+        for batch in [1, 2, 7, 48] {
+            let mut set = PagePalettes::with_room(room);
+            let refused: Vec<bool> = pictures
+                .chunks(batch)
+                .flat_map(|pictures| merged_as_packed(&mut set, pictures))
+                .collect();
+            let case = format!("{batch} at a time in {room:?}");
+            assert_eq!(refused.contains(&true), some_refused, "{case}");
+            assert!(refused.contains(&false), "{case}");
+        }
+    }
+
+    // Two pictures after one last place, a pair's and then a normal's: the
+    // first takes it, and the second fits if that is what it brings too. A
+    // clear one and one the set has all of fit whatever is left.
+    let clear = vec![[[7, 7, 7, 0], [9; 4], [9; 4]]];
+    for (room, first, second) in [
+        ([3, all], texel(1, 0), texel(2, 0)),
+        ([all, 2], texel(0, 1), texel(0, 2)),
+    ] {
+        let known = vec![texel(0, 0)];
+        for (then, refused) in [(second, true), (first, false)] {
+            let mut set = PagePalettes::with_room(room);
+            packed(&mut set, &known).expect("it fits");
+            let pictures = [vec![first], vec![then], clear.clone(), known.clone()];
+            let expected = [false, refused, false, false];
+            assert_eq!(merged_as_packed(&mut set, &pictures), expected, "{room:?}");
+        }
+    }
+    let mut none = PagePalettes::with_room([0, 0]);
+    assert_eq!(
+        merged_as_packed(&mut none, &[vec![texel(0, 0)], clear]),
+        [true, false]
+    );
 }
 
 /// A word read as the three files read it, by the lines that

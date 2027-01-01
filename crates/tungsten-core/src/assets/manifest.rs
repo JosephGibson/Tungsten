@@ -1,5 +1,6 @@
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
@@ -236,6 +237,25 @@ pub struct ManifestIssue {
 /// manifest to fix and goes on, leaving the entry out.
 struct Sink<'a> {
     every: Option<Every<'a>>,
+    folders: HashMap<PathBuf, Option<Folder>>,
+}
+
+/// A folder as a load has read it: its canonical path, and the names of the
+/// plain files it holds.
+struct Folder {
+    path: PathBuf,
+    files: HashSet<OsString>,
+}
+
+impl Folder {
+    fn read(path: &Path) -> Option<Self> {
+        let entries = std::fs::read_dir(path).ok()?.flatten();
+        let plain = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()));
+        Some(Self {
+            files: plain.map(|entry| entry.file_name()).collect(),
+            path: path.canonicalize().ok()?,
+        })
+    }
 }
 
 /// `load_for_check`'s side of a [`Sink`].
@@ -253,7 +273,23 @@ struct Every<'a> {
 impl Sink<'_> {
     /// The first-error loaders' sink.
     fn first() -> Sink<'static> {
-        Sink { every: None }
+        Sink {
+            every: None,
+            folders: HashMap::new(),
+        }
+    }
+
+    /// The canonical path of `base_dir`'s `rel` when it names a plain file
+    /// letter for letter. Its folder is read once for every file a load has
+    /// there, where a path tested by itself walks the tree twice; any other
+    /// path, a link or a name in another case among them, is `None`.
+    fn plain_file(&mut self, base_dir: &Path, rel: &str) -> Option<PathBuf> {
+        let (folder, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        let folder = self.folders.entry(base_dir.join(folder));
+        let folder = folder.or_insert_with_key(|path| Folder::read(path));
+        let folder = folder.as_ref()?;
+        let named = folder.files.contains(OsStr::new(name));
+        named.then(|| folder.path.join(name))
     }
 
     /// Reports `error` about the root being loaded: an `Err` that stops a
@@ -330,12 +366,16 @@ fn resolve_file(
         })?;
         return Ok(None);
     }
-    let full_path = base_dir.join(rel);
-    if !full_path.exists() {
-        sink.report(missing(full_path.display().to_string()))?;
-        return Ok(None);
-    }
-    let full_path = full_path.canonicalize().unwrap_or(full_path);
+    let full_path = if let Some(path) = sink.plain_file(base_dir, rel) {
+        path
+    } else {
+        let path = base_dir.join(rel);
+        if !path.exists() {
+            sink.report(missing(path.display().to_string()))?;
+            return Ok(None);
+        }
+        path.canonicalize().unwrap_or(path)
+    };
     if let Some(folder) = sink.folder()
         && !full_path.starts_with(folder)
     {
@@ -2729,6 +2769,7 @@ impl ResolvedManifest {
                 root: PathBuf::new(),
                 declared: HashMap::new(),
             }),
+            folders: HashMap::new(),
         };
         let mut merged = ResolvedManifest::default();
         // A checking sink never stops a body, so each `Err` arm is unused.

@@ -11,9 +11,12 @@
 //! as words of the class's palettes, 4 bytes a texel in place of 12, while
 //! they have room for what it brings ([`PagePalettes`]). A load and a repack
 //! hold what waits for a page and no more: once the pictures of a kind fill
-//! one it is drawn, uploaded a part at a time and let go ([`Class`]).
+//! one it is drawn, uploaded a part at a time and let go ([`Class`]). Their
+//! files decode on the systems' map workers, some ahead of their turn, where
+//! the World has them ([`Files`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::aseprite;
@@ -23,6 +26,7 @@ use tungsten_core::assets::{
     AtlasPage, FilterMode, MapRecipes, PackInput, PackedSprite, ResolvedManifest, TextureHandle,
     UvRect, drawn_box, oversized, pack_shelf,
 };
+use tungsten_core::workers::{self, SystemWorkers};
 use tungsten_core::{AssetRegistry, SpriteAlpha, World};
 use tungsten_render::sprite::PageKind;
 use tungsten_render::{PagePalettes, Renderer};
@@ -171,6 +175,13 @@ pub(super) struct Decoded {
     /// inside the pack reads every sprite's pixels cold and lengthens the
     /// load's longest slice.
     measured: Measured,
+    /// Whether it ends the repack it is for: a map its entry names did not
+    /// decode.
+    lost: bool,
+    /// Its words and what they bring, where a worker packed it for a palette
+    /// page ahead of its turn ([`PagePalettes::pack_ahead`]): its texels are
+    /// let go.
+    ahead: Option<(Vec<u8>, [Vec<u64>; 2])>,
 }
 
 /// What a sprite's whole cut holds, and the part of it that is packed.
@@ -188,6 +199,26 @@ struct Measured {
 }
 
 impl Decoded {
+    /// Its normal map, when it goes on a palette page if there is room: lit,
+    /// packed by its drawn box and under a nearest filter.
+    fn for_palettes(&self) -> Option<&Vec<u8>> {
+        let chosen = self.measured.kept.is_some() && self.filter == FilterMode::Nearest;
+        self.normal_rgba.as_ref().filter(|_| chosen)
+    }
+
+    /// Packs it ahead of its turn against `set` and lets its texels go. What
+    /// `set` has no room for keeps them, and is refused when its turn comes.
+    fn pack_ahead(&mut self, set: &PagePalettes) {
+        let glow = self.emissive_rgba.as_deref();
+        let words = |normal: &Vec<u8>| set.pack_ahead(&self.rgba, normal, glow);
+        self.ahead = self.for_palettes().and_then(words);
+        if self.ahead.is_some() {
+            let maps = [&mut self.normal_rgba, &mut self.emissive_rgba];
+            let maps = maps.into_iter().flatten().chain([&mut self.rgba]);
+            maps.for_each(|texels| *texels = Vec::new());
+        }
+    }
+
     /// Its picture, as the pack draws it, and its size.
     #[cfg(test)]
     pub(super) fn picture(&self) -> (&[u8], [u32; 2]) {
@@ -441,19 +472,31 @@ pub(super) fn sprites_by_file(manifest: &ResolvedManifest) -> Vec<Vec<(&String, 
         .collect()
 }
 
-/// One file's sprites decoded: the file once, each sprite cut from it.
+/// One file's sprites decoded: the file once, each sprite cut from it. For a
+/// `repack` a frame its file no longer holds (an Aseprite frame or a sheet
+/// cell the file dropped, kept stale) is clear, so the rest of the class
+/// still repacks (redo 8.3); a load fails by one.
 pub(super) fn decode_file_sprites(
     sprites: &[(&String, &ResolvedSprite)],
+    repack: bool,
 ) -> anyhow::Result<Vec<Decoded>> {
     let (first_id, first) = sprites[0];
+    let then = if repack {
+        "keeping previous atlas"
+    } else {
+        "sprite stays unlit"
+    };
     let file = DecodedFile::open(
         &first.path,
         first.normal_path.as_deref(),
         first.emissive_path.as_deref(),
-        |field, why| log::error!("sprite '{first_id}' {field} {why}; sprite stays unlit"),
+        |field, why| log::error!("sprite '{first_id}' {field} {why}; {then}"),
     )
     .map_err(|e| anyhow::anyhow!("Failed to decode '{}': {}", first.path.display(), e))?;
     let decoded = |id: &String, sprite: &ResolvedSprite, mut cut: Cut| {
+        let lost = (sprite.normal_path.is_some() && cut.normal.is_none())
+            || (sprite.emissive_path.is_some() && cut.emissive.is_none());
+        let lost = repack && lost;
         // Redo 8.3: a recipe derives the maps from this sprite's cut alone.
         cut.derive(&sprite.recipes);
         let measured = cut.pack_as(sprite.pack, sprite.filter);
@@ -468,6 +511,8 @@ pub(super) fn decode_file_sprites(
             rgba: cut.rgba,
             emissive_rgba: if lit { cut.emissive } else { None },
             normal_rgba: cut.normal,
+            lost,
+            ahead: None,
         }
     };
     if let [(id, sprite)] = sprites
@@ -478,7 +523,15 @@ pub(super) fn decode_file_sprites(
     sprites
         .iter()
         .map(|&(id, sprite)| {
-            let cut = file.cut(sprite.rect).ok_or_else(|| {
+            let cut = file.cut(sprite.rect).or_else(|| {
+                let [_, _, width, height] = sprite.rect.filter(|_| repack)?;
+                let path = sprite.path.display();
+                log::warn!("sprite '{id}''s frame leaves '{path}'; it draws clear");
+                let normal = sprite.normal_path.is_some();
+                let emissive = sprite.emissive_path.is_some();
+                Some(Cut::clear(width, height, normal, emissive))
+            });
+            let cut = cut.ok_or_else(|| {
                 anyhow::anyhow!(
                     "Sprite '{id}''s frame {:?} leaves '{}' ({}x{})",
                     sprite.rect,
@@ -490,6 +543,194 @@ pub(super) fn decode_file_sprites(
             Ok(decoded(id, sprite, cut))
         })
         .collect()
+}
+
+/// `ids` and their entries in `manifest`.
+fn entries_of<'a>(
+    manifest: &'a ResolvedManifest,
+    ids: &'a [String],
+) -> Vec<(&'a String, &'a ResolvedSprite)> {
+    ids.iter().map(|id| (id, &manifest.sprites[id])).collect()
+}
+
+/// About what the files decoded ahead hold for each of the workers, in bytes.
+const AHEAD: u64 = 10 << 20;
+
+/// How many files' headers are read at a time to tell what they hold.
+const HEADERS: usize = 384;
+
+/// What `sprites`' file holds decoded, in bytes: the picture, each sprite's
+/// cut of it, and the maps of each. An Aseprite file, which is composed from
+/// its layers and not read by `image`, counts as more than any batch may hold,
+/// so it decodes alone.
+fn decoded_bytes(sprites: &[(&String, &ResolvedSprite)]) -> u64 {
+    let (_, first) = sprites[0];
+    if is_aseprite_path(&first.path) {
+        return u64::MAX;
+    }
+    // A file that does not open fails when it is decoded.
+    let (width, height) = image::image_dimensions(&first.path).unwrap_or_default();
+    let bytes = |[width, height]: [u32; 2], maps: [bool; 2]| {
+        let texels = u64::from(width).saturating_mul(u64::from(height));
+        texels.saturating_mul(4 + 4 * maps.map(u64::from).iter().sum::<u64>())
+    };
+    let cuts = sprites.iter().map(|(_, sprite)| {
+        let size = sprite.rect.map_or([width, height], |[_, _, w, h]| [w, h]);
+        let normal = sprite.normal_path.is_some() || sprite.recipes.normal.is_some();
+        let emissive = sprite.emissive_path.is_some() || sprite.recipes.emissive.is_some();
+        bytes(size, [normal, emissive])
+    });
+    let cuts = cuts.fold(0, u64::saturating_add);
+    // A sprite that is its whole file takes the file's texels as they are.
+    if sprites.len() == 1 && first.rect.is_none() {
+        return cuts;
+    }
+    let maps = [first.normal_path.is_some(), first.emissive_path.is_some()];
+    cuts.saturating_add(bytes([width, height], maps))
+}
+
+/// The image files of a load or a repack on their way from the disk, in the
+/// order their pictures go to their pages. Where the World has map workers
+/// that fork (`D-311`), the files after the next one decode with it, a file
+/// a participant at a time, and wait here: as many as hold about [`AHEAD`]
+/// for each. What comes of them, and the first that fails, is what decoding
+/// each at its turn gives.
+pub(super) struct Files {
+    /// Each file's sprites by ID.
+    pub(super) sprites: Vec<Vec<String>>,
+    repack: bool,
+    /// The file whose turn is next.
+    next: usize,
+    /// What each file holds decoded, of those whose header was read.
+    bytes: Vec<u64>,
+    /// The files decoded ahead, from the next one on.
+    ready: VecDeque<anyhow::Result<Vec<Decoded>>>,
+    /// The palettes' counts when those were packed against them.
+    ends: [usize; 2],
+}
+
+/// What the workers read while files decode ahead, lent to them by value.
+struct Batch {
+    manifest: ResolvedManifest,
+    sprites: Vec<Vec<String>>,
+    repack: bool,
+    palettes: Palettes,
+    /// The file that the map's first item stands for.
+    first: usize,
+}
+
+impl Batch {
+    fn bytes(&self, files: Range<usize>, out: &mut Vec<u64>) {
+        let sprites = self.sprites[self.first..][files].iter();
+        out.extend(sprites.map(|ids| decoded_bytes(&entries_of(&self.manifest, ids))));
+    }
+
+    fn decode(&self, files: Range<usize>, out: &mut Vec<anyhow::Result<Vec<Decoded>>>) {
+        for ids in &self.sprites[self.first..][files] {
+            let mut pictures = decode_file_sprites(&entries_of(&self.manifest, ids), self.repack);
+            let taken = pictures.iter_mut().flatten().filter(|one| !one.lost);
+            taken.for_each(|picture| picture.pack_ahead(&self.palettes.set));
+            out.push(pictures);
+        }
+    }
+}
+
+impl Files {
+    /// The files of `manifest`'s sprites, for a load or a `repack`.
+    pub(super) fn new(manifest: &ResolvedManifest, repack: bool) -> Self {
+        let sprites = sprites_by_file(manifest).into_iter();
+        let ids = |file: Vec<(&String, _)>| file.into_iter().map(|(id, _)| id.clone()).collect();
+        Self {
+            sprites: sprites.map(ids).collect(),
+            repack,
+            next: 0,
+            bytes: Vec::new(),
+            ready: VecDeque::new(),
+            ends: [0; 2],
+        }
+    }
+
+    /// How many files wait, decoded ahead of their turn.
+    #[cfg(test)]
+    pub(super) fn ahead(&self) -> usize {
+        self.ready.len()
+    }
+
+    /// The pictures of file `file`, whose sprites are in `manifest`, which the
+    /// files were made of. They are asked for in order, and one that is asked
+    /// for again, after an error, is decoded again.
+    pub(super) fn decode(
+        &mut self,
+        file: usize,
+        manifest: &mut ResolvedManifest,
+        world: &mut World,
+    ) -> anyhow::Result<Vec<Decoded>> {
+        if file != self.next {
+            self.ready.clear();
+            self.next = file;
+        }
+        if self.ready.is_empty() && workers::forks(world, self.sprites.len() - file, 1, 2) {
+            self.decode_ahead(manifest, world);
+        }
+        self.next += 1;
+        let mut ready = self.ready.pop_front();
+        // The pictures packed ahead join the palettes in turn. Once one has
+        // no room left the file is decoded again, and its pictures are taken
+        // from that one read as they are where nothing forks.
+        let joins = |picture: &mut Decoded| {
+            let Some((words, lacked)) = &mut picture.ahead else {
+                return true;
+            };
+            let palettes = palettes_of(world).get_or_insert_default();
+            palettes.set.merge(words, lacked, self.ends)
+        };
+        if let Some(Ok(pictures)) = &mut ready
+            && !pictures.iter_mut().all(joins)
+        {
+            ready = None;
+        }
+        ready.unwrap_or_else(|| {
+            let sprites = entries_of(manifest, &self.sprites[file]);
+            decode_file_sprites(&sprites, self.repack)
+        })
+    }
+
+    /// Decodes the next file on the workers, and with it those after it that
+    /// keep to [`AHEAD`].
+    fn decode_ahead(&mut self, manifest: &mut ResolvedManifest, world: &mut World) {
+        let workers = world.get_resource::<SystemWorkers>();
+        let most = AHEAD * workers.map_or(1, SystemWorkers::participants) as u64;
+        let palettes = palettes_of(world).take();
+        let begun = palettes.is_some();
+        let mut batch = Batch {
+            manifest: std::mem::take(manifest),
+            sprites: std::mem::take(&mut self.sprites),
+            repack: self.repack,
+            palettes: palettes.unwrap_or_default(),
+            first: 0,
+        };
+        self.ends = batch.palettes.set.counts();
+        let (mut end, mut held) = (self.next, 0_u64);
+        while end < batch.sprites.len() {
+            while self.bytes.len() <= end {
+                batch.first = self.bytes.len();
+                let some = HEADERS.min(batch.sprites.len() - batch.first);
+                batch = workers::map(world, batch, some, 16, 2, &mut self.bytes, Batch::bytes);
+            }
+            held = held.saturating_add(self.bytes[end]);
+            if held > most && end > self.next {
+                break;
+            }
+            end += 1;
+        }
+        batch.first = self.next;
+        let (mut ready, files) = (Vec::new(), end - self.next);
+        batch = workers::map(world, batch, files, 1, 2, &mut ready, Batch::decode);
+        self.ready = ready.into();
+        *manifest = batch.manifest;
+        self.sprites = batch.sprites;
+        *palettes_of(world) = begun.then_some(batch.palettes);
+    }
 }
 
 /// Decoded M29 siblings of one sprite: the normal map as RGBA and the
@@ -645,7 +886,7 @@ impl Class {
     /// holds is refused: its ID, and why.
     fn take(
         &mut self,
-        picture: Decoded,
+        mut picture: Decoded,
         palettes: &mut Option<Palettes>,
         target: &mut dyn PageTarget,
     ) -> Result<(), (String, String)> {
@@ -654,12 +895,11 @@ impl Class {
         if let Some(why) = too_large {
             return Err((picture.id, why));
         }
+        let ahead = picture.ahead.take().map(|(words, _)| words);
         let (normal, emissive) = (&picture.normal_rgba, &picture.emissive_rgba);
         let (lit, cut) = (normal.is_some(), picture.measured.kept.is_some());
-        let words = normal.as_ref().and_then(|normal| {
-            if !cut || picture.filter != FilterMode::Nearest {
-                return None;
-            }
+        let words = ahead.or_else(|| {
+            let normal = picture.for_palettes()?;
             let set = &mut palettes.get_or_insert_default().set;
             let words = set.pack(&picture.rgba, normal, emissive.as_deref());
             self.refused += usize::from(words.is_none());
@@ -984,7 +1224,7 @@ pub(crate) fn art_pages(
             })
             .collect();
         let sprites: Vec<_> = sprites.iter().map(|&(id, _)| id).zip(&chosen).collect();
-        let pictures = decode_file_sprites(&sprites)?;
+        let pictures = decode_file_sprites(&sprites, false)?;
         for entry in &pictures {
             // A load says so in its log alone and draws the sprite without:
             // with no normals on a page a third the size, and with no glow
@@ -1126,7 +1366,7 @@ pub(super) fn load_sprites_into(
 ) -> anyhow::Result<()> {
     let mut classes: [Class; 2] = Default::default();
     for sprites in sprites_by_file(manifest) {
-        let pictures = decode_file_sprites(&sprites);
+        let pictures = decode_file_sprites(&sprites, false);
         take_file(&mut classes, pictures, palettes_of(world), target)?;
     }
     // Sorted-name interning gives a manifest the same sprite IDs every run;
@@ -1515,18 +1755,6 @@ fn write_in_place(
     }
 }
 
-/// What a repack needs of one registered sprite: its files, its frame, its
-/// recipes (redo 8.3) and how it packs.
-struct RepackEntry {
-    id: String,
-    path: PathBuf,
-    normal_path: Option<PathBuf>,
-    emissive_path: Option<PathBuf>,
-    rect: Option<[u32; 4]>,
-    recipes: MapRecipes,
-    pack: Option<SpritePack>,
-}
-
 /// Repack one filter class; decode failure keeps last-known-good atlas, and
 /// the class is owed the repack: the next reload of the files of the sprite
 /// that stopped it, or of the manifest, tries again. A sprite with a recipe
@@ -1550,12 +1778,9 @@ pub(super) fn repack_filter(
     if world.get_resource::<AtlasRegistry>().is_none() {
         world.insert_resource(AtlasRegistry::default());
     }
-    let owe = |world: &mut World, stopped_by: String| {
-        world
-            .resource_mut::<AtlasRegistry>()
-            .set_owed(filter, Some(stopped_by));
-    };
-    let mut entries: Vec<RepackEntry> = {
+    // What a repack needs of each registered sprite, as its entry has it: its
+    // files, its frame, its recipes (redo 8.3) and how it packs.
+    let sprites: HashMap<String, ResolvedSprite> = {
         let registry = world
             .get_resource::<AssetRegistry>()
             .expect("AssetRegistry resource missing");
@@ -1570,9 +1795,9 @@ pub(super) fn repack_filter(
                         .unwrap_or_default();
                     // Redo 8.3: a recipe stands in its file's place, so a
                     // file the registry still names is not read.
-                    Some(RepackEntry {
-                        id: id.to_string(),
+                    let sprite = ResolvedSprite {
                         path: asset.path.clone(),
+                        filter,
                         normal_path: asset
                             .normal_path
                             .clone()
@@ -1581,10 +1806,16 @@ pub(super) fn repack_filter(
                             .emissive_path
                             .clone()
                             .filter(|_| recipes.emissive.is_none()),
-                        rect: asset.rect,
                         recipes,
+                        nine_slice: None,
                         pack: atlas_reg.and_then(|ar| ar.pack_of(id)),
-                    })
+                        place: None,
+                        rect: asset.rect,
+                        anchor: None,
+                        points: BTreeMap::new(),
+                        boxes: BTreeMap::new(),
+                    };
+                    Some((id.to_string(), sprite))
                 } else {
                     None
                 }
@@ -1592,7 +1823,7 @@ pub(super) fn repack_filter(
             .collect()
     };
 
-    if entries.is_empty() {
+    if sprites.is_empty() {
         let stale: Vec<TextureHandle> = world
             .get_resource_mut::<AtlasRegistry>()
             .map(|ar| {
@@ -1611,100 +1842,37 @@ pub(super) fn repack_filter(
         return Ok(());
     }
 
-    // Redo 7.9: each file decodes once, its sprites cut from it. They stand
-    // together, so that a file is let go before the next is read.
-    entries.sort_by_cached_key(|entry| {
-        let (path, normal, emissive) = (&entry.path, &entry.normal_path, &entry.emissive_path);
-        (path.clone(), normal.clone(), emissive.clone())
+    // Redo 7.9: each file decodes once, its sprites cut from it.
+    let mut manifest = ResolvedManifest {
+        sprites,
+        ..Default::default()
+    };
+    let (mut files, mut class) = (Files::new(&manifest, true), Class::default());
+    // What stops it: the sprite, why, and whether the repack fails by that
+    // or is only logged.
+    let taken = (0..files.sprites.len()).try_for_each(|file| {
+        let first = files.sprites[file][0].clone();
+        let pictures = files.decode(file, &mut manifest, world);
+        let pictures = pictures.map_err(|why| (first, format!("{why:#}"), false))?;
+        pictures.into_iter().try_for_each(|picture| {
+            if picture.lost {
+                let why = format!("sprite '{}' has an invalid lit sibling", picture.id);
+                return Err((picture.id, why, true));
+            }
+            let taken = class.take(picture, palettes_of(world), target);
+            taken.map_err(|(id, why)| (id, why, false))
+        })
     });
-    let mut class = Class::default();
-    let mut files: HashMap<(PathBuf, Option<PathBuf>, Option<PathBuf>), DecodedFile> =
-        HashMap::new();
-    for RepackEntry {
-        id,
-        path,
-        normal_path,
-        emissive_path,
-        rect,
-        recipes,
-        pack,
-    } in entries
-    {
-        let key = (path.clone(), normal_path.clone(), emissive_path.clone());
-        if !files.contains_key(&key) {
-            files.clear();
-            let file = match DecodedFile::open(
-                &path,
-                normal_path.as_deref(),
-                emissive_path.as_deref(),
-                |field, why| {
-                    log::error!(
-                        "Rebuild {filter:?} atlas: sprite '{id}' {field} {why}; keeping previous atlas"
-                    );
-                },
-            ) {
-                Ok(file) => file,
-                Err(e) => {
-                    log::error!(
-                        "Rebuild {:?} atlas: decode '{}' ({}) failed: {e}; keeping previous atlas",
-                        filter,
-                        id,
-                        path.display()
-                    );
-                    class.drop_pages(target);
-                    owe(world, id);
-                    return Ok(());
-                }
-            };
-            files.insert(key.clone(), file);
-        }
-        // Redo 8.3: a frame its file no longer holds (an Aseprite frame
-        // or a sheet cell the file dropped, kept stale) packs clear, so the
-        // rest of the class still repacks.
-        let mut cut = files[&key].cut(rect).unwrap_or_else(|| {
-            log::warn!(
-                "Rebuild {filter:?} atlas: sprite '{id}''s frame leaves '{}'; it draws clear",
-                path.display()
-            );
-            let [_, _, width, height] = rect.unwrap_or_default();
-            Cut::clear(
-                width,
-                height,
-                normal_path.is_some(),
-                emissive_path.is_some(),
-            )
-        });
-        // Redo 8.3: a recipe derives the maps from the cut alone.
-        cut.derive(&recipes);
-        if (normal_path.is_some() && cut.normal.is_none())
-            || (emissive_path.is_some() && cut.emissive.is_none())
-        {
-            class.drop_pages(target);
-            owe(world, id.clone());
-            anyhow::bail!(
-                "Rebuild {filter:?} atlas: sprite '{id}' has an invalid lit sibling; keeping previous atlas"
-            );
-        }
-        let measured = cut.pack_as(pack, filter);
-        let lit = cut.normal.is_some();
-        let picture = Decoded {
-            id,
-            filter,
-            width: cut.width,
-            height: cut.height,
-            measured,
-            rgba: cut.rgba,
-            emissive_rgba: if lit { cut.emissive } else { None },
-            normal_rgba: cut.normal,
-        };
-        if let Err((id, why)) = class.take(picture, palettes_of(world), target) {
-            log::error!("Rebuild {filter:?} atlas: {why}; keeping previous atlas");
-            class.drop_pages(target);
-            owe(world, id);
-            return Ok(());
-        }
+    if let Err((stopped_by, why, fails)) = taken {
+        class.drop_pages(target);
+        world
+            .resource_mut::<AtlasRegistry>()
+            .set_owed(filter, Some(stopped_by));
+        let why = format!("Rebuild {filter:?} atlas: {why}; keeping previous atlas");
+        anyhow::ensure!(!fails, why);
+        log::error!("{why}");
+        return Ok(());
     }
-    drop(files);
     class.finish(filter, palettes_of(world), target);
 
     let mut atlas_registry = world

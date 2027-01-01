@@ -12,6 +12,7 @@ use tungsten_core::assets::{
 };
 use tungsten_core::ecs::{Entity, World};
 use tungsten_core::ui::{Theme, UiScreenRegistry, UiThemeRegistry, UiTree, screen_build};
+use tungsten_core::workers::SystemWorkers;
 use tungsten_core::{AssetRegistry, TextureHandle};
 
 use super::reload::{apply_boxes, apply_nine_slice, apply_points};
@@ -2962,7 +2963,7 @@ fn load_into(
 fn decoded(manifest: &ResolvedManifest) -> Vec<super::atlas::Decoded> {
     super::atlas::sprites_by_file(manifest)
         .iter()
-        .flat_map(|sprites| super::atlas::decode_file_sprites(sprites).unwrap())
+        .flat_map(|sprites| super::atlas::decode_file_sprites(sprites, false).unwrap())
         .collect()
 }
 
@@ -4153,7 +4154,7 @@ fn a_picture_past_the_palettes_keeps_its_maps() {
     let note = |mut world: World, manifest: &ResolvedManifest| {
         let (mut target, mut classes) = (HeadlessTarget::default(), Default::default());
         for sprites in super::atlas::sprites_by_file(manifest) {
-            let pictures = super::atlas::decode_file_sprites(&sprites);
+            let pictures = super::atlas::decode_file_sprites(&sprites, false);
             let palettes = super::atlas::palettes_of(&mut world);
             super::atlas::take_file(&mut classes, pictures, palettes, &mut target).unwrap();
         }
@@ -4367,6 +4368,370 @@ fn a_second_load_goes_on_with_the_palettes() {
         // The first one's page is a palette page still.
         change(&mut world, &mut target, 150);
         assert_held(&world, &target, &second.0, "wall");
+    }
+}
+
+/// `world` with map workers that fork every map of more than one item.
+fn forked(mut world: World, participants: usize) -> World {
+    world.insert_resource(SystemWorkers::forced(participants, 1));
+    world
+}
+
+/// What a load leaves: each sprite as the registry and its atlas have it,
+/// then the pages and the palettes, the World's and the device's, byte for
+/// byte.
+fn left_by(world: &World, target: &HeadlessTarget) -> (Vec<String>, impl PartialEq + use<>) {
+    let (assets, atlas) = (
+        world.resource::<AssetRegistry>(),
+        world.resource::<AtlasRegistry>(),
+    );
+    let sprites = assets.sprite_names().map(|id| {
+        let held = (
+            atlas.packed.get(id),
+            atlas.pack_of(id),
+            atlas.recipes.get(id),
+        );
+        format!("{id} {held:?} {:?}", assets.get_sprite(id))
+    });
+    let pages = [&atlas.nearest_pages, &atlas.linear_pages].map(|pages| format!("{pages:?}"));
+    let palettes = atlas.palettes.as_ref();
+    let bytes = (
+        atlas.page_sizes.clone(),
+        palettes.map(|palettes| (palettes.set.clone(), palettes.written)),
+        target.uploads.clone(),
+        target.pages.clone(),
+        target.palettes.clone(),
+    );
+    (sprites.chain(pages).collect(), bytes)
+}
+
+/// `dir/<name>.aseprite`: a frame of four texels. Such a file decodes alone,
+/// so it ends the batch before it.
+fn write_aseprite(dir: &Path, name: &str) {
+    use crate::aseprite_writer::{Ase, Cel, Frame, Layer};
+    let mut ase = Ase::new(2, 2, 32);
+    ase.layers.push(Layer::image("art"));
+    let texels = [200, 30, 60, 255].repeat(4);
+    let cel = Cel::image(0, 0, 0, 2, 2, texels);
+    ase.frames.push(Frame::new(100, vec![cel]));
+    fs::write(dir.join(format!("{name}.aseprite")), ase.to_bytes()).unwrap();
+}
+
+#[test]
+fn a_load_on_workers_is_the_serial_one() {
+    let dir = tempdir();
+    // Every kind of picture, more of them than the headers read at a time,
+    // those on palette pages sharing colors with the ones before them; and
+    // an Aseprite file between them and a sheet after, so three batches.
+    let lit = r##", "normal_map": {"derive": "bevel"}, "emissive_mask": {"colors": ["#1e1405"]}"##;
+    let drawn = r#", "pack": "drawn""#;
+    let linear = r#", "filter": "linear""#;
+    let kinds = [
+        String::new(),
+        lit.to_string(),
+        drawn.to_string(),
+        format!("{lit}{drawn}"),
+        linear.to_string(),
+        format!("{lit}{drawn}{linear}"),
+    ];
+    let mut manifest = many_pictures(&dir, 400, |n| kinds[n as usize % 6].clone());
+    for n in 0..400 {
+        let (width, height) = (9 + n * 5 % 7, 9 + n * 3 % 7);
+        let drawn = [n % 3, n % 2, width - 3, height - 2];
+        let name = format!("p{n:03}");
+        write_boxed(&dir, &name, [width, height], drawn, (n / 18) as u8);
+    }
+    write_aseprite(&dir, "p150_hero");
+    write_boxed(&dir, "walk", [48, 12], [2, 1, 43, 10], 5);
+    let rest = manifest_of(
+        &dir,
+        &format!(
+            r#"{{"aseprite": {{"hero": {{"path": "p150_hero.aseprite"}}}},
+                "sheets": {{"walk": {{"path": "walk.png", "frame": [12, 12]{lit}{drawn}}}}}}}"#
+        ),
+    );
+    manifest.merge(rest).unwrap();
+
+    // The load, then a repack of each class.
+    let load = |world: World| {
+        let target = HeadlessTarget::of_side(64);
+        let (mut world, mut target) = load_into(&manifest, world, target);
+        let loaded = left_by(&world, &target);
+        for filter in [FilterMode::Nearest, FilterMode::Linear] {
+            super::atlas::repack_filter(filter, &mut world, &mut target).unwrap();
+        }
+        let repacked = left_by(&world, &target);
+        (world, target, [loaded, repacked])
+    };
+    let (world, target, serial) = load(load_world());
+    assert_drawn(&manifest, &world, &target);
+    let palette_pages = target.pages.values().filter(|page| page.palette).count();
+    assert!(palette_pages > 1, "{palette_pages}");
+    assert!(target.pages.values().any(|page| page.maps.is_some()));
+    for participants in [1, 2, 3, 6] {
+        let (world, _, found) = load(forked(load_world(), participants));
+        assert_eq!(
+            world.resource::<SystemWorkers>().started(),
+            participants > 1
+        );
+        for (when, (found, wanted)) in ["loaded", "repacked"].iter().zip(found.iter().zip(&serial))
+        {
+            assert_eq!(found.0, wanted.0, "{when} by {participants}");
+            assert!(found.1 == wanted.1, "{when} by {participants}: the bytes");
+        }
+    }
+}
+
+#[test]
+fn a_batch_refuses_what_the_serial_load_refuses() {
+    let dir = tempdir();
+    // `dir/<name>.png`: four frames of 8 texels a side in stripes, each
+    // frame's colors `step` on from the last one's, some texels clear.
+    let stripes = |name: String, first: u32, step: u32| {
+        let image = image::RgbaImage::from_fn(32, 8, |x, y| {
+            let n = first + x / 8 * step + x % 8 % 6;
+            let [red, green, blue, _] = n.wrapping_mul(0x009E_3779).to_le_bytes();
+            let alpha = if (x + y) % 7 == 0 { 0 } else { 255 };
+            image::Rgba([red, green, blue, alpha])
+        });
+        image.save(dir.join(format!("{name}.png"))).unwrap();
+    };
+    // Sheets that bring some colors and normals each, but for every fifth,
+    // which has the first one's. Two Aseprite files part them in three.
+    let mut sheets = Vec::new();
+    for n in 0..30 {
+        let first = if n % 5 == 4 { 0 } else { n * 4 };
+        stripes(format!("s{n:02}"), first * 3, 3);
+        stripes(format!("s{n:02}_n"), first * 2, 2);
+        let glow = ["", r#", "emissive_mask": "s00_n.png""#][n as usize % 2];
+        sheets.push(format!(
+            r#""s{n:02}": {{"path": "s{n:02}.png", "frame": [8, 8], "pack": "drawn",
+                "normal_map": "s{n:02}_n.png"{glow}}}"#
+        ));
+    }
+    write_aseprite(&dir, "s09_a");
+    write_aseprite(&dir, "s19_b");
+    let manifest = manifest_of(
+        &dir,
+        &format!(
+            r#"{{"sheets": {{{}}}, "aseprite": {{"a": {{"path": "s09_a.aseprite"}},
+                "b": {{"path": "s19_b.aseprite"}}}}}}"#,
+            sheets.join(", ")
+        ),
+    );
+    let load = |world: World| {
+        let (world, target) = load_into(&manifest, world, HeadlessTarget::of_side(64));
+        (left_by(&world, &target), palette_counts(&world), target)
+    };
+    let all = load(load_world()).1;
+    let half = [all[0] / 2, all[1] / 2];
+    for room in [[half[0], all[1]], [all[0], half[1]], half] {
+        let (serial, _, target) = load(world_with_room(room));
+        let pages = target.pages.values();
+        let refused = pages.filter(|page| page.maps.is_some()).count();
+        assert!(refused > 0, "{room:?} of {all:?}");
+        for participants in [1, 2, 3, 6] {
+            let (found, ..) = load(forked(world_with_room(room), participants));
+            assert_eq!(found.0, serial.0, "{room:?} by {participants}");
+            assert!(found.1 == serial.1, "{room:?} by {participants}: the bytes");
+        }
+    }
+}
+
+#[test]
+fn the_first_broken_file_is_the_loads_error() {
+    let dir = tempdir();
+    // A third go on a palette page. Two of one size have a glow in a file of
+    // its own.
+    write_flat(&dir, "glow", [10, 11], 0);
+    let manifest = many_pictures(&dir, 60, |n| match n {
+        10 | 45 => r#", "pack": "drawn", "normal_map": {"derive": "bevel"},
+            "emissive_mask": "glow.png""#
+            .to_string(),
+        _ if n % 3 == 0 => LIT_DRAWN.to_string(),
+        _ => String::new(),
+    });
+    let paths = ["p044", "p051"].map(|id| dir.join(format!("{id}.png")));
+    let whole = paths.clone().map(|path| fs::read(path).unwrap());
+    let mend = || {
+        for (path, bytes) in paths.iter().zip(&whole) {
+            fs::write(path, bytes).unwrap();
+        }
+    };
+    // The first does not decode, or is larger than a page; a later one does
+    // not decode either way.
+    let breaks: [&dyn Fn(); 2] = [&|| fs::write(&paths[0], "half saved").unwrap(), &|| {
+        write_flat(&dir, "p044", [63, 4], 9);
+    }];
+
+    // What a load fails by, asked again where it stopped; and a repack of a
+    // load that finished, which then has a glow of another size before both.
+    let fail = |participants: usize| {
+        let new_world = || match participants {
+            0 => load_world(),
+            _ => forked(load_world(), participants),
+        };
+        let (mut errors, mut left) = (Vec::new(), Vec::new());
+        for broken in breaks {
+            mend();
+            let target = HeadlessTarget::of_side(64);
+            let (mut world, mut repacked) = load_into(&manifest, new_world(), target);
+            let pages = repacked.pages.clone();
+            fs::write(&paths[1], "half saved").unwrap();
+            broken();
+
+            let (mut failed, mut target) = (new_world(), HeadlessTarget::of_side(64));
+            let mut plan = LoadPlan::new(manifest.clone(), &mut failed);
+            let mut error = || loop {
+                match plan.run_next_into(&mut failed, &mut target) {
+                    Ok(more) => assert!(more, "it loaded"),
+                    Err(why) => return format!("{why:#}"),
+                }
+            };
+            let (first, again) = (error(), error());
+            assert_eq!(first, again);
+            assert_eq!(plan.done(), 44);
+            assert!(!target.uploads.is_empty() && target.pages.is_empty());
+            let assets = failed.resource::<AssetRegistry>();
+            assert_eq!(assets.sprite_names().count(), 0);
+            errors.push(first);
+
+            for side in [11, 5] {
+                write_flat(&dir, "glow", [10, side], 0);
+                let nearest = FilterMode::Nearest;
+                let repack = super::atlas::repack_filter(nearest, &mut world, &mut repacked);
+                let owed = world.resource::<AtlasRegistry>().owed(nearest).unwrap();
+                errors.push(format!("{repack:?} {owed}"));
+                assert!(repacked.pages == pages, "the last pages stand");
+                left.push(left_by(&world, &repacked));
+            }
+            write_flat(&dir, "glow", [10, 11], 0);
+        }
+        mend();
+        (errors, left)
+    };
+    let (serial, serial_left) = fail(0);
+    let lost = "sprite 'p010' has an invalid lit sibling; keeping previous atlas) p010";
+    for (error, wanted) in serial.iter().zip([
+        "p044.png'",
+        "Ok(()) p044",
+        lost,
+        "'p044' (63x4) is larger than an atlas page",
+        "Ok(()) p044",
+        lost,
+    ]) {
+        assert!(error.contains(wanted), "{error}: {wanted}");
+    }
+    for participants in [1, 2, 3, 6] {
+        let (errors, left) = fail(participants);
+        assert_eq!(errors, serial, "{participants}");
+        for (at, (found, wanted)) in left.iter().zip(&serial_left).enumerate() {
+            assert_eq!(found.0, wanted.0, "repack {at} by {participants}");
+            assert!(found.1 == wanted.1, "repack {at} by {participants}: bytes");
+        }
+    }
+}
+
+/// Redo 8.3: a repack draws a frame that its file no longer holds clear, and
+/// the rest of its class as it was.
+#[test]
+fn a_frame_its_file_lost_repacks_clear() {
+    let dir = tempdir();
+    write_boxed(&dir, "lamp", [4, 4], [1, 1, 2, 2], 90);
+    let sheet_of = |frames: u32| {
+        for name in ["walk", "walk_n"] {
+            let size = [frames * 4, 4];
+            write_boxed(&dir, name, size, [0, 0, size[0], size[1]], 120);
+        }
+    };
+    sheet_of(3);
+    let manifest = manifest_of(
+        &dir,
+        r#"{"sprites": {"lamp": {"path": "lamp.png"}},
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4],
+                "normal_map": "walk_n.png"}}}"#,
+    );
+    for world in [load_world(), forked(load_world(), 3)] {
+        sheet_of(3);
+        let (mut world, mut target) = load_into(&manifest, world, HeadlessTarget::of_side(64));
+        let rest = |world: &World, target: &HeadlessTarget| {
+            ["lamp", "walk_0", "walk_1"].map(|id| held(world, target, id))
+        };
+        let before = rest(&world, &target);
+
+        sheet_of(2);
+        let nearest = FilterMode::Nearest;
+        super::atlas::repack_filter(nearest, &mut world, &mut target).unwrap();
+        assert_eq!(world.resource::<AtlasRegistry>().owed(nearest), None);
+        assert_eq!(rest(&world, &target), before);
+        let clear = BLANK.map(|texel| texel.repeat(16)).to_vec();
+        assert_eq!(held(&world, &target, "walk_2"), ([0, 0, 4, 4], clear));
+    }
+}
+
+#[test]
+fn a_batch_keeps_to_its_budget() {
+    let dir = tempdir();
+    // Of a MiB each: 24 plain, one that 64 entries name whole, and eight
+    // with two maps. Then an Aseprite file and two small ones.
+    let mut entries = Vec::new();
+    let mut entry = |id: String, file: String, rest: &str| {
+        entries.push(format!(r#""{id}": {{"path": "{file}"{rest}}}"#));
+    };
+    let picture = write_flat(&dir, "a00", [512, 512], 50);
+    let mut named = |name: String, ids: usize, rest: &str| {
+        let file = format!("{name}.png");
+        if name != "a00" {
+            fs::copy(&picture, dir.join(&file)).unwrap();
+        }
+        (0..ids).for_each(|id| entry(format!("{name}_{id}"), file.clone(), rest));
+    };
+    (0..24).for_each(|n| named(format!("a{n:02}"), 1, ""));
+    named("b".to_string(), 64, "");
+    (0..8).for_each(|n| named(format!("c{n}"), 1, a_third_lit(0)));
+    write_aseprite(&dir, "d");
+    for name in ["e0", "e1"] {
+        write_flat(&dir, name, [4, 4], 50);
+        entry(name.to_string(), format!("{name}.png"), "");
+    }
+    let manifest = manifest_of(
+        &dir,
+        &format!(
+            r#"{{"sprites": {{{}}}, "aseprite": {{"d": {{"path": "d.aseprite"}}}}}}"#,
+            entries.join(", ")
+        ),
+    );
+
+    // How many files each batch decodes, whose pictures keep to 10 MiB a
+    // participant where there is more than one.
+    for (participants, batches) in [
+        (1, vec![1; 36]),
+        (2, vec![20, 4, 1, 6, 2, 1, 2]),
+        (3, vec![24, 1, 8, 1, 2]),
+    ] {
+        let mut world = forked(World::new(), participants);
+        let mut manifest = manifest.clone();
+        let mut files = super::atlas::Files::new(&manifest, false);
+        let (mut found, mut count, mut bytes) = (Vec::new(), 0, 0);
+        for file in 0..files.sprites.len() {
+            let pictures = files.decode(file, &mut manifest, &mut world).unwrap();
+            for picture in &pictures {
+                let maps = [picture.normal(), picture.emissive()];
+                let maps = maps.into_iter().flatten().chain([picture.picture().0]);
+                bytes += maps.map(<[u8]>::len).sum::<usize>();
+            }
+            count += 1;
+            if files.ahead() == 0 {
+                assert!(count == 1 || bytes <= participants * (10 << 20), "{bytes}");
+                found.push(std::mem::take(&mut count));
+                bytes = 0;
+            }
+        }
+        assert_eq!(found, batches, "{participants}");
+        assert_eq!(manifest.sprites.len(), 24 + 64 + 8 + 1 + 2, "given back");
+        // None of them is for a palette page, so there are no palettes.
+        let atlas = world.get_resource::<AtlasRegistry>();
+        assert!(atlas.is_none_or(|atlas| atlas.palettes.is_none()));
     }
 }
 

@@ -115,10 +115,29 @@ impl PagePalettes {
     /// what the set lacks of them added to it. `None`, and nothing added,
     /// for a picture that brings more than there is room for. The maps are
     /// RGBA, of one size; without a `glow` the picture glows nowhere.
-    // Inline, as `number` is: a development build optimizes the loader's
-    // crate and not this one, and packs in a third of the time there.
     #[inline]
     pub fn pack(&mut self, rgba: &[u8], normal: &[u8], glow: Option<&[u8]>) -> Option<Vec<u8>> {
+        let ends = self.counts();
+        let (mut words, lacked) = self.pack_ahead(rgba, normal, glow)?;
+        self.merge(&mut words, &lacked, ends).then_some(words)
+    }
+
+    /// [`Self::pack`] as far as it goes before the picture's turn, while
+    /// others may still come into the set: its words, and the pairs and the
+    /// normals that the set lacks of it, numbered on from its counts. Once
+    /// it is the picture's turn [`Self::merge`] does the rest. `None` for a
+    /// picture that has no room then either: a value another adds first
+    /// takes the room it spares this one.
+    // Inline, as `number` and `merge` are: a development build optimizes the
+    // loader's crate and not this one, and packs in a third of the time there.
+    #[inline]
+    #[must_use]
+    pub fn pack_ahead(
+        &self,
+        rgba: &[u8],
+        normal: &[u8],
+        glow: Option<&[u8]>,
+    ) -> Option<(Vec<u8>, [Vec<u64>; 2])> {
         let texels = |map: &[u8], at: usize| {
             let texel = map.as_chunks::<4>().0[at];
             u64::from(u32::from_le_bytes(texel))
@@ -136,12 +155,54 @@ impl PagePalettes {
             let normal = self.number(1, rgb(normal, at), &mut normals)?;
             *word = (pair | normal << PAIR_BITS).to_le_bytes();
         }
-        for (numbers, lacked) in self.numbers.iter_mut().zip([pairs, normals]) {
-            for value in lacked.new.values {
-                numbers.add(value);
+        Some((words, [pairs.new.values, normals.new.values]))
+    }
+
+    /// Ends what [`Self::pack_ahead`] began when the set's counts were
+    /// `ends`: adds what it still lacks of the picture, and turns the
+    /// numbers in `words` that are not what [`Self::pack`] would give now.
+    /// False, and nothing changed, when there is no room for it.
+    #[inline]
+    pub fn merge(&mut self, words: &mut [u8], lacked: &[Vec<u64>; 2], ends: [usize; 2]) -> bool {
+        let fits = (0..2).all(|which| {
+            let set = &self.numbers[which];
+            let held = |value: &&u64| set.places.contains_key(*value);
+            let new = lacked[which].len() - lacked[which].iter().filter(held).count();
+            new == 0 || set.values.len() + new <= self.room[which]
+        });
+        if !fits {
+            return false;
+        }
+        let places = [0, 1].map(|which| {
+            let set = &mut self.numbers[which];
+            let place = |&value: &u64| match set.places.get(&value) {
+                Some(&place) => place,
+                None => set.add(value),
+            };
+            lacked[which].iter().map(place).collect::<Vec<_>>()
+        });
+        // In a set that is as it was each has the number it was given.
+        let as_given = |which: usize| {
+            let mut places = places[which].iter().zip(ends[which]..);
+            places.all(|(&place, given)| place as usize == given)
+        };
+        if as_given(0) && as_given(1) {
+            return true;
+        }
+        let place = |which: usize, number: u32| {
+            let new = number.checked_sub(ends[which] as u32);
+            new.map_or(number, |new| places[which][new as usize])
+        };
+        for bytes in words.as_chunks_mut::<4>().0 {
+            let word = u32::from_le_bytes(*bytes);
+            // Word 0 is the clear texel's: it numbers no pair and no normal.
+            if word != 0 {
+                let pair = place(0, word & ((1 << PAIR_BITS) - 1));
+                let normal = place(1, word >> PAIR_BITS);
+                *bytes = (pair | normal << PAIR_BITS).to_le_bytes();
             }
         }
-        Some(words)
+        true
     }
 
     /// The number of `value` in the set, or past its end in what the picture
