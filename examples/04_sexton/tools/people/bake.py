@@ -169,12 +169,18 @@ def as_it_was(piece, name):
         name.rstrip('0123456789') in QUIET or hold.endswith(('.low', '.guard')) and hold not in ('S.guard', 'X.low'))
 
 
+def room_of(kind, piece, name):
+    """What a picture is drawn in: a body's frame, and more round it for what is held or put away, and for the arms of someone who falls. The champion's
+    fit in his own, whose texels are not the other's."""
+    return ROOMY if kind == 'held' or piece.startswith('st_') or kind == 'limbs' and name.startswith('fall') and BODY != 'giant' else (SIZE, ANCHOR)
+
+
 def render(piece, name, k, facing):
     """(picture, normals, what glows, where its corner is in a body's frame, flags)."""
     pose, point, hold = pose_of(piece, name, k)
     kind = kind_of(piece)
     s, over, under = solid_of(piece, pose, facing, name, hold, k)
-    s.room = ROOMY if kind == 'held' or piece.startswith('st_') else (SIZE, ANCHOR)
+    s.room = room_of(kind, piece, name)
     flags = dict(front=1, high=0, deep=0.0)
     if kind in ('limbs', 'held') and under:
         side = side_of(piece, name)
@@ -193,7 +199,7 @@ def render(piece, name, k, facing):
         elif seen < .5 and piece != 'slung' and (kind != 'held' or (near(b.at(f'fore{side}', b.fist(side))) - max(near(b.at('chest', (0.0, -.3, 27.0))), near(b.at('hips', (0.0, 0.0, 21.0))))) / math.sqrt(2) <= NEARER):      # mostly hidden: whole, and behind them; but what a fist before the chest holds is only hidden by the fist
             flags['front'], flags['high'] = 0, 0
             s, over, under = solid_of(piece, pose, facing, name, hold, k, cutters=False)
-            s.room = ROOMY if kind == 'held' else (SIZE, ANCHOR)
+            s.room = room_of(kind, piece, name)
     if kind == 'pads' and shown(s, over, under, s.room) < .5:                       # the farther one, mostly behind the chest and the neck: whole, and drawn before them
         flags['front'] = 0
         s, over, under = solid_of(piece, pose, facing, name, hold, k, cutters=False)

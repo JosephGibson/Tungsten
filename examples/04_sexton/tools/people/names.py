@@ -21,6 +21,8 @@ import bake
 MARKS = (('^', '_clear'), ('-', '_small'), ('+', '_breath'), ('~', '_west'))      # clear of a Warden's shoulders; of ordinary size in the champion's hands; waiting; the other way about
 TURNS = {'censer': (0, 1, 2, 3), 'lung': (0, 0, 1, 2, 3, 3, 2, 1)}              # which picture each of its turns shows: eight of a breath's 280 ms, as the kit's `loop` has one time for all
 SECONDS = {'censer': .21, 'lung': .28}
+HOLLOW = {f'face_{s}_gaunt': f'face_{s}_hollow' for s in ('man', 'woman')}   # `p_face_man_gaunt` would be the plain face as the gaunt body has it, which the kit asks for first
+LOOSE = .085                                                               # and each of loose lightning's
 
 
 def word(pose):
@@ -48,6 +50,7 @@ def turns_of(piece):
 
 def sprite(piece, home):
     """How the names of a piece's pictures start, on one body or, `any`, on all that share them."""
+    piece = HOLLOW.get(piece, piece)
     return f'p_{home}' if piece == 'trunk' else f'p_{piece}' if home == 'any' else f'p_{piece}_{home}'
 
 

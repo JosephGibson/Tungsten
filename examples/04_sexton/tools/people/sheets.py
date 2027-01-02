@@ -112,10 +112,16 @@ def texels(at, body, corner=(0, 0), hair=0.0):
 HAIR = .0005
 
 
-def anchor(d, piece, home):
-    """Of a picture as `bake.draw` gives it: its point, or the ground for what goes along with the body."""
-    along = store.bake.kind_of(piece) == 'body'
+def anchor(d, job, home):
+    """Of a picture as `bake.draw` gives it: its point, or the ground for what goes along with the body or stands beside it."""
+    piece, pose = job[:2]
+    along = store.bake.kind_of(piece) == 'body' or pose == 'down'
     return texels(ANCHOR if along else d['at'], home, d['box'], 0.0 if piece == 'trunk' else HAIR)
+
+
+def corner(anchor, body):
+    """Where a body's own picture had its corner when it was drawn, texels, from the anchor its entry has."""
+    return [round(float(v) * scale_of(body) - a) for v, a in zip(ANCHOR, anchor)]
 
 
 def entry(sheet, names, folder, cell, anchors, glow):

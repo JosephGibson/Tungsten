@@ -1,0 +1,182 @@
+{
+ "about": "Who an NPC may be, kind by kind. Numbers are odds, not per cent: a value is drawn by its share of its row. A kind names only what differs from `anyone`. A row may split by sex: {\"man\": {...}, \"woman\": {...}}. An outfit is what they wear; a list in it is drawn from evenly. One seed is always one person, and each row has a draw of its own, so a new row moves nobody else's. `share` is how many of a kind are in the town, `outside` how many are met beyond its walls. The three skins no one is born with belong to the badly corrupted alone.",
+ "outside": {"blades": 2, "raiders": 3, "cultists": 4},
+ "anyone": {
+  "sex": {"man": 50, "woman": 50},
+  "build": {"lean": 52, "heavy": 30, "gaunt": 18},
+  "height": {"short": 25, "middling": 50, "tall": 25},
+  "height.gaunt": {"man": {"short": 20, "middling": 50, "tall": 30}, "woman": {"short": 75, "middling": 25}},
+  "skin": {"fair": 22, "ruddy": 18, "olive": 20, "brown": 18, "dark": 14, "wan": 8},
+  "hue": {"jet": 22, "umber": 24, "chestnut": 14, "copper": 6, "straw": 10, "flax": 6, "ash": 12, "snow": 6},
+  "hair": {"man": {"cropped": 28, "swept": 24, "bald": 14, "long": 11, "mullet": 6, "bob": 5, "braid": 3, "matted": 3, "tonsure": 2, "topknot": 2, "spikes": 1, "mohawk": 1}, "woman": {"pinned": 27, "long": 24, "bob": 18, "braid": 16, "cropped": 5, "swept": 5, "mullet": 2, "matted": 2, "bald": 1}},
+  "beard": {"man": {"none": 50, "short": 18, "full": 14, "moustache": 12, "forked": 6}, "woman": {"none": 1}},
+  "scars": {"none": 72, "scar_cut": 8, "scar_burn": 7, "scar_stitched": 5, "ink_tally": 4, "ink_verse": 2, "ink_sign": 2}
+ },
+ "kinds": {
+  "town": {
+   "name": "The town",
+   "share": 9,
+   "outfits": [
+    {"odds": 20, "wear": ["smock"], "dye": ["ochre", "rust", "woad", "drab", "linen", "moss"], "belt": ["", "", "kit", "patches"], "chest": ["", "", "page"]},
+    {"odds": 16, "wear": ["smock"], "dye": ["ochre", "linen", "grey", "moss"], "hat": "cloth_head", "dye2": ["bone", "ochre", "linen"], "belt": ["", "patches"], "chest": ["", "rosary", "page"]},
+    {"odds": 14, "wear": ["coat"], "dye": ["slate", "madder", "peat", "moss", "woad"], "chest": ["", "satchel", "rosary", "seals"], "boots": ["", "black"]},
+    {"odds": 12, "wear": ["smock"], "dye": ["grey", "slate", "peat"], "hat": "hood", "dye2": ["madder", "peat", "slate"], "belt": ["", "patches"], "chest": ["", "cape"]},
+    {"odds": 12, "wear": ["coat"], "dye": ["grey", "slate", "drab"], "hat": "pilgrim", "chest": ["satchel", "rosary"], "off": ["", "lantern"], "boots": ["", "black"]},
+    {"odds": 10, "wear": ["smock", "apron"], "dye": ["ochre", "rust", "linen"], "belt": "kit"},
+    {"odds": 7, "wear": ["smock"], "dye": ["rust", "moss"], "tool": ["sack", "crate"]},
+    {"odds": 7, "wear": ["coat"], "dye": ["madder", "black", "woad"], "back": "halfcape", "dye2": ["black", "madder"], "belt": "book", "chest": ["chain", "collar"], "boots": "black"},
+    {"odds": 6, "wear": ["coat"], "dye": ["black", "madder", "woad"], "chest": ["collar+chain", "collar", "chain", "seals"], "belt": ["", "book"], "boots": "black"},
+    {"odds": 5, "wear": ["coat"], "dye": ["black", "slate"], "arms": ["quick", "flesh"], "metal": "brass", "chest": ["satchel", "collar"], "belt": "book", "boots": "black"},
+    {"odds": 5, "wear": ["smock"], "dye": ["peat", "grey"], "legs": ["boot", "stilt"], "metal": "iron", "belt": "patches", "chest": ["", "page"]}
+   ]
+  },
+  "works": {
+   "name": "The works",
+   "share": 7,
+   "sex": {"man": 60, "woman": 40},
+   "build": {"lean": 48, "heavy": 38, "gaunt": 14},
+   "scars": {"none": 52, "scar_burn": 20, "scar_cut": 9, "scar_stitched": 8, "ink_tally": 8, "ink_sign": 3},
+   "outfits": [
+    {"odds": 20, "wear": ["overall"], "dye": ["woad", "drab", "slate", "ochre", "rust"], "belt": ["", "kit"], "hat": ["", "cap"]},
+    {"odds": 18, "wear": ["overall", "apron"], "dye": ["slate", "ochre", "woad"], "mask": "goggles", "belt": "kit"},
+    {"odds": 14, "wear": ["overall", "apron"], "dye": ["slate", "peat"], "mask": "mask", "back": "pack", "arms": ["iron", "flesh"], "metal": "iron", "tool": "shovel"},
+    {"odds": 14, "wear": ["overall"], "dye": ["rust", "drab"], "hat": "cloth_head", "dye2": "bone", "legs": ["boot", "piston"], "metal": "brass", "tool": ["", "cell"]},
+    {"odds": 12, "wear": ["overall", "apron"], "dye": ["ochre", "rust"], "grafts": ["ear"], "arms": ["iron", "flesh"], "metal": "brass", "tool": "hammer"},
+    {"odds": 12, "wear": ["overall", "apron"], "dye": ["woad"], "mask": "goggles", "back": "frame", "arms": ["flesh", "iron"], "metal": "iron", "boots": "black"},
+    {"odds": 10, "wear": ["smock", "apron"], "dye": ["rust", "peat"], "chest": "lung", "legs": ["stilt", "boot"], "metal": "iron"},
+    {"odds": 10, "wear": ["overall"], "dye": ["slate", "peat", "drab"], "hat": ["", "cap"], "arms": ["grave", "flesh"], "legs": ["braced", "boot"], "metal": "iron", "belt": ["", "patches"]}
+   ]
+  },
+  "wardens": {
+   "name": "Wardens",
+   "share": 4,
+   "sex": {"man": 85, "woman": 15},
+   "build": {"lean": 50, "heavy": 50},
+   "height": {"short": 5, "middling": 45, "tall": 50},
+   "hair": {"man": {"cropped": 58, "bald": 26, "swept": 8, "topknot": 4, "mohawk": 4}, "woman": {"cropped": 40, "pinned": 38, "bob": 12, "braid": 10}},
+   "beard": {"man": {"none": 62, "short": 20, "moustache": 14, "full": 4}, "woman": {"none": 1}},
+   "scars": {"none": 44, "scar_cut": 22, "scar_stitched": 13, "scar_burn": 10, "ink_tally": 8, "ink_sign": 3},
+   "outfits": [
+    {"odds": 34, "wear": ["plate"], "hat": "visor", "tool": "maul"},
+    {"odds": 18, "wear": ["plate"], "hat": "visor", "tool": "mace", "off": "shield", "belt": ["", "keys"]},
+    {"odds": 14, "wear": ["plate"], "hat": "visor", "tool": "gun"},
+    {"odds": 12, "wear": ["plate"], "tool": "slugger", "belt": "keys"},
+    {"odds": 8, "wear": ["plate"], "hat": "visor", "tool": "storm"},
+    {"odds": 8, "wear": ["plate"], "hat": "peaked", "back": "halfcape", "dye2": "black", "tool": "duel", "off": "beampistol"},
+    {"odds": 6, "wear": ["plate"], "hat": "visor", "back": "halfcape", "dye2": "madder", "tool": "sword", "off": "shield"},
+    {"odds": 8, "wear": ["plate"], "hat": "commander", "back": "halfcape", "dye2": "madder", "belt": ["keys", ""], "tool": ["sword", "maul"]}
+   ]
+  },
+  "champions": {
+   "name": "Warden champions",
+   "share": 1,
+   "sex": {"man": 1},
+   "build": {"giant": 1},
+   "height": {"middling": 1},
+   "hair": {"bald": 1},
+   "beard": {"none": 1},
+   "scars": {"none": 1},
+   "outfits": [
+    {"odds": 46, "wear": ["plate"], "hat": "visor", "tool": "xl_brickclub"},
+    {"odds": 18, "wear": ["plate"], "hat": "visor", "tool": ["xl_storm", "xl_maul", "xl_halberd"]},
+    {"odds": 14, "wear": ["plate"], "hat": "visor", "tool": ["xl_sword", "xl_mace"], "off": "xl_shield"},
+    {"odds": 12, "wear": ["plate"], "hat": "visor", "tool": ["xl_gun", "gun"]},
+    {"odds": 10, "wear": ["plate"], "hat": "visor", "tool": ["xl_sawaxe", "xl_sawsword"]}
+   ]
+  },
+  "levy": {
+   "name": "The levy",
+   "share": 3,
+   "sex": {"man": 65, "woman": 35},
+   "outfits": [
+    {"odds": 50, "wear": ["overall"], "dye": "drab", "hat": "pot", "chest": "flak", "belt": "kit", "tool": "beamgun", "boots": "black"},
+    {"odds": 30, "wear": ["coat"], "dye": "drab", "hat": "pot", "chest": "flak", "tool": ["beamgun", "longgun"], "boots": "black"},
+    {"odds": 20, "wear": ["coat"], "dye": "drab", "hat": "cap", "chest": "bandolier", "belt": "kit", "tool": "sawsword", "off": "beampistol", "metal": "iron", "boots": "black"},
+    {"odds": 14, "wear": ["coat"], "dye": "drab", "hat": ["", "cap"], "chest": ["plated_ribs", "bandolier"], "belt": "kit", "arms": ["breech", "flesh"], "legs": ["shin", "boot"], "metal": "iron", "boots": "black"}
+   ]
+  },
+  "clergy": {
+   "name": "The clergy",
+   "share": 3,
+   "build": {"lean": 46, "gaunt": 40, "heavy": 14},
+   "skin": {"wan": 40, "fair": 14, "olive": 14, "brown": 14, "dark": 12, "ruddy": 6},
+   "hair": {"man": {"tonsure": 44, "bald": 44, "cropped": 12}, "woman": {"bald": 60, "cropped": 40}},
+   "beard": {"man": {"none": 76, "forked": 14, "full": 10}, "woman": {"none": 1}},
+   "scars": {"none": 30, "ink_verse": 30, "ink_sign": 24, "ink_tally": 8, "scar_stitched": 8},
+   "outfits": [
+    {"odds": 36, "wear": ["coat"], "dye": ["black", "peat"], "grafts": ["wires", "wires", ""], "chest": ["rig", "rig+seals", "seals", "page"], "belt": ["office", "book"], "off": ["", "lantern"], "back": ["", "", "tome"], "metal": "brass", "boots": "black"},
+    {"odds": 24, "wear": ["coat"], "dye": "black", "grafts": ["eye+wires"], "chest": "rig", "belt": "office", "back": ["", "", "tome"], "metal": "brass", "boots": "black"},
+    {"odds": 18, "wear": ["coat"], "dye": "bone", "dye2": "bone", "mask": "oculi", "hat": "cowl", "chest": "rig", "belt": ["office", "censer"], "arms": ["iron", "flesh"], "metal": "brass", "tool": "crozier", "boots": "black"},
+    {"odds": 14, "wear": ["coat"], "dye": "madder", "dye2": "madder", "mask": "oculi", "hat": "cowl", "chest": ["rig+conduits"], "belt": ["office", "kit"], "arms": ["iron", "iron"], "metal": "brass", "tool": "halberd", "boots": "black"},
+    {"odds": 8, "wear": ["coat"], "dye": "bone", "dye2": "black", "mask": "oculi", "hat": "cowl", "chest": ["rig+conduits"], "back": "organ", "belt": "book", "arms": ["iron", "iron"], "metal": "brass", "boots": "black"}
+   ]
+  },
+  "censers": {
+   "name": "Censers",
+   "share": 1,
+   "build": {"lean": 60, "heavy": 30, "gaunt": 10},
+   "hair": {"bald": 1},
+   "beard": {"none": 1},
+   "outfits": [
+    {"odds": 45, "wear": ["coat"], "dye": "madder", "dye2": "madder", "mask": "oculi", "hat": "cowl", "chest": "rig", "belt": "office", "arms": ["iron", "iron"], "metal": "iron", "tool": "arc", "boots": "black"},
+    {"odds": 30, "wear": ["coat"], "dye": "madder", "dye2": "madder", "mask": "oculi", "hat": "cowl", "chest": "rig", "back": "frame", "belt": "office", "arms": ["iron", "iron"], "metal": "iron", "tool": "plasma", "boots": "black"},
+    {"odds": 25, "wear": ["coat"], "dye": "black", "grafts": ["lenses+wires"], "chest": "lung", "belt": "office", "arms": ["iron", "iron"], "metal": "iron", "tool": "claw", "off": "claw", "boots": "black"}
+   ]
+  },
+  "blades": {
+   "name": "Hired blades and raiders",
+   "share": 2,
+   "sex": {"man": 62, "woman": 38},
+   "skin": {"fair": 22, "ruddy": 18, "olive": 18, "brown": 18, "dark": 14, "wan": 10},
+   "hue": {"jet": 20, "umber": 18, "chestnut": 10, "copper": 7, "straw": 8, "flax": 5, "ash": 8, "snow": 4, "crimson": 7, "green": 5, "blue": 5, "purple": 3},
+   "hair": {"man": {"mohawk": 20, "mullet": 14, "matted": 14, "spikes": 12, "bald": 12, "topknot": 10, "long": 6, "braid": 6, "cropped": 6}, "woman": {"mohawk": 18, "braid": 16, "matted": 14, "spikes": 12, "mullet": 12, "topknot": 10, "long": 10, "cropped": 8}},
+   "beard": {"man": {"none": 32, "full": 22, "forked": 18, "moustache": 16, "short": 12}, "woman": {"none": 1}},
+   "scars": {"none": 34, "scar_cut": 24, "scar_stitched": 14, "scar_burn": 12, "ink_tally": 16},
+   "outfits": [
+    {"odds": 22, "wear": ["coat"], "dye": ["drab", "peat"], "mask": ["respirator", ""], "hat": ["pot", "", ""], "chest": "flak", "belt": "kit", "tool": "longgun", "boots": ["", "black"]},
+    {"odds": 20, "wear": ["coat"], "dye": ["peat", "rust"], "hat": ["pilgrim", "", ""], "chest": "bandolier", "tool": "revolver", "off": "revolver", "boots": ["", "black"]},
+    {"odds": 18, "wear": ["overall"], "dye": ["drab", "rust"], "hat": ["", "", "pot"], "chest": ["flak+bandolier"], "belt": "kit", "arms": ["flesh", "hook"], "metal": "iron", "tool": "sawsword"},
+    {"odds": 16, "wear": ["overall"], "dye": "rust", "mask": "goggles", "grafts": ["jaw"], "chest": "flak", "arms": ["iron", "flesh"], "legs": ["piston", "boot"], "metal": "iron", "tool": "sawaxe", "boots": "black"},
+    {"odds": 14, "wear": ["smock"], "dye": "peat", "mask": "respirator", "hat": "hood", "dye2": "black", "belt": "kit", "tool": "knife"},
+    {"odds": 10, "wear": ["coat"], "dye": "slate", "back": "halfcape", "dye2": "madder", "tool": "duel", "boots": "black"},
+    {"odds": 16, "wear": ["overall"], "dye": ["rust", "peat", "black"], "chest": ["plated_ribs", "bandolier"], "arms": ["hook", "flesh"], "legs": [["shin", "boot"], ["boot", "stilt"]], "metal": "iron", "belt": ["patches", "kit"], "boots": "black"}
+   ]
+  },
+  "raiders": {
+   "name": "Corrupted raiders",
+   "sex": {"man": 62, "woman": 38},
+   "skin": {"green": 28, "purple": 20, "grey": 20, "wan": 12, "fair": 6, "ruddy": 4, "olive": 4, "brown": 4, "dark": 2},
+   "hue": {"jet": 22, "crimson": 18, "green": 12, "purple": 12, "blue": 8, "snow": 10, "ash": 10, "umber": 8},
+   "hair": {"man": {"mohawk": 20, "mullet": 14, "matted": 14, "spikes": 12, "bald": 12, "topknot": 10, "long": 6, "braid": 6, "cropped": 6}, "woman": {"mohawk": 18, "braid": 16, "matted": 14, "spikes": 12, "mullet": 12, "topknot": 10, "long": 10, "cropped": 8}},
+   "beard": {"man": {"none": 32, "full": 22, "forked": 18, "moustache": 16, "short": 12}, "woman": {"none": 1}},
+   "scars": {"none": 14, "scar_burn": 34, "scar_stitched": 22, "scar_cut": 16, "ink_tally": 14},
+   "outfits": [
+    {"odds": 22, "wear": ["coat"], "dye": ["drab", "peat"], "mask": ["respirator", ""], "hat": ["pot", "", ""], "chest": "flak", "belt": "kit", "tool": "longgun", "boots": ["", "black"]},
+    {"odds": 20, "wear": ["coat"], "dye": ["peat", "rust"], "hat": ["pilgrim", "", ""], "chest": "bandolier", "tool": "revolver", "off": "revolver", "boots": ["", "black"]},
+    {"odds": 18, "wear": ["overall"], "dye": ["drab", "rust"], "hat": ["", "", "pot"], "chest": ["flak+bandolier"], "belt": "kit", "arms": ["flesh", "hook"], "metal": "iron", "tool": "sawsword"},
+    {"odds": 16, "wear": ["overall"], "dye": "rust", "mask": "goggles", "grafts": ["jaw"], "chest": "flak", "arms": ["iron", "flesh"], "legs": ["piston", "boot"], "metal": "iron", "tool": "sawaxe", "boots": "black"},
+    {"odds": 14, "wear": ["smock"], "dye": "peat", "mask": "respirator", "hat": "hood", "dye2": "black", "belt": "kit", "tool": "knife"},
+    {"odds": 10, "wear": ["coat"], "dye": "slate", "back": "halfcape", "dye2": "madder", "tool": "duel", "boots": "black"},
+    {"odds": 16, "wear": ["overall"], "dye": ["rust", "peat", "black"], "chest": ["plated_ribs", "bandolier"], "arms": ["hook", "flesh"], "legs": [["shin", "boot"], ["boot", "stilt"]], "metal": "iron", "belt": ["patches", "kit"], "boots": "black"}
+   ],
+   "build": {"lean": 44, "heavy": 36, "gaunt": 20}
+  },
+  "cultists": {
+   "name": "Corrupted cultists",
+   "build": {"gaunt": 44, "lean": 34, "heavy": 22},
+   "skin": {"green": 34, "purple": 23, "grey": 23, "wan": 12, "fair": 4, "dark": 4},
+   "hue": {"jet": 26, "ash": 18, "snow": 16, "umber": 12, "crimson": 12, "purple": 8, "green": 8},
+   "hair": {"man": {"bald": 26, "matted": 26, "long": 14, "mohawk": 10, "topknot": 8, "spikes": 8, "tonsure": 8}, "woman": {"matted": 34, "long": 22, "bald": 16, "spikes": 10, "mohawk": 10, "braid": 8}},
+   "beard": {"man": {"none": 56, "full": 20, "forked": 16, "short": 8}, "woman": {"none": 1}},
+   "scars": {"none": 14, "scar_burn": 34, "scar_stitched": 22, "scar_cut": 16, "ink_tally": 14},
+   "outfits": [
+    {"odds": 26, "wear": ["smock"], "dye": ["peat", "grey", "black"], "hat": ["hood", "hood", ""], "dye2": ["black", "madder", "peat"], "belt": ["patches", "patches", "kit"], "tool": ["knife", "", "shovel"]},
+    {"odds": 22, "wear": ["coat"], "dye": ["black", "peat"], "dye2": ["madder", "black"], "hat": ["cowl", ""], "chest": ["page", "seals", ""], "belt": ["censer", "book"], "back": ["", "", "", "tome"], "metal": "iron", "boots": "black", "off": ["", "lantern"]},
+    {"odds": 18, "wear": ["smock"], "dye": ["linen", "bone", "grey"], "arms": ["grave", "flesh"], "metal": "iron", "belt": "patches", "chest": ["plated_ribs", ""], "boots": ["", "black"]},
+    {"odds": 16, "wear": ["coat"], "dye": ["madder", "oxblood", "black"], "mask": ["respirator", "mask"], "chest": ["cape", ""], "dye2": "black", "metal": "iron", "boots": "black", "tool": ["sawaxe", "knife"]},
+    {"odds": 12, "wear": ["smock", "apron"], "dye": ["peat", "rust"], "grafts": ["jaw"], "arms": ["hook", "flesh"], "metal": "iron", "boots": ["", "black"]},
+    {"odds": 6, "wear": ["coat"], "dye": ["black", "oxblood"], "dye2": "madder", "hat": "cowl", "chest": ["conduits"], "belt": "book", "metal": "iron", "boots": "black"}
+   ]
+  }
+ }
+}

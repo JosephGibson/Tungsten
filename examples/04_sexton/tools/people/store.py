@@ -302,12 +302,14 @@ def draw(job):
         more = stop()
     if more:
         raise ValueError(f'{job}: runs {sorted(p.stem for p in more)}, which its key does not hold (`files_by_name`)')
+    if not d['img'][..., 3].any():                                           # what has nothing to show is nowhere: not in the corner of what it was drawn in
+        d['box'] = np.array((0, 0, 1, 1), d['box'].dtype)
     return d
 
 
-def pool(workers):
-    """Processes that have all this loaded already, or that load it again where a system can't fork."""
-    return get_context('fork' if 'fork' in get_all_start_methods() else None).Pool(workers)
+def pool(workers, *ready):
+    """Processes that have all this loaded already, or that load it again where a system can't fork: then `ready`, a function and what it takes, has the rest."""
+    return get_context('fork' if 'fork' in get_all_start_methods() else None).Pool(workers, *ready)
 
 
 def _keep(job):

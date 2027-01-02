@@ -1,5 +1,7 @@
 """The people's painter's tests: its names, the keys its pictures and sheets are
-kept by, how a sheet is laid and written, and twelve pictures drawn again.
+kept by, how a sheet is laid and written, twelve pictures drawn again, what the
+game is told to wear, and what covers what. Those that put people together need
+the library drawn (`store.py`), and say so where it is not.
 
     python3 -B -m unittest discover -s tools -p 'test_*.py'
 """
@@ -20,7 +22,12 @@ sys.path[:0] = [str(PEOPLE), str(TOOLS)]
 import numpy as np  # noqa: E402
 
 import bodies  # noqa: E402
+import cases  # noqa: E402
+import crowd  # noqa: E402
+import dress  # noqa: E402
 import keys  # noqa: E402
+import names  # noqa: E402
+import places  # noqa: E402
 import png  # noqa: E402
 import sheets  # noqa: E402
 import store  # noqa: E402
@@ -60,6 +67,12 @@ print(json.dumps([[' '.join(map(str, j)), names.names(j, h), names.sheets(j, h)]
             for job, _, lain in rows:
                 for s in lain:
                     self.assertEqual(owner.setdefault(s, job.split()[0]), job.split()[0], s)
+
+        # nor does a body's own of one piece start as another's that all share: the kit asks for a body's own first
+        shared = {names.sprite(piece, 'any'): piece for piece in {row[0].split()[0] for rows in said.values() for row in rows} if piece != 'trunk'}
+        for sprite, piece in shared.items():
+            for body in bodies.BODIES:
+                self.assertIn(shared.get(f'{sprite}_{body}', piece), (piece,), f'{piece} on {body}')
 
     def test_a_name_is_the_same_whichever_body_asks(self):
         code = '''
@@ -226,10 +239,12 @@ class Sheets(unittest.TestCase):
 
     def test_an_entry_says_where_each_picture_hangs(self):
         d = self.picture(12, 20)
-        at = sheets.anchor(d, 'cape', 'any')
+        at = sheets.anchor(d, ('cape', 'level', 0, 's'), 'any')
         self.assertEqual(at, [round(3.0 * 3 - 5 + sheets.HAIR, 4), round(4.5 * 3 - 7 + sheets.HAIR, 4)])
-        ground = sheets.anchor(d, 'coat', 'giant')
+        ground = sheets.anchor(d, ('coat', 'walk', 0, 's'), 'giant')
         self.assertEqual(ground, [round(32 * 4.125 - 5 + sheets.HAIR, 4), round(66 * 4.125 - 7 + sheets.HAIR, 4)])
+        self.assertEqual(sheets.anchor(d, ('st_lantern', 'level', 0, 's'), 'any'), at)
+        self.assertEqual(sheets.anchor(d, ('st_lantern', 'down', 0, 's'), 'any'), [round(v * 3 - c + sheets.HAIR, 4) for v, c in zip((32, 66), (5, 7))], 'what is put down stands on the ground')
         its = sheets.entry('p_cape', ['p_cape_s_level', 'p_cape_s_bent'], 'sprites/people', (12, 20), [at, ground], (None, None))
         self.assertEqual(its, {'path': 'sprites/people/cape.png', 'frame': [12, 20], 'names': ['s_level', 's_bent'], 'normal_map': 'sprites/people/cape_normal.png', 'pack': 'drawn', 'anchor': [at, ground]})
         its = sheets.entry('p_coat_giant_lie_s', ['p_coat_giant_lie_s_0', 'p_coat_giant_lie_s_1'], 'sprites/people', (12, 20), [at, at], ({'colors': ['#ffffff']}, None))
@@ -252,6 +267,116 @@ class Sheets(unittest.TestCase):
 
     def test_every_key_in_the_tree_is_current(self):
         self.assertEqual(keys.stale(), [])
+
+
+class People(unittest.TestCase):
+    """Somebody by a seed."""
+    def test_a_seed_is_one_person_in_any_process(self):
+        code = f'import sys; sys.path.insert(0, {str(PEOPLE)!r}); import crowd; print(crowd.cases(), [crowd.someone(b, n) for b in crowd.bodies.BODIES for n in range(20)])'
+        said = {subprocess.run([sys.executable, '-B', '-c', code], env={**os.environ, 'PYTHONHASHSEED': n}, capture_output=True, text=True, check=True).stdout for n in ('1', '2')}
+        self.assertEqual(len(said), 1)
+
+    def test_the_cases_are_two_hundred(self):
+        its = crowd.cases()
+        self.assertEqual({b: sum(c[0] == b for c in its) for b in bodies.BODIES}, {b: 40 if b == 'man_lean' else 32 for b in bodies.BODIES})
+        self.assertTrue(all(w['move'] == 'stand' and w['state'] == 'held' for _, _, _, w in its[:16]), 'the sheet\'s sixteen stand')
+        self.assertEqual(len({str(c) for c in its}), 200)
+
+
+class Search(unittest.TestCase):
+    """`places.py`'s search, over people made up for it."""
+    KINDS = (('smock', '', 's', 1, 0), ('rig', '', 's', 1, 0), ('hood', '', 's', 1, 0))
+
+    def learned(self, *folk):
+        """What is found for some people, each (how many of them, the pictures they show, {a pair, the lower first: its texels})."""
+        pics = places.Pictures.__new__(places.Pictures)
+        pics.sort({kind: [('man_lean', (kind[0], *turn, 's')) for turn in turns] for kind, turns in zip(self.KINDS, ((('walk', 0), ('walk', 1)), (('level', 0), ('bent', 0)), (('up', 0), ('bowed', 0))))})
+        self.assertEqual([(len(pics.classes), len(pics.turns), len(pics))], [(3, 6, 6)])
+        many, its, pair_, low, high, much = ([] for _ in range(6))
+        for count, shown, pairs in folk:
+            for _ in range(count):
+                low += [len(its) + shown.index(a) for a, _ in pairs]
+                high += [len(its) + shown.index(b) for _, b in pairs]
+                much += pairs.values()
+                many.append(len(shown)), pair_.append(len(pairs))
+                its += shown
+        was, places.PICS = places.PICS, pics
+        try:
+            s = places.learn(places.People([tuple(np.array(v, np.int32) for v in (many, its, pair_, low, high, much))]), lambda *_, **__: None)
+            self.assertFalse(s.wrong().any())
+            return s.place[:3].tolist(), {x: [(s.place[n], names) for n, names in rows] for x, rows in s.rows.items()}
+        finally:
+            places.PICS = was
+
+    def test_what_is_always_under_has_the_lower_place_and_no_row(self):
+        place, rows = self.learned((50, [0, 2], {(2, 0): 40}), (50, [1, 3, 4], {(3, 1): 40, (1, 4): 12}))
+        self.assertEqual((rows, place[1] < place[0] < place[2]), ({}, True))
+
+    def test_what_changes_sides_has_a_row_by_what_shows_then(self):
+        place, rows = self.learned((300, [0, 2], {(0, 2): 40}), (200, [0, 2, 4], {(2, 0): 40, (0, 4): 30, (2, 4): 30}))
+        self.assertEqual(sum(map(len, rows.values())), 1)
+        (x, [(at, names)]), = rows.items()
+        self.assertIn(x, (0, 1))
+        self.assertIn(names, ([2], [3 + 4], [9 + 4]), 'the class, or the one turn or picture of it that is ever shown')
+        self.assertTrue(place[0] < place[1])
+        self.assertTrue(at < place[0] if x == 1 else at > place[1])
+
+    def test_a_few_texels_wrong_are_not_worth_a_row(self):
+        with self.assertRaises(AssertionError):                                  # somebody is left with a pair the wrong way about
+            self.learned((300, [0, 2], {(0, 2): 40}), (1, [0, 2, 4], {(2, 0): 4}))
+
+
+class Written(unittest.TestCase):
+    """`places.json`, and the cases the game's tests read."""
+    def test_both_are_what_their_sources_make(self):
+        store.current()
+        self.assertEqual(places.written().key, places.key(), 'run tools/people/places.py')
+        self.assertEqual(json.loads(cases.OUT.read_text())['key'], cases.key(), 'run tools/people/cases.py')
+
+    def test_at_most_two_cases_have_a_pair_the_wrong_way_about(self):
+        its = json.loads(cases.OUT.read_text())['people']
+        self.assertEqual(len(its), 200)
+        self.assertLessEqual(sum('other_way' in p for p in its), places.MAY_MISS)
+        for p in its:
+            self.assertEqual(len(p['list']), len(p['over']))
+            self.assertTrue(all(a in p['over'][b] for a, b in p.get('other_way', ())))
+
+
+class Library(unittest.TestCase):
+    """What needs every picture drawn."""
+    @classmethod
+    def setUpClass(cls):
+        said = store.current()
+        if any(v.split()[1] != '0' for v in said.values()):
+            raise unittest.SkipTest('the library is not drawn here: ' + ', '.join(v.strip() for v in said.values()))
+
+    def rolled(self, many):
+        """The cases, and others."""
+        yield from crowd.cases()
+        for body in bodies.BODIES:
+            for n in range(many):
+                look, facing, w = crowd.someone(body, 5 * crowd.NOBODYS + n)
+                yield body, look, facing, {k: v for k, v in w.items() if k != 'beat'}
+
+    def test_the_game_dresses_people_as_the_painter_does(self):
+        game, of = None, None
+        for body, look, facing, w in self.rolled(60):
+            if of != body:
+                game, of = dress.Game((body,)), body
+            self.assertEqual(dress.differs(look, facing, game, **w), [], (body, look, facing, w))
+
+    def test_the_rows_say_by_name_what_they_say_by_class(self):
+        number, pairs = places.at_once()
+        told = places.written().rows()
+        for body, look, facing, w in self.rolled(60):
+            places.see_of(body)
+            its, _ = places.stand(body, look, facing, w)
+            self.assertEqual(len(set(places.PICS.kind[its].tolist())), len(its), 'two that share a place')
+            named = [places.PICS.names[i] for i in its]
+            turns = np.array([number[places.turn_of(job)] for _, job in named])
+            self.assertTrue(np.isin(turns[:, None] * len(number) + turns, pairs).all(), (body, look, facing, w))
+            at = [next((place for place, others in told.get(n, ()) if not {*others}.isdisjoint(named)), places.written().place(*n)) for n in named]
+            self.assertEqual(sorted(range(len(its)), key=at.__getitem__), places.in_places(its), (body, look, facing, w))
 
 
 if __name__ == '__main__':
