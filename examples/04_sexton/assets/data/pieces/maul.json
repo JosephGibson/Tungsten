@@ -1,0 +1,408 @@
+{
+  "sprite": "p_maul",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "clip": "ready",
+      "when": {
+        "none": [
+          "arms.plate"
+        ]
+      },
+      "show": {
+        "right_both": "m_guard",
+        "right_thing_both": "m_guard",
+        "left_both": "m_guard"
+      }
+    },
+    {
+      "clip": "maul_light",
+      "when": {
+        "none": [
+          "arms.plate"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "m_guard",
+          "m_swing1",
+          "m_swing2",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard"
+        ],
+        "right_thing_both": [
+          "m_guard",
+          "m_swing1",
+          "m_swing2",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard"
+        ],
+        "left_both": [
+          "m_guard",
+          "m_swing1",
+          "m_swing2",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard"
+        ]
+      }
+    },
+    {
+      "clip": "maul_heavy",
+      "when": {
+        "none": [
+          "arms.plate"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "m_guard",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard"
+        ],
+        "right_thing_both": [
+          "m_guard",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard"
+        ],
+        "left_both": [
+          "m_guard",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.plate",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "m_guard",
+        "right_thing_both": "m_guard",
+        "left_both": "m_guard"
+      }
+    },
+    {
+      "clip": "ready",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "m_guard_clear",
+        "right_thing_both": "m_guard_clear",
+        "left_both": "m_guard_clear"
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_both": "m_guard_small",
+        "right_thing_both": "m_guard_small",
+        "left_both": "m_guard_small"
+      }
+    },
+    {
+      "clip": "maul_light",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "m_guard_clear",
+          "m_swing1_clear",
+          "m_swing2_clear",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard_clear"
+        ],
+        "right_thing_both": [
+          "m_guard_clear",
+          "m_swing1_clear",
+          "m_swing2_clear",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard_clear"
+        ],
+        "left_both": [
+          "m_guard_clear",
+          "m_swing1_clear",
+          "m_swing2_clear",
+          "m_swing3",
+          "m_swing3",
+          "m_swing3",
+          "m_guard_clear"
+        ]
+      }
+    },
+    {
+      "clip": "maul_light",
+      "show": {
+        "right_both": [
+          "m_guard_small",
+          "m_swing1_small",
+          "m_swing2_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_guard_small"
+        ],
+        "right_thing_both": [
+          "m_guard_small",
+          "m_swing1_small",
+          "m_swing2_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_guard_small"
+        ],
+        "left_both": [
+          "m_guard_small",
+          "m_swing1_small",
+          "m_swing2_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_swing3_small",
+          "m_guard_small"
+        ]
+      }
+    },
+    {
+      "clip": "maul_heavy",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "m_guard_clear",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard_clear"
+        ],
+        "right_thing_both": [
+          "m_guard_clear",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard_clear"
+        ],
+        "left_both": [
+          "m_guard_clear",
+          "m_slam1",
+          "m_slam2",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_slam3",
+          "m_guard_clear"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "m_guard_clear",
+        "right_thing_both": "m_guard_clear",
+        "left_both": "m_guard_clear"
+      }
+    },
+    {
+      "clip": "maul_heavy",
+      "show": {
+        "right_both": [
+          "m_guard_small",
+          "m_slam1_small",
+          "m_slam2_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_guard_small"
+        ],
+        "right_thing_both": [
+          "m_guard_small",
+          "m_slam1_small",
+          "m_slam2_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_guard_small"
+        ],
+        "left_both": [
+          "m_guard_small",
+          "m_slam1_small",
+          "m_slam2_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_slam3_small",
+          "m_guard_small"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "m_guard_small",
+        "right_thing_both": "m_guard_small",
+        "left_both": "m_guard_small"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.plate",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "m_low",
+        "right_thing": "m_low"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "m_low_clear",
+        "right_thing": "m_low_clear"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "m_low",
+        "right_thing": "m_low"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "sprite": "p_arc",
+  "loop": {
+    "frames": 3,
+    "seconds": 0.085
+  },
+  "at": "neck",
+  "limb": "right_thing_both"
+}

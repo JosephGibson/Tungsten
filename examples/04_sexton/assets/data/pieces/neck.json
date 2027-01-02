@@ -1,0 +1,353 @@
+{
+  "sprite": "p_neck",
+  "dye": "skin",
+  "at": "neck",
+  "poses": [
+    {
+      "clip": "idle",
+      "show": {
+        "right": "idle",
+        "left": "idle"
+      }
+    },
+    {
+      "clip": "walk",
+      "show": {
+        "right": [
+          "walk0",
+          "walk1",
+          "walk2",
+          "walk3",
+          "walk4",
+          "walk5"
+        ],
+        "left": [
+          "walk0",
+          "walk1",
+          "walk2",
+          "walk3",
+          "walk4",
+          "walk5"
+        ]
+      }
+    },
+    {
+      "clip": "carry",
+      "show": {
+        "right": [
+          "walk0",
+          "walk1",
+          "walk2",
+          "walk3",
+          "walk4",
+          "walk5"
+        ],
+        "left": [
+          "walk0",
+          "walk1",
+          "walk2",
+          "walk3",
+          "walk4",
+          "walk5"
+        ]
+      }
+    },
+    {
+      "clip": "crouch",
+      "show": {
+        "right": [
+          "crouch0",
+          "crouch1"
+        ],
+        "left": [
+          "crouch0",
+          "crouch1"
+        ]
+      }
+    },
+    {
+      "clip": "sneak",
+      "show": {
+        "right": [
+          "sneak0",
+          "sneak1",
+          "sneak2",
+          "sneak3",
+          "sneak4",
+          "sneak5"
+        ],
+        "left": [
+          "sneak0",
+          "sneak1",
+          "sneak2",
+          "sneak3",
+          "sneak4",
+          "sneak5"
+        ]
+      }
+    },
+    {
+      "clip": "run",
+      "show": {
+        "right": [
+          "run0",
+          "run1",
+          "run2",
+          "run3",
+          "run4",
+          "run5"
+        ],
+        "left": [
+          "run0",
+          "run1",
+          "run2",
+          "run3",
+          "run4",
+          "run5"
+        ]
+      }
+    },
+    {
+      "clip": "hurt",
+      "show": {
+        "right": "hurt0",
+        "left": "hurt0"
+      }
+    },
+    {
+      "clip": "sit",
+      "show": {
+        "right": [
+          "sit0",
+          "sit1"
+        ],
+        "left": [
+          "sit0",
+          "sit1"
+        ]
+      }
+    },
+    {
+      "clip": "kneel",
+      "show": {
+        "right": [
+          "kneel0",
+          "kneel1"
+        ],
+        "left": [
+          "kneel0",
+          "kneel1"
+        ]
+      }
+    },
+    {
+      "clip": "lie",
+      "show": {
+        "right": "lie0",
+        "left": "lie0"
+      }
+    },
+    {
+      "clip": "stoop",
+      "show": {
+        "right_shut": [
+          "stoop0",
+          "stoop1",
+          "stoop2"
+        ],
+        "left_shut": [
+          "stoop0",
+          "stoop1",
+          "stoop2"
+        ]
+      }
+    },
+    {
+      "clip": "throw",
+      "show": {
+        "right_shut": [
+          "throw0",
+          "throw1",
+          "throw2"
+        ],
+        "left_shut": [
+          "throw0",
+          "throw1",
+          "throw2"
+        ]
+      }
+    },
+    {
+      "clip": "reach",
+      "show": {
+        "right_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ],
+        "left": "idle"
+      }
+    },
+    {
+      "clip": "fall",
+      "show": {
+        "right": [
+          "fall0",
+          "fall1",
+          "fall2",
+          "fall3"
+        ],
+        "left": [
+          "fall0",
+          "fall1",
+          "fall2",
+          "fall3"
+        ]
+      }
+    },
+    {
+      "clip": "talk",
+      "show": {
+        "right": [
+          "talk0",
+          "talk1",
+          "talk2"
+        ],
+        "left": [
+          "talk0",
+          "talk1",
+          "talk2"
+        ]
+      }
+    },
+    {
+      "clip": "eat",
+      "show": {
+        "right_shut": [
+          "eat0",
+          "eat1",
+          "eat2"
+        ],
+        "left_shut": [
+          "eat0",
+          "eat1",
+          "eat2"
+        ]
+      }
+    },
+    {
+      "clip": "work",
+      "show": {
+        "right_shut": [
+          "work0",
+          "work1",
+          "work2",
+          "work3"
+        ],
+        "left_shut": [
+          "work0",
+          "work1",
+          "work2",
+          "work3"
+        ]
+      }
+    },
+    {
+      "clip": "haul",
+      "show": {
+        "right_shut": [
+          "haul0",
+          "haul1",
+          "haul2",
+          "haul3"
+        ],
+        "left_shut": [
+          "haul0",
+          "haul1",
+          "haul2",
+          "haul3"
+        ]
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_west": "idle"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_west": [
+          "walk0",
+          "walk1",
+          "walk2",
+          "walk3",
+          "walk4",
+          "walk5"
+        ]
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_west": [
+          "run0",
+          "run1",
+          "run2",
+          "run3",
+          "run4",
+          "run5"
+        ]
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_west": "hurt0"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_west": [
+          "crouch0",
+          "crouch1"
+        ]
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_west": [
+          "sneak0",
+          "sneak1",
+          "sneak2",
+          "sneak3",
+          "sneak4",
+          "sneak5"
+        ]
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_west": [
+          "talk0",
+          "talk1",
+          "talk2"
+        ]
+      }
+    },
+    {
+      "clip": "reach_west",
+      "show": {
+        "left_shut_west": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

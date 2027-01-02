@@ -417,53 +417,61 @@ Step 12d landed them on 2026-12-31 (`D-361`), and the people of Step 12e stand o
 
 There already, and enough: points a frame on a sheet, `Unlit`, a glow no tint reaches, a clip's `speed`. Nothing sets that speed by how fast someone walks yet, which is a line of the game's.
 
-## What it changes in `direction.md`
+## In the game
 
-`direction.md` still says what the game's first art needed, and it changes only together with art. So Step 13 changes these lines there, and `house.py` with it, as it draws from them.
+Step 13 draws the library into the game for [the engine's eight](#what-it-asks-of-step-12d). `people/build.py` makes the sheets, the clips and the `pieces` entries of each family from the painter, and `people/dress.py` holds all of what follows, so a piece more changes nothing here. A person is an entity with the kit's `pieces`: its `frames` are `p_<body>`, its `build` the body, and beside them stand what they wear and their dyes. Steps 13c, 13d and 15 dress people by this.
 
-- **Palette.** These ramps join, darkest first:
+**Names.** Every picture's starts with `p_`, which keeps it off the rest of the game's.
 
-  | Ramp | Steps |
-  | --- | --- |
-  | Leather | `#120c08` `#23170f` `#382618` `#523824` `#6e4d33` `#8d6748` |
-  | Linen | `#1f1b17` `#3a342d` `#5b5347` `#7d7363` `#a09480` `#c4b8a0` |
-  | Undyed cloth | `#26262b` `#45454b` `#68676b` `#8e8b8b` `#b5b0aa` `#dbd5ca` |
-  | Bare metal | `#1b1b1e` `#38373b` `#5e5c60` `#8b8888` `#bab5af` `#e8e2d8` |
-  | Fired black, of plate | `#0a0a0b` `#141416` `#212123` `#323235` `#4a4a4d` `#6d6c6e` `#a09e9c` |
-  | The law's red | `#240806` `#4a100c` `#7e1e14` `#aa3120` `#d05338` `#ee8a66` |
-  | Drab | `#13140f` `#24261b` `#3a3d2b` `#55593f` `#747858` `#979a78` |
-  | Pale skin | `#2d1b1a` `#573633` `#85594f` `#ae8274` `#cda999` `#e2c9b6` |
-  | Tin | `#1c1b1c` `#3a3838` `#5d5955` `#87817a` `#b3aca1` |
-  | Red wax | `#220506` `#4d0c0e` `#80181a` `#b03328` |
-  | The arc | `#03222a` `#06485a` `#008db4` `#00d2f2` `#74efff` `#eafdff` |
-  | A relic's fire | `#060b2a` `#10206e` `#1b3fd0` `#2f6bff` `#63a0ff` `#a9ccff` `#eef5ff` |
-  | The law's light | `#3a0604` `#8c140a` `#e8301a` `#ff7a4a` `#ffd0a8` |
-  | Skin without colour | `#332224` `#624547` `#96716f` `#c4a5a3` `#e7d6d6` `#ffffff` |
-  | Hair without colour | `#26262a` `#4c4b50` `#7a7879` `#aba7a4` `#dcd8d2` |
-  | Gun metal | `#0c0d0f` `#191b1e` `#292c30` `#3d4145` `#565b60` `#757b7f` `#9ca1a4` `#c8cbcc` |
-  | Forged steel | `#0f0f12` `#1d1d21` `#313137` `#494950` `#65656b` `#858481` `#aaa69e` `#cbc6ba` |
-  | The levy's paint | `#100f0f` `#1b1b19` `#292a27` `#3a3b36` `#4d4e47` `#65665b` `#848375` `#a7a492` |
-  | Horsehair, in oxblood | `#240806` `#430e0a` `#741a11` `#a32a1b` `#cb4029` `#e8694a` |
-  | The habit's cloth | `#1c0809` `#320f10` `#4c1617` `#681e1d` `#842624` `#a02e2b` |
-  | Flesh, of a lung | `#150506` `#2b0a09` `#481210` `#6b1b16` `#8c281d` `#a93a29` `#bd4f38` `#f0d4b6` |
-  | Rust | `#1d0f0a` `#381d14` `#573021` `#784731` `#986244` |
-  | Old blood | `#120707` `#260c0a` `#3f130f` `#5a1c15` |
-  | Hessian | `#291e14` `#41301f` `#5b452d` `#775d3f` `#947853` `#b0946c` |
-  | Rubber | `#0f0f11` `#19191c` `#26262b` `#36363c` `#4a4a51` `#63636a` `#7e7d82` |
-  | Heat in iron | `#3a0604` `#7a130b` `#b3200f` `#d42a17` `#f0502c` |
-  | An ember's line | `#571810` `#a03a1c` `#e0752f` `#ffc98a` |
-  | A struck charge | `#7a2414` `#d8582a` `#ffb070` `#fff4e2` |
+| What | Its name |
+| --- | --- |
+| A body's frame, and its clip | `p_<body>_<clip>_<facing>_<n>`, `p_<body>_<clip>_<facing>` |
+| A piece that goes along with the body | `p_<piece>_<body>_<clip>_<facing>_<n>` |
+| A piece on a point | `p_<piece>_<body>_<facing>_<turn>` |
+| An arm, and what is in a hand | `p_<piece>_<body>_<pose>_<facing>` |
 
-  Gilt is brass with tallow's top step over it. Wood, pages and green glass are [`places.md`](places.md#colours)'s `oak`, `page` and `green`. It has a leather, a linen and a red wax too, close to these: Step 13 keeps one of each.
-- **Brass.** "Never a face": gilt is one, on an eagle and a relic's wings.
-- **Cyan.** "The Sexton's two lenses, his alone": the arc is a cyan too, purer and brighter. His own ramp stays his.
-- **Light.** "What glows is an emissive mask of amber's, gaze's or cyan's upper three steps and nothing else": the arc, a relic's fire, the law's light and the green glass glow as well.
-- **Scale.** A held thing's frame is 184 × 156 px with the ground point at (92, 104), for a halberd at full reach.
-- **Never.** Three things it bars are drawn now, at the owner's word: a gear, as a part of a machine; a skull in that gear's hub, on the halberd alone, where the wheel turns round it and neither is a badge; and plate over the whole body. The Wardens' eagle has one head. A skull in a cog as an emblem, an eagle with two heads, a walking shrine and a throned corpse stay barred, and so does any other game's name, faction or mark.
-- **Wax.** The great book and the belt's hang red wax seals on ribbons, at the owner's word. Lead stays the seal of the parish.
-- **Violet** is corruption's, with magenta, pink and a strong teal: a purple skin and nothing else of a person. Purple hair is a dyer's.
+- The body is left out of a piece's name where all but the champion share it.
+- What moves by itself, a censer, a lung, an arc gun, a claw or a storm hammer, has `_<n>` after all that.
+- A `pieces` entry has the thing's name on this page, without the `p_`. A gaunt body's own face is `face_man_gaunt` there and `p_face_man_hollow` in its pictures, since the kit would take the other name for the plain face as that body has it.
 
-The Original IP line changes in the same commit, in this game's `AGENTS.md` and in [the concept](../../../docs/plans/sexton/README.md). It bars that plate too, and a clergy that is part machine, and the owner has asked for both. The rest of the line stands.
+**Clips.** Those of [the table](#the-clips) by their names, `ready` and `garde` for whoever waits on guard, which is `shoot` too, and what each weapon does: `<word>_light` and `<word>_heavy`, or `<word>_shot`. The words are `pistol`, `slug` for the slug pistol alone, `pistols` for any beside a shield, a lantern or a second pistol, `rifle`, `gun` for the street gun, `arc`, `blade`, `duel`, `knife`, `mace`, `maul`, `pole` and `claw`. A hammer's is `strike`. Behind a shield a duelling sword goes by `blade`. `garde` is for one pistol, but not the slug, and for the duelling sword with no shield; a hammer has no guard.
+
+**Turned over.** In `sw`, `w` and `nw` a person shows `se`, `e` and `ne` flipped. A shield-bearer then plays the clip with `_west` after its name. Where a clip has no such twin, nobody has a shield on their arm in it.
+
+**What they wear** is a list of entries, and it holds both what is in the hands and the same put away: poses and tags choose which is seen. What hangs in more than one way has an entry for each, all of them worn:
+
+| Ends in | What for |
+| --- | --- |
+| `_shut` | an arm whose hand has something in it, from the shoulder that all bodies share |
+| `_both` | an arm, or a thing, where both hands are on one |
+| `_west` | a shield-bearer turned over: each arm drawn as the other, each thing in the other hand |
+| `_open` | a claw on a hand that is open |
+| `_l` | what the left hand has: a second pistol or claw, a lantern; a shield is `shield` |
+
+What is put away is `st_<thing>`, with `_l` where the left hand had it, a shield aside, and `_plate` after that for what stands behind a Warden's pack.
+
+- **An arm** is two pieces under a rolled sleeve, `upr_rolled_<side>` and `arm_<kind>_<side>`. In a coat or the habit it is four, `upr_coat_`, `hand_<kind>_`, `cuff_coat_` and `cuff_trim_`. A kind is `flesh`, `iron`, `hook`, `breech`, `grave` or `quick`. In plate an arm is `mail_<side>`, and there are no legs. Elsewhere a leg is `leg_<kind>_<side>`, its kind `boot`, `piston`, `stilt`, `braced` or `shin`.
+- **The order** settles only whose word on an arm is the last, and which of two stands for one part. What covers what is [the pictures' own](#what-covers-what). The neck comes first: everyone wears it, and it has the poses of empty arms. Then the legs, the clothes, the belt, what is put away, a Warden's shoulder plates, the chest, the slings, the back, the right arm, the left arm, the head, its grafts and mask, the hat and what hangs over its roll. Last comes what the right hand has, and after it what the left one has.
+- **Some things come with others**, as `chest_of`, `head_of` and `over_roll` in `people/compose.py` have it: a pack's straps and hose, a half cape's chain, a sling for what is put away on the back, the hair that is seen under a hat or in a hood, a beard over a hood's roll.
+- **To dig** they wear the shovel in the right hand, and all they had is put away. A sack is worn as `slung`.
+
+**Tags** say how their arms are. Whoever dresses someone sets them, and sets them again when that changes:
+
+| Tag | While |
+| --- | --- |
+| `arms.ready` | what they hold is held ready: on guard, in a blow or a shot, creeping or crouched |
+| `arms.away` | what the right hand had is put away, and nothing is in the left |
+| `arms.right_away` | what the right hand had is put away, and the left keeps its own |
+| `arms.pair` | the left hand has a thing of its own in it, and no shield |
+| `arms.shield` | the left hand has a shield |
+| `arms.plate` | they are in plate |
+| `arms.champion` | they are the champion, beside `arms.plate` |
+
+A weapon held low has neither `ready` nor `away`. What the left hand had is seen put away while there is neither `pair` nor `shield`. Which clip puts what away is [the clips'](#the-clips) to say.
+
+**Dyes** are the [multipliers](#the-dyes) in 256 steps, by these names: `skin`, `scar` and `ink` for the skin, `hair`, `cloth` for the first of what they wear and `sleeve` for its sleeves, oxblood on the red habit, `second` and `metal`, and `boots` for black ones. What has no dye by its name is drawn as it is.
+
+**After a picture has changed**, `people/places.py` runs first, then `tungsten asset build`, then `people/keys.py`. `people/scene.py` runs when a family has a piece or a body more. [The tools' page](README.md) says what each does.
 
 ## What nobody has seen yet
 

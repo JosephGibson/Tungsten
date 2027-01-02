@@ -18,7 +18,7 @@ sys.path.insert(0, str(TOOLS))
 import house  # noqa: E402
 from test_toolkit import UNRULY  # noqa: E402
 
-# A ramp's line under one of the direction's two palettes: its name in bold,
+# A ramp's line under one of the direction's three palettes: its name in bold,
 # then its colours in backticks, darkest first.
 RAMP_LINE = re.compile(r'^  - \*\*(\w+)\*\* ((?:`#[0-9a-f]+` ?)+):', re.M)
 
@@ -52,13 +52,13 @@ class House(unittest.TestCase):
     def test_the_ramps_are_the_directions_palettes(self):
         written = direction_ramps()
         shade = written.pop('shade', None)
-        self.assertEqual(list(written), list(house.RAMPS), 'the ramps and their order')
+        self.assertEqual(list(written), [*house.RAMPS, *house.PEOPLE], 'the ramps and their order')
         for name, colours in written.items():
-            self.assertEqual(colours, list(house.RAMPS[name]), name)
+            self.assertEqual(colours, list(house.ramp(name)), name)
             self.assertTrue(all(re.fullmatch(r'#[0-9a-f]{6}', c) for c in colours), name)
         self.assertEqual(shade, [house.SHADE])
-        self.assertEqual(house.palette(*house.RAMPS, 'shade'),
-                         [c for colours in written.values() for c in colours] + shade)
+        self.assertEqual(house.palette(*written, 'shade'),
+                         list(dict.fromkeys(c for colours in written.values() for c in colours)) + shade)
 
     def test_the_ramps_and_what_glows(self):
         self.assertEqual(list(house.RAMPS), ['soot', 'brass', 'verdigris', 'bone', 'flesh', 'rust', 'amber',
@@ -94,7 +94,7 @@ class House(unittest.TestCase):
             if 'palette' not in family:
                 continue
             listed = family['palette']
-            names = [name for name in house.RAMPS if house.RAMPS[name][0] in listed]
+            names = [name for name, colours in (house.RAMPS | house.PEOPLE).items() if set(colours) <= set(listed)]
             if house.SHADE in listed:
                 names.append('shade')
             with self.subTest(family=path.stem):

@@ -1,0 +1,13 @@
+{
+  "sprite": "p_sling",
+  "at": "chest",
+  "when": {
+    "any": [
+      "arms.away",
+      "arms.right_away"
+    ]
+  },
+  "parts": [
+    "sling"
+  ]
+}

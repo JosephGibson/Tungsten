@@ -1,0 +1,12 @@
+{
+  "builder": ["python3", "-B", "tools/people/build.py", "--out", "{out}"],
+  "inputs": ["tools/people/*.py", "tools/people/*.json", "tools/people/models/habit.py", "tools/people/models/trunk.py", "tools/house.py", "tools/toolkit/*.py"],
+  "texels": 3,
+  "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#2b241c", "#54483a", "#857560", "#b3a188", "#d6c8ac", "#efe6cf", "#120c08", "#23170f", "#382618", "#523824", "#6e4d33", "#8d6748", "#1c0809", "#320f10", "#4c1617", "#681e1d", "#842624", "#a02e2b"],
+  "notes": "Drawn by the people's painter, `tools/people/`, to `tools/people.md` and the pictures the owner accepted: where a picture and a line of that page disagree, the picture wins. A piece is traced alone and what hides it is cut away, so by itself it has gaps on purpose: judge it on people, in `day` and `lamp`, and not on its sheet. The red habit and its own pieces: `habit` with a black stole edged in gilt, a skull at the belt, its hem trimmed twice; `mantle` with the parish's sign and lead seals along its hem; `hood_down` on the shoulders, or `habit_hood` up. Undyed: its red is painted. The habit is drawn in every frame of the body, the mantle and the hoods by facing and bend.",
+  "scenes": [
+    {"name": "day", "render": ["--scene", "tools/families/people_habit/people.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":43200000}", "--no-ui", "--size", "816x576", "--frame", "60"]},
+    {"name": "lamp", "render": ["--scene", "tools/families/people_habit/lamp.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--no-ui", "--size", "816x576", "--frame", "60"]}
+  ],
+  "checks": {"lit": {"ambient": [0.14, 0.16, 0.28], "light": {"color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [0, 30]}, "orientation": "isometric", "clip": 0.02, "dark": 0.6}}
+}

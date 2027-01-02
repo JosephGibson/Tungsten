@@ -1,0 +1,17 @@
+{
+  "looping": true,
+  "frames": [
+    {
+      "sprite": "p_man_lean_idle_e_0",
+      "duration_ms": 480
+    },
+    {
+      "sprite": "p_man_lean_idle_e_1",
+      "duration_ms": 360
+    },
+    {
+      "sprite": "p_man_lean_idle_e_2",
+      "duration_ms": 480
+    }
+  ]
+}

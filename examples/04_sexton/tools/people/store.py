@@ -11,8 +11,9 @@ it changes and nothing else, whatever sheet a picture lies on.
     BODY=woman_lean python3 -B tools/people/store.py [jobs=4] [pieces=smock,coat]
 
 draws what is missing of a body, a process a body (`rigging.py`); the lean man's
-draws what all share too. `count` only says how much that is. Another script
-asks `current` first, then `flags`, `picture` and `points`, of any body.
+draws what all share too. `count` only says how much that is, and `family=` is
+all pieces of one (`library.py`). Another script asks `current` first, then
+`flags`, `picture` and `points`, of any body.
 """
 import ast
 import functools
@@ -39,7 +40,7 @@ import hook
 import look
 
 HERE = pathlib.Path(__file__).resolve().parent
-KEPT = HERE.parents[1] / 'target' / 'tungsten' / 'people'
+KEPT = pathlib.Path(os.environ.get('PEOPLE_KEPT') or HERE.parents[1] / 'target' / 'tungsten' / 'people')      # another folder for a draw that is to take nothing from here
 TOOLKIT = HERE.parent / 'toolkit'
 FACES_ = bake.FACINGS
 
@@ -211,6 +212,11 @@ def own_jobs():
     return [j for j in bake.jobs() if bake.home(j[0], bake.BODY, j[1]) != 'any' or bake.BODY == 'man_lean']
 
 
+def own_pieces():
+    """[(whose, a piece)] of those."""
+    return sorted({(bake.home(j[0], bake.BODY, j[1]), j[0]) for j in own_jobs()})
+
+
 def _write(p, text):
     p.parent.mkdir(parents=True, exist_ok=True)
     new = p.with_name(f'{p.name}.{os.getpid()}')
@@ -264,8 +270,7 @@ def index(pieces=None):
                     now[n] = [k, *(float(v) for v in kept['flags'])]
         _write(d / 'index.json', json.dumps(now))
     _write(KEPT / bake.BODY / 'points.json', json.dumps(own_points()))
-    if pieces is None:
-        _write(KEPT / bake.BODY / 'pieces.json', json.dumps(sorted(by)))
+    _write(KEPT / bake.BODY / 'pieces.json', json.dumps(own_pieces()))
     return missing
 
 
@@ -354,8 +359,23 @@ def current(which=tuple(bodies.BODIES), *args):
     said = {b: r.communicate()[0] for b, r in runs.items()}
     if any(r.returncode for r in runs.values()):
         raise SystemExit('\n'.join(s for b, s in said.items() if runs[b].returncode))
-    _index.cache_clear(), points.cache_clear(), picture.cache_clear()
+    forget()
     return said
+
+
+def run(body, *args):
+    """One body's process, asked for something of its own: what it said."""
+    r = _run(body, *args)
+    said = r.communicate()[0]
+    if r.returncode:
+        raise SystemExit(said)
+    forget()
+    return said
+
+
+def forget():
+    """What has been read of any index, for another to have been written."""
+    _index.cache_clear(), points.cache_clear(), picture.cache_clear()
 
 
 @functools.cache
@@ -414,6 +434,9 @@ def points(body):
 def main():
     args = dict(a.split('=', 1) for a in sys.argv[1:] if '=' in a)
     pieces = args['pieces'].split(',') if 'pieces' in args else None
+    if 'family' in args:
+        import library                                                       # which asks this file what there is
+        pieces = {p for h, p in own_pieces() if library.family_of(h, p) == args['family']}
     missing = index(pieces)
     if 'list' in args:
         listed = {tuple(j) for j in json.loads(pathlib.Path(args['list']).read_text())}

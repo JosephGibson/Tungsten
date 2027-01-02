@@ -1,0 +1,10 @@
+{
+  "sprite": "p_st_shield",
+  "at": "back",
+  "when": {
+    "none": [
+      "arms.pair",
+      "arms.shield"
+    ]
+  }
+}

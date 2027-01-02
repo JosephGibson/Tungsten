@@ -1,0 +1,146 @@
+{
+  "sprite": "p_longgun",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "l_low",
+        "right_thing_both": "l_low",
+        "left_both": "l_low"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "l_low_small",
+        "right_thing_both": "l_low_small",
+        "left_both": "l_low_small"
+      }
+    },
+    {
+      "clip": "ready",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "l_aim",
+        "right_thing_both": "l_aim",
+        "left_both": "l_aim"
+      }
+    },
+    {
+      "clip": "rifle_shot",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "l_aim",
+          "l_kick",
+          "l_kick",
+          "l_aim"
+        ],
+        "right_thing_both": [
+          "l_aim",
+          "l_kick",
+          "l_kick",
+          "l_aim"
+        ],
+        "left_both": [
+          "l_aim",
+          "l_kick",
+          "l_kick",
+          "l_aim"
+        ]
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "l_aim",
+        "right_thing_both": "l_aim",
+        "left_both": "l_aim"
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_both": "l_aim_small",
+        "right_thing_both": "l_aim_small",
+        "left_both": "l_aim_small"
+      }
+    },
+    {
+      "clip": "rifle_shot",
+      "show": {
+        "right_both": [
+          "l_aim_small",
+          "l_kick_small",
+          "l_kick_small",
+          "l_aim_small"
+        ],
+        "right_thing_both": [
+          "l_aim_small",
+          "l_kick_small",
+          "l_kick_small",
+          "l_aim_small"
+        ],
+        "left_both": [
+          "l_aim_small",
+          "l_kick_small",
+          "l_kick_small",
+          "l_aim_small"
+        ]
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": [],
+        "right_both": "l_aim_small",
+        "right_thing_both": "l_aim_small",
+        "left_both": "l_aim_small"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    }
+  ]
+}

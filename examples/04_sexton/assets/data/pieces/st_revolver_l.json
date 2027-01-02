@@ -1,0 +1,10 @@
+{
+  "sprite": "p_st_revolver_l",
+  "at": "stow",
+  "when": {
+    "none": [
+      "arms.pair",
+      "arms.shield"
+    ]
+  }
+}

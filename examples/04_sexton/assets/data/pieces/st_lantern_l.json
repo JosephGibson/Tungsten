@@ -1,0 +1,10 @@
+{
+  "sprite": "p_st_lantern",
+  "at": "lamp",
+  "when": {
+    "none": [
+      "arms.pair",
+      "arms.shield"
+    ]
+  }
+}

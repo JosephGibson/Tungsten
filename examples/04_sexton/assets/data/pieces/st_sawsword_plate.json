@@ -1,0 +1,13 @@
+{
+  "sprite": "p_st_sawsword",
+  "at": "saw",
+  "when": {
+    "all": [
+      "arms.plate"
+    ],
+    "any": [
+      "arms.away",
+      "arms.right_away"
+    ]
+  }
+}

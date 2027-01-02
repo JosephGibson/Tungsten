@@ -1,0 +1,382 @@
+{
+  "sprite": "p_crozier",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "clip": "ready",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "pole_heavy",
+      "when": {
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ],
+        "right_thing_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ],
+        "left_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ]
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.champion"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "crouch",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "sneak",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.plate",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "right_thing_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "left_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": [
+          "x_guard",
+          "x_thrust1_clear",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "right_thing_both": [
+          "x_guard",
+          "x_thrust1_clear",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "left_both": [
+          "x_guard",
+          "x_thrust1_clear",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ]
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_both": "x_guard_small",
+        "right_thing_both": "x_guard_small",
+        "left_both": "x_guard_small"
+      }
+    },
+    {
+      "clip": "pole_light",
+      "show": {
+        "right_both": [
+          "x_guard_small",
+          "x_thrust1_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_guard_small"
+        ],
+        "right_thing_both": [
+          "x_guard_small",
+          "x_thrust1_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_guard_small"
+        ],
+        "left_both": [
+          "x_guard_small",
+          "x_thrust1_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_thrust2_small",
+          "x_guard_small"
+        ]
+      }
+    },
+    {
+      "clip": "pole_heavy",
+      "show": {
+        "right_both": [
+          "x_guard_small",
+          "x_sweep1_small",
+          "x_sweep2_small",
+          "x_sweep3_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_guard_small"
+        ],
+        "right_thing_both": [
+          "x_guard_small",
+          "x_sweep1_small",
+          "x_sweep2_small",
+          "x_sweep3_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_guard_small"
+        ],
+        "left_both": [
+          "x_guard_small",
+          "x_sweep1_small",
+          "x_sweep2_small",
+          "x_sweep3_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_sweep4_small",
+          "x_guard_small"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard_small",
+        "right_thing_both": "x_guard_small",
+        "left_both": "x_guard_small"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.champion",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "x_low",
+        "right_thing": "x_low"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "x_low_small",
+        "right_thing": "x_low_small"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

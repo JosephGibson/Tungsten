@@ -1,0 +1,7 @@
+{
+  "builder": ["python3", "-B", "tools/people/build.py", "--out", "{out}"],
+  "inputs": ["tools/people/*.py", "tools/people/*.json", "tools/people/models/*.py", "tools/house.py", "tools/toolkit/*.py"],
+  "uses": ["people_body", "people_legs", "people_leg_grafts", "people_cloth", "people_habit", "people_plate", "people_rolled", "people_sleeves", "people_hands", "people_iron", "people_hook", "people_breech", "people_grave", "people_quick", "people_head", "people_worn", "people_held"],
+  "texels": 3,
+  "notes": "No picture: the one `piece_orders` entry, what of a person is drawn over what while something else shows. `tools/people/places.py` works it out from the painter's own order into `places.json`, and this family has those of its rows whose pictures are in the game, under the names the game has them by."
+}

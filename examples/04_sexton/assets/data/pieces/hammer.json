@@ -1,0 +1,249 @@
+{
+  "sprite": "p_hammer",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "idle",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "walk",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "carry",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "crouch",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "sneak",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "run",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "hurt",
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "strike",
+      "show": {
+        "right_shut": [
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut2"
+        ],
+        "right_thing": [
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut2"
+        ],
+        "left_shut": [
+          "fore",
+          "rest",
+          "aft",
+          "rest"
+        ]
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "strike_west",
+      "show": {
+        "left_shut_west": [
+          "s_cut1_west",
+          "s_cut2_west",
+          "s_cut3_west",
+          "s_cut2_west"
+        ],
+        "left_thing_west": [
+          "s_cut1_west",
+          "s_cut2_west",
+          "s_cut3_west",
+          "s_cut2_west"
+        ]
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    },
+    {
+      "clip": "sit",
+      "show": {
+        "right_shut": "p_low"
+      }
+    },
+    {
+      "clip": "kneel",
+      "show": {
+        "right_shut": "p_low"
+      }
+    },
+    {
+      "clip": "talk",
+      "show": {
+        "right_shut": "p_low"
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_low"
+      }
+    },
+    {
+      "clip": "work",
+      "show": {
+        "right_thing": [
+          "work0",
+          "work1",
+          "work2",
+          "work3"
+        ]
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": [],
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "show": {
+        "left_west": []
+      }
+    }
+  ]
+}

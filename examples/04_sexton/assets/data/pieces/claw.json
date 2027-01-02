@@ -1,0 +1,564 @@
+{
+  "sprite": "p_claw",
+  "loop": {
+    "frames": 3,
+    "seconds": 0.085
+  },
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right": [],
+        "left": []
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_shut_west": "c_low_west",
+        "left_thing_west": "c_low_west"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_shut_west": "c_low_west",
+        "left_thing_west": "c_low_west"
+      }
+    },
+    {
+      "clip": "ready_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "claw_light_west",
+      "show": {
+        "left_shut_west": [
+          "c_guard_west",
+          "c_swipe1_west",
+          "c_swipe2_west",
+          "c_swipe3_west",
+          "c_swipe3_west",
+          "c_swipe3_west",
+          "c_guard_west"
+        ],
+        "left_thing_west": [
+          "c_guard_west",
+          "c_swipe1_west",
+          "c_swipe2_west",
+          "c_swipe3_west",
+          "c_swipe3_west",
+          "c_swipe3_west",
+          "c_guard_west"
+        ]
+      }
+    },
+    {
+      "clip": "claw_heavy_west",
+      "show": {
+        "left_shut_west": [
+          "c_guard_west",
+          "c_rend1_west",
+          "c_rend2_west",
+          "c_rend3_west",
+          "c_rend3_west",
+          "c_rend3_west",
+          "c_guard_west"
+        ],
+        "left_thing_west": [
+          "c_guard_west",
+          "c_rend1_west",
+          "c_rend2_west",
+          "c_rend3_west",
+          "c_rend3_west",
+          "c_rend3_west",
+          "c_guard_west"
+        ]
+      }
+    },
+    {
+      "clip": "walk_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "c_low_west",
+        "left_thing_west": "c_low_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "c_low_west",
+        "left_thing_west": "c_low_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "c_low_west",
+        "left_thing_west": "c_low_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_shut_west": "c_guard_west",
+        "left_thing_west": "c_guard_west"
+      }
+    },
+    {
+      "clip": "stoop",
+      "show": {
+        "right_thing": [
+          "stoop0",
+          "stoop1",
+          "stoop2"
+        ]
+      }
+    },
+    {
+      "clip": "throw",
+      "show": {
+        "right_thing": [
+          "throw0",
+          "throw1",
+          "throw2"
+        ]
+      }
+    },
+    {
+      "clip": "sit",
+      "show": {
+        "right_thing_open": [
+          "sit0",
+          "sit1"
+        ]
+      }
+    },
+    {
+      "clip": "lie",
+      "show": {
+        "right_thing_open": "lie0"
+      }
+    },
+    {
+      "clip": "fall",
+      "show": {
+        "right_thing_open": [
+          "fall0",
+          "fall1",
+          "fall2",
+          "fall3"
+        ]
+      }
+    },
+    {
+      "show": {
+        "left_west": []
+      }
+    },
+    {
+      "clip": "idle",
+      "show": {
+        "right_shut": "c_low",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "talk",
+      "show": {
+        "right_shut": "c_low",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_shut": "c_guard",
+        "right_thing": "c_guard"
+      }
+    },
+    {
+      "clip": "claw_light",
+      "show": {
+        "right_shut": [
+          "c_guard",
+          "c_swipe1",
+          "c_swipe2",
+          "c_swipe3",
+          "c_swipe3",
+          "c_swipe3",
+          "c_guard"
+        ],
+        "right_thing": [
+          "c_guard",
+          "c_swipe1",
+          "c_swipe2",
+          "c_swipe3",
+          "c_swipe3",
+          "c_swipe3",
+          "c_guard"
+        ]
+      }
+    },
+    {
+      "clip": "claw_heavy",
+      "show": {
+        "right_shut": [
+          "c_guard",
+          "c_rend1",
+          "c_rend2",
+          "c_rend3",
+          "c_rend3",
+          "c_rend3",
+          "c_guard"
+        ],
+        "right_thing": [
+          "c_guard",
+          "c_rend1",
+          "c_rend2",
+          "c_rend3",
+          "c_rend3",
+          "c_rend3",
+          "c_guard"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready",
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": "c_guard"
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "clip": "reach",
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "left_shut": "rest"
+      }
+    },
+    {
+      "clip": "claw_light",
+      "show": {
+        "left_shut": [
+          "rest",
+          "fore",
+          "rest",
+          "aft",
+          "aft",
+          "aft",
+          "rest"
+        ]
+      }
+    },
+    {
+      "clip": "claw_heavy",
+      "show": {
+        "left_shut": [
+          "rest",
+          "fore",
+          "rest",
+          "aft",
+          "aft",
+          "aft",
+          "rest"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "right_thing": "c_guard",
+        "left_shut": "rest"
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "clip": "idle",
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "clip": "walk",
+      "show": {
+        "right": [],
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "carry",
+      "show": {
+        "right": [],
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "kneel",
+      "show": {
+        "right": [],
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "clip": "walk",
+      "show": {
+        "right_shut": "c_guard"
+      }
+    },
+    {
+      "clip": "carry",
+      "show": {
+        "right_shut": "c_guard"
+      }
+    },
+    {
+      "clip": "run",
+      "show": {
+        "right": [],
+        "right_shut": "c_guard",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "hurt",
+      "show": {
+        "right": [],
+        "right_shut": "c_guard",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "talk",
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "clip": "crouch",
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_guard"
+      }
+    },
+    {
+      "clip": "kneel",
+      "show": {
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "eat",
+      "show": {
+        "right_thing": [
+          "eat0",
+          "eat1",
+          "eat2"
+        ]
+      }
+    },
+    {
+      "clip": "crouch",
+      "show": {
+        "right": [],
+        "right_shut": "c_low",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "sneak",
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut": "c_guard"
+      }
+    },
+    {
+      "clip": "sneak",
+      "show": {
+        "right": [],
+        "right_shut": "c_low",
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.pair",
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": "c_low"
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_thing": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "right_thing": "c_low"
+      }
+    },
+    {
+      "clip": "reach",
+      "show": {
+        "right_thing": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

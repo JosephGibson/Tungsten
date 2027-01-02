@@ -1,0 +1,21 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_man_lean_garde_ne_0",
+      "duration_ms": 320
+    },
+    {
+      "sprite": "p_man_lean_garde_ne_0",
+      "duration_ms": 110
+    },
+    {
+      "sprite": "p_man_lean_garde_ne_0",
+      "duration_ms": 130
+    },
+    {
+      "sprite": "p_man_lean_garde_ne_0",
+      "duration_ms": 420
+    }
+  ]
+}

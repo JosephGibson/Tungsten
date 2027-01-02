@@ -1,0 +1,8 @@
+{
+  "sprite": "p_censer",
+  "at": "low",
+  "loop": {
+    "frames": 4,
+    "seconds": 0.21
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "builder": ["python3", "-B", "tools/people/build.py", "--out", "{out}"],
+  "inputs": ["tools/people/*.py", "tools/people/*.json", "tools/people/models/bare_arm.py", "tools/people/models/breech_arm.py", "tools/people/models/lib_arms.py", "tools/people/models/lib_arms2.py", "tools/house.py", "tools/toolkit/*.py"],
+  "texels": 3,
+  "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#120c08", "#23170f", "#382618", "#523824", "#6e4d33", "#8d6748", "#f0e2bd", "#21130e", "#3d2118", "#5a3122", "#75432e"],
+  "notes": "Drawn by the people's painter, `tools/people/`, to `tools/people.md` and the pictures the owner accepted: where a picture and a line of that page disagree, the picture wins. A piece is traced alone and what hides it is cut away, so by itself it has gaps on purpose: judge it on people, in `day` and `lamp`, and not on its sheet. The breech arm, a graft of either side: a boxed gun in gun metal for a forearm, scorched round a wide muzzle, brass on its barrel, in place of a flesh one (`arm_breech`, with a leather cap or strap over the elbow) or below a coat's cuff (`hand_breech`), in every pose and hold that a hand of flesh has. Undyed.",
+  "scenes": [
+    {"name": "day", "render": ["--scene", "tools/families/people_breech/people.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":43200000}", "--no-ui", "--size", "1216x608", "--frame", "60"]},
+    {"name": "lamp", "render": ["--scene", "tools/families/people_breech/lamp.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--no-ui", "--size", "1216x608", "--frame", "60"]}
+  ],
+  "checks": {"lit": {"ambient": [0.14, 0.16, 0.28], "light": {"color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [0, 30]}, "orientation": "isometric", "clip": 0.02, "dark": 0.6}}
+}

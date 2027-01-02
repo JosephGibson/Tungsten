@@ -3,7 +3,8 @@
 //! holds the town, the Sexton and his movement, `trip` the way to the site
 //! and back with its saves, `probes` the roadmap's premises on the game's
 //! own data, `clock` the run's clock and the hour's light, `people` the
-//! roster and its day, `engine` the chapel's engine and his press on it,
+//! roster and its day, `pieces` what they are drawn from, as their painter
+//! has it, `engine` the chapel's engine and his press on it,
 //! `night` his sleep as a skip and a slept night beside a ticked one, `hud`
 //! the HUD of his needs, `fuels` his four fuels, `foes` the outside's
 //! starvelings and raiders, `hits` what a blow shows, stops and sounds,
@@ -65,6 +66,7 @@ mod owned;
 mod packs;
 mod parts;
 mod people;
+mod pieces;
 mod probes;
 mod purge;
 mod report;

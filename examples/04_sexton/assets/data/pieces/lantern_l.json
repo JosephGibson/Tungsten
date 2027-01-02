@@ -1,0 +1,31 @@
+{
+  "sprite": "p_lantern_l",
+  "at": "hand_l",
+  "limb": "left_thing",
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "arms.pair",
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut": "n_lift",
+        "left_thing": "n_lift"
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": "n_low",
+        "left_thing": "n_low"
+      }
+    }
+  ]
+}

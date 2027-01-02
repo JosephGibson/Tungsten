@@ -1,0 +1,12 @@
+{
+  "builder": ["python3", "-B", "tools/people/build.py", "--out", "{out}"],
+  "inputs": ["tools/people/*.py", "tools/people/*.json", "tools/people/models/face.py", "tools/people/models/trunk.py", "tools/house.py", "tools/toolkit/*.py"],
+  "texels": 3,
+  "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1b17", "#3a342d", "#5b5347", "#7d7363", "#a09480", "#c4b8a0", "#332224", "#624547", "#96716f", "#c4a5a3", "#e7d6d6", "#ffffff"],
+  "notes": "Drawn by the people's painter, `tools/people/`, to `tools/people.md` and the pictures the owner accepted: where a picture and a line of that page disagree, the picture wins. A piece is traced alone and what hides it is cut away, so by itself it has gaps on purpose: judge it on people, in `day` and `lamp`, and not on its sheet. The lean man's trunk and neck in every frame of his clips, which all he wears is laid over. The trunk is his body's own frame, a linen shirt and grey breeches, and it has the points everything else hangs from: the neck, the shoulders, where each hand's things hang, the belt, the back, and the ground beside whoever sits. The neck is painted without colour, since the wearer's `skin` dye multiplies it: a hue of its own here is a fault. This family has his clips too. `anchors` is off: a point's name says which picture hangs there, so one is off the body's edge, or is gone in the next frame, on purpose.",
+  "scenes": [
+    {"name": "day", "render": ["--scene", "tools/families/people_body/people.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":43200000}", "--no-ui", "--size", "816x576", "--frame", "60"]},
+    {"name": "lamp", "render": ["--scene", "tools/families/people_body/lamp.json", "--after", "start_run", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_speed={\"speed\":1}", "--after", "sim_skip={\"until\":75600000}", "--no-ui", "--size", "816x576", "--frame", "60"]}
+  ],
+  "checks": {"anchors": false, "lit": {"ambient": [0.14, 0.16, 0.28], "light": {"color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [0, 30]}, "orientation": "isometric", "clip": 0.02, "dark": 0.6}}
+}

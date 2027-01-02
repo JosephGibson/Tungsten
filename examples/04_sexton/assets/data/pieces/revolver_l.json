@@ -1,0 +1,50 @@
+{
+  "sprite": "p_revolver_l",
+  "at": "hand_l",
+  "limb": "left_thing",
+  "poses": [
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut": "low",
+        "left_thing": "low"
+      }
+    },
+    {
+      "clip": "pistols_shot",
+      "show": {
+        "left_shut": [
+          "aim",
+          "kick",
+          "kick",
+          "aim"
+        ],
+        "left_thing": [
+          "aim",
+          "kick",
+          "kick",
+          "aim"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": "aim",
+        "left_thing": "aim"
+      }
+    }
+  ]
+}

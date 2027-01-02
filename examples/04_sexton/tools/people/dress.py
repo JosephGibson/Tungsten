@@ -34,6 +34,7 @@ from compose import LOOK, METALS, SECOND, UNDYED, WORN, belt_turn, chest_facing,
 from sheets import anchor, texels
 
 RIGHT = tuple(t for t in KIND if KIND[t] not in 'BQT')                      # once more, for what a model has added
+NOBODYS = ('sack',)                                                        # over the shoulder a sack is `slung`, and that is all anybody does with one
 BEHIND_PACK = {'gun': 'longgun', 'saw': 'sawsword'}                         # the points of what stands farther out on a Warden's back, each with one of the things it is for
 # ---- tags: what whoever dresses someone says of their arms. A weapon in the hand and low has none
 READY, AWAY, RIGHT_AWAY = 'arms.ready', 'arms.away', 'arms.right_away'      # held ready; what the hands had is put away; what the right had is, and the left has its own still
@@ -225,7 +226,7 @@ def entries_of(piece):
     """{the ID of a `pieces` entry: what it is} of a piece of the painter's, its poses left out. It has no place of its own: every picture has one."""
     kind, dye = kind_of(piece), dye_of(piece)
     base = {'sprite': _sprite(piece), **({'dye': dye} if dye else {})}
-    if piece == 'trunk':                                                   # the body itself
+    if piece == 'trunk' or piece in NOBODYS:                               # the body itself
         return {}
     if kind == 'body':
         return {piece: {**base, **({'parts': ['body']} if piece == 'plate' else {})}}      # a Warden's shell has the body in it, and the legs

@@ -364,7 +364,14 @@ fn the_manifest_loads_every_data_file() {
             &["spiral_edict", "spiral_dread", "spiral_spoil"],
         ),
     ];
-    assert_eq!(manifest.data.len(), kinds.len(), "every kind is listed");
+    // The people's own are built, and `pieces` holds them to their painter.
+    let built = ["pieces", "piece_orders"];
+    assert!(built.iter().all(|&kind| !manifest.data[kind].is_empty()));
+    assert_eq!(
+        manifest.data.len(),
+        kinds.len() + built.len(),
+        "every kind is listed"
+    );
     for (kind, ids) in kinds {
         let entries = &manifest.data[*kind];
         assert_eq!(entries.len(), ids.len(), "the `{kind}` entries");

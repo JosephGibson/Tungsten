@@ -135,5 +135,12 @@
   "skill.saw",
   "skill.gun",
   "skill.rite",
-  "skill.pit"
+  "skill.pit",
+  "arms.ready",
+  "arms.away",
+  "arms.right_away",
+  "arms.pair",
+  "arms.shield",
+  "arms.plate",
+  "arms.champion"
 ]

@@ -1,7 +1,8 @@
 """The people's painter's tests: its names, the keys its pictures and sheets are
 kept by, how a sheet is laid and written, twelve pictures drawn again, what the
-game is told to wear, and what covers what. Those that put people together need
-the library drawn (`store.py`), and say so where it is not.
+game is told to wear, what covers what, and that the families between them have
+every piece. Those that put people together need the library drawn (`store.py`),
+and say so where it is not.
 
     python3 -B -m unittest discover -s tools -p 'test_*.py'
 """
@@ -26,9 +27,11 @@ import cases  # noqa: E402
 import crowd  # noqa: E402
 import dress  # noqa: E402
 import keys  # noqa: E402
+import library  # noqa: E402
 import names  # noqa: E402
 import places  # noqa: E402
 import png  # noqa: E402
+import scene  # noqa: E402
 import sheets  # noqa: E402
 import store  # noqa: E402
 import twelve  # noqa: E402
@@ -342,6 +345,32 @@ class Written(unittest.TestCase):
             self.assertTrue(all(a in p['over'][b] for a, b in p.get('other_way', ())))
 
 
+class Families(unittest.TestCase):
+    """`library.py`, the family files and what the game is told, each held to the others."""
+    @classmethod
+    def setUpClass(cls):
+        store.current()
+        cls.files = {p.stem: json.loads(p.read_text()) for p in sorted((TOOLS / 'families').glob('people_*.json'))}
+
+    def test_every_piece_is_in_one_family(self):
+        self.assertEqual(sorted(hp for f in library.FAMILIES for hp in library.pieces(f, tuple(bodies.BODIES))), sorted(store.pieces_of()))
+
+    def test_a_file_has_what_its_family_is_drawn_from(self):
+        self.assertEqual(set(self.files), {f for f in library.FAMILIES if library.pieces(f) or f == library.ORDERS})
+        for name, its in self.files.items():
+            models = sorted({f'tools/people/models/{p.name}' for _, q in library.pieces(name) for p in store.files_of(q) if p.parent.name == 'models'}) or ['tools/people/models/*.py']
+            self.assertEqual(its['inputs'], ['tools/people/*.py', 'tools/people/*.json', *models, 'tools/house.py', 'tools/toolkit/*.py'], name)
+            self.assertEqual((its['builder'], its['texels']), (['python3', '-B', 'tools/people/build.py', '--out', '{out}'], 3), name)
+            self.assertEqual(its.get('uses', []), [f for f in library.FAMILIES if library.pieces(f)] if name == library.ORDERS else [], name)
+
+    def test_every_row_is_some_entrys(self):
+        self.assertEqual(set(dress.rows()) - set(dress.entries()), set())
+
+    def test_the_tags_are_the_games(self):
+        said = json.loads((TOOLS.parent / 'assets' / 'data' / 'tags.json').read_text())
+        self.assertEqual([t for t in said if t.startswith('arms.')], list(dress.TAGS))
+
+
 class Library(unittest.TestCase):
     """What needs every picture drawn."""
     @classmethod
@@ -364,6 +393,23 @@ class Library(unittest.TestCase):
             if of != body:
                 game, of = dress.Game((body,)), body
             self.assertEqual(dress.differs(look, facing, game, **w), [], (body, look, facing, w))
+
+    def test_a_familys_scene_shows_all_it_has(self):
+        """On somebody, in a picture of the size its people ask for."""
+        game = dress.Game(library.BUILT)
+        men = not any(b == 'gaunt' or b.startswith('woman') for b in library.BUILT)      # and then a woman's face is on nobody
+        for file in sorted((TOOLS / 'families').glob('people_*/people.json')):
+            shown, family = set(), file.parent.name
+            them = [e['components'] for e in json.loads(file.read_text())['entities']]
+            for its in them:
+                body = its['pieces']['build']
+                clip, facing = its['animation']['id'].removeprefix(f'p_{body}_').rsplit('_', 1)
+                seen, missing = dress.kit(dict(body=body, clip=clip, facing=facing, frame=0, wear=its['pieces']['wear'], tags=its['tags']), game)
+                self.assertEqual(missing, [], family)
+                shown |= {(game.of[n][0], game.of[n][1][0]) for n in seen if game.drawn(n)['img'][..., 3].any()}
+            self.assertEqual({p for home, p in {*library.pieces(family)} - shown if p not in dress.NOBODYS and not (men and '_woman' in p)}, set(), f'{family}: run tools/people/scene.py')
+            shot = json.loads((TOOLS / 'families' / f'{family}.json').read_text())['scenes'][0]['render']
+            self.assertEqual(shot[shot.index('--size') + 1], '%dx%d' % scene.size(them), family)
 
     def test_the_rows_say_by_name_what_they_say_by_class(self):
         number, pairs = places.at_once()

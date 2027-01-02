@@ -1,0 +1,13 @@
+{
+  "sprite": "p_st_gun",
+  "at": "gun",
+  "when": {
+    "all": [
+      "arms.plate"
+    ],
+    "any": [
+      "arms.away",
+      "arms.right_away"
+    ]
+  }
+}

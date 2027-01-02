@@ -1,0 +1,442 @@
+{
+  "sprite": "p_claw_l",
+  "loop": {
+    "frames": 3,
+    "seconds": 0.085
+  },
+  "at": "hand_l",
+  "limb": "left_thing",
+  "poses": [
+    {
+      "clip": "throw",
+      "show": {
+        "left_shut": [
+          "throw0",
+          "throw1",
+          "throw2"
+        ],
+        "left_thing": [
+          "throw0",
+          "throw1",
+          "throw2"
+        ]
+      }
+    },
+    {
+      "clip": "stoop",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left_shut": [
+          "stoop0",
+          "stoop1",
+          "stoop2"
+        ],
+        "left_thing": [
+          "stoop0",
+          "stoop1",
+          "stoop2"
+        ]
+      }
+    },
+    {
+      "clip": "lie",
+      "show": {
+        "left_shut": [],
+        "left_thing_open": "lie0"
+      }
+    },
+    {
+      "clip": "reach",
+      "show": {
+        "left_shut": "c_low",
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "fall",
+      "show": {
+        "left_shut": [],
+        "left_thing_open": [
+          "fall0",
+          "fall1",
+          "fall2",
+          "fall3"
+        ]
+      }
+    },
+    {
+      "clip": "eat",
+      "show": {
+        "left_shut": [
+          "eat0",
+          "eat1",
+          "eat2"
+        ],
+        "left_thing": [
+          "eat0",
+          "eat1",
+          "eat2"
+        ]
+      }
+    },
+    {
+      "clip": "kneel",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "talk",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "idle",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "crouch",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "sneak",
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "c_low"
+      }
+    },
+    {
+      "clip": "sit",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left_shut": [],
+        "left_thing_open": [
+          "sit0",
+          "sit1"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut": "c_low"
+      }
+    },
+    {
+      "clip": "garde",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "pistol_shot",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "blade_light",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "blade_heavy",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "duel_light",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "duel_heavy",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "knife_light",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "knife_heavy",
+      "show": {
+        "left_shut": "c_lead",
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "claw_light",
+      "show": {
+        "left_shut": [
+          "c_lead",
+          "c_wait",
+          "c_draw",
+          "c_up",
+          "c_up",
+          "c_up",
+          "c_lead"
+        ],
+        "left_thing": [
+          "c_lead",
+          "c_wait",
+          "c_draw",
+          "c_up",
+          "c_up",
+          "c_up",
+          "c_lead"
+        ]
+      }
+    },
+    {
+      "clip": "claw_heavy",
+      "show": {
+        "left_shut": [
+          "c_lead",
+          "c_under",
+          "c_rise",
+          "c_risen",
+          "c_risen",
+          "c_risen",
+          "c_lead"
+        ],
+        "left_thing": [
+          "c_lead",
+          "c_under",
+          "c_rise",
+          "c_risen",
+          "c_risen",
+          "c_risen",
+          "c_lead"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.pair",
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_thing": "c_lead"
+      }
+    },
+    {
+      "clip": "lie",
+      "show": {
+        "left": "lie0"
+      }
+    },
+    {
+      "clip": "reach",
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "fall",
+      "show": {
+        "left": [
+          "fall0",
+          "fall1",
+          "fall2",
+          "fall3"
+        ]
+      }
+    },
+    {
+      "clip": "throw",
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "eat",
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "idle",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "sit",
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": [
+          "sit0",
+          "sit1"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.pair"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": "c_lead"
+      }
+    }
+  ]
+}

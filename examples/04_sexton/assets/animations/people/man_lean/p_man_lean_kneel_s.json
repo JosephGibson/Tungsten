@@ -1,0 +1,13 @@
+{
+  "looping": true,
+  "frames": [
+    {
+      "sprite": "p_man_lean_kneel_s_0",
+      "duration_ms": 520
+    },
+    {
+      "sprite": "p_man_lean_kneel_s_1",
+      "duration_ms": 520
+    }
+  ]
+}

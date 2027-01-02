@@ -47,7 +47,7 @@ An isometric action RPG with a simulated town, single-player. Runs are endless a
 - **The look.** Soot black, tarnished brass and bone, with candle amber and blue-white light. Days are gloomy, and nights and unlit rooms near black: in them, what no lamp, fire or graft lights can barely be seen. Discord shows as oil-slick iridescence, glitch and colour splitting. The machines are made of people, and grafts remember their donors and show on the body that wears them.
 - **Sound.** The hymn inside the machines, bells for the law, and discord that puts the score out of tune.
 - **Tone guide** (tunable). Grimdark, body horror, a cruel Church. Two lines are fixed: no sexual violence, and children, wherever they appear, are never harmed, rendered or corrupted. By default the seminaries keep the town adult.
-- **Original IP.** Grimdark gothic sci-fi in tone only. No Warhammer 40,000 names, factions, symbols or renamed stand-ins: no tech-priests or machine god, no warp or daemons, no servitors, flagellant cyborgs or penitent walkers, no power-armoured paladins and no corpse-god on a throne. Every horror comes from rendering.
+- **Original IP.** Grimdark gothic sci-fi in tone only. No Warhammer 40,000 names, factions, symbols or renamed stand-ins: no machine god, no warp or daemons, no servitors, flagellant cyborgs or penitent walkers, no two-headed eagle or skull in a cog, and no corpse-god on a throne. The Wardens' full plate and a clergy that is part machine are this game's own, at the owner's word, drawn from [`people.md`](../../../examples/04_sexton/tools/people.md) and nobody else's designs. Every horror comes from rendering.
 
 ## Cut list
 

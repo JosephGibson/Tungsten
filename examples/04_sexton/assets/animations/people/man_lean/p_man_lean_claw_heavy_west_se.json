@@ -1,0 +1,33 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_man_lean_ready_west_se_0",
+      "duration_ms": 240
+    },
+    {
+      "sprite": "p_man_lean_high_west_se_0",
+      "duration_ms": 330
+    },
+    {
+      "sprite": "p_man_lean_mid_west_se_0",
+      "duration_ms": 60
+    },
+    {
+      "sprite": "p_man_lean_slam_west_se_0",
+      "duration_ms": 90
+    },
+    {
+      "sprite": "p_man_lean_slam_west_se_0",
+      "duration_ms": 60
+    },
+    {
+      "sprite": "p_man_lean_slam_west_se_0",
+      "duration_ms": 210
+    },
+    {
+      "sprite": "p_man_lean_ready_west_se_0",
+      "duration_ms": 440
+    }
+  ]
+}

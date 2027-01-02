@@ -6,7 +6,7 @@ Rules over the root `AGENTS.md` for this folder, which `CLAUDE.md` imports.
 
 - Sexton is the engine's second proof game (`D-352`): an isometric action RPG with a simulated town, started from `tungsten new`, built here a step at a time and extracted to its own repository after 1.0. Its concept, its roadmap (the build sheet, the evidence log, the forced-change log) and each step's plan are in [`docs/plans/sexton/`](../../docs/plans/sexton/).
 - Two content lines are fixed, whatever the tone: no sexual violence, and children, wherever they appear, are never harmed, rendered or corrupted. By default the seminaries keep the town adult.
-- Original IP: grimdark gothic sci-fi in tone only. No Warhammer 40,000 names, factions, symbols or renamed stand-ins: no tech-priests or machine god, no warp or daemons, no servitors, flagellant cyborgs or penitent walkers, no power-armoured paladins and no corpse-god on a throne. Every horror comes from rendering.
+- Original IP: grimdark gothic sci-fi in tone only. No Warhammer 40,000 names, factions, symbols or renamed stand-ins: no machine god, no warp or daemons, no servitors, flagellant cyborgs or penitent walkers, no two-headed eagle or skull in a cog, and no corpse-god on a throne. The Wardens' full plate and a clergy that is part machine are this game's own, at the owner's word, drawn from `tools/people.md` and nobody else's designs. Every horror comes from rendering.
 - Every name is a working name held in data (speakers, items, the window's title in `tungsten.json`), so a rename is a data edit.
 
 ## Where code goes

@@ -216,10 +216,10 @@ These are the ramps beside `direction.md`'s own, darkest first. Soot, bone, ambe
 | `brass` | brass let into a floor or a wall; `direction.md`'s | `#1f1a0e` `#3d3116` `#665021` `#8f7230` `#b89848` `#d9c070` | `#1f1a0e` `#3b311c` `#5f5236` `#837556` `#a99b7a` `#ccc19f` |
 | `timber` | oak lacquered or tarred near black | `#0d0a09` `#1a1311` `#291d18` `#3b2a22` `#50392d` `#6b4e3c` | the same |
 | `earth` | mud, graves, joints | `#14110e` `#211c17` `#302922` `#40372e` `#52473b` | the same |
-| `leather` | leather and hide | `#1a1210` `#2b1d19` `#3f2b25` `#573d33` `#725446` | the same |
-| `linen` | undyed cloth, shrouds | `#1f1d20` `#34313a` `#4d4952` `#6b666c` `#8d8788` `#b0a9a4` | the same |
+| `leather` | leather and hide; the people's, in `direction.md` | `#120c08` `#23170f` `#382618` `#523824` `#6e4d33` `#8d6748` | the same |
+| `linen` | undyed cloth, shrouds; the people's, in `direction.md` | `#1f1b17` `#3a342d` `#5b5347` `#7d7363` `#a09480` `#c4b8a0` | the same |
 | `page` | a page, printed or not | `#2e2617` `#4a3f2a` `#6d6045` `#94866a` `#b9ac8d` `#d8ccae` `#ede4cb` | the same |
-| `wax` | a red seal | `#2b0a0b` `#57110f` `#861c16` `#b03324` `#d4644a` `#f0b498` | the same |
+| `wax` | a red seal; the people's, in `direction.md` | `#220506` `#4d0c0e` `#80181a` `#b03328` | the same |
 | `green` | green glass: the screens' Print without its third step | `#0a110b` `#122015` `#2a4a34` `#3f6e4a` `#5c9463` `#86bb82` `#b4dda6` `#dcf6cf` | the same |
 | `tallow` | tallow: the screens' Tallow from its second step | `#2f2518` `#4d3f2b` `#77664a` `#a8946e` `#d3c094` `#f0e2bd` | the same |
 
