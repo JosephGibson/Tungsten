@@ -11,7 +11,7 @@ import functools
 import store
 from bake import *
 
-WHOLE = ('people_body', 'people_legs', 'people_leg_grafts', 'people_cloth', 'people_habit', 'people_plate', 'people_rolled')
+WHOLE = ('people_body', 'people_legs', 'people_leg_grafts', 'people_cloth', 'people_habit', 'people_plate', 'people_rolled', 'people_sleeves')
 WAITING = ('run', 'throw', 'stoop', 'reach', 'shovel', 'V.dig', 'haul', 'eat', 'talk', 'hurt', 'fall')
 BUILT = tuple(bodies.BODIES) if WHOLE else ('man_lean',)                     # the bodies that are in the game
 GRAFTS = ('iron', 'hook', 'breech', 'grave', 'quick')                        # an arm graft's two halves are a family
