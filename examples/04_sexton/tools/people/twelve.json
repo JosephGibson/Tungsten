@@ -1,0 +1,20 @@
+{
+  "man_lean": {
+    "trunk walk 2 se": "df74fdcd3e769f41650b377040104bb98a77e0840fb8435d114883876224a77a",
+    "leg_boot_r walk 1 s": "e41fa55c85acdf5d77ca31039d246e14d14c0b21e5073333410de2d405e168db",
+    "coat sneak 3 ne": "23b070c775766f765b7ea5d543c3bf5d728edadf1202f87907a6f92249f4ad4b",
+    "pad_r bent 0 se": "715184bd3a334d4aff8e494dd578bdc5f7afd6ea9fdca7a010cad92c783d8ea9",
+    "upr_coat_r walk1 0 e": "b21b46ec64afcd0598320db587e75fbd8a38531827f3147e80e0ec59226bc763",
+    "hand_flesh_r L.aim 0 se": "511f6ab44aa90d3fa876aa1576e9f928072be19f78f1f392eeca3781dc63ff3c",
+    "face_man up 0 s": "25cd8cb321657591f9d0d8411e2f832f9ea3822c1b0e4da1a3f63096e2333db4",
+    "hair_long bowed 0 se": "f568874e61aa5a9aae34b6f54e091beee6cdb9c393215d8741e43105cbe9242e",
+    "halberd X.guard 0 e": "656277d696624013cb080183565ef523f92b154a1b3dd0e699b826652b6de0a4",
+    "lung level 2 se": "f45fdf6e8a653c19a9538ecf5cdb706aae3ed6e8209941c0d4557f0195540f6b"
+  },
+  "woman_heavy": {
+    "smock sit 0 s": "85ba6bea1587d1f822b94f31e21349bd0b2ff3a87a5d3e9cbdf60e5f2dddf736"
+  },
+  "giant": {
+    "mail_l L.low 0 se": "94431c11c668e79e8fe6a7cba00a1bdf5918a63229822c191f664dc98c4ade10"
+  }
+}

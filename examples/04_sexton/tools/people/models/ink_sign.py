@@ -1,0 +1,62 @@
+"""The parish's sign tattooed on the brow, three bars under a half ring, as wide as it is stamped on the arms. The middle bar is the
+tallest, as it is cast, and its foot stands between the brows, so that under a fringe the three bars still show. The ring stands clear of
+the bars and a step paler, else the two close up into a letter; only on a head lying with its crown towards us is it drawn joined, because
+three loose bars over an upturned ring are a face."""
+from hook import *
+from lib_scars import *
+
+INK = {'R': '#f0f0f0', 'B': '#b0b0b0',                                                   # the ring, the bars
+       'r': '#d0d0d0', 'b': '#969696'}                                                   # and both in the face's own shade
+mark('ink_sign', INK, {
+    ('up', 's'): (0, -8, ('.RRRRR.',
+                          'R.....R',
+                          '.......',
+                          '.B.B.B.',
+                          '.B.B.B.',
+                          '.B.B.B.',
+                          '...B...')),
+    ('up', 'se'): (0, -10, ('.RRRR.',
+                            'R....R',
+                            '......',
+                            '.B.B.B',
+                            '.B.B.B',
+                            '.B.B.B',
+                            '...B..')),
+    ('up', 'e'): (-3, -9, ('.r...',
+                           'r....',
+                           'r....',
+                           '..b.b',
+                           '..b.b',
+                           '..b.b')),
+    ('bowed', 's'): (0, -5, ('.RRRRR.',
+                             'R.....R',
+                             '.B.B.B.',
+                             '.B.B.B.',
+                             '...B...')),
+    ('bowed', 'se'): (1, -6, ('.RRRR.',
+                              'R....R',
+                              '.B.B.B',
+                              '.B.B.B',
+                              '.B.B..')),
+    ('lying', 's'): (2, -3, ('B.B.B',
+                             'B.B.B',
+                             '..B..')),
+    ('lying', 'se'): (-3, -4, ('....B.B',
+                               '..B.B.B',
+                               'R.B....')),
+    ('lying', 'e'): (-8, -4, ('..R.BB.',
+                              '.R.....',
+                              '.R.BBBB',
+                              '.R.....',
+                              '..R.BB.')),
+    ('lying', 'ne'): (-9, 0, ('.B.B.B.',
+                              '.B.B.B.',
+                              'B..B..B',
+                              'B..B..B',
+                              '.BBBBB.')),
+    ('lying', 'n'): (-6, 1, ('.B.B.B.',
+                             '.B.B.B.',
+                             'B..B..B',
+                             'B..B..B',
+                             '.BBBBB.')),
+})

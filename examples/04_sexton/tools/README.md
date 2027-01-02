@@ -59,6 +59,22 @@ python3 -B -m unittest discover -s tools -p 'test_*.py'
 python3 -I examples/04_sexton/tools/contract.py terrain
 ```
 
+`people/` is the people's painter: it draws every picture that `people.md`'s people are put together from, and puts them together. A picture is one piece of a person alone, in one frame, turn or hold and one of five facings, what hides it cut away and the game's light left off; there are 57,406 on the six bodies. They are signed distances on the toolkit's `sdf`, traced by the painter's own `fast` and stepped through `ink`'s ramps. No family is built from them yet. Its modules:
+
+- The body: `rigging`, the joints, a pose as a few numbers and each bone's move, on `rigid`'s turns; `bodies`, the five bodies and the champion, a row of numbers each over one skeleton; `clips`, their frames; `fight`, the stances, how a hand holds each kind of thing, and the blows.
+- What is on it: `solid` and `pieces`, what a piece is built with; `folk`, `limbs`, `warden`, `arms`, `guns`, `weapons`, `shapes`, `cut`, `cloth`, `hairs` and `skull`, the body, the plate, the things for a hand and what models share; `models/`, a file a piece or a few alike. `hook`'s docstring says how a model is written and joins the rest.
+- One picture: `listing`, which there are; `bake`, which draws one; `marks` and `weaponmarks`, what is painted on it; `look`, its ramps and materials; `exact`, the arithmetic that rounds the same on every machine.
+- All of them: `store` keeps each under `target/tungsten/people/` by a key of all it is drawn from, so a change draws again what it touches alone; `names` gives the game's name for each; `sheets` lays them on sheets, `png` writes one small, and `keys` notes what each sheet in the tree was drawn from. `twelve` draws twelve fixed pictures whatever is kept, and fails where one is not itself.
+- A person: `compose` says what the arms do, lists the pictures from back to front and lays them on one another, by three tables: `order.json`, which hand is the nearer, `over.json`, what goes over a Warden's shoulders and helm, and `clear.json`, the holds that keep clear of them. `order.py`, `plateorder.py` and `padfit.py` measure those.
+
+```sh
+BODY=gaunt python3 -B tools/people/store.py pieces=smock,coat   # draw what a body lacks, of two pieces or of all
+python3 -B tools/people/gate.py smock                           # what a script can tell of the pictures kept
+python3 -B tools/people/twelve.py                               # the twelve, by one worker and by four
+```
+
+A body is a process of its own, named by `BODY`, and the lean man's draws what all share. A note on a piece changes its model, then draws it on every body, runs `gate.py` and is looked at; a picture takes about half a second of one core. `redraw.py` sets every picture beside the ones the owner accepted, where that folder is at hand. `test_people.py` tests the names, the keys, the sheets and the twelve.
+
 `sprites.py` keeps the template's `gem()`, the gem's shapes, which `icon.py` draws the icon from; the template's other sprites went with its sample, and the file builds no family.
 
 `icon.py` makes the game's Windows icon in `windows/`: the gem's diamond on the theme's background, drawn with the toolkit's sampler at 16, 32, 48 and 256 px and PNG-encoded, as `icon.ico` and as `icon.res`, one icon group named 1 over four icons named 1 to 4, language neutral. `build.rs` links `icon.res` into the executables of a Windows MSVC build, whose `link.exe` takes it as an input; other targets link nothing. A game changes its icon by changing the drawing in `icon.py` and running it again; it imports the gem's shapes from `sprites.py`, so a game that drops the gem there draws its icon in `icon.py`. Its `--out` works as `sounds.py`'s does, and its own `--check` compares decoded pixels with a fresh render and holds every compressed size, offset and byte count to the image it describes.

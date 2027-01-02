@@ -72,9 +72,13 @@ class House(unittest.TestCase):
     def test_the_house_and_the_scripts_on_numpy_keep_to_the_rule(self):
         # The tests hold the rule's own examples; a 1x builder, pure Python,
         # joins once its family's step draws it on `sdf` and `ink`.
+        # The people's painter shares its arrays from file to file, so all of it
+        # is read, whatever a file imports.
         scanned = [path for path in sorted(TOOLS.glob('*.py')) if not path.name.startswith('test_')
                    and (path.name == 'house.py' or on_numpy(path.read_text(encoding='utf-8')))]
+        scanned += sorted((TOOLS / 'people').rglob('*.py'))
         self.assertIn(TOOLS / 'house.py', scanned)
+        self.assertIn(TOOLS / 'people' / 'exact.py', scanned)
         for path in scanned:
             self.assertEqual(UNRULY.findall(path.read_text(encoding='utf-8')), [], path.name)
         for source in ('import numpy as np', 'from numpy import sqrt', 'from toolkit import (\n    png,\n    sdf)',
