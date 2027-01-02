@@ -1606,10 +1606,15 @@ shape piece_loop: A piece's pictures shown by turns, over and over, on its weare
   field frames: u32 (>= 1) — how many
   field seconds: f32 (> 0) — how long each shows
   sample: { "frames": 3, "seconds": 0.1 }
-shape piece_orders: A `piece_orders` entry: while two pictures show together, those of the first one's limb that stand at `from` or over it go down to the place given, in their own order.
-  field from: i64 (>= -2147483648, <= 2147483647) — the least place of what goes down
-  field under: sprite name → { sprite name → place } — the first picture, the second, and where the first's limb goes, the lowest where several rows fit
-  sample: { "from": 10, "under": { "saw_across_se": { "lamp_low_se": 5 } } }
+shape piece_orders: A `piece_orders` entry: a picture's other place while one of some others shows; then, while two pictures show together, those of the first one's limb that stand at `from` or over it go down to the place given, in their own order.
+  field places: sprite name → rows in the shape piece_place = {} — where that picture stands in place of its own, by the first row that fits, the entries by their IDs
+  field from: i64 (>= -2147483648, <= 2147483647) = 0 — the least place of what `under` puts down, asked once every entry's `places` are given
+  field under: sprite name → { sprite name → place } = {} — the first picture, the second, and where the first's limb goes, the lowest where several rows fit
+  sample: { "places": { "pad_up_s": [{ "with": ["mail_low_s"], "place": 12 }] }, "from": 10, "under": { "saw_across_se": { "lamp_low_se": 5 } } }
+shape piece_place: A row of a `piece_orders` entry's `places`: where its picture stands while one of these shows too.
+  field with: list of text — sprite names, one of them enough
+  field place: i64 (>= -2147483648, <= 2147483647) — from back to front, up or down from the picture's own
+  sample: { "with": ["mail_low_s"], "place": 12 }
 shape piece_poses: A row of a piece's `poses`: the poses of its wearer's limbs while it fits.
   field clip: text = null — the body's clip it fits, its name past the body's `frames` and before the facing; null fits any
   field when: tag filter = {} — it fits while the wearer's tags pass; the load checks each
@@ -2136,7 +2141,7 @@ kind monster_rarities: A `monster_rarity_entry`: a monster rarity's weight at a 
 kind offers: An `offers`: what a `level` draws at each level up.
 kind passive_trees: A `passive_tree`: its starts and its nodes, linked either way, each with lines its holder takes while it is allocated.
 kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
-kind piece_orders: Which of two hands' pictures goes under the other's, in the shape piece_orders.
+kind piece_orders: Where a picture stands while another shows, and which of two hands' goes under the other's, in the shape piece_orders.
 kind pieces: A piece of a body in the shape piece: the pictures it shows on each frame of whoever wears it.
 kind populations: A `populations` entry: an area's unnamed members by group, made at its first load and kept as rows while it is unloaded (redo 8.9's second part).
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.

@@ -110,6 +110,9 @@
     },
     "hireling_outfitted": {
       "path": "prefabs/hireling_outfitted.json"
+    },
+    "hireling_spauldered": {
+      "path": "prefabs/hireling_spauldered.json"
     }
   },
   "data": {
@@ -336,11 +339,17 @@
       },
       "wand_belted": {
         "path": "data/pieces/wand_belted.json"
+      },
+      "spaulder": {
+        "path": "data/pieces/spaulder.json"
       }
     },
     "piece_orders": {
       "hands": {
         "path": "data/piece_orders/hands.json"
+      },
+      "shoulders": {
+        "path": "data/piece_orders/shoulders.json"
       }
     }
   },

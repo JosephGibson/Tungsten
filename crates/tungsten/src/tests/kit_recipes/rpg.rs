@@ -48,13 +48,15 @@
 //! layers: a porter whose coat keeps the frame he shows, through a load
 //! too, whose hat bows with his head, and who has hands: a crook across a
 //! lantern in them, a shield on his left arm, or one to wave; and one who
-//! puts an oilskin hood on in place of his hat.
+//! puts an oilskin hood on in place of his hat. Its step 13, a picture's
+//! place while another shows: a porter's pad, under the brim of his hat and
+//! over it with his arm up.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
 use tungsten_core::{AssetRegistry, CameraController, CameraState, Entity, Sprite, SpriteLayers};
 
-use super::arpg::{Hands, picture};
+use super::arpg::{Hands, orders_over, picture};
 use super::{
     DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
     teleport, traced_steps,
@@ -4715,6 +4717,48 @@ fn a_porter_waves_as_he_walks_and_on_as_he_stops() {
         let want =
             ["mid", "up", "mid", "up", "mid"].map(|pose| (format!("arm_right_{pose}_e"), tenth));
         assert_eq!(seen, want, "dt {dt}");
+    }
+}
+
+/// A porter's shoulder pad lies under the brim of his hat, and over it
+/// while that arm is up: blessed, he waves, and the vale's `piece_orders`
+/// give the pad its other place at each wave.
+#[test]
+fn a_porters_pad_rises_over_his_hat_as_he_waves() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let points = [("head_e", [8.0, 8.0]), ("shoulder_right", [7.0, 12.0])];
+        let body = "porter_idle_e_0";
+        picture(&mut harness, body, 90, [16, 32], [8.0, 30.0], &points);
+        for id in ["hat_e", "yoke_pad_e"] {
+            picture(&mut harness, id, 90, [10, 6], [5.0, 5.0], &[]);
+        }
+        for pose in ["low", "mid", "up"] {
+            let id = format!("arm_right_{pose}_e");
+            picture(&mut harness, &id, 90, [6, 10], [3.0, 5.0], &[]);
+        }
+        let porter = spawn(&mut harness, "porter_padded", [64.0, 64.0]);
+        let order = |last: [&str; 2], pose: &str| -> Vec<String> {
+            let arm = format!("arm_right_{pose}_e");
+            [body, last[0], last[1], &arm].map(str::to_owned).into()
+        };
+        let under = |pose: &str| order(["yoke_pad_e", "hat_e"], pose);
+        let over = order(["hat_e", "yoke_pad_e"], "up");
+        let third = frames_for(0.3, dt);
+        assert_eq!(
+            orders_over(&mut harness, porter, third),
+            [(under("low"), third)],
+            "dt {dt}"
+        );
+        let tags = harness.world_mut().get_mut::<Tags>(porter).unwrap();
+        tags.insert("status.blessed");
+        let tenth = frames_for(0.1, dt);
+        let wave = [(under("mid"), tenth), (over, tenth)];
+        assert_eq!(
+            orders_over(&mut harness, porter, 4 * tenth),
+            [wave.clone(), wave].concat(),
+            "dt {dt}: waving"
+        );
     }
 }
 

@@ -174,7 +174,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     assert_eq!(kinds.len(), 38);
     assert_eq!(
         descriptions.shapes().count(),
-        241,
+        242,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -191,7 +191,8 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          block and a resident; 8.1's cutscene, its step, and its camera, move, fade, music \
          and light steps; 8.2's navigator goal and the walker's hop and leap, perception's sight, dark and memory, and the remembered goal; 8.2's hearing, sharing and the noise action; 8.2's advert; 8.2's mind entry, consideration and recheck, and the behaviour and its step; 8.2's mind cover; 8.2's squad morale; 8.2's volley; 8.2's weapon, its bloom, its burst and a charge level; 8.2's hit-stop action; 8.2's spawn wave and wave group; 8.14's pattern entry, its contributor and the contributor's eighteen forms, a surround's ring, and an influence layer; 8.14's second plan's who, faction and stance condition, the reputation and opinion bands, and the opinion action and condition, the meet block, the attack step and the taunt action, and the act and the act action; 8.9's second part's advert stock, a base's spoiling and its stage, an advert's work, a blueprint's tile and need, and the storyteller, its phases, points and wealth, and its event, and the population and its group; 8.7's line `per` and the support; 8.7's passive tree and its node; 8.7's second plan's rarity and roll_item action, the unique, and the monster rarity; \
          Sexton's grey-box kit's day, hour, world and space conditions; \
-         Sexton's piece of a body, its loop and its poses, and the orders of two hands"
+         Sexton's piece of a body, its loop and its poses, and the orders of two hands, with \
+         a picture's place while another shows"
     );
 }
 
@@ -257,8 +258,10 @@ fn every_shape_a_field_names_is_described() {
                     "passive_tree",
                     // A map's values, which an `Object` field names by its
                     // form: a body plan's sites and a weather's states.
+                    // And a `piece_orders` entry's rows of places.
                     "body_site",
                     "weather_state",
+                    "piece_place",
                     "speaker",
                     "stat_bounds",
                     // A `storytellers` entry.
@@ -583,7 +586,7 @@ fn numeric_fields_take_their_extremes_and_refuse_beyond() {
         }
     }
     assert_eq!(
-        checked, 446,
+        checked, 447,
         "the kit's numeric fields, five of them a number-or-map damage, six a skill's bases, \
          four a cue rule's amount, interval and cap, six a shake's, a loop's and a stop's, the \
          hit flash's interval, a look's overlay speed and depth and glow radius, its light's \
@@ -591,7 +594,8 @@ fn numeric_fields_take_their_extremes_and_refuse_beyond() {
          rays, damage, knockback, sweep, push and far share, a conduction's damage, \
          reach, keep and jumps, a cap's max and a place's range, a blink's last seconds, a spawner's alive and first, a world rule's margin, a path's wait, a lift's board and back, a tag look's growth, an overlay bob's height and seconds, a health bar's rise and inset, and a camera rig's view height, zoom and priority and its lead's max, time and smoothing, a blast's far share, an impact's speed, per mass, most, floor, mass, amount, margin and scale, its extra's damage and its push's away, most and along, a pickup's fall, a steering's pace and a projectile's seconds, a counter condition's and a stat condition's bounds, an interactor's reach and size, an interactable's radius, a speaker's pace and a bark's seconds and size, an item base's stack and price, a weapon block's use time and crit chance, a rolled value's index and factor, an affix tier's level, weight and step, an affix weight's, an item's uid, level, count and condition, a rolled affix's tier, an inventory's cells, an item action's count and an item condition's bounds, a ground item's count, a shop's sale share, a shop entry's count and price, and a price scale's per, min and max; 8.9's sim status's hours and rate, a drawn level's min and max, and the delta's and cue's amounts, a band's `at` a number or a drawn level now; a stat band's below, above and gap; a sim status's impair and an effect action's amount; the sim's phase, a calendar's ratio, hours and seed, its start's season, day and hour, a season's days, mean and swing, a weather's period and a body site's cover; a calendar phase's hour; a schedule block's from and to; a cutscene camera's time, view height and blend, a move's time, a fade's progress and time, music's fade, and a light's intensity and time; 8.2's navigator's pace, arrive and repath, and the walker's pace and drop, its hop's rise and clear and its leap's across, lift and lock, a sight's range, cone and interval, the dark's below and range, a memory's forget and slots, and a remembered goal's within; a hearing's scale, a share's radius and a noise action's radius; an advert's capacity and hours; a mind entry's inertia and search, a recheck's near and far, and a schedule block's factor; a mind cover's radius and max; a squad morale's loss and below; a volley's speed, offset, count, arc, spread, spin, fixed angle, pierce, chain, fork, chain range and fork angle; a weapon's bloom add, max and recover, burst count and interval, spin-up and a charge level's after; a hit-stop action's seconds; the waves' rest, a spawn wave's after and a wave group's count, interval and delay; 8.14's pattern's radius, a pattern entry's directions, tolerance and inertia, and its contributors' weights, leads, arrivals, ranges, periods, spreads, bands, switches, distances, radii, reaches, waits and aboves; 8.14's alignment's and cohesion's radii, the queue's gap, the pass's reach and the four weights; a surround ring's slots, radius and turn; an influence layer's radius, strength, most, half-life and every; 8.14's second plan's relations' most, the reputation and opinion bands' bounds, the opinion action's add and set and the opinion condition's bounds, a meet block's distance and within, an attack pool's steal, an attack step's reach, recover and hold, a threat table's damage, near, radius, half-life and most, a taunt action's radius, and an act's opinion, victim, reputation, told and forget; 8.9's second part's advert stock's per, a stockpile's cell, an item's made, a base's spoiling hours, a spoil stage's below, an advert work's rate, a blueprint need's count, a storyteller's every, its phases' on and off, its points' per day and an event's cost, weight, after and cooldown, and a population group's count; 8.7's `per` step; 8.7's second plan's base drop level and weight, and a rarity's weight, prefixes and suffixes; a roll_item action's level and rolls; a unique's level, weight and step; a level's `level`; a monster rarity's weight; 8.13's space's floor; \
          a day, an hour, a world and a space condition's two bounds each; a piece's place, its \
-         loop's frames and seconds, and where two hands' orders begin"
+         loop's frames and seconds, where two hands' orders begin, and a picture's place while \
+         another shows"
     );
 }
 
@@ -601,7 +605,7 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
     assert_eq!(count("component "), 82);
-    assert_eq!(count("shape "), 241);
+    assert_eq!(count("shape "), 242);
     assert_eq!(count("kind "), 38);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));

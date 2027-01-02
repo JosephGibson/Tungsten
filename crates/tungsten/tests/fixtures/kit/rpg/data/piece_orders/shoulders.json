@@ -1,0 +1,12 @@
+{
+  "places": {
+    "yoke_pad_e": [
+      {
+        "with": [
+          "arm_right_up_e"
+        ],
+        "place": 31
+      }
+    ]
+  }
+}

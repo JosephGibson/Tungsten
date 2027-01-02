@@ -281,6 +281,9 @@
     },
     "porter_outfitted": {
       "path": "prefabs/porter_outfitted.json"
+    },
+    "porter_padded": {
+      "path": "prefabs/porter_padded.json"
     }
   },
   "data": {
@@ -682,11 +685,17 @@
       },
       "straw_hat": {
         "path": "data/pieces/straw_hat.json"
+      },
+      "yoke_pad": {
+        "path": "data/pieces/yoke_pad.json"
       }
     },
     "piece_orders": {
       "hands": {
         "path": "data/piece_orders/hands.json"
+      },
+      "shoulders": {
+        "path": "data/piece_orders/shoulders.json"
       }
     }
   },

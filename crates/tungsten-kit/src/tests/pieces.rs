@@ -985,6 +985,152 @@ fn a_row_puts_the_first_hand_under_the_second() {
     }
 }
 
+/// The `piece_orders` entries `tables`, an object of them by ID.
+fn orders(world: &mut World, tables: Value) {
+    let tables: BTreeMap<String, PieceOrders> = serde_json::from_value(tables).unwrap();
+    for (id, table) in tables {
+        world.resource_mut::<DataRegistry>().insert(id, table);
+    }
+}
+
+#[test]
+fn a_picture_stands_elsewhere_while_another_shows() {
+    let (mut world, mut schedule) = rig();
+    clip(&mut world, "person_idle_s", &[&[("head", [8.0, 4.0])]]);
+    let places = [
+        ("mail", 30),
+        ("pad", 40),
+        ("hood", 50),
+        ("cape", 60),
+        ("none", 70),
+    ];
+    for (name, place) in places {
+        if name != "none" {
+            picture(&mut world, &format!("{name}_s"), [8.0, 8.0], &[]);
+        }
+        let piece = json!({ name: { "sprite": name, "at": "head", "place": place } });
+        pieces(&mut world, piece);
+    }
+    let mut order = |world: &mut World, wear: &[&str]| {
+        let holder = person(world, "person_idle_s", wearing(wear));
+        frame(world, &mut schedule, 0.0);
+        names(world, holder)[1..].join(" ").replace("_s", "")
+    };
+    let all = ["cape", "hood", "pad", "mail"];
+    assert_eq!(
+        order(&mut world, &all),
+        "mail pad hood cape",
+        "each its own"
+    );
+
+    // Up over the hood with the mail, and the cape down under it all with
+    // any of two; alone, or with a picture that is missing, each stays.
+    orders(
+        &mut world,
+        json!({ "b": { "places": {
+            "pad_s": [{ "with": ["mail_s"], "place": 55 }],
+            "cape_s": [{ "with": ["bell_s", "hood_s"], "place": 10 }],
+            "mail_s": [{ "with": ["none_s"], "place": 90 }],
+        } } }),
+    );
+    assert_eq!(order(&mut world, &all), "cape mail hood pad");
+    assert_eq!(order(&mut world, &["pad", "hood"]), "pad hood");
+    assert_eq!(order(&mut world, &["cape", "pad"]), "pad cape");
+    assert_eq!(order(&mut world, &["mail", "pad", "none"]), "mail pad");
+
+    // The first row that fits is taken, whichever is lower, and a second
+    // entry's rows come after the first's, by their IDs.
+    orders(
+        &mut world,
+        json!({
+            "b": { "places": { "pad_s": [
+                { "with": ["bell_s"], "place": 1 },
+                { "with": ["hood_s"], "place": 55 },
+                { "with": ["mail_s"], "place": 10 },
+            ] } },
+            "c": { "places": { "pad_s": [{ "with": ["cape_s"], "place": 65 }] } },
+        }),
+    );
+    assert_eq!(order(&mut world, &all), "mail hood pad cape");
+    assert_eq!(order(&mut world, &["cape", "pad", "mail"]), "pad mail cape");
+    assert_eq!(order(&mut world, &["cape", "pad"]), "cape pad");
+    orders(
+        &mut world,
+        json!({ "a": { "places": { "pad_s": [{ "with": ["hood_s"], "place": 70 }] } } }),
+    );
+    assert_eq!(order(&mut world, &all), "mail hood cape pad");
+
+    // A row moves its picture among those of its new place as if it were its
+    // own: the later worn is over.
+    orders(
+        &mut world,
+        json!({ "a": { "places": { "pad_s": [{ "with": ["hood_s"], "place": 60 }] } } }),
+    );
+    assert_eq!(order(&mut world, &all), "mail hood cape pad");
+    let turned = ["pad", "cape", "hood", "mail"];
+    assert_eq!(order(&mut world, &turned), "mail hood pad cape");
+}
+
+#[test]
+fn an_under_asks_for_the_place_a_row_has_given() {
+    let (mut world, mut schedule) = armed_rig(&["across", "low"]);
+    pieces(
+        &mut world,
+        json!({
+            "right_arm": { "sprite": "arm", "limb": "right", "at": "shoulder_right", "place": 92 },
+            "saw": { "sprite": "saw", "limb": "right", "at": "shoulder_right", "place": 95,
+                "poses": [{ "show": { "right": "across" } }] },
+            "lamp": { "sprite": "lamp", "limb": "left", "at": "shoulder_left", "place": 70,
+                "poses": [{ "show": { "left": "low" } }] },
+        }),
+    );
+    let wear = wearing(&["right_arm", "saw", "lamp"]);
+    let holder = person(&mut world, "person_idle_se", wear);
+    let mut order = |world: &mut World| {
+        frame(world, &mut schedule, 0.0);
+        names(world, holder)[1..].join(" ").replace("_se", "")
+    };
+    let under = json!({ "from": 90, "under": { "saw_across_se": { "lamp_low_se": 60 } } });
+    let row = |picture: &str, place: i32| json!({ picture: [{ "with": ["lamp_low_se"], "place": place }] });
+    orders(&mut world, json!({ "a": under }));
+    assert_eq!(order(&mut world), "arm_across saw_across lamp_low");
+
+    // A later entry's row doesn't undo an earlier one's `under`: all rows
+    // are given first.
+    orders(
+        &mut world,
+        json!({ "b": { "places": row("saw_across_se", 99) } }),
+    );
+    assert_eq!(order(&mut world), "arm_across saw_across lamp_low");
+
+    // Carried below `from`, the arm is out of the rule and keeps its row.
+    orders(
+        &mut world,
+        json!({ "b": { "places": row("arm_across_se", 80) } }),
+    );
+    assert_eq!(order(&mut world), "saw_across lamp_low arm_across");
+
+    // Carried over it, the arm is under the rule, where it was not.
+    pieces(
+        &mut world,
+        json!({ "right_arm": { "sprite": "arm", "limb": "right", "at": "shoulder_right", "place": 75 } }),
+    );
+    orders(&mut world, json!({ "b": {} }));
+    assert_eq!(order(&mut world), "saw_across lamp_low arm_across");
+    orders(
+        &mut world,
+        json!({ "b": { "places": row("arm_across_se", 91) } }),
+    );
+    assert_eq!(order(&mut world), "arm_across saw_across lamp_low");
+
+    // Left out, `from` is 0 and lowers all that stands at it or over.
+    orders(
+        &mut world,
+        json!({ "a": { "under": { "saw_across_se": { "lamp_low_se": 60 } } }, "b": {} }),
+    );
+    assert_eq!(order(&mut world), "arm_across saw_across lamp_low");
+}
+
 // What a worn item shows (Sexton's step 12d).
 
 /// The rig with every kit plugin, someone standing with a head, bare or in

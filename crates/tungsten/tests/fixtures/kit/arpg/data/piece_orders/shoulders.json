@@ -1,0 +1,13 @@
+{
+  "places": {
+    "spaulder_se": [
+      {
+        "with": [
+          "arm_left_mid_se",
+          "arm_left_up_se"
+        ],
+        "place": 41
+      }
+    ]
+  }
+}

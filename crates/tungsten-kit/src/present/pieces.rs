@@ -41,6 +41,8 @@ const PIECE_POSES: &str = "piece_poses";
 
 /// The kind of [`PieceOrders`], and its shape.
 pub(crate) const PIECE_ORDERS: &str = "piece_orders";
+/// The shape of a row of its `places`.
+const PIECE_PLACE: &str = "piece_place";
 
 /// The part the body itself is.
 const BODY: &str = "body";
@@ -218,17 +220,36 @@ impl PoseRow {
     }
 }
 
-/// Which of two hands' pictures goes under the other's, a `piece_orders`
-/// entry: `{ "from": 11900, "under": { "saw_across_se": { "lamp_low_se":
-/// 8000 } } }`. While the first picture and the second both show, those of
-/// the first's limb that stand at `from` or over it go down to that place,
-/// the lowest where several rows fit, in their own order: the hand with the
-/// saw lies beyond the lamp.
+/// Where a picture stands while another shows, a `piece_orders` entry. What
+/// shows settles it, and no row waits for another's.
+///
+/// - `places`: `{ "pad_up_s": [{ "with": ["mail_low_s", "mail_mid_s"],
+///   "place": 26100 }] }`. While one of `with` shows too, the picture stands
+///   there in place of its own, up or down, by the first row that fits, the
+///   entries by their IDs.
+/// - `under`, after every entry's `places`: `{ "from": 11900, "under": {
+///   "saw_across_se": { "lamp_low_se": 8000 } } }`. While the first picture
+///   and the second both show, those of the first's limb that stand at
+///   `from` or over it go down to that place, the lowest where several rows
+///   fit, in their own order: the hand with the saw lies beyond the lamp.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PieceOrders {
+    #[serde(default)]
+    places: BTreeMap<String, Vec<PlaceRow>>,
+    #[serde(default)]
     from: i32,
+    #[serde(default)]
     under: BTreeMap<String, BTreeMap<String, i32>>,
+}
+
+/// A row of a [`PieceOrders`]' `places`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceRow {
+    /// It fits while one of these sprites shows.
+    with: Vec<String>,
+    place: i32,
 }
 
 /// A body and the pieces it wears, drawn as one: each frame its
@@ -424,7 +445,7 @@ struct Dressed {
 /// A picture of a body's, as it is put in order.
 struct Shown<'a> {
     place: i32,
-    /// Its own place, whatever [`PieceOrders`] says.
+    /// Its own place, whatever a [`PieceOrders`]' `under` says.
     own: i32,
     limb: Option<&'a str>,
     layer: SpriteLayer,
@@ -617,8 +638,21 @@ impl Dressed {
             });
         }
         shown.reverse();
-        for (_, orders) in data.entries::<PieceOrders>() {
-            orders.apply(assets, &mut shown);
+        let orders: Vec<_> = data.entries::<PieceOrders>().collect();
+        if !orders.is_empty() {
+            let names: Vec<_> = shown
+                .iter()
+                .map(|shown| assets.sprite_name(shown.layer.sprite).unwrap_or_default())
+                .collect();
+            for (name, shown) in names.iter().zip(&mut shown) {
+                let mut rows = orders.iter().map(|(_, orders)| orders.place(name, &names));
+                if let Some(place) = rows.find_map(|place| place) {
+                    (shown.place, shown.own) = (place, place);
+                }
+            }
+            for (_, orders) in orders {
+                orders.lower(&names, &mut shown);
+            }
         }
         shown.sort_by_key(|shown| (shown.place, shown.own));
         Some(shown.into_iter().map(|shown| shown.layer).collect())
@@ -661,12 +695,16 @@ impl Dressed {
 }
 
 impl PieceOrders {
-    /// Puts each limb down whose picture has a row for another that shows.
-    fn apply(&self, assets: &AssetRegistry, shown: &mut [Shown<'_>]) {
-        let names: Vec<_> = shown
-            .iter()
-            .map(|shown| assets.sprite_name(shown.layer.sprite).unwrap_or_default())
-            .collect();
+    /// Where its `places` put the picture `name` while `names` show.
+    fn place(&self, name: &str, names: &[&str]) -> Option<i32> {
+        let mut rows = self.places.get(name)?.iter();
+        let row = rows.find(|row| row.with.iter().any(|with| names.contains(&&**with)))?;
+        Some(row.place)
+    }
+
+    /// Puts each limb down whose picture has a row of its `under` for
+    /// another that shows, `names` being the names of `shown`.
+    fn lower(&self, names: &[&str], shown: &mut [Shown<'_>]) {
         for (n, name) in names.iter().enumerate() {
             let Some(under) = self.under.get(*name) else {
                 continue;
@@ -721,7 +759,7 @@ fn miss(missed: &mut BTreeSet<String>, what: String) -> bool {
 }
 
 /// Describes the `pieces` and `piece_orders` kinds, the component, and the
-/// shapes of an entry of each, a loop and a row of poses.
+/// shapes of an entry of each, a loop, a row of poses and one of places.
 fn describe_pieces(world: &mut World) {
     describe_kind(
         world,
@@ -898,29 +936,67 @@ fn describe_pieces(world: &mut World) {
     describe_kind(
         world,
         PIECE_ORDERS,
-        "Which of two hands' pictures goes under the other's, in the shape piece_orders.",
+        "Where a picture stands while another shows, and which of two hands' goes under the other's, in the shape piece_orders.",
     );
     describe_shape(
         world,
         ComponentDescription::new(
             PIECE_ORDERS,
-            "A `piece_orders` entry: while two pictures show together, those of the first one's limb that stand at `from` or over it go down to the place given, in their own order.",
+            "A `piece_orders` entry: a picture's other place while one of some others shows; then, while two pictures show together, those of the first one's limb that stand at `from` or over it go down to the place given, in their own order.",
+        )
+        .field(
+            FieldDescription::new(
+                "places",
+                FieldType::Object("sprite name → rows in the shape piece_place"),
+                "where that picture stands in place of its own, by the first row that fits, the entries by their IDs",
+            )
+            .default("{}"),
+        )
+        .field(
+            FieldDescription::new(
+                "from",
+                FieldType::I64 {
+                    min: Some(i64::from(i32::MIN)),
+                    max: Some(i64::from(i32::MAX)),
+                },
+                "the least place of what `under` puts down, asked once every entry's `places` are given",
+            )
+            .default("0"),
+        )
+        .field(
+            FieldDescription::new(
+                "under",
+                FieldType::Object("sprite name → { sprite name → place }"),
+                "the first picture, the second, and where the first's limb goes, the lowest where several rows fit",
+            )
+            .default("{}"),
+        )
+        .sample(
+            r#"{ "places": { "pad_up_s": [{ "with": ["mail_low_s"], "place": 12 }] }, "from": 10, "under": { "saw_across_se": { "lamp_low_se": 5 } } }"#,
+        )
+        .roundtrip(round_trip::<PieceOrders>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            PIECE_PLACE,
+            "A row of a `piece_orders` entry's `places`: where its picture stands while one of these shows too.",
         )
         .field(FieldDescription::new(
-            "from",
+            "with",
+            FieldType::List(Box::new(FieldType::Text)),
+            "sprite names, one of them enough",
+        ))
+        .field(FieldDescription::new(
+            "place",
             FieldType::I64 {
                 min: Some(i64::from(i32::MIN)),
                 max: Some(i64::from(i32::MAX)),
             },
-            "the least place of what goes down",
+            "from back to front, up or down from the picture's own",
         ))
-        .field(FieldDescription::new(
-            "under",
-            FieldType::Object("sprite name → { sprite name → place }"),
-            "the first picture, the second, and where the first's limb goes, the lowest where several rows fit",
-        ))
-        .sample(r#"{ "from": 10, "under": { "saw_across_se": { "lamp_low_se": 5 } } }"#)
-        .roundtrip(round_trip::<PieceOrders>),
+        .sample(r#"{ "with": ["mail_low_s"], "place": 12 }"#)
+        .roundtrip(round_trip::<PlaceRow>),
     );
     describe_shape(
         world,

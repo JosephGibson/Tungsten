@@ -45,7 +45,9 @@
 //! hands, a saw across a lamp in them or a shield on his left arm; and a
 //! linkman, the lamp at his hand before him, and behind him once he turns
 //! his back; and one outfitted, whose brass arm shows in the place of his
-//! own and whose wand is at his belt or in his hand.
+//! own and whose wand is at his belt or in his hand. Its step 13, a
+//! picture's place while another shows: a hireling's spaulder, under the
+//! brim of his cap and over it with his arm up.
 
 use std::collections::BTreeMap;
 
@@ -3803,6 +3805,78 @@ fn a_hireling_raises_his_lamp_as_he_walks_and_on_as_he_stops() {
             ("lamp_up_se", 3 * tenth),
         ];
         assert_eq!(seen, want.map(|(id, n)| (id.to_owned(), n)), "dt {dt}");
+    }
+}
+
+/// The names of the pictures `who` shows, back to front, on each of
+/// `frames` frames, and how many frames in a row it kept each order.
+pub(super) fn orders_over(
+    harness: &mut Harness,
+    who: Entity,
+    frames: u32,
+) -> Vec<(Vec<String>, u32)> {
+    let mut seen: Vec<(Vec<String>, u32)> = Vec::new();
+    for _ in 0..frames {
+        harness.step(1);
+        let shown = stack_of(harness, who).0.into_iter();
+        let names: Vec<String> = shown.map(|(name, _)| name.to_owned()).collect();
+        match seen.last_mut() {
+            Some((last, frames)) if *last == names => *frames += 1,
+            _ => seen.push((names, 1)),
+        }
+    }
+    seen
+}
+
+/// A hireling's spaulder lies under the brim of his cap, and over it and the
+/// arm while that arm is raised: chilled, he lifts his lamp, and the vault's
+/// `piece_orders` give the spaulder its other place.
+#[test]
+fn a_hirelings_spaulder_rises_over_his_cap_with_his_arm() {
+    for dt in DTS {
+        let mut harness = vault(dt);
+        let points = [("head_se", [8.0, 6.0]), ("shoulder_left", [12.0, 10.0])];
+        let body = "hireling_idle_se_0";
+        picture(&mut harness, body, 90, [16, 32], [8.0, 30.0], &points);
+        for id in ["cap_se", "spaulder_se"] {
+            picture(&mut harness, id, 90, [8, 6], [4.0, 5.0], &[]);
+        }
+        for pose in ["low", "mid", "up"] {
+            for thing in ["arm_left", "lamp"] {
+                let id = format!("{thing}_{pose}_se");
+                picture(&mut harness, &id, 90, [6, 10], [3.0, 5.0], &[]);
+            }
+        }
+        let hireling = spawn(&mut harness, "hireling_spauldered", [160.0, 160.0]);
+        let order = |pose: &str, over: bool| -> Vec<String> {
+            let (arm, lamp) = (format!("arm_left_{pose}_se"), format!("lamp_{pose}_se"));
+            let shown = if over {
+                [body, "cap_se", &arm, "spaulder_se", &lamp]
+            } else {
+                [body, "spaulder_se", "cap_se", &arm, &lamp]
+            };
+            shown.map(str::to_owned).into()
+        };
+        let under = |pose: &str| order(pose, false);
+        let over = |pose: &str| order(pose, true);
+        let third = frames_for(0.3, dt);
+        assert_eq!(
+            orders_over(&mut harness, hireling, third),
+            [(under("low"), third)],
+            "dt {dt}"
+        );
+        let tags = harness.world_mut().get_mut::<Tags>(hireling).unwrap();
+        tags.insert("status.chilled");
+        let tenth = frames_for(0.1, dt);
+        assert_eq!(
+            orders_over(&mut harness, hireling, 5 * tenth),
+            [
+                (under("low"), tenth),
+                (over("mid"), tenth),
+                (over("up"), 3 * tenth)
+            ],
+            "dt {dt}: raised"
+        );
     }
 }
 
