@@ -395,21 +395,21 @@ class Library(unittest.TestCase):
             self.assertEqual(dress.differs(look, facing, game, **w), [], (body, look, facing, w))
 
     def test_a_familys_scene_shows_all_it_has(self):
-        """On somebody, in a picture of the size its people ask for."""
+        """On somebody, in pictures of the size their people ask for."""
         game = dress.Game(library.BUILT)
-        men = not any(b == 'gaunt' or b.startswith('woman') for b in library.BUILT)      # and then a woman's face is on nobody
-        for file in sorted((TOOLS / 'families').glob('people_*/people.json')):
-            shown, family = set(), file.parent.name
-            them = [e['components'] for e in json.loads(file.read_text())['entities']]
-            for its in them:
-                body = its['pieces']['build']
-                clip, facing = its['animation']['id'].removeprefix(f'p_{body}_').rsplit('_', 1)
-                seen, missing = dress.kit(dict(body=body, clip=clip, facing=facing, frame=0, wear=its['pieces']['wear'], tags=its['tags']), game)
-                self.assertEqual(missing, [], family)
-                shown |= {(game.of[n][0], game.of[n][1][0]) for n in seen if game.drawn(n)['img'][..., 3].any()}
-            self.assertEqual({p for home, p in {*library.pieces(family)} - shown if p not in dress.NOBODYS and not (men and '_woman' in p)}, set(), f'{family}: run tools/people/scene.py')
-            shot = json.loads((TOOLS / 'families' / f'{family}.json').read_text())['scenes'][0]['render']
-            self.assertEqual(shot[shot.index('--size') + 1], '%dx%d' % scene.size(them), family)
+        for family in filter(library.pieces, library.FAMILIES):
+            shown, shots = set(), {its['name']: its['render'] for its in json.loads((TOOLS / 'families' / f'{family}.json').read_text())['scenes']}
+            self.assertEqual([*shots], [p.stem for p in scene.scenes(family)], family)
+            for file in scene.scenes(family):
+                them, shot = [e['components'] for e in json.loads(file.read_text())['entities']], shots[file.stem]
+                self.assertEqual((shot[shot.index('--scene') + 1], shot[shot.index('--size') + 1]), (f'tools/families/{family}/{file.name}', '%dx%d' % scene.size(len(them))))
+                for its in them:
+                    body = its['pieces']['build']
+                    clip, facing = its['animation']['id'].removeprefix(f'p_{body}_').rsplit('_', 1)
+                    seen, missing = dress.kit(dict(body=body, clip=clip, facing=facing, frame=0, wear=its['pieces']['wear'], tags=its['tags']), game)
+                    self.assertEqual(missing, [], family)
+                    shown |= {(game.of[n][0], game.of[n][1][0]) for n in seen if game.drawn(n)['img'][..., 3].any()}
+            self.assertEqual({p for home, p in {*library.pieces(family)} - shown if scene.seen(home, p) and (family in library.WHOLE or '_woman' not in p)}, set(), f'{family}: run tools/people/scene.py')
 
     def test_the_rows_say_by_name_what_they_say_by_class(self):
         number, pairs = places.at_once()

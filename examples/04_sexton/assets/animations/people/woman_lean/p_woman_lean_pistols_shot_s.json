@@ -1,0 +1,21 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_woman_lean_ready_s_0",
+      "duration_ms": 420
+    },
+    {
+      "sprite": "p_woman_lean_ready_s_0",
+      "duration_ms": 70
+    },
+    {
+      "sprite": "p_woman_lean_ready_s_0",
+      "duration_ms": 70
+    },
+    {
+      "sprite": "p_woman_lean_ready_s_0",
+      "duration_ms": 420
+    }
+  ]
+}

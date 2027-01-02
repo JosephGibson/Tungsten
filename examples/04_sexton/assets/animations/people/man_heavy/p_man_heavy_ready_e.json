@@ -1,0 +1,13 @@
+{
+  "looping": true,
+  "frames": [
+    {
+      "sprite": "p_man_heavy_ready_e_0",
+      "duration_ms": 520
+    },
+    {
+      "sprite": "p_man_heavy_ready_e_1",
+      "duration_ms": 520
+    }
+  ]
+}

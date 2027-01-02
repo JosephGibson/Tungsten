@@ -1,0 +1,29 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_woman_lean_ready_west_e_0",
+      "duration_ms": 240
+    },
+    {
+      "sprite": "p_woman_lean_coil_west_e_0",
+      "duration_ms": 240
+    },
+    {
+      "sprite": "p_woman_lean_through_west_e_0",
+      "duration_ms": 80
+    },
+    {
+      "sprite": "p_woman_lean_through_west_e_0",
+      "duration_ms": 60
+    },
+    {
+      "sprite": "p_woman_lean_through_west_e_0",
+      "duration_ms": 150
+    },
+    {
+      "sprite": "p_woman_lean_ready_west_e_0",
+      "duration_ms": 420
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_woman_heavy_ready_s_0",
+      "duration_ms": 280
+    },
+    {
+      "sprite": "p_woman_heavy_high_s_0",
+      "duration_ms": 460
+    },
+    {
+      "sprite": "p_woman_heavy_mid_s_0",
+      "duration_ms": 70
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 80
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 90
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 110
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 90
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 80
+    },
+    {
+      "sprite": "p_woman_heavy_slam_s_0",
+      "duration_ms": 70
+    },
+    {
+      "sprite": "p_woman_heavy_ready_s_0",
+      "duration_ms": 520
+    }
+  ]
+}

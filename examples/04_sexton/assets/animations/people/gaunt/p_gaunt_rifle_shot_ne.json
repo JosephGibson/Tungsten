@@ -1,0 +1,21 @@
+{
+  "looping": false,
+  "frames": [
+    {
+      "sprite": "p_gaunt_ready_ne_0",
+      "duration_ms": 520
+    },
+    {
+      "sprite": "p_gaunt_ready_ne_0",
+      "duration_ms": 70
+    },
+    {
+      "sprite": "p_gaunt_ready_ne_0",
+      "duration_ms": 90
+    },
+    {
+      "sprite": "p_gaunt_ready_ne_0",
+      "duration_ms": 520
+    }
+  ]
+}

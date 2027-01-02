@@ -95,7 +95,7 @@ def standing(sheet, entry, frames, where):
 
 def drawn(out, which, where):
     """Writes a family's sheets, and gives their entries."""
-    frames, groups = sheets.frames(which), {}
+    frames, groups = {n: its for n, its in sheets.frames(which).items() if library.there(its[1], its[0])}, {}
     for n, its in frames.items():
         groups.setdefault(names.sprite(its[0][0], its[1]), {})[n] = its
     made = {} if FRESH else taken(frames, groups)
@@ -118,7 +118,7 @@ def clips(body):
     """{a clip's ID: what it is} of a body: five facings, and of someone turned over the three that are drawn so."""
     out = {}
     for name, (frames, ms, round_) in dress.clips().items():
-        if body == 'giant' and name.removesuffix(dress.WEST) in bake.NO_WARDENS:
+        if body == 'giant' and name.removesuffix(dress.WEST) in bake.NO_WARDENS or library.waits(body, name.removesuffix(dress.WEST)):
             continue
         for f in bake.MIRRORED if name.endswith(dress.WEST) else bake.FACINGS:
             shown = [names.frame(c, k) for c, k in frames]
@@ -137,11 +137,11 @@ def pieces(which):
 
 def orders(where):
     """Every picture's rows that is in the game, as the one `piece_orders` entry has them."""
-    here, out = ('any', *library.BUILT), {}
+    out = {}
     for (home, job), rows in where.rows().items():
-        its = [{'with': sorted(n for h, j in others if h in here for n in names.names(j, h)), 'place': q} for q, others in rows]
+        its = [{'with': sorted(n for h, j in others if library.there(h, j) for n in names.names(j, h)), 'place': q} for q, others in rows]
         its = [r for r in its if r['with']]
-        if home in here and its:
+        if library.there(home, job) and its:
             out |= dict.fromkeys(names.names(job, home), its)
     return dict(sorted(out.items()))
 
@@ -172,11 +172,11 @@ def build(out):
         told['data'] = {'piece_orders': files({}, 'data/piece_orders', {'people': '{\n  "places": {\n' + ',\n'.join(f'    {line(n)}: {line(r)}' for n, r in its.items()) + '\n  }\n}\n'})}
         print(f'{sum(map(len, its.values()))} rows for {len(its)} names')
     else:
-        store.current(library.BUILT, 'count', f'family={FAMILY}')
+        store.current(library.bodies_of(FAMILY), 'count', f'family={FAMILY}')
         which = library.pieces(FAMILY)
         told['sheets'] = drawn(out, which, where)
         told['data'] = {'pieces': files({}, 'data/pieces', pieces(which))}
-        mine = {library.BODIES: [b for b in library.BUILT if b != 'giant'], library.CHAMPION: ['giant']}.get(FAMILY, ())
+        mine = {library.BODIES: [b for b in library.bodies_of(FAMILY) if b != 'giant'], library.CHAMPION: ['giant']}.get(FAMILY, ())
         for body in mine:
             told['animations'] = files(told.get('animations', {}), f'animations/people/{body}', clips(body))
     write(out, 'manifest.json', {k: v for k, v in told.items() if v and v != {'pieces': {}}})
