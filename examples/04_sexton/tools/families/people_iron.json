@@ -5,7 +5,7 @@
   "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#5a2406", "#a04a0c", "#e0861a", "#ffb84a", "#ffe2a0", "#1b1b1e", "#38373b", "#5e5c60", "#8b8888", "#bab5af", "#e8e2d8", "#2b1f16", "#4b3626", "#745641", "#9c7a5d", "#c3a07f", "#dfc2a2", "#4a2013", "#7a3a22", "#a8583a", "#c97b55"],
   "notes": "Drawn by the people's painter, `tools/people/`, to `tools/people.md` and the pictures the owner accepted: where a picture and a line of that page disagree, the picture wins. A piece is traced alone and what hides it is cut away, so by itself it has gaps on purpose: judge it on people, in its scene, and not on its sheet; `tools/people/scene.py yard=<family>` has the same people shot in the town, at noon and by lamps. So `lit` says only what would burn white: how much of it may stay dark means nothing of a layer that nobody wears, a far arm or a boot in its shadow. The iron arm, a graft of either side: a forearm and a hand of bare metal with amber slits lit in them, in place of a flesh one (`arm_iron`, with a leather cap or strap over the elbow) or below a coat's cuff (`hand_iron`), in every pose and hold that a hand of flesh has. The wearer's `metal` dye multiplies it, its light aside.",
   "scenes": [
-    {"name": "people", "render": ["--scene", "tools/families/people_iron/people.json", "--after", "start_run", "--no-ui", "--size", "1024x576", "--frame", "60"]}
+    {"name": "people", "render": ["--scene", "tools/families/people_iron/people.json", "--after", "start_run", "--no-ui", "--size", "1936x968", "--frame", "60"]}
   ],
   "checks": {"lit": {"ambient": [0.14, 0.16, 0.28], "light": {"color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [0, 30]}, "orientation": "isometric", "clip": 0.02}}
 }
