@@ -1,5 +1,5 @@
 """The painter against the pictures the owner accepted, every one of them but the
-paths and the flashes (`fx_*`, which are not drawn here).
+paths and the flashes (`fx_*`), which are not drawn here.
 
     python3 -B tools/people/redraw.py target/tungsten/mockup/people-pass/accepted [bodies=giant,gaunt] [jobs=4]
 

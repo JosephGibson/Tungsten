@@ -242,6 +242,8 @@ def draw(job):
     if crumb(job[0], job[1]):
         off = marks.swept_clean(img, crumb(job[0], job[1]))
         img[off], nrm[off], glow[off] = 0, 0, False
+    if job[0] in FROM_BEFORE and away(job[3]):
+        img[:], nrm[:], glow[:] = 0, 0, False
     ys, xs = np.nonzero(img[..., 3])
     x0, y0, x1, y1 = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if len(xs) else (0, 0, 1, 1)
     if len(xs) and (x0 == 0 or y0 == 0 or x1 == img.shape[1] or y1 == img.shape[0]):

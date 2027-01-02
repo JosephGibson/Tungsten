@@ -1,7 +1,9 @@
-"""The clips a body is drawn in: a pose a frame, and how long a frame shows.
+"""The clips a body is drawn in: a pose a frame, and how long a frame shows,
+one time for all of them or one each.
 
-`LOW` names those that are low down. What the hands do in a fight is
-`fight.py`'s, which adds its stances here as one more clip.
+`LOW` names those that are low down all the way. What the hands do in a fight,
+and in the clips that borrow a body, is `fight.py`'s, which adds its stances
+here as one more clip.
 """
 from rigging import *
 
@@ -77,6 +79,11 @@ def work():
 
 
 # ---- low down
+def on_toe(s, u=0.0, v=0.0, pitch=-0.4, out=0.0):
+    """A foot on its toe, the heel off the ground."""
+    return (TOE[s], (TOE[s][0] + u * s, TOE[s][1] + v, TOE[s][2]), compose(turn_z(out * s), turn_u(pitch)))
+
+
 def down(s, pivot, v, z, pitch, u=0.0, out=0.0):
     """A foot by one point of its sole, `v` ahead and `z` up, pitched toe up."""
     p = pivot[s]
@@ -141,6 +148,101 @@ def lie():
                             feet={1: down(1, HEEL, 19.6, 0.75, 1.36, 0.5, 0.42), -1: down(-1, HEEL, 19.9, 0.75, 1.36, 0.1, 0.30)}, knees={s: (0.35 * s, 0.1, 1.0) for s in SIDES})])
 
 
+# ---- in haste
+# The run: 63 px of ground in its six frames, a walk's stride and three quarters. A foot is down for two of them, then off it, past the other's knee and
+# out ahead; between two steps nobody's is down.
+RUN = 10.5
+LANDS = ((3.6, 'sole', 0.0), (3.6 - RUN, 'toe', -0.62))
+FLIES = ((-9.6, 4.4, -1.15), (-2.0, 4.8, -0.85), (3.2, 3.2, -0.40), (6.5, 2.4, 0.16))                # low over the ground: a shin laid level, or a knee drawn up, tears a skirt
+BOB = (-1.7, -0.9, 0.4)
+PUMP = (-0.95, -0.15, 0.80)                                               # how far ahead the hand on the landing foot's side is, of all it swings
+
+
+def run():
+    """Bent into it, the elbows shut, each fist from the hip to the breast."""
+    out = []
+    for k in range(6):
+        i, right = k % 3, k < 3
+        feet, hands = {}, {}
+        for s in SIDES:
+            n = (k + (0 if s == 1 else 3)) % 6
+            if n < 2:
+                ahead, kind, pitch = LANDS[n]
+                pivot = {'sole': SOLE, 'toe': TOE}[kind][s]
+                feet[s] = (pivot, (pivot[0] * 0.80, ahead * G + pivot[1] - SOLE[s][1], pivot[2]), turn_u(pitch))
+            else:
+                ahead, up, pitch = FLIES[n - 2]
+                feet[s] = (SOLE[s], (SOLE[s][0] * 0.80, ahead * G, SOLE[s][2] + up), turn_u(pitch))
+            a = PUMP[i] * (1 if (s == 1) == right else -1)
+            hands[s] = ((s * (5.5 - 1.35 * a - 1.25 * a * a), 3.2 + 6.8 * a, 21.4 + BOB[i] + 3.6 * a + 2.0 * a * a), (.40 * s, -.85 + .2 * a, -.55 - .40 * a))
+        yaw = -0.24 * PUMP[i] * (1 if right else -1)
+        out.append(Pose(hip=(0.3 if right else -0.3, -1.2, BOB[i]), stride=.45, lean=0.24, bend=0.12, yaw=yaw, hipyaw=-0.5 * yaw, roll=0.03 if right else -0.03, nod=-0.36, turn=-0.6 * yaw,
+                        feet=feet, hands=hands, free=True, wind=(0.0, -2.0 - 0.6 * (i == 2))))
+    return Clip(80, out)
+
+
+def hurt():
+    """Knocked back on the heels, the arms left behind."""
+    return Clip(180, [Pose(hip=(0.3, -2.0, -1.9), lean=-0.19, bend=0.02, yaw=0.26, hipyaw=0.10, roll=0.05, nod=0.16, turn=-0.18, free=True, wind=(0.0, 0.4),
+                           hands={1: ((7.2, 6.4, 27.4), (0.9, -0.5, -0.4)), -1: ((-7.0, 8.0, 25.2), (-0.9, -0.4, -0.5))},
+                           feet={1: stand(1, 0.9, -4.6, 0.38), -1: down(-1, HEEL, 1.9, 0.05, 0.30, 0.6, 0.10)})], loop=False)
+
+
+def fall():
+    """Struck off their feet, down on the seat and over on the back. The last is the body, and stays."""
+    lain = vars(lie().poses[0])
+    return Clip((110, 120, 130, 1000), [
+        Pose(hip=(0.3, -2.0, -1.9), lean=-0.19, bend=0.02, yaw=0.28, hipyaw=0.12, roll=0.05, nod=0.22, turn=-0.20, free=True, wind=(0.0, 0.2),
+             hands={1: ((8.6, 3.6, 30.6), (0.9, -0.4, -0.5)), -1: ((-8.2, 6.4, 28.4), (-0.9, -0.3, -0.6))},
+             feet={1: stand(1, 0.9, -3.4, 0.36), -1: down(-1, HEEL, 3.0, 0.3, 0.32, 0.6, 0.11)}),
+        Pose(hip=(0.2, -6.0, -9.6), lean=-0.30, bend=0.12, yaw=0.20, roll=0.10, nod=0.40, turn=-0.10, free=True, wind=(0.0, 1.8),
+             hands={1: ((8.2, -0.8, 21.6), (0.8, -0.6, -0.6)), -1: ((-7.0, 2.2, 22.8), (-0.9, -0.5, -0.5))},
+             feet={1: stand(1, 0.9, 1.6, 0.34), -1: down(-1, HEEL, 5.6, 1.6, 0.50, 0.6, 0.14)}, knees={1: (0.45, 1.0, 0.3), -1: (-0.30, 1.0, 0.3)}),
+        Pose(hip=(0.1, -3.4, -17.0), laid=True, lean=-0.24, bend=0.16, yaw=0.08, nod=0.26, turn=0.0, free=True,
+             hands={1: ((6.9, -8.6, 2.2), (0.7, -0.8, 0.5)), -1: ((-7.4, -2.6, 4.6), (-1.0, -0.6, 0.4))},
+             feet={1: stand(1, 1.0, 9.6, 0.34), -1: down(-1, HEEL, 11.4, 0.05, 0.30, 0.7, 0.16)}, knees={1: (0.50, 0.4, 1.0), -1: (-0.30, 0.4, 1.0)}),
+        Pose(**{**lain, 'hands': {1: ((12.4, -13.4, 1.4), (0.7, 0.9, 0.3), (0.1, 0.1, 1.0)), -1: ((-9.6, -2.8, 1.5), (-1.0, 0.1, 0.4), (-0.1, 0.1, 1.0))},
+                'feet': {1: down(1, HEEL, 15.0, 0.75, 1.10, 2.6, 0.75), -1: down(-1, HEEL, 20.0, 0.75, 1.36, 0.6, 0.34)},
+                'knees': {1: (1.0, 0.2, 0.55), -1: (-0.30, 0.1, 1.0)}})], loop=False)
+
+
+# ---- at something
+def stoop():
+    """Down to the ground with both hands. The last is how low they stay."""
+    feet = {1: stand(1, 0.8, 0.4, 0.26), -1: stand(-1, 0.7, 1.6, 0.12)}
+    deep = {1: on_toe(1, 0.8, 0.2, -0.45, 0.26), -1: stand(-1, 0.7, 1.8, 0.12)}
+    knees = {1: (0.40, 1.0, 0.1), -1: (-0.34, 1.0, 0.1)}
+    return Clip((120, 130, 600), [Pose(hip=(0.0, v, z), lean=lean, bend=bend, nod=nod, feet=f, knees=knees,
+                           hands={s: ((s * x, y, up), (0.9 * s, -0.7, 0.1), (-1.0 * s, 0.0, 0.2)) for s in SIDES})
+                      for (v, z), (lean, bend, nod), f, (x, y, up) in (((-1.8, -1.8), (0.20, 0.24, 0.16), feet, (4.6, 7.8, 18.6)),
+                                                                     ((-2.9, -6.2), (0.35, 0.34, 0.04), feet, (4.3, 8.0, 12.2)),
+                                                                     ((-3.0, -10.4), (0.42, 0.38, -0.06), deep, (3.9, 7.8, 6.6)))], loop=False)
+
+
+def reach():
+    """A step of the shoulder after the hand."""
+    return Clip(240, [Pose(hip=(-0.2, 1.1, -0.7), lean=0.10, bend=0.16, yaw=-0.26, hipyaw=-0.08, nod=-0.10, turn=0.20,
+                           feet={1: stand(1, 0.7, -1.9, 0.30), -1: stand(-1, 0.4, 2.4, 0.10)})], loop=False)
+
+
+def shovel():
+    """The blade in, the haft pressed down, the load up, and over the left side."""
+    feet = {1: stand(1, 1.0, -3.6, 0.45), -1: stand(-1, 0.9, 3.8, 0.10)}
+    return Clip((240, 260, 160, 300), [Pose(hip=hip, lean=lean, bend=bend, yaw=yaw, hipyaw=.4 * yaw, nod=nod, turn=-.5 * yaw, feet=feet, knees={1: (0.35, 1.0, 0.1), -1: (-0.25, 1.0, 0.1)})
+                      for hip, lean, bend, yaw, nod in (((0.0, 0.6, -4.2), 0.24, 0.30, -0.14, 0.02), ((0.0, -0.9, -5.2), 0.22, 0.28, 0.05, 0.06),
+                                                        ((0.0, -0.3, -2.4), 0.10, 0.20, -0.10, 0.08), ((-0.5, 0.4, -1.5), 0.04, 0.14, -0.52, 0.02))])
+
+
+def haul():
+    """Hand over hand: up on the toes to take it, then the weight goes down with it."""
+    out = []
+    for s in (1, -1):
+        for z, lean, bend, nod, roll in ((-0.55, -0.02, -0.04, -0.20, 0.06), (-2.9, 0.06, 0.22, -0.10, 0.03)):
+            out.append(Pose(hip=(0.0, -1.6, z), lean=lean, bend=bend, yaw=-0.10 * s, roll=-roll * s, nod=nod, turn=.06 * s, feet={1: stand(1, 1.0, -2.8, 0.34), -1: stand(-1, 0.9, 2.6, 0.12)}))
+    return Clip((170, 210, 170, 210), out)
+
+
 LOW = ('sit', 'kneel', 'crouch', 'sneak', 'lie')
-CLIPS = {'idle': idle(), 'walk': walk(), 'work': work(), 'sit': sit(), 'kneel': kneel(), 'crouch': crouch(), 'sneak': sneak(), 'lie': lie()}
+CLIPS = {'idle': idle(), 'walk': walk(), 'work': work(), 'sit': sit(), 'kneel': kneel(), 'crouch': crouch(), 'sneak': sneak(), 'lie': lie(),
+         'run': run(), 'stoop': stoop(), 'reach': reach(), 'shovel': shovel(), 'haul': haul(), 'hurt': hurt(), 'fall': fall()}
 FACINGS = ('s', 'se', 'e', 'ne', 'n')                    # sw, w and nw are se, e and ne mirrored

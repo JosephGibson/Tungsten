@@ -46,6 +46,7 @@ TURN['down'] = TURN['level']                                           # and for
 DOWN = ('st_lantern',)
 SKIN, HAIRY, INKED, EYED = [], [], [], []                              # dyed by the skin; by the hair; scars and ink; what no dye reaches
 NEEDS_CHEST = []                                                       # what lies on a head and on the shoulders under it
+FROM_BEFORE = ['hang_full', 'hang_forked', 'bound_hung']               # what of a beard hangs out over a hood: from behind the hood hides it, and its picture is clear
 OWN_FOREARM = {'gaunt': ('L.low', 'H.low')}                            # where a shared forearm does not come out of a body's own rolled sleeve
 LOW_BELT = []                                                          # what on a belt is so long that it has a picture of its own for someone sitting, kneeling, crouched or creeping
 SMOKES = {'censer': 4, 'lung': 4}                                      # what hangs and never hangs still: so many pictures of its smoke, or of how full it is of breath
@@ -59,11 +60,12 @@ LIMBS = [f'upr_{c}_{d}' for c in UPPERS for d in 'rl'] + [f'{k}_{a}' for a in BA
 LOADS = ('crate', 'sack', 'cell')
 RIGHT = tuple(t for t in KIND if KIND[t] not in 'BQT')
 LEFT = tuple(t for t in KIND if KIND[t] in LEFT_IN)
-AT_REST = tuple(f'{c}{k}' for c in ('sit', 'lie') for k in range(len(CLIPS[c].poses)))      # a claw is never taken off
-HELD = {**{t: holds_of(t) for t in RIGHT}, 'hammer': ('P.low',) + tuple(f'work{k}' for k in range(4)), **{t: ('load',) for t in LOADS}, **{t + '_l': LEFT_IN[KIND[t]] for t in LEFT if not t.endswith('shield')}, **{t: LEFT_IN['Q'] for t in LEFT if t.endswith('shield')}}
+NO_WARDENS = ('work', 'shovel', 'haul', 'V.dig')                         # what no Warden does, nor the champion
+AS_WORN = {c: tuple(f'{c}{k}' for k in range(len(shows(c)))) for c in ('sit', 'lie', 'fall', 'eat', 'throw', 'stoop', 'reach')}      # a claw is never taken off, but for what both hands close on; the left one's never reaches
+HELD = {**{t: holds_of(t) for t in RIGHT}, 'hammer': HELD_IN['T'] + tuple(f'work{k}' for k in range(4)), 'shovel': HELD_IN['V'] + tuple(f'V.dig{k}' for k in range(4)), **{t: ('load',) for t in LOADS}, **{t + '_l': LEFT_IN[KIND[t]] for t in LEFT if not t.endswith('shield')}, **{t: LEFT_IN['Q'] for t in LEFT if t.endswith('shield')}}
 for t in ('claw', XL + 'claw', 'claw_l', XL + 'claw_l'):
     if t in HELD:
-        HELD[t] += AT_REST
+        HELD[t] += tuple(n for c, ns in AS_WORN.items() if c != 'reach' or not t.endswith('_l') for n in ns)
 for t in HELD:                                                        # and what a shield-bearer seen from the west has: the same the other way about, in the other hand
     HELD[t] += tuple(n + '~' for n in (HELD[t] if t.endswith('shield') else with_shield(t) if t in KIND else ()))
 
@@ -86,6 +88,8 @@ def held_by(body, t, name):
     """Whether a body is ever drawn with a thing in a hold."""
     if body != 'giant':
         return not t.startswith(XL) and '-' not in name
+    if name.startswith('V.dig'):
+        return False
     return '^' not in name and (name == worn_hold(name, t.removesuffix('_l'), body) or '-' in name)
 
 
@@ -97,7 +101,7 @@ def shared(piece):
 
 def empty(pose):
     """Whether both hands are empty in an arm's pose: they go with the body's own shoulders, and its own trunk hides them."""
-    return pose == 'idle' or pose.rstrip('0123456789') in ('walk',) + LOW
+    return pose == 'idle' or pose.rstrip('0123456789') in AS_EMPTY
 
 
 def home(piece, body=BODY, pose=''):
@@ -149,14 +153,14 @@ def jobs(facings=FACINGS):
     for f in facings:
         for w in on(FOLLOW):
             for c, clip in CLIPS.items():
-                if not (w == 'plate' and c == 'work'):                    # a Warden does not dig
+                if not (w == 'plate' and c in NO_WARDENS):
                     out += [(w, c, k, f) for k in range(len(clip.poses)) if westward(c, k, f)]
         for h in on(HUNG):
             out += [(h, t, k, f) for t in turns(h) for k in range(SMOKES.get(h, 1))]
         for p in PADS:
             out += [(p, t, 0, f) for t in turns(p) if f in MIRRORED or not t.endswith('~')]
         for l in on(LIMBS):
-            out += [(l, n, 0, f) for n in POSES[1 if l.endswith('_r') else -1] if not (l.startswith('mail') and n.startswith('work')) and (f in MIRRORED or not n.endswith('~')) and (l.startswith('mail') or '^' not in n and '-' not in n) and ('^' not in n if BODY == 'giant' else '-' not in n)]
+            out += [(l, n, 0, f) for n in POSES[1 if l.endswith('_r') else -1] if not (l.startswith('mail') and n.startswith(NO_WARDENS)) and (f in MIRRORED or not n.endswith('~')) and (l.startswith('mail') or '^' not in n and '-' not in n) and ('^' not in n if BODY == 'giant' else '-' not in n)]
         for h, holds in HELD.items():
             out += [(h, t, k, f) for t in holds if held_by(BODY, h, t) for k in range(beats(h, t)) if f in MIRRORED or not t.endswith('~')]
     return out
@@ -178,7 +182,7 @@ def pose_of(piece, name, k):
     return pose, point, (HOLDS.get(name) if s == 1 else LEFTS.get(name)) if kind == 'held' else None
 
 
-SAID = ('FOLLOW', 'WEAR', 'LIMBS', 'HELD', 'PADS', 'LOADS', 'CHEST', 'BACK', 'BELT', 'ST_BELT', 'ST_BACK', 'SECOND_AT_HIP', 'GRAFTS', 'FACES', 'HATS', 'NEAR_HEAD', 'FULL', 'NEEDS_CHEST', 'SKIN', 'HAIRY', 'INKED', 'EYED')
+SAID = ('FOLLOW', 'WEAR', 'LIMBS', 'HELD', 'PADS', 'LOADS', 'CHEST', 'BACK', 'BELT', 'ST_BELT', 'ST_BACK', 'SECOND_AT_HIP', 'GRAFTS', 'FACES', 'HATS', 'NEAR_HEAD', 'FULL', 'NEEDS_CHEST', 'FROM_BEFORE', 'SKIN', 'HAIRY', 'INKED', 'EYED')
 
 
 def said_of(piece):

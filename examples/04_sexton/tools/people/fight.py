@@ -16,11 +16,6 @@ import pathlib
 from clips import *
 
 
-def on_toe(s, u=0.0, v=0.0, pitch=-0.4, out=0.0):
-    """A foot on its toe, the heel off the ground."""
-    return (TOE[s], (TOE[s][0] + u * s, TOE[s][1] + v, TOE[s][2]), compose(turn_z(out * s), turn_u(pitch)))
-
-
 LEFT_ON = {1: stand(1, 0.9, -2.8, 0.42), -1: stand(-1, 0.7, 3.8, 0.05)}
 PUSHED = {1: on_toe(1, 0.9, -2.6, -0.34, 0.30), -1: stand(-1, 0.7, 3.8, 0.05)}
 
@@ -42,6 +37,8 @@ for k_ in STANCE.values():                                              # a turn
 STANCES = tuple(STANCE)
 # what holds are drawn against when nobody fights: the idle's chest, square on
 STANCE['stand'] = dict(hip=(-0.35, 0.0, -0.15), bend=0.10, roll=0.03, nod=-0.10, feet={1: stand(1, 0.5, 0.9, 0.22), -1: stand(-1, 0.0, -0.4, 0.12)})
+STANCE.update({f'dig{k}': {n: v for n, v in vars(p).items() if n not in ('hands', 'free')} for k, p in enumerate(CLIPS['shovel'].poses)})      # a shovel's holds are its clip's own
+
 
 def flipped(k):
     """A stance as someone left-handed takes it."""
@@ -158,6 +155,11 @@ HOLDS = {
     # ---- a light, low and held up
     'N.low': H('stand', (7.0, 6.6, 20.4), (0, 0, -1), (1, 0, 0), hint=LOW_R),
     'N.lift': H('stand', (9.8, 10.2, 28.6), (0, 0, -1), (1, 0, 0), hint=(.45, -.3, -1)),                     # held out ahead at the breast's height, the elbow under it: light on the way and none in the eyes
+    # ---- a shovel at work, its handle under the right hand: in, pressed down, up with it, and over the left side
+    'V.dig0': H('dig0', (2.2, 3.4, 20.2), (4.2, -19.5, 19.6), (1, 0, 0), two=-6.4, grip=-3.1, hint=(.40, -1, -.45), hint2=(-.9, -.2, -.4)),
+    'V.dig1': H('dig1', (3.6, .6, 17.7), (4.8, -24.7, 12.4), (1, 0, 0), two=-7.0, grip=-3.1, hint=(.45, -1, -.25), hint2=(-.9, -.1, -.4)),
+    'V.dig2': H('dig2', (3.8, .4, 20.6), (8.2, -25.6, 5.6), (1, 0, 0), two=-7.1, grip=-3.1, hint=(.45, -1, -.35), hint2=(-.8, -.2, -.6)),
+    'V.dig3': H('dig3', (1.8, 6.4, 22.6), (.93, -.345, -.125), (.25, .82, -.38), two=-8.0, grip=-3.1, hint=(.8, -.1, -.7), hint2=(-.5, -.6, -.8)),
     'Y.over': H('stand', (4.7, 5.5, 31.0), hint=(.55, .05, -1)),                                      # closed on the neck of a sack that hangs over the shoulder
 }
 # the left hand's own, when it is not the second on a thing
@@ -258,12 +260,63 @@ CLIPS['fight'] = Clip(520, [stance(n) for n in FIGHT])
 LOAD = Pose(**{**STANCE['stand'], 'hands': {s: ((s * 4.3, 7.4, 23.6), (.75 * s, -.5, -.65), (-.75 * s, .35, .65)) for s in SIDES}})
 
 
+# ---- what the arms do in a clip where its body's poses do not say, as most of these have another's body: how long each frame shows, and whether they go
+# round; then of each frame whose body it is, where the right fist is and which way its elbow points, and the left's
+DOES = {
+    'reach': ((130, 110, 300), False, (                                     # one hand at the breast's height: the right, or the left of someone whose right is full
+        (('idle', 0), (4.9, 7.0, 24.6), (.7, -.7, -.7), (-4.9, 7.0, 24.6), (-.7, -.7, -.7)),
+        (('reach', 0), (4.0, 10.8, 27.0), (.8, -.3, -.9), (-3.9, 10.4, 27.0), (-.8, -.3, -.9)),
+        (('reach', 0), (2.9, 14.8, 29.2), (.8, -.2, -.9), (-3.2, 13.2, 29.0), (-.8, -.2, -.9)))),
+    'throw': ((210, 70, 280), False, (                                      # up over the head in both, and let go
+        (('fight', 'coil'), (6.2, -2.4, 39.6), (1, .1, -.4), (.2, 3.0, 41.2), (-.9, .5, -.3)),
+        (('fight', 'mid'), (3.2, 11.4, 39.8), (1, .1, -.5), (-4.6, 9.4, 34.4), (-.8, 0, -.8)),
+        (('fight', 'through'), (-2.4, 13.4, 23.0), (.8, .3, -.3), (-7.6, .6, 21.8), (-.6, -.8, -.4)))),
+    'eat': ((520, 160, 480), True, (                                        # from the board to the mouth, the other hand about the bowl
+        (('sit', 0), (3.4, 8.6, 20.4), (.9, -.4, -.5), (-2.6, 7.6, 21.0), (-.9, -.3, -.6)),
+        (('sit', 0), (2.8, 7.6, 26.0), (1, -.1, -.5), (-2.6, 7.5, 21.5), (-.9, -.3, -.6)),
+        (('sit', 1), (.5, 4.4, 32.5), (1, .1, -.5), (-2.6, 7.3, 22.2), (-.9, -.3, -.6)))),
+    'talk': ((480, 360, 480), True, (                                       # a hand that speaks; the other at the belt, then it joins in
+        (('idle', 0), (6.0, 7.6, 25.4), (.5, -.7, -.8), (-2.9, 3.75, 23.3), (-1.0, -.55, -.15)),
+        (('idle', 1), (8.8, 5.8, 31.0), (.4, -.5, -1), (-4.8, 6.2, 24.2), (-.7, -.7, -.6)),
+        (('idle', 2), (6.6, 9.0, 27.6), (.6, -.5, -.9), (-7.2, 7.6, 26.8), (-.6, -.6, -.8)))),
+    'haul': (CLIPS['haul'].ms, True, (                                      # a rope before them: one hand takes it high as the other lets go low
+        (('haul', 0), (.8, 5.8, 41.4), (1, .3, -.3), (-.9, 7.0, 25.0), (-1, -.3, -.3)),
+        (('haul', 1), (.9, 7.2, 28.6), (1, -.1, -.5), (-1.7, 8.2, 31.6), (-1, .1, -.5)),
+        (('haul', 2), (.9, 7.0, 25.0), (1, -.3, -.3), (-.8, 5.8, 41.4), (-1, .3, -.3)),
+        (('haul', 3), (1.7, 8.2, 31.6), (1, .1, -.5), (-.9, 7.2, 28.6), (-1, -.1, -.5)))),
+}
+AS_EMPTY = ('walk', 'run', 'talk', 'hurt', 'fall') + LOW                   # both hands empty: they go with each body's own shoulders, and its own trunk hides them
+BY_POSE = ('walk', 'work', *LOW, 'run', 'stoop', 'hurt', 'fall')           # whose bodies' poses say what the arms do
+
+
+def shows(move):
+    """A clip frame by frame: whose body each shows, `(clip, frame)`."""
+    if move in DOES:
+        return [(c, FIGHT.index(n) if c == 'fight' else n) for (c, n), *_ in DOES[move][2]]
+    return [(move, k) for k in range(len(CLIPS[move].poses))]
+
+
+def lasts(move):
+    """How long each frame of a clip shows, ms, and whether it goes round."""
+    ms, loop = DOES[move][:2] if move in DOES else (CLIPS[move].ms, CLIPS[move].loop)
+    return list(ms) if isinstance(ms, tuple) else [ms] * len(shows(move)), loop
+
+
+def does(move, k):
+    """The pose of the arms in a frame of one of `DOES`."""
+    clip, n = shows(move)[k]
+    _, r, e, l, f = DOES[move][2][k]
+    return Pose(**{**vars(CLIPS[clip].poses[n]), 'hands': {1: (r, e), -1: (l, f)}, 'free': move in AS_EMPTY})
+
+
 def arm_poses(s):
     """Every pose the arm on side `s` is drawn in: name -> (pose, the point it hangs on)."""
     own = 'rsh' if s == 1 else 'lsh'
     out = {'idle': (CLIPS['idle'].poses[0], own)}
-    for c in ('walk', 'work') + LOW:
+    for c in BY_POSE:
         out.update({f'{c}{k}': (p, own) for k, p in enumerate(CLIPS[c].poses)})
+    for c in DOES:
+        out.update({f'{c}{k}': (does(c, k), own) for k in range(len(shows(c)))})
     for n, h in HOLDS.items():
         if h.two is not None:
             out[n] = (h.pose(), 'neck')
@@ -309,7 +362,7 @@ ACTS = {
               heavy=[('ready', 'C.guard', 'rest', 240, ''), ('high', 'C.rend1', 'fore', 330, ''), ('mid', 'C.rend2', 'rest', 60, 'rend1'), ('slam', 'C.rend3', 'aft', 90, 'rend2'), ('slam', 'C.rend3', 'aft', 270, ''), ('ready', 'C.guard', 'rest', 440, '')]),
     'N': dict(held='N.low', ready=('', 'N.lift', '')),
     'V': dict(held='X.low', ready=('ready', 'X.guard', '')),
-    'T': dict(held='P.low'),
+    'T': dict(held='P.low', strike=[('coil', 'S.cut1', 'fore', 190, ''), ('mid', 'S.cut2', 'rest', 60, ''), ('through', 'S.cut3', 'aft', 190, ''), ('mid', 'S.cut2', 'rest', 140, '')]),      # a tool comes down as a mace does, and goes up again
     'B': dict(held='load'),
     'Y': dict(held='Y.over'),                                                # a sack as people carry one: over the shoulder, the other hand free
 }
@@ -333,7 +386,7 @@ WALL = {'ready': 'sguard', 'garde': 'sguard', 'coil': 'scoil', 'high': 'shigh', 
 BEHIND = {'S.guard': 'Q.guard'}
 AS_BROAD = {'D': 'S'}
 # which pictures of a thing are drawn: the holds of its kind, and more for some
-HELD_IN = {k: tuple(dict.fromkeys([a['held']] + ([a['ready'][1]] if 'ready' in a else []) + [st[1] for v in ('light', 'heavy', 'shot') for st in a.get(v, ())])) for k, a in ACTS.items()}
+HELD_IN = {k: tuple(dict.fromkeys([a['held']] + ([a['ready'][1]] if 'ready' in a else []) + [st[1] for v in ('light', 'heavy', 'shot', 'strike') for st in a.get(v, ())])) for k, a in ACTS.items()}
 LEFT_IN = {'P': ('low', 'aim', 'kick'), 'C': ('C.low',) + tuple(OFF['C']['by'].values()), 'N': ('N.low', 'N.lift'), 'Q': ('shield',) + tuple(dict.fromkeys(WALL.values()))}
 SHIELDED = 'SWDKPCNT'                                                    # the kinds someone with a shield may have in the other hand
 

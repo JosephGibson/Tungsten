@@ -31,7 +31,7 @@ The champion shares nothing: they are drawn at their own size, with their own ge
 
 ## The bodies
 
-Each is a row of numbers over the lean man: how wide and deep the trunk is at eight heights, how thick an arm and a leg are at three joints, how far a skirt stands off, a bust, a paunch, a stoop. All stand on the same joints. `code/kit/bodies.py` has them.
+Each is a row of numbers over the lean man: how wide and deep the trunk is at eight heights, how thick an arm and a leg are at three joints, how far a skirt stands off, a bust, a paunch, a stoop. All stand on the same joints. `people/bodies.py` has them.
 
 | Body | Who has it | What is its own |
 | --- | --- | --- |
@@ -63,34 +63,36 @@ A head is laid from the back to the front, every part a small picture that all b
 
 ## The clips
 
-The 19 of `props.md`, and the two Step 12e posed for sneaking. A clip costs a frame of the body only where no other clip has that body, and a pose of the arm only where no other has that arm. A dash is one that it borrows.
+The 19 of `props.md`, and the two Step 12e posed for sneaking. `people/clips.py` has the body's poses, `people/fight.py` what the arms do in them. A clip costs a frame of the body only where no other clip has that body, and a pose of the arm only where no other has that arm. A dash is one that it borrows.
 
 | Clip | Frames | Body, its own | Arms, their own | Notes |
 | --- | --- | --- | --- | --- |
 | `idle` | 4 | 4 | 1 | 240 ms a frame |
 | `walk` | 6 | 6 | 6 | 100 ms a frame, faster or slower as the walker goes |
-| `run` | 6 | 6 | 6 | |
+| `run` | 6 | 6 | 6 | 80 ms a frame, faster or slower as the runner goes: 63 px of ground in the six, a walk's stride and three quarters |
 | `carry` | 6 | – | 1 | `walk`'s body, both arms about the load |
-| `throw` | 3 | – | 3 | the fight's `coil`, `mid` and `through` |
-| `stoop` | 3 | 3 | 3 | |
-| `reach` | 3 | 1 | 3 | `idle`'s body for the first |
+| `throw` | 3 | – | 3 | 210, 70, 280 ms: the fight's `coil`, `mid` and `through`, the right arm over |
+| `stoop` | 3 | 3 | 3 | 120 and 130 ms down; the last, both hands at the ground, stays for as long as they are at it, 600 where nothing says. Coming up is the same backwards |
+| `reach` | 3 | 1 | 3 | 130, 110, 300 ms. `idle`'s body for the first |
 | `work` | 4 | 4 | 4 | 150 ms a frame. Never a Warden |
-| `strike` | 4 | – | – | the fight's `coil`, `mid` and `through`, a tool held as a mace is |
-| `shovel` | 4 | 4 | 4 | never a Warden |
-| `haul` | 4 | 4 | 4 | never a Warden |
+| `strike` | 4 | – | – | 190, 60, 190, 140 ms: the fight's `coil`, `mid`, `through` and `mid` again, a hammer held as a mace is |
+| `shovel` | 4 | 4 | 4 | 240, 260, 160, 300 ms: the blade in, down on the haft, the load up, and over the left side. Never a Warden |
+| `haul` | 4 | 4 | 4 | 170 and 210 ms a hand, hand over hand on a rope that what they haul at brings. Never a Warden |
 | `kneel` | 2 | 2 | 2 | 520 ms a frame |
 | `sit` | 2 | 2 | 2 | 520 ms a frame |
-| `eat` | 3 | – | 3 | `sit`'s body |
+| `eat` | 3 | – | 3 | 520, 160, 480 ms. `sit`'s body |
 | `lie` | 1 | 1 | 1 | on the back, asleep or dead |
 | `crouch` | 2 | 2 | 2 | 520 ms a frame: still and low, a knee by the ground, a hand down to steady it |
 | `sneak` | 6 | 6 | 6 | 150 ms a frame, in short steps: bent over their own feet, each foot let down on its toe |
-| `talk` | 3 | – | 3 | `idle`'s body |
+| `talk` | 3 | – | 3 | 480, 360, 480 ms. `idle`'s body |
 | `shoot` | 2 | – | – | the fight's `ready` or `garde`, by [the gun](#in-every-state) |
-| `hurt` | 1 | 1 | 1 | |
-| `fall` | 4 | 4 | 4 | |
+| `hurt` | 1 | 1 | 1 | 180 ms |
+| `fall` | 4 | 4 | 4 | 110, 120 and 130 ms: knocked back, down on the seat, over; the last is the body, and stays |
 | **The fight** | – | 10 | its holds | below |
 
-That is 60 frames of the body, and 48 of a Warden's plate. In every low clip the weapon goes where the body needs it to: creeping or crouched, whatever is in the hand is held ready; to sit, kneel or lie it is put away.
+That is 60 frames of the body, and 48 of a Warden's plate. In every low clip the weapon goes where the body needs it to: creeping or crouched, whatever is in the hand is held ready; to sit, kneel, lie, eat or fall it is put away. Down on the seat in the middle of a fall, what hung at the hip lies beside them.
+
+**Hands that are busy put away what they held**: in `work`, `throw`, `stoop`, `reach`, `haul` and `shovel`. Five things stay. A hammer works, a shovel digs, a crate or a sack is set down and taken up by stooping with it, whoever reaches with something in one hand does it with the other, and a claw is worn: it comes off only for what both hands close on, which is `work`, `haul`, `shovel`, a load and a weapon for two hands. What has no place on a body, a hammer, a shovel or a load, is laid down out of sight for a clip it has no part in. A hand goes out, in `reach` and `talk`, from a weapon held low and never from one at the ready.
 
 The fight's ten stand for every weapon:
 
@@ -144,7 +146,7 @@ Four rules came with Step 12e's people:
 - **What hangs over both shoulders** (the habit's mantle and hood, a cape, the hymn-box's mantle, the levy's shoulder plates) goes over both upper arms, always.
 - **What goes round someone under an arm** (a bandolier, a satchel's strap, a sling, the straps of a pack or an organ or the great book, a padded vest, plated ribs) goes under that side's sleeve.
 - **What is aimed** lies on both arms and under the shoulder it is set to. Seen from behind, all three come before the head.
-- **In plate, a table decides.** A Warden's shoulder plates are pictures of their own, and what an arm and a weapon lie before or behind is measured once on the solids, for every hold and facing, and kept: 1,625 rows for a Warden and 1,745 for the champion, in `code/kit/over.json`. It is measured again when a weapon changes its shape.
+- **In plate, a table decides.** A Warden's shoulder plates are pictures of their own, and what an arm and a weapon lie before or behind is measured once on the solids, for every hold and facing, and kept: 1,995 rows for a Warden and 2,183 for the champion, in `people/over.json`. It is measured again when a weapon changes its shape, and a new pose of the arms adds its own.
 
 ## The facings
 
@@ -231,13 +233,13 @@ Each is one model, set in either hand, on the hip or on the back by a line of nu
 | **Lantern** `lantern` | 4 × 10 | left hip | a tall iron ring, four posts, a peaked lid with light in the gap, a flame |
 | **Shovel** `shovel` | 34 × 6 | never | stood on its blade |
 
-A hammer, a crate, a sack and a lit cell are held too, and never put away. A sack goes over the shoulder, its neck in one fist. A second pistol goes on the left hip. A lantern is set on the ground beside whoever sits, kneels or lies down.
+A hammer, a crate, a sack and a lit cell are held too, and never put away. A sack goes over the shoulder, its neck in one fist. A second pistol goes on the left hip. A lantern is set on the ground beside whoever sits, kneels, lies down or is knocked down.
 
 **The champion has every one of these at its ordinary size**, and every weapon once more at 1.375 of it, as `xl_<name>`, which is how theirs are seen. They fire long guns from the hip and carry a heavy one low at the side.
 
 ### In every state
 
-All guns share three states: put away, held, aiming. Weapons for a blow have put away, held, ready, a light blow and a heavy one. Walking, a person keeps the state of their arms.
+All guns share three states: put away, held, aiming. Weapons for a blow have put away, held, ready, a light blow and a heavy one. Walking or running, a person keeps the state of their arms.
 
 | Kind | Held | Aiming, or ready | Light, or the shot | Heavy |
 | --- | --- | --- | --- | --- |
@@ -255,7 +257,7 @@ All guns share three states: put away, held, aiming. Weapons for a blow have put
 - **With a shield.** Whatever is held in one hand goes with one. A blade's guard is then over the shoulder, a duelling sword cuts as a broad one does, and a pistol is aimed square on. The shield moves with the body: carried low by the side, before them in the guard, forward as they wind up, up under a high blow, swung open to let the blow by.
 - **Two pistols** are aimed square on, one in each hand, and fire together.
 - **Low.** Creeping or crouched, a weapon is held ready, in the same hold as standing. Nothing is aimed or struck from there yet.
-- **Clear of the armour.** Every hold keeps its weapon out of the shoulder plates, the helm and the breast, on all six bodies. `code/padfit.py` measures it.
+- **Clear of the armour.** Every hold keeps its weapon out of the shoulder plates, the helm and the breast, on all six bodies. `people/padfit.py` measures it.
 
 How long, in ms: before the blow lands, while it does, and after it.
 
@@ -277,8 +279,8 @@ These are the times the owner saw. They are data, so play may change them. Step 
 
 ### How a hold is made
 
-- **One line each.** Which stance the body is in, where the fist is, which way the thing lies and its edge, and how far along it the second hand is. `code/kit/fight.py` has all of them. A new weapon of a kind above needs its model and no new hold.
-- **Within reach.** A check lists every hold that asks a limb to be longer than it is. None does. Step 13 keeps the check.
+- **One line each.** Which stance the body is in, where the fist is, which way the thing lies and its edge, and how far along it the second hand is. `people/fight.py` has all of them. A new weapon of a kind above needs its model and no new hold.
+- **Within reach.** `people/reach.py` lists every hold and every clip that asks a limb to be longer than it is, on all six bodies. None does.
 - **Elbows under the shoulders** in a guard. A raised elbow reads as a wing.
 - **The free arm works.** It swings the other way as a counterweight, goes to the belt, or rises behind a fencer.
 - **To scale.** A long gun is at most two thirds of its bearer's height and no thicker than a forearm.
@@ -465,8 +467,6 @@ The Original IP line changes in the same commit, in this game's `AGENTS.md` and 
 
 ## What nobody has seen yet
 
-- **The clips past** `idle`, `walk`, `work`, `carry`, `sit`, `kneel`, `lie`, `crouch`, `sneak` and the fight.
 - **The paths of the champion's own-size weapons.** Their blows are drawn at that size, what the blow leaves in the air is not.
 - **A blow or a shot from a crouch.**
-- **Tools in their own clips**: a shovel that digs, a hammer that breaks. They are not in the count above, and would add about half a MiB.
 - **A breath in the engine.** The lungs' pictures are not seen equally long, and a piece's `loop` has one time for all of them (`piece.loop`, Step 12d). Either it takes a time for each, as a limb's poses do, or Step 13 lists the four pictures under eight names, about a MiB more.

@@ -115,10 +115,11 @@ SOCKET = {'s': ('kk.kk', 'kk.kk', '..k..'), 'se': ('k.kk', 'k.kk', '.k..'), 'e':
 
 @ends('habit')
 def _(E):
-    if E.name != 'lie':
+    on_back = abs(E.s.b.pose.lean) > 1
+    if not on_back:
         sign_on(E, 'hb_panel', dict(t=(.44, 17), u=(0, 4.3)), 11)
     sign_on(E, 'hb_skirt', dict(t=(.27, 17), u=(np.pi, 4.3)), 11)
-    if E.facing in SOCKET and E.name != 'lie':
+    if E.facing in SOCKET and not on_back:
         k = E.s.skull_at
         x, y = E.texel('chest', plus(k, (0, .98, -.12)))
         free = np.array([n.startswith('hb_skull') for n in E.frame.names] + [False])[E.frame.part]

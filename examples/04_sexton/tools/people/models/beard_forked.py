@@ -95,3 +95,4 @@ def _(E):
 
 part_of('hang_forked', forked, 'beard_forked', 'bf_cheek', 'bf_lip', kind='beard')        # out over a hood's roll, both halves whole
 metal_of('bound_forked', forked, 'beard_forked', 'brass', 'bf_ring')                   # its rings, brass on any hair
+metal_of('bound_hung', forked, 'beard_forked', 'brass', 'bf_ring')                     # and once more over a hood, where the beard hangs out: each picture is drawn once on anybody

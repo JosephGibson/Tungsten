@@ -14,7 +14,8 @@ in a hold: `r`, `l` a shoulder, `h` the head and what is on it. A thing's is
 writes the table: one part for the champion, one for the five others, whose
 Warden's shoulders are one size. `new` after either takes only the holds that the
 table knows nothing of, and adds them: the rest is the one the accepted Wardens
-were put together by.
+were put together by. `measure new of=claw,claw_l in=throw,eat` takes those of a
+few things, where a hold is new to them and not to the arms.
 """
 import functools
 import itertools
@@ -153,19 +154,21 @@ def one(job):
 def units():
     """What this process's body is measured in: each arm in each pose, each thing in each hold a Warden has it in."""
     out = [(p, n, f) for p in ('mail_r', 'mail_l') for n in POSES[1 if p == 'mail_r' else -1]
-           if not n.startswith('work') and (BODY == 'giant' and '^' not in n or BODY != 'giant' and '-' not in n) for f in FACINGS if f in MIRRORED or not n.endswith('~')]
+           if not n.startswith(NO_WARDENS) and (BODY == 'giant' and '^' not in n or BODY != 'giant' and '-' not in n) for f in FACINGS if f in MIRRORED or not n.endswith('~')]
     for t, hs in HELD.items():
         k = KIND.get(t.removesuffix('_l'))
         if k in ('B', 'T', 'V') or (BODY == 'giant') != t.startswith(XL) and not (BODY == 'giant' and k in ('N', 'C', 'Q')):
             continue
-        for h in dict.fromkeys(worn_hold(h, t.removesuffix('_l')) for h in hs if '^' not in h and '-' not in h and not h.startswith('work')):
+        for h in dict.fromkeys(worn_hold(h, t.removesuffix('_l')) for h in hs if '^' not in h and '-' not in h and not h.startswith(NO_WARDENS)):
             out += [(t, h, f) for f in FACINGS if f in MIRRORED or not h.endswith('~')]
     return out
 
 
-def measure(jobs=4, new=False):
+def measure(jobs=4, new=False, of=(), in_=()):
     js, t = units(), time.time()
-    if new:
+    if of:
+        js = [j for j in js if j[0] in of and j[1].rstrip('0123456789') in in_]
+    elif new:
         known = {k.rsplit('_', 1)[0] for k in OVER['giant' if BODY == 'giant' else 'any']}
         seen = {n for _, n, _ in js if any(k.endswith('_' + n) for k in known)}
         js = [j for j in js if j[1] not in seen]
@@ -207,7 +210,8 @@ def join(new=False):
 
 if __name__ == '__main__':
     if 'measure' in sys.argv:
-        measure(new='new' in sys.argv)
+        said = {k: tuple(v.split(',')) for k, v in (a.split('=', 1) for a in sys.argv if '=' in a)}
+        measure(new='new' in sys.argv, of=said.get('of', ()), in_=said.get('in', ()))
     elif 'join' in sys.argv:
         join(new='new' in sys.argv)
     else:

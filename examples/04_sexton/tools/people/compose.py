@@ -40,29 +40,52 @@ METALS = tuple(m for m in ('eye', 'lenses', 'ear', 'jaw', 'frame', 'lung', 'cond
 UNDYED = ('habit', 'plate', 'mantle', 'hood_down', 'habit_hood')
 # ---- what each hand does
 TWIST = {'garde': 1, 'garde+': 1, 'lunge': 1, 'through': 1, 'coil': -1}      # a chest turned half way to the next facing wears that facing's pictures
-WORN = ('claw',)                                                       # never put away
+WORN = 'C'                                                             # the kind never put away: a claw is worn
+BOTH_AT_IT = ('work', 'shovel', 'haul')                                # but for what both hands close on
+BUSY = ('work', 'stoop', 'reach', 'throw', 'shovel', 'haul', 'eat')        # the hands are at it, and what they held is put away
+OWN_TOOL = (('work', 'T'), ('shovel', 'V'), ('stoop', 'B'), ('stoop', 'Y'))      # but for what it is done with, and a load that is set down or taken up
+AT_REST = ('sit', 'kneel', 'lie', 'eat', 'fall')                           # where nobody has a weapon in the hand
+GOES_OUT = ('reach', 'talk')                                               # where a hand is held out, so that nobody has both on a weapon at the ready
 TURNED = {'sw': 'se', 'w': 'e', 'nw': 'ne'}                                # what is drawn turned over
 ORDER = json.loads((pathlib.Path(__file__).parent / 'order.json').read_text())       # of two things in two hands, whose is drawn first (`order.py`)
 OVER = json.loads((pathlib.Path(__file__).parent / 'over.json').read_text())         # in plate, what is drawn after each arm and each held thing, by hold and facing (`plateorder.py`)
 
 
+def act_of(tool, off):
+    """Which row of `ACTS` someone with these two things goes by, and whether the left one is a shield that stands before them."""
+    kt, made = KIND.get(tool), tool.removeprefix(XL) if tool else tool       # `made`: of which kind it is, whatever its size
+    wall = KIND.get(off) == 'Q' and (not tool or kt in SHIELDED)              # beside anything larger a shield stays on the back
+    return 'P2' if made == 'slugger' and not off else 'L2' if made == 'gun' else AS_BROAD.get(kt, kt) if wall else kt, wall
+
+
+def acts_of(tool, off):
+    """That row, and the same of the left one."""
+    row, wall = act_of(tool, off)
+    return ACTS.get(row, {}), wall
+
+
 def plan(tool=None, off=None, state='held', move='stand', act=None, step=0, k=0, west=False, **_):
     """(clip, frame, right arm, left arm, [(thing in hand, hold)], [put away], what is seen beside it). `west`: what is
     drawn is turned over, so whoever has a shield is drawn the other way about first, and it stays on their left arm."""
-    kt, ko, made = KIND.get(tool), KIND.get(off), tool.removeprefix(XL) if tool else tool            # `made`: of which kind it is, whatever its size
-    wall = ko == 'Q' and (not tool or kt in SHIELDED)                       # beside anything larger a shield stays on the back
-    A = ACTS.get('P2' if made == 'slugger' and not off else 'L2' if made == 'gun' else AS_BROAD.get(kt, kt) if wall else kt, {})
+    had, tool = tool, 'shovel' if move == 'shovel' else tool                 # nobody digs without one
+    kt, ko, (A, wall) = KIND.get(tool), KIND.get(off), acts_of(tool, off)
     square = kt == 'P' and ko in ('P', 'Q', 'N')                           # a pistol beside another, a shield or a light: turned side-on they would hide it
     fight = lambda n: ('fight', FIGHT.index(n))
-    move_ = {'stand': 'idle'}.get(move, move)
-    free, busy = f'{move_}{k}' if move_ != 'idle' else 'idle', move == 'work'
-    clip, fx, R, L, st = (move_, k), '', free, free, 'ready'
-    set_down = move == 'lie' and kt in ('T', 'V', 'B', 'Y') or move in ('sit', 'kneel') and kt in ('V', 'Y')      # what cannot be put away is laid down out of the way
-    right = bool(tool) and (tool == 'hammer' or not busy) and (state != 'away' or tool in WORN or kt in ('T', 'V', 'B', 'Y')) and not set_down
-    left = bool(off) and ko in OFF and (wall or ko != 'Q') and not busy and (state != 'away' or off in WORN)
+    free = f'{move}{k}' if move != 'stand' else 'idle'
+    clip, fx, R, L, st = shows('idle' if move == 'stand' else move)[k], '', free, free, 'ready'
+    one = move == 'reach' and bool(tool) and not off and A['held'] not in TWO      # one hand is enough to reach with, and the other keeps what it has, or both their load
+    busy = move in BUSY and (move, kt) not in OWN_TOOL and not one
+    set_down = move in ('lie', 'fall') and kt in ('T', 'V', 'B', 'Y') or move in ('sit', 'kneel') and kt in ('V', 'Y')      # what cannot be put away is laid down out of the way
+    keeps = lambda kind: kind == WORN and move not in BOTH_AT_IT
+    right = bool(tool) and (keeps(kt) or not busy and (state != 'away' or kt in ('T', 'V', 'B', 'Y')) and not set_down)
+    left = bool(off) and ko in OFF and (wall or ko != 'Q') and (keeps(ko) or (move not in BUSY or move == 'reach') and state != 'away')
+    if move == 'reach' and not right:
+        L = 'idle'
     if right:
-        if busy:
+        if move == 'work':
             pass
+        elif move == 'shovel':
+            R = L = f'V.dig{k}'
         elif act and act in A and state != 'away':
             st, R, L, _, fx = A[act][step]
             st = 'ready' if square else st
@@ -91,10 +114,12 @@ def plan(tool=None, off=None, state='held', move='stand', act=None, step=0, k=0,
             L = O['by'].get(R, O['ready'])
         if ko == 'P' and fx == 'flash' or ko == 'P' and R == 'P.kick':
             L = 'kick'
-    if move in ('sit', 'lie'):                                               # a claw goes where a resting arm lies; kneeling it hangs at the side, for on folded hands two of them stand out like wings
-        R, L = free if right and kt == 'C' else R, free if left and ko == 'C' else L
+    if move in ('sit', 'lie', 'fall', 'eat', 'throw', 'stoop'):              # a claw goes where the hand it is on does; kneeling it hangs at the side, for on folded hands two of them stand out like wings
+        R, L = free if right and kt == WORN else R, free if left and ko == WORN else L
+    if move == 'reach' and right and left:                                   # both hands have something, and the one in a claw reaches
+        R = free
     hands = ([(tool, R)] if right else []) + ([(off if off.endswith('shield') else off + '_l', L)] if left else [])
-    put = [t for t in ([f'st_{tool}'] if tool in STOW and not right else []) + ([f'st_{off}' + ('_l' if off in PISTOLS else '')] if off in STOW and not left and off != tool or off in PISTOLS and not left else [])]
+    put = [t for t in ([f'st_{had}'] if had in STOW and not (right and had == tool) else []) + ([f'st_{off}' + ('_l' if off in PISTOLS else '')] if off in STOW and not left and off != tool or off in PISTOLS and not left else [])]
     if west and wall and left:
         over = lambda n: n + '~' if n in HOLDS or n in LEFTS else n
         if clip[0] == 'fight':
@@ -103,12 +128,17 @@ def plan(tool=None, off=None, state='held', move='stand', act=None, step=0, k=0,
     return clip, R, L, hands, put, fx
 
 
+def settled(move, state):
+    """What a clip makes of how someone has their weapon. Creeping or crouched they hold it ready, with a hand held out they have it low, and to sit,
+    kneel or lie they put it away."""
+    return 'away' if move in AT_REST else 'held' if move in GOES_OUT and state == 'ready' else 'ready' if move in ('sneak', 'crouch') and state == 'held' else state
+
+
 def hands_of(look, move='stand', state='held', tool=None, off=None, **w):
-    """What someone's arms do: `plan`, as they stand and as they are dressed. Creeping or crouched they hold a thing ready, and to sit, kneel or lie
-    they put it away; a sack goes over the shoulder; and in plate each hold stands clear of the shoulders, the hands where a thing of its size has them."""
-    state = 'away' if move in ('sit', 'kneel', 'lie') else 'ready' if move in ('sneak', 'crouch') and state == 'held' else state
+    """What someone's arms do: `plan`, as they stand and as they are dressed. A sack goes over the shoulder; and in plate each hold stands clear of the
+    shoulders, the hands where a thing of its size has them."""
     tool = 'slung' if tool == 'sack' else tool
-    clip, R, L, hands, put, fx = plan(tool=tool, off=off, state=state, move=move, **w)
+    clip, R, L, hands, put, fx = plan(tool=tool, off=off, state=settled(move, state), move=move, **w)
     if 'plate' in look.get('wear', LOOK['wear']):
         body = look.get('body', LOOK['body'])
         R, L = worn_hold(R, tool, body), worn_hold(L, tool if L == R else off, body)
@@ -116,9 +146,35 @@ def hands_of(look, move='stand', state='held', tool=None, off=None, **w):
     return clip, R, L, hands, put, fx
 
 
+def lies(clip, k):
+    """Whether they are on their back: asleep, dead, or at the end of a fall."""
+    return clip == 'lie' or (clip, k) == ('fall', 3)
+
+
+def is_seated(clip, k):
+    """Whether they have come down on their seat, in the middle of a fall: what is put away at the hip lies on the ground beside them."""
+    return (clip, k) == ('fall', 2)
+
+
+def lamp_down(clip, k):
+    """Whether a lantern stands on the ground beside them."""
+    return clip in ('sit', 'kneel') or lies(clip, k) or is_seated(clip, k)
+
+
+def is_low(clip, k):
+    """Whether what hangs long from a belt would reach the ground."""
+    return clip in LOW or clip in ('stoop', 'fall') and k > 0
+
+
+def belt_turn(p, clip, k):
+    """Which of its pictures something on the belt shows in a frame."""
+    hips = turned(clip, k)[2]
+    return 'lying' if p.startswith('st_') and is_seated(clip, k) else 'low' if p in LOW_BELT and is_low(clip, k) and hips == 'level' else hips
+
+
 def turned(clip, k):
     """(the head's turn, the chest's, the belt's) in a frame."""
-    if clip == 'lie':
+    if lies(clip, k):
         return 'lying', 'lying', 'lying'
     p = CLIPS[clip].poses[k]
     head, chest = p.lean + p.bend + p.nod, p.lean + p.bend
@@ -168,11 +224,11 @@ UNDER_HOOD = {'swept': 'fringe', 'cropped': 'crop', 'long': 'long', 'pinned': 't
 # is of metal in either, which no hair's dye reaches
 FALLS = {'long': 'fall_long', 'matted': 'fall_matted', 'braid': 'fall_braid', 'mullet': 'fall_mane', 'topknot': 'fall_topknot'}
 HANGING, ROLLED = {'full': 'hang_full', 'forked': 'hang_forked'}, ('hood', 'cowl', 'habit_hood')
-METAL_ON = {'beard_forked': 'bound_forked', 'hang_forked': 'bound_forked', 'hair_braid': 'bound_braid', 'under_braid': 'bound_braid', 'fall_braid': 'bound_braid', 'cowl': 'cowl_band'}
+METAL_ON = {'beard_forked': 'bound_forked', 'hang_forked': 'bound_hung', 'hair_braid': 'bound_braid', 'under_braid': 'bound_braid', 'fall_braid': 'bound_braid', 'cowl': 'cowl_band'}
 FACE_BY = {'gaunt': '_gaunt', 'man_heavy': '_full', 'woman_heavy': '_full'}             # a body's own face, hollow or full, of either sex
 STRAPPED, HANGS = ('lenses', 'goggles', 'mask', 'respirator'), ('long', 'matted', 'mullet', 'braid', 'bob', 'topknot', 'mohawk', 'spikes')
 ON_CHEST = ('hood', 'cowl', 'cloth_head', 'habit_hood')                              # what of a head lies on the shoulders and the breast
-BEARDS = ('beard_full', 'beard_forked', 'hang_full', 'hang_forked', 'bound_forked')
+BEARDS = ('beard_full', 'beard_forked', 'hang_full', 'hang_forked', 'bound_forked', 'bound_hung')
 
 
 def on_head(n):
@@ -200,10 +256,10 @@ def head_of(look):
     return [q for p in out for q in ((p, METAL_ON[p]) if p in METAL_ON else (p,))]
 
 
-def over_roll(look, facing):
-    """What lies over a hat: a cowl's gilt band, which no dye reaches; and what of a beard hangs out over the roll of a hood, seen from before: no mask on it, nor an iron jaw under it."""
+def over_roll(look):
+    """What lies over a hat: a cowl's gilt band, which no dye reaches; and what of a beard hangs out over the roll of a hood: no mask on it, nor an iron jaw under it."""
     band = [METAL_ON[look['hat']]] if look['hat'] in METAL_ON else []
-    p = HANGING.get(look['beard']) if sex_of(look) == 'man' and look['hat'] in ROLLED and facing in ('s', 'se', 'e') and not look['mask'] and 'jaw' not in look['grafts'] else None
+    p = HANGING.get(look['beard']) if sex_of(look) == 'man' and look['hat'] in ROLLED and not look['mask'] and 'jaw' not in look['grafts'] else None
     return band + ([] if p is None else [p, METAL_ON[p]] if p in METAL_ON else [p])
 
 
@@ -215,9 +271,11 @@ def below_hair(look, facing):
     return [g for g in on if g == 'jaw' or g in STRAPPED and look['hair'] in HANGS]
 
 
-# ---- what is put away on the back hangs off its point by a step of its own: a pole goes up its own line when its bearer kneels, or it would stand in the ground; and in plate
-# all of it is farther out, behind the pack and not in it. {what is worn or done: {thing: units right, ahead, up}}
-STEPS = {'kneel': {'halberd': (-2.6, -.2, 7.6), 'crozier': (-2.9, -.2, 8.6)},
+# ---- what is put away on the back hangs off its point by a step of its own: a pole goes up its own line when its bearer is low, or it would stand in the ground; and in plate
+# all of it is farther out, behind the pack and not in it. {what is worn, or done and in which frame: {thing: units right, ahead, up}}
+STEPS = {**{f'kneel{k}': {'halberd': (-2.6, -.2, 7.6), 'crozier': (-2.9, -.2, 8.6)} for k in range(len(CLIPS['kneel'].poses))},
+         'stoop2': {'halberd': (-1.8, -.1, 5.2), 'crozier': (-1.1, -.1, 3.2)}, 'fall1': {'halberd': (-1.2, -.1, 3.6), 'crozier': (-.7, -.1, 2.1)},
+         'fall2': {'halberd': (-3.7, -.3, 10.8), 'crozier': (-3.1, -.2, 9.2)},
          'plate': {**{t: (0.0, -2.7, 0.0) for t in ('longgun', 'beamgun', 'plasma', 'arc', 'gun')}, **{t: (0.0, -2.8, 0.0) for t in ('sawsword', 'sawaxe')}}}
 TIPS = {'level': .08, 'bent': .37}
 
@@ -235,12 +293,12 @@ def step_of(why, thing, t, facing):
     return tuple(round(q * 3) / 3 for q in step_(STEPS[why][thing], facing, TIPS[t]))
 
 
-def stepped(p, t, plate, clip, facing):
+def stepped(p, t, plate, clip, k, facing):
     """The step, px, that something on the back hangs off the neck's point by, or None."""
     n = p.removeprefix('st_').removeprefix(XL)
     if not p.startswith('st_') or t not in TIPS:
         return None
-    vs = [step_of(why, n, t, facing) for why, on in (('kneel', clip == 'kneel'), ('plate', plate)) if on and n in STEPS[why]]
+    vs = [step_of(why, n, t, facing) for why in (f'{clip}{k}', 'plate' if plate else '') if n in STEPS.get(why, ())]
     return tuple(sum(v) for v in zip(*vs)) if vs else None
 
 
@@ -342,7 +400,7 @@ def order_of(look, facing, beat=0, **w):
     (clip, k), R, L, hands, put, _ = hands_of(look, **w)
     name = FIGHT[k] if clip == 'fight' else ''
     other = any(h.endswith('~') for _, h in hands)                           # drawn the other way about: the arms change sides
-    nod, bend, hips = turned(clip, k)
+    nod, bend, _ = turned(clip, k)
     f2, whole, long_ = chest_facing(clip, k, facing), 'plate' in wear, any(SLEEVE.get(x) == 'coat' for x in wear)
     pads = [(p, name if clip == 'fight' else bend) for p in PADS] if whole else []
     belt = tuple(look['belt']) + tuple(p for p in put if p in BELT)
@@ -354,10 +412,11 @@ def order_of(look, facing, beat=0, **w):
         point = 'belt' if p in BELT else 'neck' if kind_of(p) == 'hung' else pose_of(p, t, 0)[1]
         if point in ('rsh', 'lsh') and body not in ('man_lean', 'giant') and shared(p) and not empty(t) and p not in PADS:
             point = 'l' + point
-        step = stepped(p, t, whole, clip, f) if p in ST_BACK else None
+        step = stepped(p, t, whole, clip, k, f) if p in ST_BACK else None
         out.append((p, t, b, f, (point, *step) if step else point))
     moved = lambda p: beat if beat < SMOKES.get(p, 1) else 0                    # which of its pictures what moves of itself is on
-    if 'st_lantern' in belt and clip in ('sit', 'kneel', 'lie'):              # put down beside them, and farther off than they are from every side that is drawn
+    flat = lies(clip, k)
+    if 'st_lantern' in belt and lamp_down(clip, k):                           # put down beside them, and farther off than they are from every side that is drawn
         out.append(('st_lantern', 'down', 0, facing, None))
         belt = tuple(b for b in belt if b != 'st_lantern')
     limbs_ = []                                                          # (piece, pose)
@@ -375,14 +434,14 @@ def order_of(look, facing, beat=0, **w):
     for p, t, b in held:
         if not fl(p, t, b)[0]:
             hang(p, t, b=b)
-    behind = clip != 'lie' and away(f2)
-    if not behind and clip != 'lie':
+    behind = not flat and away(f2)
+    if not behind and not flat:
         for b in back:
             hang(b, bend, f2)
     hidden_ = ''.join(l[0][-1] for l in lows if not fl(*l)[0])                   # an arm so far behind the body that it is drawn before it: what hangs at its hip is farther still
     at_hip = [b for b in belt if b.startswith('st_') and ('l' if (STOW[b[3:].removesuffix('_l')][1][0] > 0) == b.endswith('_l') else 'r') in hidden_] if whole else []
     for b in at_hip:
-        hang(b, hips)
+        hang(b, belt_turn(b, clip, k))
     for l in sorted(lows, key=deep) + sorted(ups, key=deep):
         if not fl(*l)[0]:
             hang(*l)
@@ -416,7 +475,7 @@ def order_of(look, facing, beat=0, **w):
         follow(x)
     for b in belt:
         if b not in at_hip:
-            hang(b, 'low' if b in LOW_BELT and clip in LOW and hips == 'level' else hips, b=moved(b))
+            hang(b, belt_turn(b, clip, k), b=moved(b))
     if early:
         low(groups[0][0])
         has(groups.pop(0)[1])
@@ -452,7 +511,7 @@ def order_of(look, facing, beat=0, **w):
             hang(look['mask'], nod)
     if look['hat']:
         hang(look['hat'], nod)
-        for p in over_roll(look, facing):
+        for p in over_roll(look):
             hang(p, nod)
     if len(groups) == 2:
         low(groups[0][0])
@@ -463,7 +522,7 @@ def order_of(look, facing, beat=0, **w):
             hang(b, bend, f2)
     has(groups[0][1])
     out = by_solids(look, facing, out) if pads else aimed_last(look, facing, out)
-    return (clip, k), laid(look, facing, out) if clip == 'lie' else out
+    return (clip, k), laid(look, facing, out) if flat else out
 
 
 # ---- one picture of them

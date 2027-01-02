@@ -86,7 +86,7 @@ def pairs(tools=None, offs=None):
             kind = KIND[tool]
             acts = ACTS[AS_BROAD.get(kind, kind) if off == 'shield' else kind]
             states = [dict(state='held'), dict(state='ready'), dict(state='held', move='walk')]
-            states += [dict(act=v, step=i) for v in ('light', 'heavy', 'shot') for i in range(len(acts.get(v, ())))]
+            states += [dict(act=v, step=i) for v in ('light', 'heavy', 'shot', 'strike') for i in range(len(acts.get(v, ())))]
             for st in states:
                 for f in FACINGS:
                     for west in (False, True) if off == 'shield' and f in MIRRORED else (False,):

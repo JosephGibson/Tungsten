@@ -33,7 +33,7 @@ OURS = tuple(b for b in compose.ALL if b != 'giant')
 CLOTHES = dict(smock=dict(wear=('smock',)), apron=dict(wear=('smock', 'apron')), overall=dict(wear=('overall',)), coat=dict(wear=('coat',)), plate=dict(wear=('plate',)),
                habit=dict(wear=('habit',), chest=('mantle', 'hood_down')), hooded=dict(wear=('habit',), chest=('mantle',), hat='habit_hood'))
 CHAMPIONS = dict(plate=dict(wear=('plate',), hat='visor'))
-MOVES = ('stand', 'walk', 'sit', 'kneel', 'lie', 'crouch', 'sneak')
+MOVES = ('stand', 'walk', 'run', 'sit', 'kneel', 'lie', 'crouch', 'sneak', 'stoop', 'reach', 'throw', 'eat', 'talk', 'hurt', 'fall')
 RGB = lambda a: (a[..., 0].astype(np.int32) << 16) | (a[..., 1].astype(np.int32) << 8) | a[..., 2]
 INK = int(look.OUT[1:7], 16)
 
@@ -125,7 +125,7 @@ def person(job):
 
 def whole(own, jobs=4):
     todo = [(dict(body=b, hair='cropped', **l), f, dict(move=m, k=k)) for b in own for l in (CHAMPIONS if b == 'giant' else CLOTHES).values() for f in bake.FACINGS for m in MOVES
-            for k in range(len(bake.CLIPS['idle' if m == 'stand' else m].poses))]
+            for k in range(len(bake.shows('idle' if m == 'stand' else m)))]
     with store.pool(jobs) as pool:
         got = pool.map(person, todo, chunksize=16)
     say = lambda j: f"{j[0]['body']} {'+'.join(j[0]['wear'])}{' hooded' if j[0].get('hat') == 'habit_hood' else ''} {j[2]['move']}{j[2]['k']} {j[1]}"

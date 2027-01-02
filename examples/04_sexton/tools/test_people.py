@@ -79,14 +79,14 @@ import bake
 from compose import *
 S, asked, lacks = set(bake.jobs()), 0, set()
 mine = [t for t in KIND if (BODY == 'giant' or not t.startswith(XL)) and not (BODY == 'giant' and t in MADE_FOR)]
-moves = [dict(move=m, state=s, k=k) for m in ('stand', 'walk', 'crouch', 'sneak', 'sit', 'kneel', 'lie', 'work') for s in ('held', 'ready', 'away') for k in range(2) if m == 'stand' or k < len(CLIPS[m].poses)]
-blows = [dict(act=a, step=i) for a in ('light', 'heavy', 'shot') for i in range(8)]
+moves = [dict(move=m, state=s, k=k) for m in ['stand', *(c for c in (*CLIPS, *DOES) if c not in ('idle', 'fight'))] for s in ('held', 'ready', 'away') for k in range(len(shows('idle' if m == 'stand' else m)))]
+blows = [dict(act=a, step=i) for a in ('light', 'heavy', 'shot', 'strike') for i in range(8)]
 for tool in [None] + [t for t in mine if KIND[t] != 'Q']:
-    steps = {a: min(len(v) for n, v in [(n, ACTS[n].get(a, ())) for n in ACTS if tool and n[0] in (KIND[tool], AS_BROAD.get(KIND[tool]))]) for a in ('light', 'heavy', 'shot')} if tool else {}
+    steps = {a: min(len(v) for n, v in [(n, ACTS[n].get(a, ())) for n in ACTS if tool and n[0] in (KIND[tool], AS_BROAD.get(KIND[tool]))]) for a in ('light', 'heavy', 'shot', 'strike')} if tool else {}
     for off in [None] + [t for t in mine if KIND[t] in OFF]:
         for w in moves + [w for w in blows if w['step'] < steps.get(w['act'], 0)]:
             for wear in ('plate',) if BODY == 'giant' else ('smock', 'plate'):
-                if wear == 'plate' and (w.get('move') == 'work' or KIND.get(tool, '') in tuple('BTVY')):
+                if wear == 'plate' and (w.get('move') in NO_WARDENS or KIND.get(tool, '') in tuple('BTVY')):
                     continue                                                # a Warden does not work and carries no load
                 for west in (False, True):
                     _, R, L, hands, _, _ = hands_of(dict(body=BODY, wear=(wear,)), tool=tool, off=off, west=west, **w)
