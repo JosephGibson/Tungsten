@@ -210,14 +210,13 @@ pub(crate) fn sheet(key: &str, entry: &Value) -> Result<Vec<u8>, String> {
     let mut image = Rgba::filled([row, height], CLEAR);
     for n in 0..count {
         let at = n as usize;
+        let on_frame = |point: &SheetPoint| match point {
+            SheetPoint::Every(point) => Some(*point),
+            SheetPoint::Frames(points) => points.get(at).copied().flatten(),
+        };
         let marks = Marks {
-            anchor: entry.anchor,
-            points: (entry.points.values())
-                .filter_map(|point| match point {
-                    SheetPoint::Every(point) => Some(*point),
-                    SheetPoint::Frames(points) => points.get(at).copied().flatten(),
-                })
-                .collect(),
+            anchor: entry.anchor.as_ref().and_then(on_frame),
+            points: entry.points.values().filter_map(on_frame).collect(),
             boxes: (entry.boxes.values())
                 .filter_map(|area| match area {
                     SheetBox::Every(area) => Some(*area),

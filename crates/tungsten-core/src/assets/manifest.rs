@@ -608,13 +608,7 @@ impl PhysicsMaterialEntry {
 fn frame_points(points: &BTreeMap<String, SheetPoint>, n: usize) -> BTreeMap<String, [f32; 2]> {
     points
         .iter()
-        .filter_map(|(name, point)| {
-            let at = match point {
-                SheetPoint::Every(at) => *at,
-                SheetPoint::Frames(frames) => (*frames.get(n)?)?,
-            };
-            Some((name.clone(), at))
-        })
+        .filter_map(|(name, point)| Some((name.clone(), point.at(n)?)))
         .collect()
 }
 
@@ -700,8 +694,9 @@ pub struct SpriteEntry {
     pub expect: Option<Expect>,
 }
 
-/// A sheet's named point: `[x, y]` on every frame, or `[[x, y], null, …]`
-/// one a frame, a frame at a `null` or past the list without it.
+/// A sheet's named point, or its anchor: `[x, y]` on every frame, or
+/// `[[x, y], null, …]` one a frame, a frame at a `null` or past the list
+/// without it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum SheetPoint {
@@ -709,6 +704,30 @@ pub enum SheetPoint {
     Every([f32; 2]),
     /// One point a frame, from the first; `None` for a frame without it.
     Frames(Vec<Option<[f32; 2]>>),
+}
+
+impl SheetPoint {
+    /// Frame `n`'s.
+    fn at(&self, n: usize) -> Option<[f32; 2]> {
+        match self {
+            Self::Every(at) => Some(*at),
+            Self::Frames(points) => points.get(n).copied().flatten(),
+        }
+    }
+}
+
+/// A sheet's `anchor`, in the shapes a point takes, its refusal naming the
+/// field.
+fn sheet_anchor<'de, D>(deserializer: D) -> Result<Option<SheetPoint>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    value.map(SheetPoint::deserialize).transpose().map_err(|_| {
+        serde::de::Error::custom(
+            "anchor: expected `[x, y]`, or a list of them, one a frame, `null` for none",
+        )
+    })
 }
 
 /// A sheet's `place`: one number for every frame, or a list, one a frame, a
@@ -866,9 +885,11 @@ pub struct SheetEntry {
     /// own drawn box alone.
     #[serde(default)]
     pub pack: Option<SpritePack>,
-    /// Each frame's anchor, `[x, y]` in a frame's pixels.
-    #[serde(default)]
-    pub anchor: Option<[f32; 2]>,
+    /// The frames' anchor in a frame's pixels: `[x, y]` for every frame, or
+    /// `[[x, y], null, …]` one a frame, a frame at a `null` or past the list
+    /// without one.
+    #[serde(default, deserialize_with = "sheet_anchor")]
+    pub anchor: Option<SheetPoint>,
     /// Named points in a frame's pixels (redo 7.10p): `[x, y]` on every
     /// frame, or `[[x, y], null, …]` one a frame, a frame at a `null` or
     /// past the list without the point.
@@ -2274,7 +2295,7 @@ impl ResolvedManifest {
                         pack: entry.pack,
                         place: entry.place.as_ref().and_then(|place| place.at(n)),
                         rect: Some(rect),
-                        anchor: entry.anchor,
+                        anchor: entry.anchor.as_ref().and_then(|anchor| anchor.at(n)),
                         points: frame_points(&entry.points, n),
                         boxes: frame_boxes(&entry.boxes, n),
                     },

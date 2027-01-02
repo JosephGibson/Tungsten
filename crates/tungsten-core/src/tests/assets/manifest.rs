@@ -2997,3 +2997,56 @@ fn a_place_and_a_missing_point_are_a_frames_own() {
     assets.update_sprite_entry("hat", page, full, 8, 8);
     assert_eq!(assets.get_sprite("hat").unwrap().place, Some(40));
 }
+
+#[test]
+fn a_sheets_anchor_is_one_or_one_a_frame() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "arm.png", 64, 16);
+    let arm = |rest: &str| {
+        let sheet = format!(r#"{{"path": "arm.png", "frame": [16, 16]{rest}}}"#);
+        let json = format!(r#"{{"sheets": {{"arm": {sheet}}}}}"#);
+        ResolvedManifest::load(write_manifest(&tmp, &json))
+    };
+    let anchors = |rest: &str| {
+        let sprites = arm(rest).unwrap().sprites;
+        [0, 1, 2, 3].map(|n| sprites[&format!("arm_{n}")].anchor)
+    };
+    // One for every frame, or each frame its own: none at a `null`, nor past
+    // the list's end.
+    assert_eq!(
+        anchors(r#", "anchor": [8, 15.5]"#),
+        [Some([8.0, 15.5]); 4],
+        "one for all"
+    );
+    assert_eq!(
+        anchors(r#", "anchor": [[1.25, 2], null, [-3, 4.5]]"#),
+        [Some([1.25, 2.0]), None, Some([-3.0, 4.5]), None]
+    );
+    for none in ["", r#", "anchor": null"#, r#", "anchor": []"#] {
+        assert_eq!(anchors(none), [None; 4], "{none}");
+    }
+    // A name moves no anchor: it is the cell's.
+    let named = arm(r#", "names": ["up", "down"], "anchor": [[1, 2], [3, 4]]"#).unwrap();
+    let of = |name: &str| named.sprites[name].anchor;
+    assert_eq!(
+        ["arm_up", "arm_down"].map(of),
+        [Some([1.0, 2.0]), Some([3.0, 4.0])]
+    );
+    for wrong in [
+        "4",
+        "[8]",
+        "[8, 15, 2]",
+        r#"{"x": 8, "y": 15}"#,
+        "[[8, 15], [3]]",
+        "[[8, 15], 3]",
+        "[8, null]",
+    ] {
+        let refused = arm(&format!(r#", "anchor": {wrong}"#))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("anchor: expected `[x, y]`, or a list of them, one a frame"),
+            "{wrong}: {refused}"
+        );
+    }
+}

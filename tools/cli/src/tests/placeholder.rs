@@ -169,6 +169,23 @@ fn a_placeholder_sheet_meets_its_expect() {
     assert_eq!(image.get(7, 3), POINT);
     assert_eq!(image.get(18, 4), POINT);
     assert_ne!(image.get(27, 3), POINT);
+    // An anchor a frame is each frame's own, and none at a `null` or past
+    // the list.
+    let own = json!({
+        "path": "a.png",
+        "frame": [10, 12],
+        "count": 4,
+        "anchor": [[5, 10], null, [2.5, 6]]
+    });
+    let own = png::decode(&sheet(key, &own).unwrap()).unwrap();
+    let crosses = [0, 1, 2, 3].map(|n| {
+        let cell = (0..12).flat_map(|y| (0..10).map(move |x| (x, y)));
+        cell.filter(|&(x, y)| own.get(n * 10 + x, y) == ANCHOR)
+            .count()
+    });
+    // The first's foot is cut by the frame's last row.
+    assert_eq!(crosses, [8, 0, 9, 0]);
+    assert_eq!([own.get(5, 10), own.get(22, 6)], [ANCHOR; 2]);
     // Each frame numbered: 0's top row is three pixels, 1's its middle.
     assert_eq!([2, 3, 4].map(|x| image.get(x, 2)), [NUMBER; 3]);
     assert_eq!(image.get(13, 2), NUMBER);

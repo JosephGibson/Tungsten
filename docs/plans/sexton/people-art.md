@@ -1,6 +1,6 @@
-# Assets: the people's library (`sexton` step 13) — draft
+# Assets: the people's library (`sexton` step 13) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** The library [`people.md`](../../../examples/04_sexton/tools/people.md) describes is the game's: about 84,800 pictures of five bodies and the champion, their clothes, limbs, heads and weapons, drawn from the accepted people with nothing redesigned, and the data that puts them together in play as the owner accepted them.
 - **non-goals:**
   - The paths of blows, flashes and dust, the champion's own-size ones among them: Step 13b's. The clips of the skills and powers the roadmap's Step 10 gave the Sexton: Step 13c's.
@@ -303,6 +303,7 @@ critique: model gpt-6.3-astra, effort xhigh, context 872000, mode repo (output c
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 | Pass | `cargo test --locked -p tungsten-core --lib manifest` → exit 0, 106 passed, `a_sheets_anchor_is_one_or_one_a_frame` among them (a list, `null`, a short list, a wrong shape by its field's name). `cargo test --locked -p tungsten-cli` → exit 0, 277 and 14 passed, `a_placeholder_sheet_meets_its_expect` now with an anchor a frame. `just api`, then `just api-check` → exit 0, `SheetEntry::anchor` the one line changed. `just check` by its parts, each in a scope of its own: `fmt-check` 0; `lint` 0; `cargo nextest run --workspace --locked` 0, "8022 tests run: 8022 passed (4 slow), 70 skipped"; the doctests 0. No digest or guard moved. `just smoke` → exit 0 (199 s); `just repo-check` and `just ctx` → exit 0; `cargo test --locked -p example-02-bench` → exit 0. `/code-review medium`: no finding | Step 1's, and `tools/cli/src/tests/placeholder.rs`, which the done-when's placeholder test forces |
 
 ## Follow-ups
 

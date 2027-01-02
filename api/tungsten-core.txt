@@ -1649,7 +1649,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::ShaderEntry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::ShaderEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::ShaderEntry
 pub struct tungsten_core::assets::manifest::SheetEntry
-pub tungsten_core::assets::manifest::SheetEntry::anchor: core::option::Option<[f32; 2]>
+pub tungsten_core::assets::manifest::SheetEntry::anchor: core::option::Option<tungsten_core::assets::manifest::SheetPoint>
 pub tungsten_core::assets::manifest::SheetEntry::boxes: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::SheetBox>
 pub tungsten_core::assets::manifest::SheetEntry::count: core::option::Option<u32>
 pub tungsten_core::assets::manifest::SheetEntry::emissive_mask: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::EmissiveRecipe>>
