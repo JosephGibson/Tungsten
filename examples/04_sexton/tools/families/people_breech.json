@@ -5,7 +5,7 @@
   "palette": ["#0d0d0f", "#19181c", "#28272c", "#3a383e", "#4f4c52", "#68646a", "#858083", "#a39e9f", "#1f1a0e", "#3d3116", "#665021", "#8f7230", "#b89848", "#d9c070", "#120c08", "#23170f", "#382618", "#523824", "#6e4d33", "#8d6748", "#f0e2bd", "#21130e", "#3d2118", "#5a3122", "#75432e"],
   "notes": "Drawn by the people's painter, `tools/people/`, to `tools/people.md` and the pictures the owner accepted: where a picture and a line of that page disagree, the picture wins. A piece is traced alone and what hides it is cut away, so by itself it has gaps on purpose: judge it on people, in its scene, and not on its sheet; `tools/people/scene.py yard=<family>` has the same people shot in the town, at noon and by lamps. So `lit` says only what would burn white: how much of it may stay dark means nothing of a layer that nobody wears, a far arm or a boot in its shadow. The breech arm, a graft of either side: a boxed gun in gun metal for a forearm, scorched round a wide muzzle, brass on its barrel, in place of a flesh one (`arm_breech`, with a leather cap or strap over the elbow) or below a coat's cuff (`hand_breech`), in every pose and hold that a hand of flesh has. Undyed.",
   "scenes": [
-    {"name": "people", "render": ["--scene", "tools/families/people_breech/people.json", "--after", "start_run", "--no-ui", "--size", "1216x608", "--frame", "60"]}
+    {"name": "people", "render": ["--scene", "tools/families/people_breech/people.json", "--after", "start_run", "--no-ui", "--size", "2432x1216", "--frame", "60"]}
   ],
   "checks": {"lit": {"ambient": [0.14, 0.16, 0.28], "light": {"color": [0.72, 0.86, 1.0], "intensity": 1.6, "radius": 160, "at": [0, 30]}, "orientation": "isometric", "clip": 0.02}}
 }
