@@ -1,0 +1,10 @@
+{
+  "sprite": "p_st_xl_revolver",
+  "at": "stow",
+  "when": {
+    "any": [
+      "arms.away",
+      "arms.right_away"
+    ]
+  }
+}

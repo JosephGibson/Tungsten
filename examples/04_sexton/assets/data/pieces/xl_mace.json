@@ -1,0 +1,368 @@
+{
+  "sprite": "p_xl_mace",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "s_low",
+        "right_thing": "s_low"
+      }
+    },
+    {
+      "clip": "ready",
+      "when": {
+        "none": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": "s_guard",
+        "right_thing": "s_guard"
+      }
+    },
+    {
+      "clip": "mace_light",
+      "when": {
+        "none": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": [
+          "s_guard",
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut3",
+          "s_cut3",
+          "s_guard"
+        ],
+        "right_thing": [
+          "s_guard",
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut3",
+          "s_cut3",
+          "s_guard"
+        ]
+      }
+    },
+    {
+      "clip": "mace_heavy",
+      "when": {
+        "none": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": [
+          "s_guard",
+          "s_hew1",
+          "s_hew2",
+          "s_hew3",
+          "s_hew3",
+          "s_hew3",
+          "s_guard"
+        ],
+        "right_thing": [
+          "s_guard",
+          "s_hew1",
+          "s_hew2",
+          "s_hew3",
+          "s_hew3",
+          "s_hew3",
+          "s_guard"
+        ]
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away",
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "right_shut": "s_guard",
+        "right_thing": "s_guard"
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_shut": "q_guard",
+        "right_thing": "q_guard",
+        "left_shut": "rest"
+      }
+    },
+    {
+      "clip": "mace_light",
+      "show": {
+        "right_shut": [
+          "q_guard",
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut3",
+          "s_cut3",
+          "q_guard"
+        ],
+        "right_thing": [
+          "q_guard",
+          "s_cut1",
+          "s_cut2",
+          "s_cut3",
+          "s_cut3",
+          "s_cut3",
+          "q_guard"
+        ],
+        "left_shut": [
+          "rest",
+          "fore",
+          "rest",
+          "aft",
+          "aft",
+          "aft",
+          "rest"
+        ]
+      }
+    },
+    {
+      "clip": "mace_heavy",
+      "show": {
+        "right_shut": [
+          "q_guard",
+          "s_hew1",
+          "s_hew2",
+          "s_hew3",
+          "s_hew3",
+          "s_hew3",
+          "q_guard"
+        ],
+        "right_thing": [
+          "q_guard",
+          "s_hew1",
+          "s_hew2",
+          "s_hew3",
+          "s_hew3",
+          "s_hew3",
+          "q_guard"
+        ],
+        "left_shut": [
+          "rest",
+          "fore",
+          "rest",
+          "aft",
+          "aft",
+          "aft",
+          "rest"
+        ]
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": [],
+        "right_shut": "q_guard",
+        "right_thing": "q_guard"
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_shut_west": "s_low_west",
+        "left_thing_west": "s_low_west"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_shut_west": "s_low_west",
+        "left_thing_west": "s_low_west"
+      }
+    },
+    {
+      "clip": "ready_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "clip": "mace_light_west",
+      "show": {
+        "left_shut_west": [
+          "q_guard_west",
+          "s_cut1_west",
+          "s_cut2_west",
+          "s_cut3_west",
+          "s_cut3_west",
+          "s_cut3_west",
+          "q_guard_west"
+        ],
+        "left_thing_west": [
+          "q_guard_west",
+          "s_cut1_west",
+          "s_cut2_west",
+          "s_cut3_west",
+          "s_cut3_west",
+          "s_cut3_west",
+          "q_guard_west"
+        ]
+      }
+    },
+    {
+      "clip": "mace_heavy_west",
+      "show": {
+        "left_shut_west": [
+          "q_guard_west",
+          "s_hew1_west",
+          "s_hew2_west",
+          "s_hew3_west",
+          "s_hew3_west",
+          "s_hew3_west",
+          "q_guard_west"
+        ],
+        "left_thing_west": [
+          "q_guard_west",
+          "s_hew1_west",
+          "s_hew2_west",
+          "s_hew3_west",
+          "s_hew3_west",
+          "s_hew3_west",
+          "q_guard_west"
+        ]
+      }
+    },
+    {
+      "clip": "walk_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "s_low_west",
+        "left_thing_west": "s_low_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "s_low_west",
+        "left_thing_west": "s_low_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "s_low_west",
+        "left_thing_west": "s_low_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_shut_west": "q_guard_west",
+        "left_thing_west": "q_guard_west"
+      }
+    },
+    {
+      "show": {
+        "left_west": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left_shut": "rest"
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

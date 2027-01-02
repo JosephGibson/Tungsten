@@ -19,6 +19,7 @@ use super::harness;
 
 /// The bodies that are in the game. The painter has five, and the champion.
 const BODIES: [&str; 1] = ["man_lean"];
+const GIANT: &str = "giant";
 const FACINGS: [&str; 5] = ["s", "se", "e", "ne", "n"];
 /// The tags that say whose arms they are, in a case of the painter's.
 const PLATED: &str = "arms.plate";
@@ -33,6 +34,24 @@ const NEVER: [(&[&str], &[&str], &str); 1] = [(
     &["work", "shovel", "haul"],
     "A Warden does not work, shovel or haul.",
 )];
+
+/// What the champion never holds: what the town works with, and the claw, of
+/// which they have one of their own size.
+const NOT_THEIRS: [&str; 6] = ["cell", "claw", "claw_l", "crate", "hammer", "shovel"];
+
+/// Whether `body` may wear a piece. "The champion shares nothing": they have a
+/// Warden's plate and what it is worn with, and things of their own size,
+/// which are nobody else's.
+fn may_wear(body: &str, piece: &Value) -> bool {
+    let sprite = text(piece, "sprite").trim_start_matches("p_");
+    let (stowed, thing) = (sprite.strip_prefix("st_"), sprite.starts_with("xl_"));
+    let held = text(piece, "limb").contains("thing") && !NOT_THEIRS.contains(&sprite);
+    if body != GIANT {
+        return !(thing || stowed.is_some_and(|its| its.starts_with("xl_")));
+    }
+    let plate = ["neck", "leg_boot", "plate", "mail", "pad", "visor"];
+    held || stowed.is_some() || plate.iter().any(|its| past(sprite, its).is_some())
+}
 
 #[derive(Deserialize)]
 struct Cases {
@@ -107,7 +126,7 @@ impl Hold {
     /// Whether `body` may be in it: the champion holds all in hands of their
     /// own.
     fn is_for(&self, body: &str) -> bool {
-        (body == "giant") == self.tags.iter().any(|tag| tag == CHAMPION)
+        (body == GIANT) == self.tags.iter().any(|tag| tag == CHAMPION)
     }
 
     fn plated(&self) -> bool {
@@ -186,14 +205,14 @@ fn text<'a>(piece: &'a Value, field: &str) -> &'a str {
 }
 
 /// The picture the kit takes for `tail`: a body's own, else the one all
-/// share.
+/// share. Of the champion's only their own will do: what the others share
+/// would be drawn at a lean man's size.
 fn picture(assets: &AssetRegistry, sprite: &str, body: &str, tail: &str) -> Option<String> {
-    [
-        format!("{sprite}_{body}_{tail}"),
-        format!("{sprite}_{tail}"),
-    ]
-    .into_iter()
-    .find(|name| assets.get_sprite(name).is_some())
+    let shared = (body != GIANT).then(|| format!("{sprite}_{tail}"));
+    [Some(format!("{sprite}_{body}_{tail}")), shared]
+        .into_iter()
+        .flatten()
+        .find(|name| assets.get_sprite(name).is_some())
 }
 
 /// What each of `crowd` shows once dressed, back to front.
@@ -334,7 +353,7 @@ fn every_piece_has_its_picture() {
             })
             .collect();
         assert!(frames.len() > 300, "{body}: {} frames", frames.len());
-        for (id, piece) in &pieces {
+        for (id, piece) in pieces.iter().filter(|(_, piece)| may_wear(body, piece)) {
             let (sprite, at) = (text(piece, "sprite"), text(piece, "at"));
             let mut tails = BTreeSet::new();
             if let Some(limb) = piece["limb"].as_str() {

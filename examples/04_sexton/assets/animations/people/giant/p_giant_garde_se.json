@@ -1,0 +1,13 @@
+{
+  "looping": true,
+  "frames": [
+    {
+      "sprite": "p_giant_garde_se_0",
+      "duration_ms": 520
+    },
+    {
+      "sprite": "p_giant_garde_se_1",
+      "duration_ms": 520
+    }
+  ]
+}

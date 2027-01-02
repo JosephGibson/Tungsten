@@ -1,0 +1,9 @@
+{
+  "sprite": "p_xl_claw",
+  "loop": {
+    "frames": 3,
+    "seconds": 0.085
+  },
+  "at": "hand_l",
+  "limb": "left_thing_west"
+}

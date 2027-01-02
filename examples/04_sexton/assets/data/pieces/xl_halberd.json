@@ -1,0 +1,145 @@
+{
+  "sprite": "p_xl_halberd",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "clip": "ready",
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "clip": "pole_light",
+      "show": {
+        "right_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "right_thing_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ],
+        "left_both": [
+          "x_guard",
+          "x_thrust1",
+          "x_thrust2",
+          "x_thrust2",
+          "x_thrust2",
+          "x_guard"
+        ]
+      }
+    },
+    {
+      "clip": "pole_heavy",
+      "show": {
+        "right_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ],
+        "right_thing_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ],
+        "left_both": [
+          "x_guard",
+          "x_sweep1",
+          "x_sweep2",
+          "x_sweep3",
+          "x_sweep4",
+          "x_sweep4",
+          "x_sweep4",
+          "x_guard"
+        ]
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_both": "x_guard",
+        "right_thing_both": "x_guard",
+        "left_both": "x_guard"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "x_low",
+        "right_thing": "x_low"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}

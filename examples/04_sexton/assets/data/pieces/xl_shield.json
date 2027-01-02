@@ -1,0 +1,804 @@
+{
+  "sprite": "p_xl_shield",
+  "at": "hand_l",
+  "limb": "left_thing",
+  "poses": [
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_shut": [],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_shut": [],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_shut": [],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "reach_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_shut": [],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_shut": "shield",
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut": "shield"
+      }
+    },
+    {
+      "clip": "ready_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "pistols_shot",
+      "show": {
+        "left_shut": "sguard",
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "pistols_shot_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west",
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "blade_light",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "blade_light_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "blade_heavy",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "blade_heavy_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "knife_light",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "knife_light_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "knife_heavy",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "scoil",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "scoil",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "knife_heavy_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "scoil_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "scoil_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "mace_light",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "mace_light_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "mace_heavy",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "mace_heavy_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "claw_light",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "scoil",
+          "smid",
+          "sback",
+          "sback",
+          "sback",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "claw_light_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "scoil_west",
+          "smid_west",
+          "sback_west",
+          "sback_west",
+          "sback_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "clip": "claw_heavy",
+      "show": {
+        "left_shut": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ],
+        "left_thing": [
+          "sguard",
+          "shigh",
+          "smid",
+          "sslam",
+          "sslam",
+          "sslam",
+          "sguard"
+        ]
+      }
+    },
+    {
+      "clip": "claw_heavy_west",
+      "show": {
+        "left_shut": [],
+        "right_shut_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right_thing_west": [
+          "sguard_west",
+          "shigh_west",
+          "smid_west",
+          "sslam_west",
+          "sslam_west",
+          "sslam_west",
+          "sguard_west"
+        ],
+        "right": [],
+        "right_shut": [],
+        "right_thing": [],
+        "right_thing_open": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": "sguard"
+      }
+    },
+    {
+      "clip": "idle_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west"
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "right_shut_west": "shield_west",
+        "right_thing_west": "shield_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "right_shut_west": "sguard_west",
+        "right_thing_west": "sguard_west"
+      }
+    },
+    {
+      "clip": "crouch",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "sneak",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "talk",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "idle",
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "idle",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "ready",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "all": [
+          "arms.shield"
+        ],
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_thing": "shield"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "all": [
+          "arms.shield"
+        ]
+      },
+      "show": {
+        "left_thing": "sguard"
+      }
+    }
+  ]
+}

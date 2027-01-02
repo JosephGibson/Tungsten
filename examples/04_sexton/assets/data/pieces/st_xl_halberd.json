@@ -1,0 +1,10 @@
+{
+  "sprite": "p_st_xl_halberd",
+  "at": "halberd",
+  "when": {
+    "any": [
+      "arms.away",
+      "arms.right_away"
+    ]
+  }
+}

@@ -1,0 +1,307 @@
+{
+  "sprite": "p_xl_beampistol",
+  "at": "hand_r",
+  "limb": "right_thing",
+  "poses": [
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.ready",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_low",
+        "right_thing": "p_low"
+      }
+    },
+    {
+      "clip": "crouch",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "sneak",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "walk",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "carry",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "run",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "hurt",
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "clip": "garde",
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim",
+        "left_shut": "hip"
+      }
+    },
+    {
+      "clip": "pistol_shot",
+      "show": {
+        "right_shut": [
+          "p_aim",
+          "p_kick",
+          "p_kick",
+          "p_aim"
+        ],
+        "right_thing": [
+          "p_aim",
+          "p_kick",
+          "p_kick",
+          "p_aim"
+        ],
+        "left_shut": "hip"
+      }
+    },
+    {
+      "clip": "ready",
+      "show": {
+        "right_shut": "p_aim",
+        "right_thing": "p_aim"
+      }
+    },
+    {
+      "when": {
+        "none": [
+          "arms.away",
+          "arms.right_away"
+        ]
+      },
+      "show": {
+        "right": [],
+        "right_shut": [
+          "p_aim",
+          "p_kick",
+          "p_kick",
+          "p_aim"
+        ],
+        "right_thing": [
+          "p_aim",
+          "p_kick",
+          "p_kick",
+          "p_aim"
+        ]
+      }
+    },
+    {
+      "clip": "idle_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "crouch_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "clip": "sneak_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "clip": "talk_west",
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "ready_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "clip": "pistols_shot_west",
+      "show": {
+        "left_shut_west": [
+          "p_aim_west",
+          "p_kick_west",
+          "p_kick_west",
+          "p_aim_west"
+        ],
+        "left_thing_west": [
+          "p_aim_west",
+          "p_kick_west",
+          "p_kick_west",
+          "p_aim_west"
+        ]
+      }
+    },
+    {
+      "clip": "walk_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "walk_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "run_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "when": {
+        "none": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left_shut_west": "p_low_west",
+        "left_thing_west": "p_low_west"
+      }
+    },
+    {
+      "clip": "hurt_west",
+      "show": {
+        "left_shut_west": "p_aim_west",
+        "left_thing_west": "p_aim_west"
+      }
+    },
+    {
+      "show": {
+        "left_west": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ]
+      },
+      "show": {
+        "left": []
+      }
+    },
+    {
+      "when": {
+        "all": [
+          "arms.ready"
+        ],
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left_shut": "rest"
+      }
+    },
+    {
+      "clip": "reach",
+      "when": {
+        "none": [
+          "arms.away"
+        ]
+      },
+      "show": {
+        "left": [],
+        "left_shut": [
+          "reach0",
+          "reach1",
+          "reach2"
+        ]
+      }
+    }
+  ]
+}
