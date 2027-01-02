@@ -5526,9 +5526,13 @@
       "data.pieces.leg_boot_r",
       "sheets.p_leg_boot_l",
       "sheets.p_leg_boot_l_sneak",
+      "sheets.p_leg_boot_l_woman_heavy",
+      "sheets.p_leg_boot_l_woman_lean",
       "sheets.p_leg_boot_r",
       "sheets.p_leg_boot_r_kneel",
-      "sheets.p_leg_boot_r_sneak"
+      "sheets.p_leg_boot_r_sneak",
+      "sheets.p_leg_boot_r_woman_heavy",
+      "sheets.p_leg_boot_r_woman_lean"
     ],
     "files": [
       "assets/data/pieces/leg_boot_l.json",
@@ -5537,12 +5541,20 @@
       "assets/sprites/people/legs/leg_boot_l_normal.png",
       "assets/sprites/people/legs/leg_boot_l_sneak.png",
       "assets/sprites/people/legs/leg_boot_l_sneak_normal.png",
+      "assets/sprites/people/legs/leg_boot_l_woman_heavy.png",
+      "assets/sprites/people/legs/leg_boot_l_woman_heavy_normal.png",
+      "assets/sprites/people/legs/leg_boot_l_woman_lean.png",
+      "assets/sprites/people/legs/leg_boot_l_woman_lean_normal.png",
       "assets/sprites/people/legs/leg_boot_r.png",
       "assets/sprites/people/legs/leg_boot_r_kneel.png",
       "assets/sprites/people/legs/leg_boot_r_kneel_normal.png",
       "assets/sprites/people/legs/leg_boot_r_normal.png",
       "assets/sprites/people/legs/leg_boot_r_sneak.png",
-      "assets/sprites/people/legs/leg_boot_r_sneak_normal.png"
+      "assets/sprites/people/legs/leg_boot_r_sneak_normal.png",
+      "assets/sprites/people/legs/leg_boot_r_woman_heavy.png",
+      "assets/sprites/people/legs/leg_boot_r_woman_heavy_normal.png",
+      "assets/sprites/people/legs/leg_boot_r_woman_lean.png",
+      "assets/sprites/people/legs/leg_boot_r_woman_lean_normal.png"
     ],
     "placeholders": []
   },
