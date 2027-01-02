@@ -4,10 +4,10 @@
   "texels": 3,
   "assets": {
     "sheets": {
-      "engine_run": { "path": "sprites/engine_run.png", "frame": [288, 384], "count": 4, "anchor": [144, 312], "filter": "nearest", "normal_map": "sprites/engine_run_n.png", "emissive_mask": { "colors": ["#e0861a", "#ffb84a", "#ffe2a0"] }, "expect": { "size": [288, 384], "count": 4, "anchor": [144, 312] } }
+      "engine_run": { "path": "sprites/engine_run.png", "frame": [288, 384], "count": 4, "anchor": [144, 312], "filter": "nearest", "pack": "drawn", "normal_map": "sprites/engine_run_n.png", "emissive_mask": { "colors": ["#e0861a", "#ffb84a", "#ffe2a0"] }, "expect": { "size": [288, 384], "count": 4, "anchor": [144, 312] } }
     },
     "sprites": {
-      "engine_silent": { "path": "sprites/engine_silent.png", "anchor": [144, 312], "filter": "nearest", "normal_map": "sprites/engine_silent_n.png", "expect": { "size": [288, 384], "anchor": [144, 312] } }
+      "engine_silent": { "path": "sprites/engine_silent.png", "anchor": [144, 312], "filter": "nearest", "pack": "drawn", "normal_map": "sprites/engine_silent_n.png", "expect": { "size": [288, 384], "anchor": [144, 312] } }
     },
     "animations": {
       "engine_run": { "path": "animations/engine_run.json", "expect": { "frames": 4, "sprites": ["engine_run_0", "engine_run_1", "engine_run_2", "engine_run_3"], "duration": 160, "looping": true } },

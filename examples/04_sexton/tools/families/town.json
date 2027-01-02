@@ -3,8 +3,8 @@
   "inputs": ["tools/placeholders.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
-      "cot": { "path": "sprites/cot.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [16, 8], "expect": { "size": [32, 16] } },
-      "board": { "path": "sprites/board.png", "filter": "nearest", "normal_map": { "derive": "bevel" }, "anchor": [32, 12], "expect": { "size": [64, 24] } }
+      "cot": { "path": "sprites/cot.png", "filter": "nearest", "pack": "drawn", "normal_map": { "derive": "bevel" }, "anchor": [16, 8], "expect": { "size": [32, 16] } },
+      "board": { "path": "sprites/board.png", "filter": "nearest", "pack": "drawn", "normal_map": { "derive": "bevel" }, "anchor": [32, 12], "expect": { "size": [64, 24] } }
     }
   },
   "notes": "The town's stand-ins, flat shapes `tools/placeholders.py` draws until the art steps draw them: a cot, a pillow and a red blanket, and a refectory board, a table with three plates, are seen from the side, each anchored at its middle. Each is lit by its outline's bevel, so the hour's ambient and the lamps reach it."

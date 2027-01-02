@@ -3,7 +3,7 @@
   "inputs": ["tools/boot.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
-      "boot_dot": { "path": "sprites/boot_dot.png", "filter": "linear" }
+      "boot_dot": { "path": "sprites/boot_dot.png", "filter": "linear", "pack": "drawn" }
     }
   }
 }

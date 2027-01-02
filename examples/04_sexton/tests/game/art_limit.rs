@@ -1,8 +1,9 @@
 //! What the art takes of the GPU's memory once it is packed, maps included,
-//! against the owner's limit on all the game loads. The two sums it prints
-//! are for the plan's count of what is left: the art as the manifest packs
-//! it, and as it would with every sprite that may packed by its drawn box.
+//! against the owner's limit on all the game loads, and that nothing packs
+//! whole that need not. The sum it prints is for the plan's count of what
+//! is left.
 
+use tungsten::core::ResolvedManifest;
 use tungsten::testing::{ArtPage, art_pages};
 
 const MIB: u64 = 1 << 20;
@@ -10,35 +11,42 @@ const MIB: u64 = 1 << 20;
 const LIMIT: u64 = 2048 * MIB;
 /// The largest side of a page on the reference GPUs.
 const SIDE: u32 = 8192;
+const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/manifest.json");
 
 #[test]
 fn the_art_stays_under_its_limit() {
-    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/manifest.json");
-    let weigh = |drawn: bool| {
-        let pages = art_pages(manifest, SIDE, drawn).expect("the game's art packs");
-        let sum: u64 = pages.iter().map(ArtPage::bytes).sum();
-        let how = match drawn {
-            false => "as its manifest packs it",
-            true => "every sprite that may packed by its drawn box",
+    let pages = art_pages(MANIFEST, SIDE, false).expect("the game's art packs");
+    let sum: u64 = pages.iter().map(ArtPage::bytes).sum();
+    println!("the art: {:.1} MiB", sum as f64 / MIB as f64);
+    for page in &pages {
+        let kind = match (page.palette, page.maps) {
+            (true, _) => "a palette page",
+            (false, true) => "with maps",
+            (false, false) => "no maps",
         };
-        println!("the art, {how}: {:.1} MiB", sum as f64 / MIB as f64);
-        for page in &pages {
-            let kind = match (page.palette, page.maps) {
-                (true, _) => "a palette page",
-                (false, true) => "with maps",
-                (false, false) => "no maps",
-            };
-            println!(
-                "  {} x {}, {:?}, {kind}",
-                page.width, page.height, page.filter
-            );
-        }
-        sum
-    };
-    let (own, drawn) = (weigh(false), weigh(true));
-    assert!(drawn <= own, "a drawn box is no larger than its picture");
-    let mib = own.div_ceil(MIB);
-    assert!(own <= LIMIT, "{mib} MiB of art, past the owner's limit");
+        println!(
+            "  {} x {}, {:?}, {kind}",
+            page.width, page.height, page.filter
+        );
+    }
+    let mib = sum.div_ceil(MIB);
+    assert!(sum <= LIMIT, "{mib} MiB of art, past the owner's limit");
+}
+
+/// A picture packed whole takes its clear margin too, and a lit one the
+/// maps' texels beside its own. Only a slice's insets need the whole.
+#[test]
+fn a_picture_packs_whole_for_its_insets_alone() {
+    let manifest = ResolvedManifest::load(MANIFEST).expect("the game's manifest loads");
+    let mut whole: Vec<_> = (manifest.sprites.iter())
+        .filter(|(_, sprite)| sprite.pack.is_none() && sprite.nine_slice.is_none())
+        .map(|(id, _)| id)
+        .collect();
+    whole.sort();
+    assert!(
+        whole.is_empty(),
+        "no `\"pack\": \"drawn\"` in their family's file: {whole:?}"
+    );
 }
 
 /// A load draws a picture whose normal map is another size without it, on a

@@ -12,7 +12,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/rank_dire.png"
+      "path": "sprites/rank_dire.png",
+      "pack": "drawn"
     },
     "rank_old": {
       "anchor": [
@@ -26,7 +27,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/rank_old.png"
+      "path": "sprites/rank_old.png",
+      "pack": "drawn"
     },
     "hush_ring": {
       "anchor": [
@@ -40,7 +42,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/hush_ring.png"
+      "path": "sprites/hush_ring.png",
+      "pack": "drawn"
     },
     "raider_glint": {
       "anchor": [
@@ -54,7 +57,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/raider_glint.png"
+      "path": "sprites/raider_glint.png",
+      "pack": "drawn"
     },
     "gloam_eyes": {
       "anchor": [
@@ -68,7 +72,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/gloam_eyes.png"
+      "path": "sprites/gloam_eyes.png",
+      "pack": "drawn"
     },
     "hush_eyes": {
       "anchor": [
@@ -82,7 +87,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/hush_eyes.png"
+      "path": "sprites/hush_eyes.png",
+      "pack": "drawn"
     },
     "gleaner_eyes": {
       "anchor": [
@@ -96,7 +102,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/gleaner_eyes.png"
+      "path": "sprites/gleaner_eyes.png",
+      "pack": "drawn"
     },
     "starveling_eyes": {
       "anchor": [
@@ -110,7 +117,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/starveling_eyes.png"
+      "path": "sprites/starveling_eyes.png",
+      "pack": "drawn"
     },
     "gloam": {
       "anchor": [
@@ -127,7 +135,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/gloam.png"
+      "path": "sprites/gloam.png",
+      "pack": "drawn"
     },
     "hush": {
       "anchor": [
@@ -144,7 +153,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/hush.png"
+      "path": "sprites/hush.png",
+      "pack": "drawn"
     },
     "gleaner": {
       "anchor": [
@@ -161,7 +171,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/gleaner.png"
+      "path": "sprites/gleaner.png",
+      "pack": "drawn"
     },
     "ui_skill_hot": {
       "expect": {
@@ -171,11 +182,13 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_skill_hot.png"
+      "path": "sprites/ui_skill_hot.png",
+      "pack": "drawn"
     },
     "boot_dot": {
       "path": "sprites/boot_dot.png",
-      "filter": "linear"
+      "filter": "linear",
+      "pack": "drawn"
     },
     "person": {
       "anchor": [
@@ -192,7 +205,8 @@
       "path": "sprites/person.png",
       "normal_map": {
         "derive": "bevel"
-      }
+      },
+      "pack": "drawn"
     },
     "site_ground": {
       "expect": {
@@ -205,7 +219,8 @@
       "path": "sprites/site_ground.png",
       "normal_map": {
         "derive": "bevel"
-      }
+      },
+      "pack": "drawn"
     },
     "site_wall": {
       "expect": {
@@ -218,7 +233,8 @@
       "path": "sprites/site_wall.png",
       "normal_map": {
         "derive": "bevel"
-      }
+      },
+      "pack": "drawn"
     },
     "lamp": {
       "anchor": [
@@ -237,7 +253,8 @@
       },
       "filter": "nearest",
       "normal_map": "sprites/lamp_n.png",
-      "path": "sprites/lamp.png"
+      "path": "sprites/lamp.png",
+      "pack": "drawn"
     },
     "board": {
       "anchor": [
@@ -254,7 +271,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/board.png"
+      "path": "sprites/board.png",
+      "pack": "drawn"
     },
     "cot": {
       "anchor": [
@@ -271,7 +289,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/cot.png"
+      "path": "sprites/cot.png",
+      "pack": "drawn"
     },
     "starveling": {
       "anchor": [
@@ -288,7 +307,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/starveling.png"
+      "path": "sprites/starveling.png",
+      "pack": "drawn"
     },
     "raider": {
       "anchor": [
@@ -305,7 +325,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/raider.png"
+      "path": "sprites/raider.png",
+      "pack": "drawn"
     },
     "remains": {
       "anchor": [
@@ -322,7 +343,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/remains.png"
+      "path": "sprites/remains.png",
+      "pack": "drawn"
     },
     "salvage": {
       "anchor": [
@@ -339,7 +361,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/salvage.png"
+      "path": "sprites/salvage.png",
+      "pack": "drawn"
     },
     "slug": {
       "anchor": [
@@ -356,7 +379,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/slug.png"
+      "path": "sprites/slug.png",
+      "pack": "drawn"
     },
     "town_blight": {
       "expect": {
@@ -369,7 +393,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/town_blight.png"
+      "path": "sprites/town_blight.png",
+      "pack": "drawn"
     },
     "town_ground": {
       "expect": {
@@ -380,7 +405,8 @@
       },
       "filter": "nearest",
       "normal_map": "sprites/town_ground_n.png",
-      "path": "sprites/town_ground.png"
+      "path": "sprites/town_ground.png",
+      "pack": "drawn"
     },
     "town_wall": {
       "expect": {
@@ -391,7 +417,8 @@
       },
       "filter": "nearest",
       "normal_map": "sprites/town_wall_n.png",
-      "path": "sprites/town_wall.png"
+      "path": "sprites/town_wall.png",
+      "pack": "drawn"
     },
     "engine_silent": {
       "anchor": [
@@ -410,7 +437,8 @@
       },
       "filter": "nearest",
       "normal_map": "sprites/engine_silent_n.png",
-      "path": "sprites/engine_silent.png"
+      "path": "sprites/engine_silent.png",
+      "pack": "drawn"
     },
     "ui_sign_body": {
       "expect": {
@@ -420,7 +448,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body.png"
+      "path": "sprites/ui_sign_body.png",
+      "pack": "drawn"
     },
     "ui_sign_body_empty": {
       "expect": {
@@ -430,7 +459,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_empty.png"
+      "path": "sprites/ui_sign_body_empty.png",
+      "pack": "drawn"
     },
     "ui_sign_body_rail": {
       "expect": {
@@ -440,7 +470,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_rail.png"
+      "path": "sprites/ui_sign_body_rail.png",
+      "pack": "drawn"
     },
     "ui_sign_body_rail_on": {
       "expect": {
@@ -450,7 +481,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_rail_on.png"
+      "path": "sprites/ui_sign_body_rail_on.png",
+      "pack": "drawn"
     },
     "ui_sign_body_rest": {
       "expect": {
@@ -460,7 +492,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_rest.png"
+      "path": "sprites/ui_sign_body_rest.png",
+      "pack": "drawn"
     },
     "ui_sign_body_shut": {
       "expect": {
@@ -470,7 +503,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_shut.png"
+      "path": "sprites/ui_sign_body_shut.png",
+      "pack": "drawn"
     },
     "ui_sign_corruption_failing": {
       "expect": {
@@ -480,7 +514,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_corruption_failing.png"
+      "path": "sprites/ui_sign_corruption_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_corruption_mind": {
       "expect": {
@@ -490,7 +525,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_corruption_mind.png"
+      "path": "sprites/ui_sign_corruption_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_corruption_noted": {
       "expect": {
@@ -500,7 +536,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_corruption_noted.png"
+      "path": "sprites/ui_sign_corruption_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_corruption_once": {
       "expect": {
@@ -510,7 +547,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_corruption_once.png"
+      "path": "sprites/ui_sign_corruption_once.png",
+      "pack": "drawn"
     },
     "ui_sign_food_failing": {
       "expect": {
@@ -520,7 +558,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_food_failing.png"
+      "path": "sprites/ui_sign_food_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_food_mind": {
       "expect": {
@@ -530,7 +569,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_food_mind.png"
+      "path": "sprites/ui_sign_food_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_food_noted": {
       "expect": {
@@ -540,7 +580,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_food_noted.png"
+      "path": "sprites/ui_sign_food_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_food_once": {
       "expect": {
@@ -550,7 +591,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_food_once.png"
+      "path": "sprites/ui_sign_food_once.png",
+      "pack": "drawn"
     },
     "ui_sign_gun": {
       "expect": {
@@ -560,7 +602,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_gun.png"
+      "path": "sprites/ui_sign_gun.png",
+      "pack": "drawn"
     },
     "ui_sign_gun_dim": {
       "expect": {
@@ -570,7 +613,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_gun_dim.png"
+      "path": "sprites/ui_sign_gun_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_law": {
       "expect": {
@@ -580,7 +624,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_law.png"
+      "path": "sprites/ui_sign_law.png",
+      "pack": "drawn"
     },
     "ui_sign_law_rail": {
       "expect": {
@@ -590,7 +635,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_law_rail.png"
+      "path": "sprites/ui_sign_law_rail.png",
+      "pack": "drawn"
     },
     "ui_sign_law_rail_on": {
       "expect": {
@@ -600,7 +646,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_law_rail_on.png"
+      "path": "sprites/ui_sign_law_rail_on.png",
+      "pack": "drawn"
     },
     "ui_sign_law_rest": {
       "expect": {
@@ -610,7 +657,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_law_rest.png"
+      "path": "sprites/ui_sign_law_rest.png",
+      "pack": "drawn"
     },
     "ui_sign_law_shut": {
       "expect": {
@@ -620,7 +668,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_law_shut.png"
+      "path": "sprites/ui_sign_law_shut.png",
+      "pack": "drawn"
     },
     "ui_sign_litany": {
       "expect": {
@@ -630,7 +679,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_litany.png"
+      "path": "sprites/ui_sign_litany.png",
+      "pack": "drawn"
     },
     "ui_sign_litany_dim": {
       "expect": {
@@ -640,7 +690,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_litany_dim.png"
+      "path": "sprites/ui_sign_litany_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_map": {
       "expect": {
@@ -650,7 +701,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_map.png"
+      "path": "sprites/ui_sign_map.png",
+      "pack": "drawn"
     },
     "ui_sign_map_rail": {
       "expect": {
@@ -660,7 +712,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_map_rail.png"
+      "path": "sprites/ui_sign_map_rail.png",
+      "pack": "drawn"
     },
     "ui_sign_map_rail_on": {
       "expect": {
@@ -670,7 +723,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_map_rail_on.png"
+      "path": "sprites/ui_sign_map_rail_on.png",
+      "pack": "drawn"
     },
     "ui_sign_map_rest": {
       "expect": {
@@ -680,7 +734,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_map_rest.png"
+      "path": "sprites/ui_sign_map_rest.png",
+      "pack": "drawn"
     },
     "ui_sign_map_shut": {
       "expect": {
@@ -690,7 +745,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_map_shut.png"
+      "path": "sprites/ui_sign_map_shut.png",
+      "pack": "drawn"
     },
     "ui_sign_notebook": {
       "expect": {
@@ -700,7 +756,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_notebook.png"
+      "path": "sprites/ui_sign_notebook.png",
+      "pack": "drawn"
     },
     "ui_sign_notebook_rail": {
       "expect": {
@@ -710,7 +767,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_notebook_rail.png"
+      "path": "sprites/ui_sign_notebook_rail.png",
+      "pack": "drawn"
     },
     "ui_sign_notebook_rail_on": {
       "expect": {
@@ -720,7 +778,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_notebook_rail_on.png"
+      "path": "sprites/ui_sign_notebook_rail_on.png",
+      "pack": "drawn"
     },
     "ui_sign_notebook_rest": {
       "expect": {
@@ -730,7 +789,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_notebook_rest.png"
+      "path": "sprites/ui_sign_notebook_rest.png",
+      "pack": "drawn"
     },
     "ui_sign_notebook_shut": {
       "expect": {
@@ -740,7 +800,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_notebook_shut.png"
+      "path": "sprites/ui_sign_notebook_shut.png",
+      "pack": "drawn"
     },
     "ui_sign_rest_failing": {
       "expect": {
@@ -750,7 +811,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rest_failing.png"
+      "path": "sprites/ui_sign_rest_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_rest_mind": {
       "expect": {
@@ -760,7 +822,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rest_mind.png"
+      "path": "sprites/ui_sign_rest_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_rest_noted": {
       "expect": {
@@ -770,7 +833,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rest_noted.png"
+      "path": "sprites/ui_sign_rest_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_rest_once": {
       "expect": {
@@ -780,7 +844,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rest_once.png"
+      "path": "sprites/ui_sign_rest_once.png",
+      "pack": "drawn"
     },
     "ui_sign_saw": {
       "expect": {
@@ -790,7 +855,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_saw.png"
+      "path": "sprites/ui_sign_saw.png",
+      "pack": "drawn"
     },
     "ui_sign_saw_dim": {
       "expect": {
@@ -800,7 +866,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_saw_dim.png"
+      "path": "sprites/ui_sign_saw_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_skills": {
       "expect": {
@@ -810,7 +877,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_skills.png"
+      "path": "sprites/ui_sign_skills.png",
+      "pack": "drawn"
     },
     "ui_sign_skills_rail": {
       "expect": {
@@ -820,7 +888,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_skills_rail.png"
+      "path": "sprites/ui_sign_skills_rail.png",
+      "pack": "drawn"
     },
     "ui_sign_skills_rail_on": {
       "expect": {
@@ -830,7 +899,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_skills_rail_on.png"
+      "path": "sprites/ui_sign_skills_rail_on.png",
+      "pack": "drawn"
     },
     "ui_sign_skills_rest": {
       "expect": {
@@ -840,7 +910,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_skills_rest.png"
+      "path": "sprites/ui_sign_skills_rest.png",
+      "pack": "drawn"
     },
     "ui_sign_skills_shut": {
       "expect": {
@@ -850,7 +921,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_skills_shut.png"
+      "path": "sprites/ui_sign_skills_shut.png",
+      "pack": "drawn"
     },
     "ui_sign_spirit_failing": {
       "expect": {
@@ -860,7 +932,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spirit_failing.png"
+      "path": "sprites/ui_sign_spirit_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_spirit_mind": {
       "expect": {
@@ -870,7 +943,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spirit_mind.png"
+      "path": "sprites/ui_sign_spirit_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_spirit_noted": {
       "expect": {
@@ -880,7 +954,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spirit_noted.png"
+      "path": "sprites/ui_sign_spirit_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_spirit_once": {
       "expect": {
@@ -890,7 +965,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spirit_once.png"
+      "path": "sprites/ui_sign_spirit_once.png",
+      "pack": "drawn"
     },
     "ui_sign_wrack": {
       "expect": {
@@ -900,7 +976,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_wrack.png"
+      "path": "sprites/ui_sign_wrack.png",
+      "pack": "drawn"
     },
     "ui_sign_wrack_dim": {
       "expect": {
@@ -910,7 +987,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_wrack_dim.png"
+      "path": "sprites/ui_sign_wrack_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_body_low": {
       "expect": {
@@ -920,7 +998,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_body_low.png"
+      "path": "sprites/ui_sign_body_low.png",
+      "pack": "drawn"
     },
     "ui_column": {
       "expect": {
@@ -930,7 +1009,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_column.png"
+      "path": "sprites/ui_column.png",
+      "pack": "drawn"
     },
     "ui_flame_0": {
       "expect": {
@@ -940,7 +1020,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_0.png"
+      "path": "sprites/ui_flame_0.png",
+      "pack": "drawn"
     },
     "ui_flame_1": {
       "expect": {
@@ -950,7 +1031,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_1.png"
+      "path": "sprites/ui_flame_1.png",
+      "pack": "drawn"
     },
     "ui_flame_2": {
       "expect": {
@@ -960,7 +1042,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_2.png"
+      "path": "sprites/ui_flame_2.png",
+      "pack": "drawn"
     },
     "ui_flame_3": {
       "expect": {
@@ -970,7 +1053,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_3.png"
+      "path": "sprites/ui_flame_3.png",
+      "pack": "drawn"
     },
     "ui_flame_4": {
       "expect": {
@@ -980,7 +1064,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_4.png"
+      "path": "sprites/ui_flame_4.png",
+      "pack": "drawn"
     },
     "ui_flame_5": {
       "expect": {
@@ -990,7 +1075,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_flame_5.png"
+      "path": "sprites/ui_flame_5.png",
+      "pack": "drawn"
     },
     "ui_halo": {
       "expect": {
@@ -1000,7 +1086,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_halo.png"
+      "path": "sprites/ui_halo.png",
+      "pack": "drawn"
     },
     "ui_page_body": {
       "expect": {
@@ -1010,7 +1097,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_page_body.png"
+      "path": "sprites/ui_page_body.png",
+      "pack": "drawn"
     },
     "ui_page_menus": {
       "expect": {
@@ -1020,7 +1108,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_page_menus.png"
+      "path": "sprites/ui_page_menus.png",
+      "pack": "drawn"
     },
     "ui_page_notebook": {
       "expect": {
@@ -1030,7 +1119,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_page_notebook.png"
+      "path": "sprites/ui_page_notebook.png",
+      "pack": "drawn"
     },
     "ui_page_title": {
       "expect": {
@@ -1040,7 +1130,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_page_title.png"
+      "path": "sprites/ui_page_title.png",
+      "pack": "drawn"
     },
     "ui_entry": {
       "expect": {
@@ -1146,7 +1237,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_eyelet.png"
+      "path": "sprites/ui_eyelet.png",
+      "pack": "drawn"
     },
     "ui_menu": {
       "expect": {
@@ -1652,7 +1744,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_tabs.png"
+      "path": "sprites/ui_tabs.png",
+      "pack": "drawn"
     },
     "ui_bead": {
       "expect": {
@@ -1662,7 +1755,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_bead.png"
+      "path": "sprites/ui_bead.png",
+      "pack": "drawn"
     },
     "ui_bead_low": {
       "expect": {
@@ -1672,7 +1766,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_bead_low.png"
+      "path": "sprites/ui_bead_low.png",
+      "pack": "drawn"
     },
     "ui_bead_off": {
       "expect": {
@@ -1682,7 +1777,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_bead_off.png"
+      "path": "sprites/ui_bead_off.png",
+      "pack": "drawn"
     },
     "ui_chevron": {
       "expect": {
@@ -1692,7 +1788,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_chevron.png"
+      "path": "sprites/ui_chevron.png",
+      "pack": "drawn"
     },
     "ui_chevron_left": {
       "expect": {
@@ -1702,7 +1799,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_chevron_left.png"
+      "path": "sprites/ui_chevron_left.png",
+      "pack": "drawn"
     },
     "ui_chevron_right": {
       "expect": {
@@ -1712,7 +1810,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_chevron_right.png"
+      "path": "sprites/ui_chevron_right.png",
+      "pack": "drawn"
     },
     "ui_diamond": {
       "expect": {
@@ -1722,7 +1821,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_diamond.png"
+      "path": "sprites/ui_diamond.png",
+      "pack": "drawn"
     },
     "ui_diamond_red": {
       "expect": {
@@ -1732,7 +1832,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_diamond_red.png"
+      "path": "sprites/ui_diamond_red.png",
+      "pack": "drawn"
     },
     "ui_focus": {
       "expect": {
@@ -1758,7 +1859,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_joint.png"
+      "path": "sprites/ui_joint.png",
+      "pack": "drawn"
     },
     "ui_light_corruption": {
       "expect": {
@@ -1768,7 +1870,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_light_corruption.png"
+      "path": "sprites/ui_light_corruption.png",
+      "pack": "drawn"
     },
     "ui_light_fuel": {
       "expect": {
@@ -1778,7 +1881,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_light_fuel.png"
+      "path": "sprites/ui_light_fuel.png",
+      "pack": "drawn"
     },
     "ui_mark_failing": {
       "expect": {
@@ -1868,7 +1972,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_pin.png"
+      "path": "sprites/ui_pin.png",
+      "pack": "drawn"
     },
     "ui_pin_lit": {
       "expect": {
@@ -1878,7 +1983,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_pin_lit.png"
+      "path": "sprites/ui_pin_lit.png",
+      "pack": "drawn"
     },
     "ui_pointer": {
       "expect": {
@@ -1888,7 +1994,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_pointer.png"
+      "path": "sprites/ui_pointer.png",
+      "pack": "drawn"
     },
     "ui_pointer_none": {
       "expect": {
@@ -1898,7 +2005,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_pointer_none.png"
+      "path": "sprites/ui_pointer_none.png",
+      "pack": "drawn"
     },
     "ui_skill": {
       "expect": {
@@ -1908,7 +2016,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_skill.png"
+      "path": "sprites/ui_skill.png",
+      "pack": "drawn"
     },
     "ui_skill_lit": {
       "expect": {
@@ -1918,7 +2027,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_skill_lit.png"
+      "path": "sprites/ui_skill_lit.png",
+      "pack": "drawn"
     },
     "ui_skill_no": {
       "expect": {
@@ -1928,7 +2038,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_skill_no.png"
+      "path": "sprites/ui_skill_no.png",
+      "pack": "drawn"
     },
     "ui_tile": {
       "expect": {
@@ -1954,7 +2065,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_him_0.png"
+      "path": "sprites/ui_him_0.png",
+      "pack": "drawn"
     },
     "ui_him_1": {
       "expect": {
@@ -1964,7 +2076,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_him_1.png"
+      "path": "sprites/ui_him_1.png",
+      "pack": "drawn"
     },
     "ui_him_2": {
       "expect": {
@@ -1974,7 +2087,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_him_2.png"
+      "path": "sprites/ui_him_2.png",
+      "pack": "drawn"
     },
     "ui_him_3": {
       "expect": {
@@ -1984,7 +2098,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_him_3.png"
+      "path": "sprites/ui_him_3.png",
+      "pack": "drawn"
     },
     "ui_print": {
       "expect": {
@@ -2005,7 +2120,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_arm_left.png"
+      "path": "sprites/ui_print_arm_left.png",
+      "pack": "drawn"
     },
     "ui_print_arm_left_worn": {
       "expect": {
@@ -2015,7 +2131,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_arm_left_worn.png"
+      "path": "sprites/ui_print_arm_left_worn.png",
+      "pack": "drawn"
     },
     "ui_print_arm_right": {
       "expect": {
@@ -2025,7 +2142,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_arm_right.png"
+      "path": "sprites/ui_print_arm_right.png",
+      "pack": "drawn"
     },
     "ui_print_arm_right_worn": {
       "expect": {
@@ -2035,7 +2153,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_arm_right_worn.png"
+      "path": "sprites/ui_print_arm_right_worn.png",
+      "pack": "drawn"
     },
     "ui_print_head": {
       "expect": {
@@ -2045,7 +2164,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_head.png"
+      "path": "sprites/ui_print_head.png",
+      "pack": "drawn"
     },
     "ui_print_head_worn": {
       "expect": {
@@ -2055,7 +2175,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_head_worn.png"
+      "path": "sprites/ui_print_head_worn.png",
+      "pack": "drawn"
     },
     "ui_print_leg_left": {
       "expect": {
@@ -2065,7 +2186,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_leg_left.png"
+      "path": "sprites/ui_print_leg_left.png",
+      "pack": "drawn"
     },
     "ui_print_leg_left_worn": {
       "expect": {
@@ -2075,7 +2197,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_leg_left_worn.png"
+      "path": "sprites/ui_print_leg_left_worn.png",
+      "pack": "drawn"
     },
     "ui_print_leg_right": {
       "expect": {
@@ -2085,7 +2208,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_leg_right.png"
+      "path": "sprites/ui_print_leg_right.png",
+      "pack": "drawn"
     },
     "ui_print_leg_right_worn": {
       "expect": {
@@ -2095,7 +2219,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_leg_right_worn.png"
+      "path": "sprites/ui_print_leg_right_worn.png",
+      "pack": "drawn"
     },
     "ui_print_torso": {
       "expect": {
@@ -2105,7 +2230,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_torso.png"
+      "path": "sprites/ui_print_torso.png",
+      "pack": "drawn"
     },
     "ui_print_torso_worn": {
       "expect": {
@@ -2115,7 +2241,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_print_torso_worn.png"
+      "path": "sprites/ui_print_torso_worn.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_left_failing": {
       "expect": {
@@ -2125,7 +2252,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_left_failing.png"
+      "path": "sprites/ui_sign_arm_left_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_left_mind": {
       "expect": {
@@ -2135,7 +2263,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_left_mind.png"
+      "path": "sprites/ui_sign_arm_left_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_left_noted": {
       "expect": {
@@ -2145,7 +2274,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_left_noted.png"
+      "path": "sprites/ui_sign_arm_left_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_left_once": {
       "expect": {
@@ -2155,7 +2285,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_left_once.png"
+      "path": "sprites/ui_sign_arm_left_once.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_right_failing": {
       "expect": {
@@ -2165,7 +2296,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_right_failing.png"
+      "path": "sprites/ui_sign_arm_right_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_right_mind": {
       "expect": {
@@ -2175,7 +2307,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_right_mind.png"
+      "path": "sprites/ui_sign_arm_right_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_right_noted": {
       "expect": {
@@ -2185,7 +2318,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_right_noted.png"
+      "path": "sprites/ui_sign_arm_right_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_arm_right_once": {
       "expect": {
@@ -2195,7 +2329,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_arm_right_once.png"
+      "path": "sprites/ui_sign_arm_right_once.png",
+      "pack": "drawn"
     },
     "ui_sign_bleeding_failing": {
       "expect": {
@@ -2205,7 +2340,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_bleeding_failing.png"
+      "path": "sprites/ui_sign_bleeding_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_bleeding_mind": {
       "expect": {
@@ -2215,7 +2351,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_bleeding_mind.png"
+      "path": "sprites/ui_sign_bleeding_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_bleeding_noted": {
       "expect": {
@@ -2225,7 +2362,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_bleeding_noted.png"
+      "path": "sprites/ui_sign_bleeding_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_bleeding_once": {
       "expect": {
@@ -2235,7 +2373,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_bleeding_once.png"
+      "path": "sprites/ui_sign_bleeding_once.png",
+      "pack": "drawn"
     },
     "ui_sign_eye_failing": {
       "expect": {
@@ -2245,7 +2384,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_eye_failing.png"
+      "path": "sprites/ui_sign_eye_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_eye_mind": {
       "expect": {
@@ -2255,7 +2395,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_eye_mind.png"
+      "path": "sprites/ui_sign_eye_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_eye_noted": {
       "expect": {
@@ -2265,7 +2406,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_eye_noted.png"
+      "path": "sprites/ui_sign_eye_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_eye_once": {
       "expect": {
@@ -2275,7 +2417,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_eye_once.png"
+      "path": "sprites/ui_sign_eye_once.png",
+      "pack": "drawn"
     },
     "ui_sign_eye_red": {
       "expect": {
@@ -2285,7 +2428,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_eye_red.png"
+      "path": "sprites/ui_sign_eye_red.png",
+      "pack": "drawn"
     },
     "ui_sign_head_failing": {
       "expect": {
@@ -2295,7 +2439,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_head_failing.png"
+      "path": "sprites/ui_sign_head_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_head_mind": {
       "expect": {
@@ -2305,7 +2450,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_head_mind.png"
+      "path": "sprites/ui_sign_head_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_head_noted": {
       "expect": {
@@ -2315,7 +2461,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_head_noted.png"
+      "path": "sprites/ui_sign_head_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_head_once": {
       "expect": {
@@ -2325,7 +2472,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_head_once.png"
+      "path": "sprites/ui_sign_head_once.png",
+      "pack": "drawn"
     },
     "ui_sign_heat_failing": {
       "expect": {
@@ -2335,7 +2483,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_heat_failing.png"
+      "path": "sprites/ui_sign_heat_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_heat_mind": {
       "expect": {
@@ -2345,7 +2494,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_heat_mind.png"
+      "path": "sprites/ui_sign_heat_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_heat_noted": {
       "expect": {
@@ -2355,7 +2505,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_heat_noted.png"
+      "path": "sprites/ui_sign_heat_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_heat_once": {
       "expect": {
@@ -2365,7 +2516,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_heat_once.png"
+      "path": "sprites/ui_sign_heat_once.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_left_failing": {
       "expect": {
@@ -2375,7 +2527,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_left_failing.png"
+      "path": "sprites/ui_sign_leg_left_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_left_mind": {
       "expect": {
@@ -2385,7 +2538,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_left_mind.png"
+      "path": "sprites/ui_sign_leg_left_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_left_noted": {
       "expect": {
@@ -2395,7 +2549,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_left_noted.png"
+      "path": "sprites/ui_sign_leg_left_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_left_once": {
       "expect": {
@@ -2405,7 +2560,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_left_once.png"
+      "path": "sprites/ui_sign_leg_left_once.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_right_failing": {
       "expect": {
@@ -2415,7 +2571,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_right_failing.png"
+      "path": "sprites/ui_sign_leg_right_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_right_mind": {
       "expect": {
@@ -2425,7 +2582,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_right_mind.png"
+      "path": "sprites/ui_sign_leg_right_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_right_noted": {
       "expect": {
@@ -2435,7 +2593,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_right_noted.png"
+      "path": "sprites/ui_sign_leg_right_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_leg_right_once": {
       "expect": {
@@ -2445,7 +2604,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_leg_right_once.png"
+      "path": "sprites/ui_sign_leg_right_once.png",
+      "pack": "drawn"
     },
     "ui_sign_sought_failing": {
       "expect": {
@@ -2455,7 +2615,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_sought_failing.png"
+      "path": "sprites/ui_sign_sought_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_sought_mind": {
       "expect": {
@@ -2465,7 +2626,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_sought_mind.png"
+      "path": "sprites/ui_sign_sought_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_sought_noted": {
       "expect": {
@@ -2475,7 +2637,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_sought_noted.png"
+      "path": "sprites/ui_sign_sought_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_sought_once": {
       "expect": {
@@ -2485,7 +2648,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_sought_once.png"
+      "path": "sprites/ui_sign_sought_once.png",
+      "pack": "drawn"
     },
     "ui_sign_supply_failing": {
       "expect": {
@@ -2495,7 +2659,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_supply_failing.png"
+      "path": "sprites/ui_sign_supply_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_supply_mind": {
       "expect": {
@@ -2505,7 +2670,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_supply_mind.png"
+      "path": "sprites/ui_sign_supply_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_supply_noted": {
       "expect": {
@@ -2515,7 +2681,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_supply_noted.png"
+      "path": "sprites/ui_sign_supply_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_supply_once": {
       "expect": {
@@ -2525,7 +2692,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_supply_once.png"
+      "path": "sprites/ui_sign_supply_once.png",
+      "pack": "drawn"
     },
     "ui_sign_torso_failing": {
       "expect": {
@@ -2535,7 +2703,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_torso_failing.png"
+      "path": "sprites/ui_sign_torso_failing.png",
+      "pack": "drawn"
     },
     "ui_sign_torso_mind": {
       "expect": {
@@ -2545,7 +2714,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_torso_mind.png"
+      "path": "sprites/ui_sign_torso_mind.png",
+      "pack": "drawn"
     },
     "ui_sign_torso_noted": {
       "expect": {
@@ -2555,7 +2725,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_torso_noted.png"
+      "path": "sprites/ui_sign_torso_noted.png",
+      "pack": "drawn"
     },
     "ui_sign_torso_once": {
       "expect": {
@@ -2565,7 +2736,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_torso_once.png"
+      "path": "sprites/ui_sign_torso_once.png",
+      "pack": "drawn"
     },
     "flare": {
       "anchor": [
@@ -2579,7 +2751,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/flare.png"
+      "path": "sprites/flare.png",
+      "pack": "drawn"
     },
     "hallow": {
       "anchor": [
@@ -2593,7 +2766,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/hallow.png"
+      "path": "sprites/hallow.png",
+      "pack": "drawn"
     },
     "maw": {
       "anchor": [
@@ -2607,7 +2781,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/maw.png"
+      "path": "sprites/maw.png",
+      "pack": "drawn"
     },
     "nail": {
       "anchor": [
@@ -2624,7 +2799,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/nail.png"
+      "path": "sprites/nail.png",
+      "pack": "drawn"
     },
     "pellet": {
       "anchor": [
@@ -2641,7 +2817,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/pellet.png"
+      "path": "sprites/pellet.png",
+      "pack": "drawn"
     },
     "thrall": {
       "anchor": [
@@ -2658,7 +2835,8 @@
       "normal_map": {
         "derive": "bevel"
       },
-      "path": "sprites/thrall.png"
+      "path": "sprites/thrall.png",
+      "pack": "drawn"
     },
     "ui_sign_flare": {
       "expect": {
@@ -2668,7 +2846,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_flare.png"
+      "path": "sprites/ui_sign_flare.png",
+      "pack": "drawn"
     },
     "ui_sign_flare_dim": {
       "expect": {
@@ -2678,7 +2857,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_flare_dim.png"
+      "path": "sprites/ui_sign_flare_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_hallow": {
       "expect": {
@@ -2688,7 +2868,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_hallow.png"
+      "path": "sprites/ui_sign_hallow.png",
+      "pack": "drawn"
     },
     "ui_sign_hallow_dim": {
       "expect": {
@@ -2698,7 +2879,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_hallow_dim.png"
+      "path": "sprites/ui_sign_hallow_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_mallet": {
       "expect": {
@@ -2708,7 +2890,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_mallet.png"
+      "path": "sprites/ui_sign_mallet.png",
+      "pack": "drawn"
     },
     "ui_sign_mallet_dim": {
       "expect": {
@@ -2718,7 +2901,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_mallet_dim.png"
+      "path": "sprites/ui_sign_mallet_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_maw": {
       "expect": {
@@ -2728,7 +2912,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_maw.png"
+      "path": "sprites/ui_sign_maw.png",
+      "pack": "drawn"
     },
     "ui_sign_maw_dim": {
       "expect": {
@@ -2738,7 +2923,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_maw_dim.png"
+      "path": "sprites/ui_sign_maw_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_nails": {
       "expect": {
@@ -2748,7 +2934,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_nails.png"
+      "path": "sprites/ui_sign_nails.png",
+      "pack": "drawn"
     },
     "ui_sign_nails_dim": {
       "expect": {
@@ -2758,7 +2945,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_nails_dim.png"
+      "path": "sprites/ui_sign_nails_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_rising": {
       "expect": {
@@ -2768,7 +2956,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rising.png"
+      "path": "sprites/ui_sign_rising.png",
+      "pack": "drawn"
     },
     "ui_sign_rising_dim": {
       "expect": {
@@ -2778,7 +2967,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_rising_dim.png"
+      "path": "sprites/ui_sign_rising_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_scatter": {
       "expect": {
@@ -2788,7 +2978,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_scatter.png"
+      "path": "sprites/ui_sign_scatter.png",
+      "pack": "drawn"
     },
     "ui_sign_scatter_dim": {
       "expect": {
@@ -2798,7 +2989,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_scatter_dim.png"
+      "path": "sprites/ui_sign_scatter_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_scythe": {
       "expect": {
@@ -2808,7 +3000,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_scythe.png"
+      "path": "sprites/ui_sign_scythe.png",
+      "pack": "drawn"
     },
     "ui_sign_scythe_dim": {
       "expect": {
@@ -2818,7 +3011,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_scythe_dim.png"
+      "path": "sprites/ui_sign_scythe_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_spade": {
       "expect": {
@@ -2828,7 +3022,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spade.png"
+      "path": "sprites/ui_sign_spade.png",
+      "pack": "drawn"
     },
     "ui_sign_spade_dim": {
       "expect": {
@@ -2838,7 +3033,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_spade_dim.png"
+      "path": "sprites/ui_sign_spade_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_toll": {
       "expect": {
@@ -2848,7 +3044,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_toll.png"
+      "path": "sprites/ui_sign_toll.png",
+      "pack": "drawn"
     },
     "ui_sign_toll_dim": {
       "expect": {
@@ -2858,7 +3055,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_toll_dim.png"
+      "path": "sprites/ui_sign_toll_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_veil": {
       "expect": {
@@ -2868,7 +3066,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_veil.png"
+      "path": "sprites/ui_sign_veil.png",
+      "pack": "drawn"
     },
     "ui_sign_veil_dim": {
       "expect": {
@@ -2878,7 +3077,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_veil_dim.png"
+      "path": "sprites/ui_sign_veil_dim.png",
+      "pack": "drawn"
     },
     "ui_sign_vigil": {
       "expect": {
@@ -2888,7 +3088,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_vigil.png"
+      "path": "sprites/ui_sign_vigil.png",
+      "pack": "drawn"
     },
     "ui_sign_vigil_dim": {
       "expect": {
@@ -2898,7 +3099,8 @@
         ]
       },
       "filter": "nearest",
-      "path": "sprites/ui_sign_vigil_dim.png"
+      "path": "sprites/ui_sign_vigil_dim.png",
+      "pack": "drawn"
     }
   },
   "fonts": {
@@ -4316,7 +4518,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_n": {
       "anchor": [
@@ -4345,7 +4548,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_ne": {
       "anchor": [
@@ -4374,7 +4578,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_nw": {
       "anchor": [
@@ -4403,7 +4608,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_s": {
       "anchor": [
@@ -4432,7 +4638,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_se": {
       "anchor": [
@@ -4461,7 +4668,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_sw": {
       "anchor": [
@@ -4490,7 +4698,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_idle_w": {
       "anchor": [
@@ -4519,7 +4728,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_e": {
       "anchor": [
@@ -4548,7 +4758,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_n": {
       "anchor": [
@@ -4577,7 +4788,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_ne": {
       "anchor": [
@@ -4606,7 +4818,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_nw": {
       "anchor": [
@@ -4635,7 +4848,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_s": {
       "anchor": [
@@ -4664,7 +4878,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_se": {
       "anchor": [
@@ -4693,7 +4908,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_sw": {
       "anchor": [
@@ -4722,7 +4938,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_strike_w": {
       "anchor": [
@@ -4751,7 +4968,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_e": {
       "anchor": [
@@ -4780,7 +4998,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_n": {
       "anchor": [
@@ -4809,7 +5028,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_ne": {
       "anchor": [
@@ -4838,7 +5058,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_nw": {
       "anchor": [
@@ -4867,7 +5088,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_s": {
       "anchor": [
@@ -4896,7 +5118,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_se": {
       "anchor": [
@@ -4925,7 +5148,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_sw": {
       "anchor": [
@@ -4954,7 +5178,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "sexton_walk_w": {
       "anchor": [
@@ -4983,7 +5208,8 @@
           "#2ccbe6",
           "#a8f6ff"
         ]
-      }
+      },
+      "pack": "drawn"
     },
     "engine_run": {
       "anchor": [
@@ -5012,7 +5238,8 @@
         384
       ],
       "normal_map": "sprites/engine_run_n.png",
-      "path": "sprites/engine_run.png"
+      "path": "sprites/engine_run.png",
+      "pack": "drawn"
     },
     "sexton_sprint_e": {
       "anchor": [
@@ -5041,7 +5268,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_e_n.png",
-      "path": "sprites/sexton/sprint_e.png"
+      "path": "sprites/sexton/sprint_e.png",
+      "pack": "drawn"
     },
     "sexton_sprint_n": {
       "anchor": [
@@ -5070,7 +5298,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_n_n.png",
-      "path": "sprites/sexton/sprint_n.png"
+      "path": "sprites/sexton/sprint_n.png",
+      "pack": "drawn"
     },
     "sexton_sprint_ne": {
       "anchor": [
@@ -5099,7 +5328,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_ne_n.png",
-      "path": "sprites/sexton/sprint_ne.png"
+      "path": "sprites/sexton/sprint_ne.png",
+      "pack": "drawn"
     },
     "sexton_sprint_nw": {
       "anchor": [
@@ -5128,7 +5358,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_nw_n.png",
-      "path": "sprites/sexton/sprint_nw.png"
+      "path": "sprites/sexton/sprint_nw.png",
+      "pack": "drawn"
     },
     "sexton_sprint_s": {
       "anchor": [
@@ -5157,7 +5388,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_s_n.png",
-      "path": "sprites/sexton/sprint_s.png"
+      "path": "sprites/sexton/sprint_s.png",
+      "pack": "drawn"
     },
     "sexton_sprint_se": {
       "anchor": [
@@ -5186,7 +5418,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_se_n.png",
-      "path": "sprites/sexton/sprint_se.png"
+      "path": "sprites/sexton/sprint_se.png",
+      "pack": "drawn"
     },
     "sexton_sprint_sw": {
       "anchor": [
@@ -5215,7 +5448,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_sw_n.png",
-      "path": "sprites/sexton/sprint_sw.png"
+      "path": "sprites/sexton/sprint_sw.png",
+      "pack": "drawn"
     },
     "sexton_sprint_w": {
       "anchor": [
@@ -5244,7 +5478,8 @@
         240
       ],
       "normal_map": "sprites/sexton/sprint_w_n.png",
-      "path": "sprites/sexton/sprint_w.png"
+      "path": "sprites/sexton/sprint_w.png",
+      "pack": "drawn"
     }
   }
 }
